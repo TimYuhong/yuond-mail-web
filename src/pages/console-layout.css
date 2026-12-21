@@ -70,7 +70,7 @@
 }
 
 .console-logs-table .logs-col-time {
-  width: 102px;
+  width: 108px;
 }
 
 .console-logs-table .logs-col-level {
@@ -78,7 +78,12 @@
 }
 
 .console-logs-table .logs-col-source {
-  width: 156px;
+  width: 220px;
+}
+
+.console-logs-table .logs-col-target {
+  display: none;
+  width: 19%;
 }
 
 .console-logs-table .logs-col-msg {
@@ -86,8 +91,31 @@
   white-space: normal;
 }
 
+.console-logs-table .logs-col-reqid {
+  display: none;
+  width: 158px;
+}
+
 .console-logs-table .logs-col-action {
-  width: 68px;
+  width: 74px;
+}
+
+@container (min-width: 1060px) {
+  .console-logs-table .logs-col-target {
+    display: table-cell;
+  }
+}
+
+@container (min-width: 1120px) {
+  .console-logs-table .logs-col-source {
+    width: 256px;
+  }
+}
+
+@container (min-width: 1260px) {
+  .console-logs-table .logs-col-reqid {
+    display: table-cell;
+  }
 }
 
 .console-logs-table .logs-source-inline {
@@ -212,27 +240,27 @@
   }
 
   .console-audit-table .audit-col-time {
-    width: 104px;
+    width: 13%;
   }
 
   .console-audit-table .audit-col-user {
-    width: 104px;
+    width: 12%;
   }
 
   .console-audit-table .audit-col-action {
-    width: 176px;
+    width: 23%;
   }
 
   .console-audit-table .audit-col-resource {
-    width: 132px;
+    width: 18%;
   }
 
   .console-audit-table .audit-col-result {
-    width: 72px;
+    width: 10%;
   }
 
   .console-audit-table .audit-col-reqid {
-    width: auto;
+    width: 24%;
     white-space: normal;
   }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Search, X } from 'lucide-react';
+import { Copy, RefreshCw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -61,6 +61,49 @@ function levelInfo(level?: string): {
     return { label: raw ? raw.toUpperCase() : 'DEBUG', tone: 'neutral' };
   }
   return { label: raw ? raw.toUpperCase() : '—', tone: 'neutral' };
+}
+
+function formatLogSummary(attrs?: Record<string, unknown> | null): string {
+  if (!attrs || typeof attrs !== 'object') return '';
+  const parts: string[] = [];
+  const method = attrs.method ?? attrs.http_method;
+  const path = attrs.path ?? attrs.url ?? attrs.route;
+  if (method && path) parts.push(`${String(method)} ${String(path)}`);
+  else if (path) parts.push(String(path));
+
+  const status = attrs.status ?? attrs.status_code ?? attrs.code;
+  if (status !== undefined && status !== null && status !== '') parts.push(String(status));
+
+  const dur = attrs.duration_ms ?? attrs.latency_ms ?? attrs.duration;
+  if (dur !== undefined && dur !== null && dur !== '') {
+    const raw = String(dur);
+    parts.push(/ms|s$/i.test(raw) ? raw : `${raw}ms`);
+  }
+
+  if (parts.length > 0) return parts.join(' · ');
+
+  const used = new Set([
+    'method',
+    'http_method',
+    'path',
+    'url',
+    'route',
+    'status',
+    'status_code',
+    'code',
+    'duration_ms',
+    'latency_ms',
+    'duration',
+  ]);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (used.has(k) || v === null || v === undefined || v === '') continue;
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+      const s = String(v);
+      if (s.length <= 48) parts.push(`${k}=${s}`);
+    }
+    if (parts.length >= 3) break;
+  }
+  return parts.join(' · ');
 }
 
 export function LogsPage() {
@@ -323,7 +366,9 @@ export function LogsPage() {
                 <TableHead className="logs-col-time h-9 pl-4 whitespace-nowrap">时间</TableHead>
                 <TableHead className="logs-col-level h-9 whitespace-nowrap">级别</TableHead>
                 <TableHead className="logs-col-source h-9 whitespace-nowrap">来源</TableHead>
+                <TableHead className="logs-col-target h-9 whitespace-nowrap">主号 / 邮箱</TableHead>
                 <TableHead className="logs-col-msg h-9">消息</TableHead>
+                <TableHead className="logs-col-reqid h-9 whitespace-nowrap">请求编号</TableHead>
                 <TableHead className="logs-col-action h-9 pr-4 text-right whitespace-nowrap">
                   操作
                 </TableHead>
@@ -333,7 +378,7 @@ export function LogsPage() {
               {loading && items.length === 0 ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <TableRow key={i} className="logs-row-state">
-                    <TableCell colSpan={5} className="py-3">
+                    <TableCell colSpan={7} className="py-3">
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
                   </TableRow>
@@ -341,7 +386,7 @@ export function LogsPage() {
               ) : items.length === 0 ? (
                 <TableRow className="logs-row-state">
                   <TableCell
-                    colSpan={5}
+                    colSpan={7}
                     className="py-12 text-center text-sm"
                     style={{ color: 'var(--ds-text-muted)' }}
                   >
@@ -351,6 +396,14 @@ export function LogsPage() {
               ) : (
                 items.map((row, idx) => {
                   const info = levelInfo(row.level);
+                  const targetLabel =
+                    row.address ||
+                    (row.account_id
+                      ? accountMap.has(Number(row.account_id))
+                        ? formatAccountDisplay(accountMap.get(Number(row.account_id)))
+                        : row.account_name || row.account_email || `#${row.account_id}`
+                      : row.account_name || row.account_email || '');
+                  const attrSummary = formatLogSummary(row.attributes);
                   return (
                     <TableRow key={`${row.id}-${idx}`}>
                       <TableCell
@@ -371,6 +424,16 @@ export function LogsPage() {
                       >
                         {row.source || '—'}
                       </TableCell>
+                      <TableCell
+                        className="logs-col-target truncate py-2.5 text-xs whitespace-nowrap"
+                        style={{
+                          color: targetLabel ? 'var(--ds-text-subtle)' : 'var(--ds-text-muted)',
+                          fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
+                        }}
+                        title={targetLabel || undefined}
+                      >
+                        {targetLabel || '—'}
+                      </TableCell>
                       <TableCell className="logs-col-msg py-2.5 whitespace-normal">
                         <Button
                           type="button"
@@ -387,11 +450,40 @@ export function LogsPage() {
                             {row.message || '—'}
                           </span>
                         </Button>
+                        {attrSummary ? (
+                          <span
+                            className="mt-0.5 block truncate text-[length:var(--ds-font-xs)]"
+                            style={{ color: 'var(--ds-text-muted)', fontFamily: 'var(--ds-font-mono)' }}
+                            title={attrSummary}
+                          >
+                            {attrSummary}
+                          </span>
+                        ) : null}
                         {row.source ? (
                           <span className="logs-source-inline" title={row.source}>
                             {row.source}
                           </span>
                         ) : null}
+                      </TableCell>
+                      <TableCell className="logs-col-reqid py-2.5 text-xs whitespace-nowrap">
+                        {row.request_id ? (
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="xs"
+                            className="inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[length:var(--ds-font-xs)] font-normal"
+                            style={{ fontFamily: 'var(--ds-font-mono)' }}
+                            title={`${row.request_id} · 点击复制`}
+                            onClick={() =>
+                              copyWithFeedback(row.request_id || '', '已复制请求编号')
+                            }
+                          >
+                            <span className="min-w-0 truncate">{row.request_id}</span>
+                            <Copy className="size-3 shrink-0 opacity-70" strokeWidth={1.7} />
+                          </Button>
+                        ) : (
+                          <span style={{ color: 'var(--ds-text-muted)' }}>—</span>
+                        )}
                       </TableCell>
                       <TableCell className="logs-col-action py-2.5 pr-4 text-right whitespace-nowrap">
                         <Button

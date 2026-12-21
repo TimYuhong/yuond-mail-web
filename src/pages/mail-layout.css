@@ -91,6 +91,20 @@
   max-width: 320px;
 }
 
+.mail-page .aliases-toolbar-select {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+@media (min-width: 640px) {
+  .mail-page .aliases-toolbar-select {
+    width: 210px;
+    flex: 0 0 210px;
+  }
+}
+
 .mail-page .mail-filter-select input {
   height: 32px;
   padding-left: 12px;
@@ -172,8 +186,10 @@
 
 .mail-page .mail-table .mail-col-account,
 .mail-page .mail-table .mail-col-status,
+.mail-page .mail-table .mail-col-created,
 .mail-page .mail-table .mail-col-accessed,
 .mail-page .mail-table .mail-col-note,
+.mail-page .mail-table .mail-col-count,
 .mail-page .mail-table .mail-col-sync,
 .mail-page .mail-table .mail-col-enabled {
   display: none;
@@ -189,15 +205,108 @@
   .mail-page .mail-table .mail-col-account,
   .mail-page .mail-table .mail-col-status,
   .mail-page .mail-table .mail-col-note,
+  .mail-page .mail-table .mail-col-count,
   .mail-page .mail-table .mail-col-sync,
   .mail-page .mail-table .mail-col-enabled {
     display: table-cell;
   }
+
+  .mail-page .aliases-table,
+  .mail-page .vault-table {
+    table-layout: fixed;
+  }
+
+  .mail-page .aliases-table .mail-col-check,
+  .mail-page .vault-table .mail-col-check {
+    width: 44px;
+  }
+
+  .mail-page .aliases-table .mail-col-address,
+  .mail-page .vault-table .mail-col-address {
+    width: auto;
+  }
+
+  .mail-page .aliases-table .mail-col-account {
+    width: 176px;
+  }
+
+  .mail-page .aliases-table .mail-col-latest {
+    width: 132px;
+  }
+
+  .mail-page .aliases-table .mail-col-status {
+    width: 108px;
+  }
+
+  .mail-page .aliases-table .mail-col-actions {
+    width: 300px;
+  }
+
+  .mail-page .vault-table .mail-col-account {
+    width: 152px;
+  }
+
+  .mail-page .vault-table .mail-col-note {
+    width: 120px;
+  }
+
+  .mail-page .vault-table .mail-col-count {
+    width: 96px;
+  }
+
+  .mail-page .vault-table .mail-col-latest {
+    width: 112px;
+  }
+
+  .mail-page .vault-table .mail-col-actions {
+    width: 288px;
+  }
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1560px) {
+  .mail-page .mail-table .mail-col-created,
   .mail-page .mail-table .mail-col-accessed {
     display: table-cell;
+  }
+
+  .mail-page .aliases-table .mail-col-account {
+    width: 220px;
+  }
+
+  .mail-page .aliases-table .mail-col-created {
+    width: 140px;
+  }
+
+  .mail-page .aliases-table .mail-col-accessed {
+    width: 140px;
+  }
+
+  .mail-page .aliases-table .mail-col-latest {
+    width: 148px;
+  }
+
+  .mail-page .aliases-table .mail-col-status {
+    width: 128px;
+  }
+
+  .mail-page .vault-table .mail-col-account {
+    width: 220px;
+  }
+
+  .mail-page .vault-table .mail-col-note {
+    width: 180px;
+  }
+
+  .mail-page .vault-table .mail-col-count {
+    width: 132px;
+  }
+
+  .mail-page .vault-table .mail-col-latest {
+    width: 148px;
+  }
+
+  .mail-page .vault-table .mail-col-actions {
+    width: 296px;
   }
 }
 
@@ -363,8 +472,10 @@
 
   .mail-page .mail-table .mail-col-account,
   .mail-page .mail-table .mail-col-status,
+  .mail-page .mail-table .mail-col-created,
   .mail-page .mail-table .mail-col-accessed,
   .mail-page .mail-table .mail-col-note,
+  .mail-page .mail-table .mail-col-count,
   .mail-page .mail-table .mail-col-sync,
   .mail-page .mail-table .mail-col-enabled,
   .mail-page .mail-table .mail-col-latest {

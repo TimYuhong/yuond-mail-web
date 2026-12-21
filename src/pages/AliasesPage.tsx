@@ -481,9 +481,9 @@ export function AliasesPage() {
           />
 
           <div className="mail-stack mt-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
               <form
-                className="mail-search min-w-[200px] flex-1"
+                className="mail-search min-w-0 flex-1"
                 onSubmit={(e) => {
                   e.preventDefault();
                   applyQueryNow();
@@ -511,10 +511,10 @@ export function AliasesPage() {
                 ) : null}
               </form>
 
-              <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
                 {accounts.length > 0 ? (
                   <SearchableSelect
-                    className="mail-filter-select min-w-0 flex-1 sm:w-[210px] sm:flex-none"
+                    className="mail-filter-select aliases-toolbar-select"
                     options={filterItems}
                     value={selectedAccountId}
                     onValueChange={(val: string) => {
@@ -564,10 +564,10 @@ export function AliasesPage() {
           <span>全选当前页</span>
           <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
         </div>
-        <Table className="mail-table">
+        <Table className="mail-table aliases-table">
           <TableHeader>
             <TableRow>
-              <TableHead className="mail-col-check w-10 py-2.5 pl-4">
+              <TableHead className="mail-col-check w-11 py-2.5 pl-4">
                 <Checkbox
                   checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                   onCheckedChange={(v) => toggleAll(v === true)}
@@ -576,6 +576,7 @@ export function AliasesPage() {
               </TableHead>
               <TableHead className="mail-col-address py-2.5">隐私邮箱</TableHead>
               <TableHead className="mail-col-account py-2.5">所属主号</TableHead>
+              <TableHead className="mail-col-created py-2.5">创建时间</TableHead>
               <TableHead className="mail-col-accessed py-2.5">最近调用</TableHead>
               <TableHead className="mail-col-latest py-2.5">最新邮件</TableHead>
               <TableHead className="mail-col-status py-2.5">状态</TableHead>
@@ -586,7 +587,7 @@ export function AliasesPage() {
             {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <TableRow key={i} className="mail-empty-row">
-                  <TableCell colSpan={7} className="py-3.5">
+                  <TableCell colSpan={8} className="py-3.5">
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
@@ -594,7 +595,7 @@ export function AliasesPage() {
             ) : items.length === 0 ? (
               <TableRow className="mail-empty-row">
                 <TableCell
-                  colSpan={7}
+                  colSpan={8}
                   className="py-16 text-center text-sm"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
@@ -630,6 +631,9 @@ export function AliasesPage() {
                     </TableCell>
                     <TableCell className="mail-col-account py-2.5">
                       <StatusPill tone="blue">{acctLabel}</StatusPill>
+                    </TableCell>
+                    <TableCell className="mail-col-created mail-col-time py-2.5 text-xs">
+                      {formatShortTime(item.created_at)}
                     </TableCell>
                     <TableCell className="mail-col-accessed mail-col-time py-2.5 text-xs">
                       {formatShortTime(item.last_accessed_at)}

@@ -44,7 +44,7 @@ import JellyRadio from '@/components/JellyRadio';
 import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
 import './mail-layout.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { EmailAddressCell, UnreadBadge } from '../components/MailBadges';
+import { EmailAddressCell, StatusPill, UnreadBadge } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth, useMailRefresh } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -338,10 +338,10 @@ export function VaultPage() {
           <span>全选当前页</span>
           <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
         </div>
-        <Table className="mail-table">
+        <Table className="mail-table vault-table">
           <TableHeader>
             <TableRow>
-              <TableHead className="mail-col-check w-10 py-2.5 pl-4">
+              <TableHead className="mail-col-check w-11 py-2.5 pl-4">
                 <Checkbox
                   checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                   onCheckedChange={(v) =>
@@ -351,7 +351,9 @@ export function VaultPage() {
                 />
               </TableHead>
               <TableHead className="mail-col-address py-2.5">隐私邮箱</TableHead>
+              <TableHead className="mail-col-account py-2.5">所属主号</TableHead>
               <TableHead className="mail-col-note py-2.5">用途备注</TableHead>
+              <TableHead className="mail-col-count py-2.5">邮件数</TableHead>
               <TableHead className="mail-col-latest py-2.5">最近收信</TableHead>
               <TableHead className="mail-col-actions py-2.5 pr-4 text-right">操作</TableHead>
             </TableRow>
@@ -360,7 +362,7 @@ export function VaultPage() {
             {rows.length === 0 ? (
               <TableRow className="mail-empty-row">
                 <TableCell
-                  colSpan={5}
+                  colSpan={7}
                   className="py-14 text-center text-sm"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
@@ -370,6 +372,8 @@ export function VaultPage() {
             ) : (
               rows.map((item) => {
                 const checked = selectedIds.has(item.id);
+                const acctLabel =
+                  item.account_name || item.account_email || `主号 #${item.account_id}`;
                 return (
                   <TableRow key={item.id} data-state={checked ? 'selected' : undefined}>
                     <TableCell className="mail-col-check py-2.5 pl-4">
@@ -394,6 +398,9 @@ export function VaultPage() {
                         onCopy={(address) => copyWithFeedback(address, '邮箱地址已复制')}
                       />
                     </TableCell>
+                    <TableCell className="mail-col-account py-2.5">
+                      <StatusPill tone="blue">{acctLabel}</StatusPill>
+                    </TableCell>
                     <TableCell className="mail-col-note py-2.5">
                       <Button
                         type="button"
@@ -404,6 +411,14 @@ export function VaultPage() {
                         <Pencil className="size-3" strokeWidth={1.7} />
                         {item.note || '添加备注'}
                       </Button>
+                    </TableCell>
+                    <TableCell className="mail-col-count py-2.5 text-xs tabular-nums whitespace-nowrap">
+                      <span style={{ color: 'var(--ds-text-subtle)' }}>{item.total ?? 0} 封</span>
+                      {item.unread > 0 ? (
+                        <span className="ml-1.5 inline-flex align-middle">
+                          <UnreadBadge count={item.unread} />
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="mail-col-latest mail-col-time py-2.5 text-xs">
                       {formatShortTime(item.latest_received_at)}
