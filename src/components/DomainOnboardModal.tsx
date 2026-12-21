@@ -191,6 +191,8 @@ export function DomainOnboardModal({
 
           {statusMsg ? (
             <div
+              role="status"
+              aria-live="polite"
               className="rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-relaxed"
               style={toneStyle[statusTone]}
             >

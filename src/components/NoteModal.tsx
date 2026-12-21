@@ -98,7 +98,7 @@ export function NoteModal({
           </div>
 
           {error ? (
-            <p className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
               {error}
             </p>
           ) : null}

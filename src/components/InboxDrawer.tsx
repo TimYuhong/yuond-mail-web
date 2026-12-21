@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCheck,
   Copy,
   Eraser,
@@ -12,7 +13,7 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
@@ -176,9 +177,9 @@ export function InboxDrawer() {
           showCloseButton={false}
           className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[920px]"
         >
-          {/* Compact icon-safe header (works cleanly on mobile 390px without overflow) */}
-          <div
-            className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
+          {/* Compact icon-safe header */}
+          <SheetHeader
+            className="flex shrink-0 flex-row items-center justify-between gap-2 space-y-0 border-b px-4 py-3"
             style={{
               backgroundColor: 'var(--ds-surface-card)',
               borderColor: 'var(--ds-border-default)',
@@ -188,7 +189,7 @@ export function InboxDrawer() {
               <SheetTitle className="truncate text-sm font-semibold">{address}</SheetTitle>
               {isVaulted ? (
                 <span
-                  className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                  className="shrink-0 rounded-[var(--ds-radius-pill)] border px-2 py-0.5 text-[length:var(--ds-font-xs)] font-medium"
                   style={{
                     backgroundColor: 'var(--ds-accent-gold-soft)',
                     borderColor: 'var(--ds-status-warning-border)',
@@ -198,15 +199,20 @@ export function InboxDrawer() {
                   自用
                 </span>
               ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
-                aria-label="复制邮箱地址"
-              >
-                <Copy className="size-3.5" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
+                    aria-label="复制邮箱地址"
+                  >
+                    <Copy className="size-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>复制邮箱地址</TooltipContent>
+              </Tooltip>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
@@ -258,20 +264,16 @@ export function InboxDrawer() {
 
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={closeInbox}
-                    aria-label="关闭"
-                  >
-                    <X className="size-4" />
-                  </Button>
+                  <SheetClose asChild>
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭">
+                      <X className="size-4" />
+                    </Button>
+                  </SheetClose>
                 </TooltipTrigger>
                 <TooltipContent>关闭</TooltipContent>
               </Tooltip>
             </div>
-          </div>
+          </SheetHeader>
 
           {/* Two-column reading layout on md+, stacked toggle on mobile */}
           <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[310px_minmax(0,1fr)]">
@@ -305,11 +307,7 @@ export function InboxDrawer() {
                       return (
                         <div
                           key={msg.id}
-                          onClick={() => loadDetail(msg.id)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => e.key === 'Enter' && loadDetail(msg.id)}
-                          className="group cursor-pointer rounded-[var(--ds-radius-control)] border p-3 transition-colors"
+                          className="rounded-[var(--ds-radius-control)] border p-3 transition-colors"
                           style={{
                             backgroundColor: active
                               ? 'var(--ds-surface-option-active)'
@@ -326,35 +324,46 @@ export function InboxDrawer() {
                           }}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <p
-                              className={`line-clamp-2 text-[13px] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
-                              style={{ color: 'var(--ds-text-primary)' }}
-                            >
-                              {msg.subject}
-                            </p>
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon-xs"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget(msg);
-                              }}
-                              aria-label="删除邮件"
-                              className="opacity-60 hover:opacity-100"
+                              onClick={() => loadDetail(msg.id)}
+                              className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left hover:bg-transparent"
                             >
-                              <Trash2 className="size-3.5" />
+                              <span
+                                className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
+                                style={{ color: 'var(--ds-text-primary)' }}
+                              >
+                                {msg.subject}
+                              </span>
+                              <span
+                                className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
+                                style={{ color: 'var(--ds-text-muted)' }}
+                              >
+                                <span className="truncate">{msg.from}</span>
+                                <span className="shrink-0 tabular-nums">
+                                  {formatShortTime(msg.received_at)}
+                                </span>
+                              </span>
                             </Button>
+
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  onClick={() => setDeleteTarget(msg)}
+                                  aria-label="删除邮件"
+                                  className="shrink-0 opacity-60 hover:opacity-100"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>删除邮件</TooltipContent>
+                            </Tooltip>
                           </div>
-                          <div
-                            className="mt-1.5 flex items-center justify-between gap-2 text-[11px]"
-                            style={{ color: 'var(--ds-text-muted)' }}
-                          >
-                            <span className="truncate">{msg.from}</span>
-                            <span className="shrink-0 tabular-nums">
-                              {formatShortTime(msg.received_at)}
-                            </span>
-                          </div>
+
                           {msg.otp ? (
                             <Button
                               type="button"
@@ -366,10 +375,7 @@ export function InboxDrawer() {
                                 borderColor: 'var(--ds-status-success-border)',
                                 color: 'var(--ds-status-success-text)',
                               }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`);
-                              }}
+                              onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
                             >
                               验证码 {msg.otp}
                               <Copy className="size-3" />
@@ -384,7 +390,7 @@ export function InboxDrawer() {
             </div>
 
             <div
-              className={`flex min-h-0 flex-col ${selectedId ? 'block' : 'hidden md:flex'}`}
+              className={`min-h-0 flex-col ${selectedId ? 'flex' : 'hidden md:flex'}`}
               style={{ backgroundColor: 'var(--ds-surface-card)' }}
             >
               {!selectedId ? (
@@ -416,10 +422,16 @@ export function InboxDrawer() {
                           className="mb-1 px-0 md:hidden"
                           onClick={() => setSelectedId(null)}
                         >
-                          ← 返回列表
+                          <ArrowLeft className="size-3.5" />
+                          返回列表
                         </Button>
-                        <h3 className="text-[15px] font-semibold leading-snug">{detail.subject}</h3>
-                        <p className="mt-1 text-xs" style={{ color: 'var(--ds-text-muted)' }}>
+                        <h3 className="break-words text-[length:var(--ds-font-growth)] font-semibold leading-snug">
+                          {detail.subject}
+                        </h3>
+                        <p
+                          className="mt-1 break-all text-xs"
+                          style={{ color: 'var(--ds-text-muted)' }}
+                        >
                           {detail.from} · <span className="tabular-nums">{detail.received_at}</span>
                         </p>
                       </div>
@@ -463,22 +475,26 @@ export function InboxDrawer() {
                         {detail.attachments.map((att, idx) => (
                           <span
                             key={`${att.filename}-${idx}`}
-                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
+                            className="inline-flex max-w-full items-center gap-1 rounded-[var(--ds-radius-pill)] border px-2 py-0.5 text-[length:var(--ds-font-xs)] tabular-nums"
                             style={{
                               backgroundColor: 'var(--ds-surface-soft)',
                               borderColor: 'var(--ds-border-default)',
                               color: 'var(--ds-text-subtle)',
                             }}
                           >
-                            <Paperclip className="size-3" />
-                            {att.filename} ({formatBytes(att.size)})
+                            <Paperclip className="size-3 shrink-0" />
+                            <span className="truncate">{att.filename}</span>
+                            <span className="shrink-0">({formatBytes(att.size)})</span>
                           </span>
                         ))}
                       </div>
                     ) : null}
                   </div>
 
-                  <div className="min-h-0 flex-1 bg-white">
+                  <div
+                    className="min-h-0 flex-1"
+                    style={{ backgroundColor: viewMode === 'html' && html ? '#ffffff' : 'var(--ds-surface-card)' }}
+                  >
                     {viewMode === 'html' && html ? (
                       <iframe
                         title="邮件 HTML 预览"
@@ -489,7 +505,14 @@ export function InboxDrawer() {
                       />
                     ) : (
                       <ScrollArea className="h-full">
-                        <pre className="whitespace-pre-wrap break-words p-5 font-sans text-sm leading-relaxed text-zinc-900">
+                        <pre
+                          className="whitespace-pre-wrap break-words p-5 text-sm leading-relaxed"
+                          style={{
+                            fontFamily: 'var(--ds-font-sans)',
+                            color: 'var(--ds-text-primary)',
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
                           {detail.text || '(无纯文本正文)'}
                         </pre>
                       </ScrollArea>

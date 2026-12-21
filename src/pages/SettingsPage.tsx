@@ -73,9 +73,9 @@ export function SettingsPage() {
   };
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="space-y-4 p-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
+        <Card className="space-y-4 p-4 sm:p-5">
           <SectionCardHeading
             title="当前连接与会话"
             subtitle="运行时自动从当前 URL 识别后台前缀"
@@ -87,32 +87,38 @@ export function SettingsPage() {
             }
           />
 
-          <div className="divide-y text-sm" style={{ borderColor: 'var(--ds-border-default)' }}>
-            <div className="flex items-center justify-between py-2.5">
-              <span style={{ color: 'var(--ds-text-muted)' }}>当前站点</span>
-              <span className="font-medium">{window.location.origin}</span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span style={{ color: 'var(--ds-text-muted)' }}>后台前缀</span>
-              <span className="font-medium tabular-nums">{maskAdminPrefix(detectAdminBase())}</span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span style={{ color: 'var(--ds-text-muted)' }}>管理员</span>
-              <span className="font-medium">{session?.admin?.username || 'admin'}</span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span style={{ color: 'var(--ds-text-muted)' }}>会话到期</span>
-              <span className="font-medium tabular-nums">{formatShortTime(session?.expires_at)}</span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span style={{ color: 'var(--ds-text-muted)' }}>SSE 推送</span>
-              <span className="font-medium">{sseConnected ? '实时在线' : '等待重连'}</span>
-            </div>
+          <div className="space-y-1">
+            <MetricListRow
+              tone="neutral"
+              title="当前站点"
+              value={window.location.origin}
+            />
+            <MetricListRow
+              tone="neutral"
+              title="后台前缀"
+              value={maskAdminPrefix(detectAdminBase())}
+            />
+            <MetricListRow
+              tone="neutral"
+              title="管理员"
+              value={session?.admin?.username || 'admin'}
+            />
+            <MetricListRow
+              tone="neutral"
+              title="会话到期"
+              value={formatShortTime(session?.expires_at)}
+            />
+            <MetricListRow
+              tone={sseConnected ? 'teal' : 'neutral'}
+              title="SSE 推送"
+              badge={sseConnected ? '实时在线' : '等待重连'}
+            />
             {mailHost ? (
-              <div className="flex items-center justify-between py-2.5">
-                <span style={{ color: 'var(--ds-text-muted)' }}>MX 主机</span>
-                <span className="font-medium">{mailHost}</span>
-              </div>
+              <MetricListRow
+                tone="blue"
+                title="MX 主机"
+                value={mailHost}
+              />
             ) : null}
           </div>
 

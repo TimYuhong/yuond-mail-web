@@ -1,6 +1,5 @@
 declare module '@/components/ui/*' {
   import type * as React from 'react';
-  const AnyComp: React.ComponentType<any>;
   export const Button: React.ComponentType<
     React.ButtonHTMLAttributes<HTMLButtonElement> & {
       variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
@@ -8,23 +7,30 @@ declare module '@/components/ui/*' {
       asChild?: boolean;
     }
   >;
-  export const buttonVariants: any;
+  export const buttonVariants: (props?: {
+    variant?: string;
+    size?: string;
+    className?: string;
+  }) => string;
   export const Card: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const CardHeader: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const CardTitle: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
-  export const CardDescription: React.ComponentType<React.HTMLAttributes<HTMLParagraphElement>>;
+  export const CardDescription: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const CardAction: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const CardContent: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const CardFooter: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const Input: React.ComponentType<React.InputHTMLAttributes<HTMLInputElement>>;
   export const Checkbox: React.ComponentType<
     Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
       checked?: boolean | 'indeterminate';
+      defaultChecked?: boolean | 'indeterminate';
       onCheckedChange?: (checked: boolean | 'indeterminate') => void;
     }
   >;
   export const Switch: React.ComponentType<
     Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
       checked?: boolean;
+      defaultChecked?: boolean;
       onCheckedChange?: (checked: boolean) => void;
       size?: 'sm' | 'default';
     }
@@ -35,10 +41,16 @@ declare module '@/components/ui/*' {
     onOpenChange?: (open: boolean) => void;
     children?: React.ReactNode;
   }>;
-  export const DialogTrigger: React.ComponentType<any>;
-  export const DialogPortal: React.ComponentType<any>;
-  export const DialogClose: React.ComponentType<any>;
-  export const DialogOverlay: React.ComponentType<any>;
+  export const DialogTrigger: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const DialogPortal: React.ComponentType<{ children?: React.ReactNode }>;
+  export const DialogClose: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const DialogOverlay: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const DialogContent: React.ComponentType<
     React.HTMLAttributes<HTMLDivElement> & { showCloseButton?: boolean }
   >;
@@ -48,33 +60,95 @@ declare module '@/components/ui/*' {
   >;
   export const DialogTitle: React.ComponentType<React.HTMLAttributes<HTMLHeadingElement>>;
   export const DialogDescription: React.ComponentType<React.HTMLAttributes<HTMLParagraphElement>>;
-  export const DropdownMenu: React.ComponentType<any>;
-  export const DropdownMenuTrigger: React.ComponentType<any>;
-  export const DropdownMenuContent: React.ComponentType<any>;
-  export const DropdownMenuItem: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & { variant?: 'default' | 'destructive'; disabled?: boolean }
+  export const DropdownMenu: React.ComponentType<{
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    children?: React.ReactNode;
+  }>;
+  export const DropdownMenuTrigger: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const DropdownMenuContent: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & {
+      align?: 'start' | 'center' | 'end';
+      sideOffset?: number;
+    }
   >;
-  export const DropdownMenuLabel: React.ComponentType<any>;
-  export const DropdownMenuSeparator: React.ComponentType<any>;
-  export const Popover: React.ComponentType<any>;
-  export const PopoverTrigger: React.ComponentType<any>;
-  export const PopoverContent: React.ComponentType<any>;
-  export const PopoverAnchor: React.ComponentType<any>;
-  export const Tooltip: React.ComponentType<any>;
+  export const DropdownMenuItem: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & {
+      variant?: 'default' | 'destructive';
+      disabled?: boolean;
+      inset?: boolean;
+    }
+  >;
+  export const DropdownMenuCheckboxItem: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & {
+      checked?: boolean | 'indeterminate';
+      onCheckedChange?: (checked: boolean) => void;
+      disabled?: boolean;
+    }
+  >;
+  export const DropdownMenuLabel: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & { inset?: boolean }
+  >;
+  export const DropdownMenuSeparator: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const Popover: React.ComponentType<{
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    children?: React.ReactNode;
+  }>;
+  export const PopoverTrigger: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const PopoverContent: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & {
+      align?: 'start' | 'center' | 'end';
+      sideOffset?: number;
+    }
+  >;
+  export const PopoverHeader: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const PopoverTitle: React.ComponentType<React.HTMLAttributes<HTMLHeadingElement>>;
+  export const PopoverDescription: React.ComponentType<React.HTMLAttributes<HTMLParagraphElement>>;
+  export const PopoverAnchor: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const Tooltip: React.ComponentType<{
+    open?: boolean;
+    defaultOpen?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    children?: React.ReactNode;
+  }>;
   export const TooltipProvider: React.ComponentType<{
     delayDuration?: number;
     children?: React.ReactNode;
   }>;
-  export const TooltipTrigger: React.ComponentType<any>;
-  export const TooltipContent: React.ComponentType<any>;
+  export const TooltipTrigger: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const TooltipContent: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & {
+      side?: 'top' | 'right' | 'bottom' | 'left';
+      sideOffset?: number;
+    }
+  >;
   export const Sheet: React.ComponentType<{
     open?: boolean;
     defaultOpen?: boolean;
     onOpenChange?: (open: boolean) => void;
     children?: React.ReactNode;
   }>;
-  export const SheetTrigger: React.ComponentType<any>;
-  export const SheetClose: React.ComponentType<any>;
+  export const SheetTrigger: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
+  export const SheetClose: React.ComponentType<{
+    asChild?: boolean;
+    children?: React.ReactNode;
+  }>;
   export const SheetContent: React.ComponentType<
     React.HTMLAttributes<HTMLDivElement> & {
       side?: 'top' | 'right' | 'bottom' | 'left';
@@ -97,10 +171,13 @@ declare module '@/components/ui/*' {
     value?: string;
     defaultValue?: string;
     onValueChange?: (value: string) => void;
+    orientation?: 'horizontal' | 'vertical';
     className?: string;
     children?: React.ReactNode;
   }>;
-  export const TabsList: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const TabsList: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & { variant?: 'default' | 'line' }
+  >;
   export const TabsTrigger: React.ComponentType<
     React.ButtonHTMLAttributes<HTMLButtonElement> & { value: string }
   >;
@@ -108,55 +185,230 @@ declare module '@/components/ui/*' {
     React.HTMLAttributes<HTMLDivElement> & { value: string }
   >;
   export const ScrollArea: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
-  export const ScrollBar: React.ComponentType<any>;
+  export const ScrollBar: React.ComponentType<{
+    orientation?: 'vertical' | 'horizontal';
+    className?: string;
+  }>;
   export const Skeleton: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
-  export const Toaster: React.ComponentType<any>;
-  export const BlurFade: React.ComponentType<any>;
-  export const BorderBeam: React.ComponentType<any>;
-  export const MagicCard: React.ComponentType<any>;
-  export const NumberTicker: React.ComponentType<any>;
-  export const AnimatedThemeToggler: React.ComponentType<any>;
-  export const AnimatedList: React.ComponentType<any>;
-  export const AnimatedCircularProgressBar: React.ComponentType<any>;
-  export const RippleButton: React.ComponentType<any>;
-  export const Progress: React.ComponentType<any>;
-  export const Slider: React.ComponentType<any>;
-  export const Select: React.ComponentType<any>;
-  export const SelectContent: React.ComponentType<any>;
-  export const SelectGroup: React.ComponentType<any>;
-  export const SelectItem: React.ComponentType<any>;
-  export const SelectLabel: React.ComponentType<any>;
-  export const SelectTrigger: React.ComponentType<any>;
-  export const SelectValue: React.ComponentType<any>;
-  export default AnyComp;
+  export const Progress: React.ComponentType<
+    React.HTMLAttributes<HTMLDivElement> & { value?: number | null; max?: number }
+  >;
+  export const Toaster: React.ComponentType<{
+    position?:
+      | 'top-left'
+      | 'top-center'
+      | 'top-right'
+      | 'bottom-left'
+      | 'bottom-center'
+      | 'bottom-right';
+    richColors?: boolean;
+  }>;
+  export const BlurFade: React.ComponentType<{
+    children?: React.ReactNode;
+    className?: string;
+    duration?: number;
+    delay?: number;
+    offset?: number;
+    blur?: string;
+    direction?: 'up' | 'down' | 'left' | 'right';
+    inView?: boolean;
+  }>;
+  export const BorderBeam: React.ComponentType<{
+    className?: string;
+    size?: number;
+    delay?: number;
+    duration?: number;
+    colorFrom?: string;
+    colorTo?: string;
+    reverse?: boolean;
+    initialOffset?: number;
+    borderWidth?: number;
+  }>;
+  export const AnimatedThemeToggler: React.ComponentType<
+    React.ButtonHTMLAttributes<HTMLButtonElement> & {
+      duration?: number;
+      variant?: 'circle' | 'square' | 'triangle' | 'diamond' | 'hexagon' | 'rectangle' | 'star';
+      fromCenter?: boolean;
+      theme?: 'light' | 'dark' | string;
+      onThemeChange?: (next: 'light' | 'dark') => void;
+    }
+  >;
+  export const NumberTicker: React.ComponentType<{
+    value: number;
+    decimalPlaces?: number;
+    className?: string;
+  }>;
+  export const MagicCard: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const AnimatedList: React.ComponentType<{
+    children?: React.ReactNode;
+    className?: string;
+    delay?: number;
+  }>;
 }
 
 declare module '@/components/JellyRadio' {
   import type * as React from 'react';
-  const JellyRadio: React.ComponentType<any>;
+  export interface JellyRadioItem {
+    value: string | number;
+    label: React.ReactNode;
+    icon?: React.ReactNode;
+    disabled?: boolean;
+    ariaLabel?: string;
+    ariaControls?: string;
+  }
+  const JellyRadio: React.ComponentType<{
+    items: Array<string | JellyRadioItem>;
+    value?: string | number;
+    defaultValue?: string | number;
+    onChange?: (value: string | number, index: number) => void;
+    size?: 'sm' | 'md' | 'lg';
+    compact?: boolean;
+    disabled?: boolean;
+    ariaLabel?: string;
+    className?: string;
+  }>;
   export default JellyRadio;
 }
 
 declare module '@/components/MorphIcon' {
   import type * as React from 'react';
-  const MorphIcon: React.ComponentType<any>;
+  const MorphIcon: React.ComponentType<{
+    icon: any;
+    size?: number;
+    strokeWidth?: number;
+    spring?: string;
+    className?: string;
+  }>;
   export default MorphIcon;
+}
+
+declare module '@/lib/usePrefersReducedMotion' {
+  export default function usePrefersReducedMotion(): boolean;
 }
 
 declare module '@/design-system/patterns' {
   import type * as React from 'react';
-  export const StatKpiCard: React.ComponentType<any>;
-  export const SectionCardHeading: React.ComponentType<any>;
-  export const MetricListRow: React.ComponentType<any>;
-  export const NotificationPopover: React.ComponentType<any>;
-  export const CommandCombobox: React.ComponentType<any>;
-  export const SearchableSelect: React.ComponentType<any>;
-  export const FloatingSidebar: React.ComponentType<any>;
-  export const JellyDock: React.ComponentType<any>;
-  export const MorphingDialog: React.ComponentType<any>;
-  export const MorphingPopover: React.ComponentType<any>;
-  export const SpringDrawer: React.ComponentType<any>;
-  export const CursorFeedbackToast: React.ComponentType<any>;
-  export const createCursorFeedbackBus: any;
-  export const dsFeedbackToast: any;
+  export type PatternTone = 'coral' | 'teal' | 'blue' | 'gold' | 'neutral';
+
+  export const StatKpiCard: React.ComponentType<{
+    icon?: React.ReactNode;
+    tone?: PatternTone;
+    value: number | string;
+    prefix?: string;
+    suffix?: string;
+    decimalPlaces?: number;
+    animated?: boolean;
+    label: string;
+    period?: string;
+    trend?: { text: string; direction?: 'up' | 'down' | 'flat' };
+    spotlight?: boolean;
+    onClick?: () => void;
+    className?: string;
+  }>;
+
+  export const SectionCardHeading: React.ComponentType<{
+    title: string;
+    subtitle?: string;
+    badge?: string;
+    menuLabel?: string;
+    actions?: Array<{
+      id: string;
+      label: string;
+      onSelect?: () => void;
+      separatorBefore?: boolean;
+    }>;
+    rightSlot?: React.ReactNode;
+    className?: string;
+  }>;
+
+  export const MetricListRow: React.ComponentType<{
+    icon?: React.ReactNode;
+    leading?: React.ReactNode;
+    tone?: PatternTone;
+    title: string;
+    subtitle?: string;
+    secondaryValue?: string;
+    value?: string;
+    badge?: string;
+    density?: 'compact' | 'comfortable';
+    onClick?: () => void;
+    className?: string;
+  }>;
+
+  export const NotificationPopover: React.ComponentType<{
+    items: Array<{
+      id: string | number;
+      title: string;
+      description: string;
+      time: string;
+      color?: string;
+      [key: string]: any;
+    }>;
+    heading?: string;
+    triggerLabel?: string;
+    useAnimatedList?: boolean;
+    onItemSelect?: (item: any) => void;
+    onToggleAll?: (action: 'read-all' | 'unread-all') => void;
+  }>;
+
+  export const CommandCombobox: React.ComponentType<{
+    groups: Array<{
+      heading: string;
+      items: Array<{ id: string; label: string; meta?: string }>;
+    }>;
+    placeholder?: string;
+    emptyText?: string;
+    shortcutHint?: string;
+    enableShortcut?: boolean;
+    onSelect?: (item: { id: string; label: string; meta?: string }) => void;
+    ariaLabel?: string;
+    className?: string;
+  }>;
+
+  export const SearchableSelect: React.ComponentType<{
+    options: Array<{ value: string; label: string }>;
+    value?: string;
+    defaultValue?: string;
+    onValueChange?: (value: string, option: { value: string; label: string }) => void;
+    label?: string;
+    placeholder?: string;
+    emptyText?: string;
+    toggleLabel?: string;
+    disabled?: boolean;
+    className?: string;
+  }>;
+
+  export const FloatingSidebar: React.ComponentType<{
+    groups: Array<{
+      label: string;
+      items: Array<{ id: string; label: string; icon?: React.ComponentType<any>; badge?: string }>;
+    }>;
+    activeId?: string;
+    onSelect?: (id: string) => void;
+    collapsed?: boolean;
+    onCollapsedChange?: (collapsed: boolean) => void;
+    collapsible?: boolean;
+    mode?: 'fixed' | 'embedded';
+    offsetTop?: string;
+    layoutScope?: string;
+    ariaLabel?: string;
+    header?:
+      | React.ReactNode
+      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
+    toolbar?:
+      | React.ReactNode
+      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
+    footer?:
+      | React.ReactNode
+      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
+    className?: string;
+  }>;
+
+  export const CursorFeedbackToast: React.ComponentType<{ bus?: any }>;
+  export const createCursorFeedbackBus: () => any;
+  export const dsFeedbackToast: {
+    success: (title: string, options?: any) => void;
+    info: (title: string, options?: any) => void;
+    warning: (title: string, options?: any) => void;
+  };
 }

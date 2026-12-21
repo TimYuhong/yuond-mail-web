@@ -51,11 +51,13 @@ export function AliasCreateModal({
     if (defaultAccountId) {
       setAccountId(String(defaultAccountId));
     } else if (accounts.length > 0) {
-      setAccountId(String(accounts[0].id));
+      setAccountId((prev) => prev || String(accounts[0].id));
     } else {
       setAccountId('');
     }
-  }, [open, defaultAccountId, accounts]);
+    // Intentionally omit `accounts` so parent re-renders never wipe typed inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, defaultAccountId]);
 
   const selectedAccount = accounts.find((a) => String(a.id) === accountId) || null;
   const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
@@ -108,6 +110,7 @@ export function AliasCreateModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           {!defaultAccountId ? (
             <SearchableSelect
+              label="所属主号"
               options={accounts.map((a) => ({
                 value: String(a.id),
                 label: formatAccountDisplay(a),
@@ -181,7 +184,7 @@ export function AliasCreateModal({
           </Tabs>
 
           {error ? (
-            <p className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
               {error}
             </p>
           ) : null}

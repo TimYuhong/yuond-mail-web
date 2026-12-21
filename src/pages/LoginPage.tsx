@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Loader2, Mail } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,11 +9,14 @@ import { BlurFade } from '@/components/ui/blur-fade';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useAuth } from '../context/AuthContext';
 import { detectAdminBase, maskAdminPrefix } from '../lib/runtime';
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
+  const reducedMotion = usePrefersReducedMotion();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -44,7 +48,12 @@ export function LoginPage() {
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex">
-              <AnimatedThemeToggler className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)]" />
+              <AnimatedThemeToggler
+                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                onThemeChange={(next) => setTheme(next)}
+                aria-label="切换明暗主题"
+                className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)]"
+              />
             </span>
           </TooltipTrigger>
           <TooltipContent>切换明暗主题</TooltipContent>
@@ -71,14 +80,16 @@ export function LoginPage() {
           <h1 className="mt-1.5 text-2xl font-bold tracking-tight">管理后台</h1>
         </div>
 
-        <Card className="relative overflow-hidden rounded-[var(--ds-radius-card)] border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] py-6 shadow-[var(--ds-shadow-card-hover)]">
-          <BorderBeam
-            size={96}
-            duration={10}
-            borderWidth={1.4}
-            colorFrom="var(--ds-accent-teal)"
-            colorTo="var(--ds-border-hover)"
-          />
+        <Card className="relative overflow-hidden py-6">
+          {!reducedMotion ? (
+            <BorderBeam
+              size={96}
+              duration={10}
+              borderWidth={1.4}
+              colorFrom="var(--ds-accent-teal)"
+              colorTo="var(--ds-border-hover)"
+            />
+          ) : null}
           <CardHeader className="pb-1">
             <CardTitle className="text-base">管理员登录</CardTitle>
             <CardDescription className="tabular-nums">
@@ -125,6 +136,7 @@ export function LoginPage() {
 
               {error ? (
                 <p
+                  role="alert"
                   className="rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs font-medium"
                   style={{
                     backgroundColor: 'var(--ds-status-danger-soft)',

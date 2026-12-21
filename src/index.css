@@ -1,6 +1,17 @@
 @import "./styles/ui-system.css";
 @import "./design-system/tokens/tokens.css";
 
+/* App-level semantic extensions missing in upstream tokens.css (zero edits to copied tokens.css) */
+:root {
+  --ds-status-danger-text: #dc2626;
+  --ds-status-danger-border: #fecaca;
+}
+
+.dark {
+  --ds-status-danger-text: #fca5a5;
+  --ds-status-danger-border: rgba(239, 68, 68, 0.35);
+}
+
 @layer base {
   html,
   body,
@@ -15,6 +26,48 @@
   }
 }
 
-.tabular-nums {
+/* DESIGN.md §6.2: Solid opaque overlay surfaces & sidebar shells (no glass/blur) */
+.ds-overlay-surface {
+  background-color: var(--ds-surface-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: var(--ds-border-default);
+  box-shadow: var(--ds-shadow-popover);
+}
+
+[data-layout-scope="yuond-admin-sidebar"],
+[data-layout-scope="yuond-mobile-sidebar"] {
+  background-color: var(--ds-surface-card) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* DESIGN.md §3.1: Static flat cards with 12px radius */
+[data-slot="card"] {
+  border-radius: var(--ds-radius-card);
+  background-color: var(--ds-surface-card);
+  border-color: var(--ds-border-default);
+  box-shadow: none;
+}
+
+/* DESIGN.md §2.1: Enforce tabular-nums inside data tables */
+[data-slot="table"] {
   font-variant-numeric: tabular-nums;
+}
+
+/* Ensure NotificationPopover list scrolls instead of clipping at max-h-64 */
+[data-slot="popover-content"] .max-h-64.overflow-hidden {
+  overflow-y: auto;
+}
+
+/* DESIGN.md §6: Respect reduced-motion preference globally across CSS animations & transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

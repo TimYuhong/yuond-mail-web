@@ -15,7 +15,7 @@ import {
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardFooter } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
@@ -120,6 +120,7 @@ export function AliasesPage() {
   }, [accounts]);
 
   const allSelected = items.length > 0 && selectedIds.size === items.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < items.length;
   const toggleAll = (checked: boolean) => {
     setSelectedIds(checked ? new Set(items.map((x) => x.id)) : new Set());
   };
@@ -277,39 +278,36 @@ export function AliasesPage() {
   );
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
+      <Card className="p-4 sm:p-5">
         <SectionCardHeading
           title="全部隐私邮箱"
           subtitle="与自用收藏完全隔离；新信到达时未读角标实时刷新"
           badge={`${total} 个`}
+          menuLabel="批量操作"
+          actions={[
+            {
+              id: 'copy-all-otp',
+              label: selectedIds.size > 0 ? `复制取码 (${selectedIds.size})` : '全部复制取码',
+              onSelect: () => handleBatchCopy('otp', false),
+            },
+            {
+              id: 'export-txt',
+              label: '导出 TXT',
+              onSelect: () => handleBatchCopy('otp', true),
+            },
+            {
+              id: 'copy-view',
+              label: selectedIds.size > 0 ? `复制 view (${selectedIds.size})` : '全部复制 view',
+              onSelect: () => handleBatchCopy('view', false),
+              separatorBefore: true,
+            },
+          ]}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleBatchCopy('otp', false)}
-                disabled={busyBatch}
-              >
-                <Copy className="size-3.5" />
-                {selectedIds.size > 0 ? `复制取码 (${selectedIds.size})` : '全部取码'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleBatchCopy('otp', true)}
-                disabled={busyBatch}
-              >
-                <Download className="size-3.5" />
-                导出 TXT
-              </Button>
-              <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="size-3.5" />
-                新建邮箱
-              </Button>
-            </div>
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-3.5" />
+              新建
+            </Button>
           }
         />
 
@@ -331,6 +329,7 @@ export function AliasesPage() {
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder="搜索邮箱地址或备注标签…"
+                aria-label="搜索邮箱地址或备注标签"
                 className="pl-9 pr-16"
               />
               {queryInput !== activeQuery ? (
@@ -340,15 +339,20 @@ export function AliasesPage() {
               ) : null}
             </form>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              onClick={() => loadData(false)}
-              aria-label="刷新列表"
-            >
-              <RefreshCw className="size-4" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  onClick={() => loadData(false)}
+                  aria-label="刷新列表"
+                >
+                  <RefreshCw className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>刷新列表</TooltipContent>
+            </Tooltip>
 
             {selectedIds.size > 0 ? (
               <>
@@ -399,7 +403,7 @@ export function AliasesPage() {
             <TableRow>
               <TableHead className="w-10 pl-4">
                 <Checkbox
-                  checked={allSelected}
+                  checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                   onCheckedChange={(v) => toggleAll(v === true)}
                   aria-label="全选当前页"
                 />
@@ -596,7 +600,7 @@ export function AliasesPage() {
           </TableBody>
         </Table>
 
-        <div
+        <CardFooter
           className="flex items-center justify-between border-t px-4 py-3 text-xs"
           style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
         >
@@ -623,7 +627,7 @@ export function AliasesPage() {
               下一页
             </Button>
           </div>
-        </div>
+        </CardFooter>
       </Card>
 
       <AliasCreateModal

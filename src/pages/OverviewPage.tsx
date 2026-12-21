@@ -63,7 +63,7 @@ export function OverviewPage() {
   const totalUnread = Object.values(unreadMap).reduce((sum, u) => sum + (u?.unread || 0), 0);
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">总览</h1>
@@ -89,11 +89,11 @@ export function OverviewPage() {
       </div>
 
       {/* KPI Row using original StatKpiCard + NumberTicker + MagicCard spotlight */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="size-9 rounded-lg" />
+            <Card key={i} className="p-4 sm:p-5">
+              <Skeleton className="size-9 rounded-[var(--ds-radius-control)]" />
               <Skeleton className="mt-4 h-7 w-20" />
               <Skeleton className="mt-2 h-3 w-24" />
             </Card>
@@ -140,7 +140,7 @@ export function OverviewPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <SectionCardHeading
             title="域名 IDLE 实时监听"

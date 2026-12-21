@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   KeyRound,
@@ -112,6 +112,7 @@ export function AccountDetailPage() {
   }, [aliases, query]);
 
   const custom = isCustomAccount(account);
+  const singleAccountList = useMemo(() => (account ? [account] : []), [account]);
 
   const handleSync = async () => {
     if (!account) return;
@@ -233,69 +234,50 @@ export function AccountDetailPage() {
         <p className="text-sm" style={{ color: 'var(--ds-text-muted)' }}>
           未找到该主号
         </p>
-        <Button variant="outline" size="sm" onClick={() => navigate('/accounts')}>
-          返回主号列表
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/accounts">返回主号列表</Link>
         </Button>
       </Card>
     );
   }
 
+  const headerActions = [
+    { id: 'back', label: '返回主号列表', onSelect: () => navigate('/accounts') },
+    { id: 'sync', label: syncing ? '同步中…' : '立即同步', onSelect: handleSync },
+    ...(!custom
+      ? [
+          {
+            id: 'apple-auth',
+            label: 'Apple 登录 / 2FA',
+            onSelect: () => {
+              setAppleStep('password');
+              setApplePassword('');
+              setAppleCode('');
+              setAppleOpen(true);
+            },
+            separatorBefore: true,
+          },
+          { id: 'apple-sync', label: '拉取隐藏邮箱', onSelect: handleSyncAppleAliases },
+        ]
+      : []),
+    { id: 'edit', label: '编辑主号', onSelect: () => setEditOpen(true), separatorBefore: true },
+    { id: 'delete', label: '删除主号', onSelect: () => setDeleteAccountOpen(true), separatorBefore: true },
+  ];
+
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
+      <Card className="p-4 sm:p-5">
         <SectionCardHeading
           title={formatAccountDisplay(account)}
           subtitle={`${custom ? '自建域名' : 'iCloud'} · 外部 ${account.alias_count} 个 · 上次同步 ${formatShortTime(account.last_synced_at)}`}
           badge={account.last_sync_status === 'ok' ? '正常' : '异常'}
+          menuLabel="主号操作"
+          actions={headerActions}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => navigate('/accounts')}>
-                <ArrowLeft className="size-3.5" />
-                返回
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
-                <RefreshCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                同步
-              </Button>
-              {!custom ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setAppleStep('password');
-                      setApplePassword('');
-                      setAppleCode('');
-                      setAppleOpen(true);
-                    }}
-                  >
-                    <Shield className="size-3.5" />
-                    Apple 登录
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={handleSyncAppleAliases}>
-                    拉取隐藏邮箱
-                  </Button>
-                </>
-              ) : null}
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-                <Pencil className="size-3.5" />
-                编辑
-              </Button>
-              <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="size-3.5" />
-                新建邮箱
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => setDeleteAccountOpen(true)}
-              >
-                <Trash2 className="size-3.5" />
-                删主号
-              </Button>
-            </div>
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-3.5" />
+              新建
+            </Button>
           }
         />
 
@@ -327,6 +309,7 @@ export function AccountDetailPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="筛选当前主号下的隐私邮箱…"
+            aria-label="筛选当前主号下的隐私邮箱"
             className="pl-9"
           />
         </div>
@@ -472,7 +455,7 @@ export function AccountDetailPage() {
 
       <AliasCreateModal
         open={createOpen}
-        accounts={[account]}
+        accounts={singleAccountList}
         defaultAccountId={account.id}
         onOpenChange={setCreateOpen}
         onSuccess={() => loadDetail(true)}
@@ -519,22 +502,42 @@ export function AccountDetailPage() {
           </DialogHeader>
           <form onSubmit={handleAppleSubmit} className="space-y-3">
             {appleStep === 'password' ? (
-              <Input
-                type="password"
-                value={applePassword}
-                onChange={(e) => setApplePassword(e.target.value)}
-                placeholder="Apple ID 密码"
-                autoFocus
-              />
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="apple-id-password"
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--ds-text-subtle)' }}
+                >
+                  Apple ID 密码
+                </label>
+                <Input
+                  id="apple-id-password"
+                  type="password"
+                  value={applePassword}
+                  onChange={(e) => setApplePassword(e.target.value)}
+                  placeholder="请输入 Apple ID 密码"
+                  autoFocus
+                />
+              </div>
             ) : (
-              <Input
-                value={appleCode}
-                onChange={(e) => setAppleCode(e.target.value)}
-                placeholder="6 位验证码"
-                maxLength={8}
-                className="tabular-nums"
-                autoFocus
-              />
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="apple-2fa-code"
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--ds-text-subtle)' }}
+                >
+                  双重认证验证码
+                </label>
+                <Input
+                  id="apple-2fa-code"
+                  value={appleCode}
+                  onChange={(e) => setAppleCode(e.target.value)}
+                  placeholder="6 位验证码"
+                  maxLength={8}
+                  className="tabular-nums"
+                  autoFocus
+                />
+              </div>
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setAppleOpen(false)}>

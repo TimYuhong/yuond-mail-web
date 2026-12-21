@@ -7,6 +7,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Star,
   Tag,
   Trash2,
 } from 'lucide-react';
@@ -146,6 +147,7 @@ export function VaultPage() {
   }, [visibleItems]);
 
   const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
 
   const handleSaveNote = async (note: string) => {
     if (!noteTarget) return;
@@ -205,8 +207,8 @@ export function VaultPage() {
 
   if (!selectedCategory) {
     return (
-      <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
-        <Card className="p-5">
+      <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
+        <Card className="p-4 sm:p-5">
           <SectionCardHeading
             title="自用收藏"
             subtitle="按用途备注或主号分类进入二级列表"
@@ -237,6 +239,7 @@ export function VaultPage() {
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder="搜索自用邮箱或用途备注…"
+                aria-label="搜索自用邮箱或用途备注"
                 className="pl-9"
               />
             </form>
@@ -261,8 +264,12 @@ export function VaultPage() {
             ))}
           </Card>
         ) : items.length === 0 ? (
-          <Card className="py-16 text-center text-sm" style={{ color: 'var(--ds-text-muted)' }}>
-            暂无自用收藏，可在「全部邮箱」点击 ☆ 移入隔离库
+          <Card
+            className="flex flex-col items-center justify-center gap-2 py-16 text-center text-sm"
+            style={{ color: 'var(--ds-text-muted)' }}
+          >
+            <Star className="size-6 opacity-40" strokeWidth={1.7} />
+            <p>暂无自用收藏，可在「全部邮箱」点击星标移入隔离库</p>
           </Card>
         ) : (
           <div className="space-y-4">
@@ -322,46 +329,32 @@ export function VaultPage() {
   }
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
+      <Card className="p-4 sm:p-5">
         <SectionCardHeading
           title={selectedCategory.title}
           subtitle="仅当前分类内的自用邮箱"
           rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSelectedCategory(null);
-                  setSelectedIds(new Set());
-                  setActiveQuery('');
-                  setQueryInput('');
-                }}
-              >
-                <ArrowLeft className="size-3.5" />
-                返回分类
-              </Button>
-              {selectedIds.size > 0 ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setBatchDeleteOpen(true)}
-                  disabled={busyBatch}
-                >
-                  <Trash2 className="size-3.5" />
-                  批量删除 ({selectedIds.size})
-                </Button>
-              ) : null}
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSelectedCategory(null);
+                setSelectedIds(new Set());
+                setActiveQuery('');
+                setQueryInput('');
+              }}
+            >
+              <ArrowLeft className="size-3.5" />
+              返回
+            </Button>
           }
         />
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <form
-            className="relative flex min-w-[240px] flex-1 items-center"
+            className="relative flex min-w-[200px] flex-1 items-center"
             onSubmit={(e) => {
               e.preventDefault();
               setActiveQuery(queryInput.trim());
@@ -375,6 +368,7 @@ export function VaultPage() {
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
               placeholder="在当前分类中筛选…"
+              aria-label="在当前分类中筛选"
               className="pl-9 pr-16"
             />
             {queryInput !== activeQuery ? (
@@ -383,15 +377,33 @@ export function VaultPage() {
               </Button>
             ) : null}
           </form>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            onClick={() => loadVault(false)}
-            aria-label="刷新"
-          >
-            <RefreshCw className="size-4" />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                onClick={() => loadVault(false)}
+                aria-label="刷新"
+              >
+                <RefreshCw className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>刷新</TooltipContent>
+          </Tooltip>
+          {selectedIds.size > 0 ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="tabular-nums"
+              onClick={() => setBatchDeleteOpen(true)}
+              disabled={busyBatch}
+            >
+              <Trash2 className="size-3.5" />
+              批量删除 ({selectedIds.size})
+            </Button>
+          ) : null}
         </div>
       </Card>
 
@@ -401,7 +413,7 @@ export function VaultPage() {
             <TableRow>
               <TableHead className="w-10 pl-4">
                 <Checkbox
-                  checked={allSelected}
+                  checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                   onCheckedChange={(v) =>
                     setSelectedIds(v === true ? new Set(visibleItems.map((x) => x.id)) : new Set())
                   }

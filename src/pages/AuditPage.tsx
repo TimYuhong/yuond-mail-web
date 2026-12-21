@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardFooter } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SectionCardHeading } from '@/design-system/patterns';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -45,7 +46,7 @@ export function AuditPage() {
   }, [loadAudit]);
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="space-y-4">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
       <Card className="p-5">
         <SectionCardHeading
           title="操作审计"
@@ -103,14 +104,14 @@ export function AuditPage() {
                     </TableCell>
                     <TableCell className="text-xs font-medium">{row.action || '—'}</TableCell>
                     <TableCell
-                      className="hidden text-xs md:table-cell"
+                      className="hidden text-xs tabular-nums md:table-cell"
                       style={{ color: 'var(--ds-text-subtle)' }}
                     >
                       {row.target_type || ''} {row.target_id || ''}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <span
-                        className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        className="inline-flex rounded-[var(--ds-radius-pill)] px-2 py-0.5 text-[length:var(--ds-font-xs)] font-medium"
                         style={
                           ok
                             ? {
@@ -130,7 +131,18 @@ export function AuditPage() {
                       className="max-w-[320px] truncate pr-4 text-xs"
                       style={{ color: 'var(--ds-text-muted)' }}
                     >
-                      {row.message || row.ip || '—'}
+                      {row.message || row.ip ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="cursor-help">{row.message || row.ip}</span>
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-[360px] break-all">
+                            {row.message || row.ip}
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        '—'
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -139,7 +151,7 @@ export function AuditPage() {
           </TableBody>
         </Table>
 
-        <div
+        <CardFooter
           className="flex items-center justify-between border-t px-4 py-3 text-xs"
           style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
         >
@@ -164,7 +176,7 @@ export function AuditPage() {
               下一页
             </Button>
           </div>
-        </div>
+        </CardFooter>
       </Card>
     </BlurFade>
   );

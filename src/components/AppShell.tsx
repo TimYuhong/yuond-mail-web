@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useTheme } from 'next-themes';
 import {
   LayoutDashboard,
   Mail,
@@ -27,6 +28,7 @@ const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { resolvedTheme, setTheme } = useTheme();
   const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -194,7 +196,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
-  const contentOffsetClass = collapsed ? 'lg:pl-[104px]' : 'lg:pl-[286px]';
+  const contentOffsetClass = collapsed
+    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--ds-space-8))]'
+    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-8))]';
 
   return (
     <div className="min-h-dvh" style={{ backgroundColor: 'var(--ds-surface-page)' }}>
@@ -207,7 +211,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed={collapsed}
           onCollapsedChange={handleCollapsedChange}
           mode="fixed"
-          offsetTop="20px"
           layoutScope="yuond-admin-sidebar"
           ariaLabel="后台主导航"
           header={renderBrandHeader}
@@ -221,7 +224,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           side="left"
           showCloseButton={false}
           className="w-[270px] p-3"
-          style={{ backgroundColor: 'var(--ds-surface-page)' }}
+          style={{
+            backgroundColor: 'var(--ds-surface-card)',
+            borderColor: 'var(--ds-border-default)',
+          }}
         >
           <SheetTitle className="sr-only">后台导航菜单</SheetTitle>
           <FloatingSidebar
@@ -240,14 +246,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Sheet>
 
       {/* Main Content Area */}
-      <div className={`transition-[padding] duration-[180ms] ease-out ${contentOffsetClass}`}>
+      <div className={`transition-[padding] duration-[var(--ds-duration-normal)] ease-out ${contentOffsetClass}`}>
         <header
-          className="sticky top-0 z-20 flex h-[60px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-7"
+          className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] items-center justify-between gap-3 border-b px-3 sm:px-6 lg:px-7"
           style={{
-            backgroundColor: 'var(--ds-surface-glass)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            borderBottom: '1px solid var(--ds-border-default)',
+            backgroundColor: 'var(--ds-surface-card)',
+            borderColor: 'var(--ds-border-default)',
           }}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -299,6 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               items={notifications}
               heading="实时新信推送"
               triggerLabel="查看实时新信通知"
+              useAnimatedList={false}
               onItemSelect={(item: MailNotification) => {
                 if (item.address) openInbox(item.address, false);
               }}
@@ -308,6 +313,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <TooltipTrigger asChild>
                 <span className="inline-flex">
                   <AnimatedThemeToggler
+                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                    onThemeChange={(next) => setTheme(next)}
+                    aria-label="切换明暗主题"
                     className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
                   />
                 </span>
@@ -317,7 +325,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1280px] px-4 py-5 sm:px-6 lg:px-7">
+        <main className="mx-auto w-full max-w-[var(--ds-layout-max-width)] px-3 py-4 sm:px-6 sm:py-5 lg:px-7">
           {children}
         </main>
       </div>
