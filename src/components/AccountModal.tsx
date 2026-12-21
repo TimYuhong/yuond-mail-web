@@ -1,0 +1,303 @@
+import React, { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import JellyRadio from '@/components/JellyRadio';
+import { api } from '../lib/api';
+import { isCustomAccount } from '../lib/format';
+import type { Account, AccountUpsertPayload } from '../lib/types';
+
+interface AccountModalProps {
+  open: boolean;
+  editing?: Account | null;
+  defaultMailHost?: string;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: () => void;
+}
+
+export function AccountModal({
+  open,
+  editing,
+  defaultMailHost = '',
+  onOpenChange,
+  onSuccess,
+}: AccountModalProps) {
+  const isEdit = Boolean(editing);
+  const [mailboxType, setMailboxType] = useState<'icloud' | 'custom'>('icloud');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [emailSuffix, setEmailSuffix] = useState('');
+  const [imapHost, setImapHost] = useState('imap.mail.me.com');
+  const [imapPort, setImapPort] = useState('993');
+  const [imapUsername, setImapUsername] = useState('');
+  const [imapPassword, setImapPassword] = useState('');
+  const [enabled, setEnabled] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setSubmitting(false);
+    if (editing) {
+      const custom = isCustomAccount(editing);
+      setMailboxType(custom ? 'custom' : 'icloud');
+      setName(editing.name || '');
+      setEmail(custom ? '' : editing.email || '');
+      setEmailSuffix(
+        custom ? (editing.email_suffix || editing.email?.replace(/^custom@/, '') || '') : ''
+      );
+      setImapHost(editing.imap_host || (custom ? defaultMailHost : 'imap.mail.me.com'));
+      setImapPort(String(editing.imap_port || 993));
+      setImapUsername(editing.imap_username || '');
+      setImapPassword('');
+      setEnabled(Boolean(editing.enabled));
+    } else {
+      setMailboxType('icloud');
+      setName('');
+      setEmail('');
+      setEmailSuffix('');
+      setImapHost('imap.mail.me.com');
+      setImapPort('993');
+      setImapUsername('');
+      setImapPassword('');
+      setEnabled(true);
+    }
+  }, [open, editing, defaultMailHost]);
+
+  const handleTypeChange = (val: string | number) => {
+    const next = val === 'custom' ? 'custom' : 'icloud';
+    setMailboxType(next);
+    if (!isEdit) {
+      setImapHost(next === 'icloud' ? 'imap.mail.me.com' : defaultMailHost);
+      setImapPort('993');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const portNum = Number.parseInt(imapPort.trim(), 10);
+    if (!imapHost.trim() || !Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+      setError('请填写有效的 IMAP 主机与端口');
+      return;
+    }
+    if (!imapUsername.trim()) {
+      setError('请填写 IMAP 用户名');
+      return;
+    }
+    if (!isEdit && !imapPassword.trim()) {
+      setError('新增主号必须填写 IMAP 密码 / 专用密码');
+      return;
+    }
+    if (mailboxType === 'custom' && !emailSuffix.trim()) {
+      setError('请填写自定义域名后缀');
+      return;
+    }
+    if (mailboxType === 'icloud' && !email.trim()) {
+      setError('请填写 iCloud 邮箱地址');
+      return;
+    }
+
+    const payload: AccountUpsertPayload = {
+      name: name.trim(),
+      mailbox_type: mailboxType,
+      imap_host: imapHost.trim(),
+      imap_port: portNum,
+      imap_username: imapUsername.trim(),
+      ...(imapPassword ? { imap_password: mailboxType === 'custom' ? imapPassword : imapPassword.trim() } : { imap_password: '' }),
+      ...(mailboxType === 'custom'
+        ? { email_suffix: emailSuffix.trim().replace(/^@/, '') }
+        : { email: email.trim() }),
+      ...(isEdit ? { enabled } : {}),
+    };
+
+    setSubmitting(true);
+    setError('');
+    try {
+      if (isEdit && editing) {
+        await api.updateAccount(editing.id, payload);
+        toast.success('主号已更新');
+      } else {
+        await api.createAccount(payload);
+        toast.success('主号已创建');
+      }
+      onSuccess();
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-[500px]">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? '编辑主号' : '添加主号'}</DialogTitle>
+          <DialogDescription>
+            {isEdit
+              ? 'IMAP 密码留空则保持原有加密凭据不变。'
+              : '支持添加 iCloud 主号（填 Apple 专用密码）或手动配置自定义域名 IMAP。'}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {!isEdit ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                主号类型
+              </span>
+              <div>
+                <JellyRadio
+                  compact
+                  ariaLabel="主号类型"
+                  value={mailboxType}
+                  onChange={handleTypeChange}
+                  items={[
+                    { value: 'icloud', label: 'iCloud 主号' },
+                    { value: 'custom', label: '自定义域名' },
+                  ]}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="acct-name" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                名称备注（可选）
+              </label>
+              <Input
+                id="acct-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例如：主力号"
+              />
+            </div>
+
+            {mailboxType === 'custom' ? (
+              <div className="space-y-1.5">
+                <label htmlFor="acct-suffix" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                  域名后缀
+                </label>
+                <Input
+                  id="acct-suffix"
+                  value={emailSuffix}
+                  onChange={(e) => setEmailSuffix(e.target.value)}
+                  placeholder="example.com"
+                />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label htmlFor="acct-email" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                  iCloud 邮箱
+                </label>
+                <Input
+                  id="acct-email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@icloud.com"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+            <div className="space-y-1.5">
+              <label htmlFor="acct-host" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                IMAP 主机
+              </label>
+              <Input
+                id="acct-host"
+                value={imapHost}
+                onChange={(e) => setImapHost(e.target.value)}
+                placeholder="imap.mail.me.com"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="acct-port" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                端口
+              </label>
+              <Input
+                id="acct-port"
+                value={imapPort}
+                onChange={(e) => setImapPort(e.target.value)}
+                placeholder="993"
+                className="tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="acct-user" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                IMAP 用户名
+              </label>
+              <Input
+                id="acct-user"
+                value={imapUsername}
+                onChange={(e) => setImapUsername(e.target.value)}
+                placeholder={mailboxType === 'custom' ? 'inbox@example.com' : 'name@icloud.com'}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="acct-pass" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                {isEdit ? '新密码（留空不改）' : 'IMAP 密码 / 专用密码'}
+              </label>
+              <Input
+                id="acct-pass"
+                type="password"
+                value={imapPassword}
+                onChange={(e) => setImapPassword(e.target.value)}
+                placeholder={isEdit ? '留空保持原密码' : '必填'}
+              />
+            </div>
+          </div>
+
+          {isEdit ? (
+            <div className="flex items-center justify-between rounded-[var(--ds-radius-control)] border px-3 py-2.5">
+              <div>
+                <p className="text-sm font-medium">启用该主号</p>
+                <p className="text-xs" style={{ color: 'var(--ds-text-muted)' }}>
+                  停用后暂停该主号的同步与监听
+                </p>
+              </div>
+              <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="启用主号" />
+            </div>
+          ) : null}
+
+          {error ? (
+            <p className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+              {error}
+            </p>
+          ) : null}
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {isEdit ? '保存修改' : '创建主号'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

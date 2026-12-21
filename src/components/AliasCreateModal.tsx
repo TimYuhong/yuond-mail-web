@@ -1,0 +1,207 @@
+import React, { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SearchableSelect } from '@/design-system/patterns';
+import { api } from '../lib/api';
+import { formatAccountDisplay, isCustomAccount } from '../lib/format';
+import type { Account } from '../lib/types';
+
+interface AliasCreateModalProps {
+  open: boolean;
+  accounts: Account[];
+  defaultAccountId?: number | null;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: () => void;
+}
+
+export function AliasCreateModal({
+  open,
+  accounts,
+  defaultAccountId,
+  onOpenChange,
+  onSuccess,
+}: AliasCreateModalProps) {
+  const [accountId, setAccountId] = useState<string>('');
+  const [address, setAddress] = useState('');
+  const [label, setLabel] = useState('');
+  const [randomCount, setRandomCount] = useState('5');
+  const [mode, setMode] = useState<'single' | 'random'>('single');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setAddress('');
+    setLabel('');
+    setRandomCount('5');
+    setMode('single');
+    setError('');
+    setSubmitting(false);
+    if (defaultAccountId) {
+      setAccountId(String(defaultAccountId));
+    } else if (accounts.length > 0) {
+      setAccountId(String(accounts[0].id));
+    } else {
+      setAccountId('');
+    }
+  }, [open, defaultAccountId, accounts]);
+
+  const selectedAccount = accounts.find((a) => String(a.id) === accountId) || null;
+  const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAccount) {
+      setError('请选择所属主号');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      if (mode === 'random' && allowRandom) {
+        const count = Number.parseInt(randomCount, 10);
+        if (!Number.isFinite(count) || count < 1 || count > 200) {
+          setError('数量请输入 1 到 200 之间的整数');
+          setSubmitting(false);
+          return;
+        }
+        const created = await api.createRandomAliases(selectedAccount.id, count);
+        toast.success(`已随机生成 ${created} 个邮箱`);
+      } else {
+        if (!address.trim() || !address.includes('@')) {
+          setError('请输入完整的邮箱地址');
+          setSubmitting(false);
+          return;
+        }
+        await api.createAlias(selectedAccount.id, address.trim(), label.trim());
+        toast.success('已创建隐私邮箱');
+      }
+      onSuccess();
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '创建失败');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[460px]">
+        <DialogHeader>
+          <DialogTitle>新建隐私邮箱</DialogTitle>
+          <DialogDescription>
+            支持手动指定地址，自建域名主号还支持一键批量随机生成。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {!defaultAccountId ? (
+            <SearchableSelect
+              options={accounts.map((a) => ({
+                value: String(a.id),
+                label: formatAccountDisplay(a),
+              }))}
+              value={accountId}
+              onValueChange={(val: string) => setAccountId(val)}
+              placeholder="选择所属主号…"
+            />
+          ) : null}
+
+          <Tabs value={allowRandom ? mode : 'single'} onValueChange={(v) => setMode(v as 'single' | 'random')}>
+            {allowRandom ? (
+              <TabsList className="w-full">
+                <TabsTrigger value="single" className="flex-1">
+                  手动创建
+                </TabsTrigger>
+                <TabsTrigger value="random" className="flex-1">
+                  批量随机生成
+                </TabsTrigger>
+              </TabsList>
+            ) : null}
+
+            <TabsContent value="single" className="space-y-3 pt-2">
+              <div className="space-y-1.5">
+                <label htmlFor="alias-addr" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                  邮箱地址
+                </label>
+                <Input
+                  id="alias-addr"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder={
+                    selectedAccount?.email_suffix
+                      ? `name@${selectedAccount.email_suffix.replace(/^@/, '')}`
+                      : 'name@example.com'
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="alias-label" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                  备注标签（可选）
+                </label>
+                <Input
+                  id="alias-label"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="例如：测试注册"
+                  maxLength={100}
+                />
+              </div>
+            </TabsContent>
+
+            {allowRandom ? (
+              <TabsContent value="random" className="space-y-3 pt-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="alias-count" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                    生成数量（1 - 200）
+                  </label>
+                  <Input
+                    id="alias-count"
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={randomCount}
+                    onChange={(e) => setRandomCount(e.target.value)}
+                    className="tabular-nums"
+                  />
+                </div>
+              </TabsContent>
+            ) : null}
+          </Tabs>
+
+          {error ? (
+            <p className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+              {error}
+            </p>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {mode === 'random' && allowRandom ? '批量生成' : '创建'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
