@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Copy, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { AuditEntry } from '../lib/types';
+import './console-layout.css';
 
 const ACTION_LABELS: Record<string, string> = {
   login: '管理员登录',
@@ -182,52 +183,48 @@ export function AuditPage() {
   }, [loadAudit]);
 
   return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-4 sm:p-5">
+    <BlurFade duration={0.3} offset={4} blur="3px" className="console-audit-scope space-y-3 sm:space-y-4">
+      <Card className="gap-0 px-3 py-2.5 sm:px-5 sm:py-4">
         <SectionCardHeading
-          className="ds-tabular-badge ds-heading-safe"
+          className="ds-tabular-badge ds-heading-safe items-center"
           title="操作审计"
-          subtitle="管理员与接口的关键变更记录"
+          subtitle="关键变更记录"
           badge={`${total} 条`}
           rightSlot={
-            <Button type="button" variant="outline" size="sm" onClick={loadAudit}>
-              <RefreshCw className="size-3.5" strokeWidth={1.7} />
+            <Button type="button" variant="outline" size="xs" className="h-7 px-2.5" onClick={loadAudit}>
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
               刷新
             </Button>
           }
         />
       </Card>
 
-      <Card className="overflow-hidden py-0">
+      <Card className="console-audit-table gap-0 overflow-hidden py-0">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="py-2.5 pl-4 whitespace-nowrap">时间</TableHead>
-              <TableHead className="hidden py-2.5 whitespace-nowrap sm:table-cell">
-                管理员
-              </TableHead>
-              <TableHead className="py-2.5">操作</TableHead>
-              <TableHead className="hidden py-2.5 whitespace-nowrap md:table-cell">对象</TableHead>
-              <TableHead className="py-2.5 whitespace-nowrap">结果</TableHead>
-              <TableHead className="hidden py-2.5 pr-4 whitespace-nowrap lg:table-cell">
-                请求编号
-              </TableHead>
+              <TableHead className="audit-col-time h-9 pl-4 whitespace-nowrap">时间</TableHead>
+              <TableHead className="audit-col-user h-9 whitespace-nowrap">管理员</TableHead>
+              <TableHead className="audit-col-action h-9">操作</TableHead>
+              <TableHead className="audit-col-resource h-9 whitespace-nowrap">对象</TableHead>
+              <TableHead className="audit-col-result h-9 whitespace-nowrap">结果</TableHead>
+              <TableHead className="audit-col-reqid h-9 pr-4 whitespace-nowrap">请求编号</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, i) => (
-                <TableRow key={i}>
-                  <TableCell colSpan={6} className="py-3.5">
+                <TableRow key={i} className="audit-row-state">
+                  <TableCell colSpan={6} className="py-3">
                     <Skeleton className="h-4 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : items.length === 0 ? (
-              <TableRow>
+              <TableRow className="audit-row-state">
                 <TableCell
                   colSpan={6}
-                  className="py-14 text-center text-sm"
+                  className="py-12 text-center text-sm"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
                   暂无审计记录
@@ -239,32 +236,35 @@ export function AuditPage() {
                 return (
                   <TableRow key={`${row.id}-${idx}`}>
                     <TableCell
-                      className="py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
+                      className="audit-col-time py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
                       style={{ color: 'var(--ds-text-muted)' }}
                     >
                       {formatShortTime(row.created_at)}
                     </TableCell>
                     <TableCell
-                      className="hidden py-2.5 text-xs whitespace-nowrap sm:table-cell"
+                      className="audit-col-user py-2.5 text-xs whitespace-nowrap"
                       style={{ fontFamily: 'var(--ds-font-prose)' }}
                     >
-                      {row.username || '—'}
+                      <span className="audit-field-label">管理员</span>
+                      <span>{row.username || '—'}</span>
                     </TableCell>
-                    <TableCell className="py-2.5 text-xs font-medium">
+                    <TableCell className="audit-col-action py-2.5 text-xs font-medium whitespace-normal">
                       {actionLabel(row.action)}
                     </TableCell>
                     <TableCell
-                      className="hidden py-2.5 text-xs whitespace-nowrap md:table-cell"
+                      className="audit-col-resource py-2.5 text-xs whitespace-nowrap"
                       style={{ color: 'var(--ds-text-subtle)' }}
                     >
-                      {formatResource(row)}
+                      <span className="audit-field-label">对象</span>
+                      <span>{formatResource(row)}</span>
                     </TableCell>
-                    <TableCell className="py-2.5 whitespace-nowrap">
+                    <TableCell className="audit-col-result py-2.5 whitespace-nowrap">
                       <StatusPill tone={result.tone} bordered>
                         {result.label}
                       </StatusPill>
                     </TableCell>
-                    <TableCell className="hidden py-2.5 pr-4 text-xs whitespace-nowrap lg:table-cell">
+                    <TableCell className="audit-col-reqid py-2.5 pr-4 text-xs whitespace-normal">
+                      <span className="audit-field-label shrink-0">编号</span>
                       {row.request_id ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -272,13 +272,14 @@ export function AuditPage() {
                               type="button"
                               variant="link"
                               size="xs"
-                              className="h-auto max-w-[180px] justify-start truncate p-0 text-left text-[length:var(--ds-font-xs)] font-normal"
+                              className="inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[length:var(--ds-font-xs)] font-normal leading-snug"
                               style={{ fontFamily: 'var(--ds-font-mono)' }}
                               onClick={() =>
                                 copyWithFeedback(row.request_id || '', '已复制请求编号')
                               }
                             >
-                              {row.request_id}
+                              <span className="min-w-0 break-all">{row.request_id}</span>
+                              <Copy className="mt-0.5 size-3 shrink-0 opacity-70" strokeWidth={1.7} />
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[320px] break-all">
@@ -297,7 +298,7 @@ export function AuditPage() {
         </Table>
 
         <CardFooter
-          className="flex items-center justify-between border-t px-4 py-3 text-xs"
+          className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs sm:px-4 [.border-t]:pt-2.5"
           style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
         >
           <span className="tabular-nums">共 {total} 条 · 第 {page + 1} 页</span>

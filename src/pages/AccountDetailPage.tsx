@@ -54,6 +54,7 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
+import './mail-layout.css';
 import { SectionCardHeading } from '@/design-system/patterns';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';

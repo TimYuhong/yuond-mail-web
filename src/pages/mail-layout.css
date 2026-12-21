@@ -1,0 +1,635 @@
+/* Scoped layout utilities for the core mailbox pages. */
+
+.mail-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mail-page [data-slot="card"] {
+  gap: 0;
+}
+
+.mail-page .mail-header-card {
+  padding: 12px;
+}
+
+.mail-page [data-slot="card-footer"] {
+  padding: 10px 12px;
+}
+
+.mail-page.has-batch-bar {
+  padding-bottom: 108px;
+}
+
+.aliases-page.has-batch-bar {
+  padding-bottom: 104px;
+}
+
+.vault-page.has-batch-bar {
+  padding-bottom: 86px;
+}
+
+.account-page.has-batch-bar {
+  padding-bottom: 142px;
+}
+
+.mail-page .mail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mail-page .mail-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mail-page .mail-toolbar-grow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mail-page .mail-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mail-page .mail-search-icon {
+  position: absolute;
+  left: 10px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  color: var(--ds-icon-muted);
+}
+
+.mail-page .mail-search-input {
+  height: 32px;
+  padding-left: 30px;
+  padding-right: 30px;
+  font-size: 13px;
+}
+
+.mail-page .mail-search-clear {
+  position: absolute;
+  right: 4px;
+}
+
+.mail-page .mail-filter-select {
+  width: 100%;
+  max-width: 320px;
+}
+
+.mail-page .mail-filter-select input {
+  height: 32px;
+  padding-left: 12px;
+  padding-right: 32px;
+  font-size: 13px;
+  border-radius: var(--ds-radius-control);
+}
+
+.mail-page .mail-filter-select button {
+  right: 10px;
+}
+
+.mail-page .mail-muted {
+  color: var(--ds-text-muted);
+}
+
+.mail-page .mail-error-box {
+  border: 1px solid var(--ds-status-danger-border);
+  border-radius: var(--ds-radius-control);
+  background-color: var(--ds-status-danger-soft);
+  color: var(--ds-status-danger-text);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Batch action bar stays independent from the list flow. */
+.mail-batch-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--ds-radius-card);
+  background-color: var(--ds-surface-card);
+  box-shadow: var(--ds-shadow-popover);
+}
+
+.mail-batch-bar__info {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ds-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tables: keep one DOM and turn rows into compact cards on phones. */
+.mail-page .mail-table-card {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.mail-page .mail-table [data-slot="table-container"] {
+  overflow-x: visible;
+}
+
+.mail-page .mail-table {
+  width: 100%;
+}
+
+.mail-page .mail-table [data-slot="table-head"] {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 12px;
+}
+
+.mail-page .mail-table [data-slot="table-cell"] {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  vertical-align: middle;
+}
+
+.mail-page .mail-table .mail-col-account,
+.mail-page .mail-table .mail-col-status,
+.mail-page .mail-table .mail-col-accessed,
+.mail-page .mail-table .mail-col-note,
+.mail-page .mail-table .mail-col-sync,
+.mail-page .mail-table .mail-col-enabled {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .mail-page .mail-table .mail-col-latest {
+    display: table-cell;
+  }
+}
+
+@media (min-width: 1280px) {
+  .mail-page .mail-table .mail-col-account,
+  .mail-page .mail-table .mail-col-status,
+  .mail-page .mail-table .mail-col-note,
+  .mail-page .mail-table .mail-col-sync,
+  .mail-page .mail-table .mail-col-enabled {
+    display: table-cell;
+  }
+}
+
+@media (min-width: 1400px) {
+  .mail-page .mail-table .mail-col-accessed {
+    display: table-cell;
+  }
+}
+
+.mail-page .mail-col-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted);
+}
+
+.mail-page .mail-address-cell {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mail-page .mail-address-cell [data-slot="button"] {
+  max-width: 100%;
+  height: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.35;
+}
+
+.mail-page .mail-address-cell span {
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mail-page .mail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.mail-page .mail-action-wide {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .mail-page .mail-action-wide {
+    display: inline-flex;
+  }
+}
+
+.mail-page .mail-mobile-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ds-border-default);
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+
+.mail-page .mail-mobile-select-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-page .mail-only-narrow {
+  display: inline;
+}
+
+.mail-page .mail-only-wide {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .mail-page {
+    gap: 14px;
+  }
+
+  .mail-page .mail-header-card {
+    padding: 16px;
+  }
+
+  .mail-page [data-slot="card-footer"] {
+    padding: 10px 16px;
+  }
+
+  .mail-page .mail-mobile-select {
+    display: none;
+  }
+
+  .mail-page .mail-only-narrow {
+    display: none;
+  }
+
+  .mail-page .mail-only-wide {
+    display: inline;
+  }
+
+  .mail-batch-bar {
+    left: auto;
+    right: 16px;
+    bottom: 16px;
+    max-width: min(680px, calc(100vw - 32px));
+  }
+
+  .mail-page.has-batch-bar {
+    padding-bottom: 76px;
+  }
+
+  .aliases-page.has-batch-bar,
+  .vault-page.has-batch-bar {
+    padding-bottom: 76px;
+  }
+
+  .account-page.has-batch-bar {
+    padding-bottom: 96px;
+  }
+}
+
+@media (max-width: 639px) {
+  .mail-page .mail-table {
+    display: block;
+    width: 100%;
+  }
+
+  .mail-page .mail-table thead {
+    display: none;
+  }
+
+  .mail-page .mail-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .mail-page .mail-table [data-slot="table-row"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--ds-border-default);
+  }
+
+  .mail-page .mail-table [data-slot="table-row"]:last-child {
+    border-bottom: 0;
+  }
+
+  .mail-page .mail-table [data-slot="table-cell"] {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+  }
+
+  .mail-page .mail-table .mail-col-check {
+    padding-top: 2px;
+  }
+
+  .mail-page .mail-table .mail-col-account,
+  .mail-page .mail-table .mail-col-status,
+  .mail-page .mail-table .mail-col-accessed,
+  .mail-page .mail-table .mail-col-note,
+  .mail-page .mail-table .mail-col-sync,
+  .mail-page .mail-table .mail-col-enabled,
+  .mail-page .mail-table .mail-col-latest {
+    display: none;
+  }
+
+  .mail-page .mail-table .mail-col-actions {
+    align-self: start;
+  }
+
+  .mail-page .mail-table .mail-empty-row {
+    display: block;
+    padding: 0;
+  }
+
+  .mail-page .mail-table .mail-empty-row [data-slot="table-cell"] {
+    display: block;
+    width: 100%;
+    padding: 32px 12px;
+    text-align: center;
+  }
+
+  .mail-page .mail-actions {
+    gap: 4px;
+  }
+}
+
+/* Vault category grid: columns follow the available content width. */
+.vault-page .vault-category-panel {
+  container-type: inline-size;
+}
+
+.vault-page .vault-category-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@container (min-width: 620px) {
+  .vault-page .vault-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 960px) {
+  .vault-page .vault-category-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.vault-page .vault-category-tile {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  white-space: normal;
+  text-align: left;
+}
+
+.vault-page .vault-category-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: var(--ds-radius-control);
+  background-color: var(--ds-surface-pill);
+  color: var(--ds-text-subtle);
+}
+
+.vault-page .vault-category-tile-icon.is-gold {
+  background-color: var(--ds-accent-gold-soft);
+  color: var(--ds-accent-gold);
+}
+
+.vault-page .vault-category-tile-icon.is-teal {
+  background-color: var(--ds-accent-teal-soft);
+  color: var(--ds-accent-teal);
+}
+
+.vault-page .vault-category-tile-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.vault-page .vault-category-tile-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Account detail compact header and collapsible tool rows. */
+.account-page .account-head-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.account-page .account-head-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.account-page .account-title-block {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.account-page .account-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.account-page .account-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.account-page .account-meta {
+  display: none;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ds-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.account-page .account-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.account-page .account-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.account-page .account-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+  white-space: nowrap;
+}
+
+.account-page .account-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border-default);
+}
+
+.account-page .account-tool-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ds-text-primary);
+  white-space: nowrap;
+}
+
+.account-page .account-tool-summary {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.account-page .account-tool-row [data-slot="progress"] {
+  height: 4px;
+  flex: 1 1 64px;
+  min-width: 56px;
+  max-width: 140px;
+}
+
+.account-page .account-tool-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.account-page .account-tool-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.account-page .account-apple-extra {
+  display: none;
+}
+
+.account-page .account-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  transition: background-color 150ms ease;
+}
+
+.account-page .account-group-head:hover {
+  background-color: var(--ds-surface-row-hover);
+}
+
+.account-page .account-group-toggle {
+  height: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+}
+
+.account-page .account-group-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+@media (min-width: 640px) {
+  .account-page .account-meta {
+    display: block;
+  }
+
+  .account-page .account-apple-extra {
+    display: inline-flex;
+  }
+}

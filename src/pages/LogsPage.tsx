@@ -23,12 +23,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import JellyRadio from '@/components/JellyRadio';
-import { SearchableSelect, SectionCardHeading } from '@/design-system/patterns';
+import { SearchableSelect } from '@/design-system/patterns';
 import { StatusPill } from '../components/MailBadges';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime } from '../lib/format';
 import type { Account, LogEntry } from '../lib/types';
+import './console-layout.css';
 
 const PAGE_SIZE = 50;
 const LOGS_TABLE_ID = 'logs-table-panel';
@@ -198,51 +199,86 @@ export function LogsPage() {
       : '';
 
   return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-4 sm:p-5">
-        <SectionCardHeading
-          className="ds-tabular-badge ds-heading-safe"
-          title="全部日志"
-          subtitle="后台运行日志与错误信息"
-          badge={`${total} 条`}
-          rightSlot={
-            <Button type="button" variant="outline" size="sm" onClick={() => loadLogs(false)}>
+    <BlurFade duration={0.3} offset={4} blur="3px" className="console-logs-scope space-y-2.5 sm:space-y-3">
+      <Card className="gap-1.5 px-3 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3.5">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1
+              className="shrink-0 text-base font-semibold leading-tight"
+              style={{ color: 'var(--ds-text-primary)' }}
+            >
+              全部日志
+            </h1>
+            <StatusPill tone="neutral" className="tabular-nums">
+              {total} 条
+            </StatusPill>
+            <span
+              className="hidden truncate text-xs sm:inline"
+              style={{ color: 'var(--ds-text-muted)' }}
+            >
+              后台运行日志与错误信息
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <label
+              className="flex cursor-pointer items-center gap-1.5 text-xs"
+              style={{ color: 'var(--ds-text-subtle)' }}
+              title="自动刷新 (5s)"
+            >
+              <Switch
+                checked={autoRefresh}
+                onCheckedChange={setAutoRefresh}
+                aria-label="自动刷新日志"
+              />
+              <span className="whitespace-nowrap sm:hidden">自动(5s)</span>
+              <span className="hidden whitespace-nowrap sm:inline">自动刷新 (5s)</span>
+            </label>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-7 px-2"
+              onClick={() => loadLogs(false)}
+              aria-label="刷新日志"
+            >
               <RefreshCw
                 className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
                 strokeWidth={1.7}
               />
-              刷新
+              <span className="hidden sm:inline">刷新</span>
             </Button>
-          }
-        />
+          </div>
+        </div>
 
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="console-logs-filter-row space-y-1.5 sm:space-y-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
             <form
-              className="relative flex min-w-[240px] flex-1 items-center"
+              className="relative flex min-w-0 flex-1 items-center"
               onSubmit={(e) => {
                 e.preventDefault();
                 applyQueryNow();
               }}
             >
               <Search
-                className="pointer-events-none absolute left-3 size-4"
+                className="pointer-events-none absolute left-2.5 size-3.5"
                 strokeWidth={1.7}
                 style={{ color: 'var(--ds-icon-muted)' }}
               />
               <Input
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="搜索日志消息或来源…"
+                placeholder="搜索消息或来源…"
                 aria-label="搜索日志消息或来源"
-                className="pl-9 pr-9"
+                className="h-8 pl-8 pr-8 text-xs sm:text-sm"
               />
               {queryInput ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="absolute right-1.5"
+                  className="absolute right-1"
                   onClick={clearQuery}
                   aria-label="清空搜索"
                 >
@@ -251,7 +287,7 @@ export function LogsPage() {
               ) : null}
             </form>
 
-            <div className="w-full max-w-[220px]">
+            <div className="console-logs-toolbar-select w-[118px] shrink-0 sm:w-[168px]">
               <SearchableSelect
                 options={accountOptions}
                 value={accountId}
@@ -262,21 +298,9 @@ export function LogsPage() {
                 placeholder="全部主号"
               />
             </div>
-
-            <label
-              className="flex items-center gap-2 text-xs"
-              style={{ color: 'var(--ds-text-subtle)' }}
-            >
-              <Switch
-                checked={autoRefresh}
-                onCheckedChange={setAutoRefresh}
-                aria-label="自动刷新日志"
-              />
-              <span className="whitespace-nowrap">自动刷新 (5s)</span>
-            </label>
           </div>
 
-          <div className="overflow-x-auto pb-1">
+          <div className="console-logs-levels flex flex-wrap items-center">
             <JellyRadio
               compact
               ariaLabel="按日志级别筛选"
@@ -292,31 +316,33 @@ export function LogsPage() {
       </Card>
 
       <div id={LOGS_TABLE_ID}>
-        <Card className="overflow-hidden py-0">
+        <Card className="console-logs-table gap-0 overflow-hidden py-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="py-2.5 pl-4 whitespace-nowrap">时间</TableHead>
-                <TableHead className="py-2.5 whitespace-nowrap">级别</TableHead>
-                <TableHead className="hidden py-2.5 whitespace-nowrap md:table-cell">来源</TableHead>
-                <TableHead className="py-2.5">消息</TableHead>
-                <TableHead className="py-2.5 pr-4 text-right">操作</TableHead>
+                <TableHead className="logs-col-time h-9 pl-4 whitespace-nowrap">时间</TableHead>
+                <TableHead className="logs-col-level h-9 whitespace-nowrap">级别</TableHead>
+                <TableHead className="logs-col-source h-9 whitespace-nowrap">来源</TableHead>
+                <TableHead className="logs-col-msg h-9">消息</TableHead>
+                <TableHead className="logs-col-action h-9 pr-4 text-right whitespace-nowrap">
+                  操作
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading && items.length === 0 ? (
                 Array.from({ length: 8 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell colSpan={5} className="py-3.5">
+                  <TableRow key={i} className="logs-row-state">
+                    <TableCell colSpan={5} className="py-3">
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
                   </TableRow>
                 ))
               ) : items.length === 0 ? (
-                <TableRow>
+                <TableRow className="logs-row-state">
                   <TableCell
                     colSpan={5}
-                    className="py-14 text-center text-sm"
+                    className="py-12 text-center text-sm"
                     style={{ color: 'var(--ds-text-muted)' }}
                   >
                     暂无日志记录
@@ -328,35 +354,46 @@ export function LogsPage() {
                   return (
                     <TableRow key={`${row.id}-${idx}`}>
                       <TableCell
-                        className="py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
+                        className="logs-col-time py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
                         style={{ color: 'var(--ds-text-muted)' }}
                       >
                         {formatShortTime(row.created_at)}
                       </TableCell>
-                      <TableCell className="py-2.5 whitespace-nowrap">
+                      <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
                         <StatusPill tone={info.tone} bordered>
                           {info.label}
                         </StatusPill>
                       </TableCell>
                       <TableCell
-                        className="hidden max-w-[200px] truncate py-2.5 text-xs whitespace-nowrap md:table-cell"
+                        className="logs-col-source truncate py-2.5 text-xs whitespace-nowrap"
                         style={{ color: 'var(--ds-text-subtle)' }}
+                        title={row.source || undefined}
                       >
                         {row.source || '—'}
                       </TableCell>
-                      <TableCell className="py-2.5">
+                      <TableCell className="logs-col-msg py-2.5 whitespace-normal">
                         <Button
                           type="button"
                           variant="link"
                           size="xs"
-                          className="h-auto max-w-[260px] justify-start truncate p-0 text-left text-[length:var(--ds-font-menu)] font-normal sm:max-w-[360px] lg:max-w-[520px]"
-                          style={{ fontFamily: 'var(--ds-font-prose)' }}
+                          className="block h-auto w-full min-w-0 max-w-full justify-start whitespace-normal p-0 text-left text-[length:var(--ds-font-menu)] font-normal leading-snug"
+                          style={{
+                            fontFamily: 'var(--ds-font-prose)',
+                            color: 'var(--ds-text-primary)',
+                          }}
                           onClick={() => setDetailTarget(row)}
                         >
-                          {row.message || '—'}
+                          <span className="line-clamp-2 break-words" style={{ overflowWrap: 'anywhere' }}>
+                            {row.message || '—'}
+                          </span>
                         </Button>
+                        {row.source ? (
+                          <span className="logs-source-inline" title={row.source}>
+                            {row.source}
+                          </span>
+                        ) : null}
                       </TableCell>
-                      <TableCell className="py-2.5 pr-4 text-right whitespace-nowrap">
+                      <TableCell className="logs-col-action py-2.5 pr-4 text-right whitespace-nowrap">
                         <Button
                           type="button"
                           variant="outline"
@@ -374,7 +411,7 @@ export function LogsPage() {
           </Table>
 
           <CardFooter
-            className="flex items-center justify-between border-t px-4 py-3 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs sm:px-4 [.border-t]:pt-2.5"
             style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
           >
             <span className="tabular-nums">
@@ -405,10 +442,12 @@ export function LogsPage() {
       </div>
 
       <Dialog open={Boolean(detailTarget)} onOpenChange={(open) => !open && setDetailTarget(null)}>
-        <DialogContent className="sm:max-w-[620px]">
-          <DialogHeader>
-            <DialogTitle>日志详情</DialogTitle>
-            <DialogDescription>完整的日志元数据与结构化属性。</DialogDescription>
+        <DialogContent className="max-h-[88dvh] gap-3 overflow-y-auto p-4 sm:max-w-[620px] sm:p-5">
+          <DialogHeader className="gap-1 pr-7 text-left">
+            <DialogTitle className="text-base leading-snug">日志详情</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              完整的日志元数据与结构化属性。
+            </DialogDescription>
           </DialogHeader>
           {detailTarget ? (
             <div className="space-y-3">
@@ -448,6 +487,7 @@ export function LogsPage() {
                     borderColor: 'var(--ds-border-default)',
                     backgroundColor: 'var(--ds-surface-soft)',
                     fontFamily: 'var(--ds-font-prose)',
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {detailTarget.message || '—'}
@@ -473,7 +513,7 @@ export function LogsPage() {
                 </pre>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"

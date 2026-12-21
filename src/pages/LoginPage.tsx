@@ -41,10 +41,10 @@ export function LoginPage() {
 
   return (
     <div
-      className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-12"
+      className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10"
       style={{ backgroundColor: 'var(--ds-surface-page)' }}
     >
-      <div className="fixed top-4 right-4 z-10">
+      <div className="fixed top-3 right-3 z-10 sm:top-4 sm:right-4">
         {reducedMotion ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -75,27 +75,26 @@ export function LoginPage() {
         )}
       </div>
 
-      <BlurFade duration={0.3} offset={4} blur="3px" className="w-full max-w-[400px]">
-        <div className="mb-6 flex flex-col items-center text-center">
+      <BlurFade duration={0.3} offset={4} blur="3px" className="w-full max-w-[380px]">
+        <div className="mb-4 flex items-center justify-center gap-2.5">
           <div
-            className="mb-4 grid size-11 place-items-center rounded-[var(--ds-radius-card)]"
+            className="grid size-8 shrink-0 place-items-center rounded-[var(--ds-radius-control)]"
             style={{
               backgroundColor: 'var(--ds-text-primary)',
               color: 'var(--ds-text-inverse)',
             }}
           >
-            <Mail className="size-5" strokeWidth={1.7} />
+            <Mail className="size-4" strokeWidth={1.7} />
           </div>
-          <p
-            className="text-[length:var(--ds-font-xs)] font-semibold tracking-[0.14em] uppercase"
-            style={{ color: 'var(--ds-text-muted)' }}
+          <span
+            className="text-sm font-semibold tracking-tight"
+            style={{ color: 'var(--ds-text-primary)' }}
           >
-            ＊ Yuond / Private Mail
-          </p>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight">管理后台</h1>
+            Yuond Mail
+          </span>
         </div>
 
-        <Card className="relative overflow-hidden py-6">
+        <Card className="relative gap-4 overflow-hidden py-5 sm:py-6">
           {!reducedMotion ? (
             <BorderBeam
               size={96}
@@ -105,15 +104,17 @@ export function LoginPage() {
               colorTo="var(--ds-border-hover)"
             />
           ) : null}
-          <CardHeader className="pb-1">
-            <CardTitle className="text-base">管理员登录</CardTitle>
-            <CardDescription className="tabular-nums">
-              入口路径：{maskAdminPrefix(detectAdminBase())}
+          <CardHeader className="gap-1 px-5 pb-0 sm:px-6">
+            <CardTitle className="text-base leading-tight">
+              <h1 className="text-base font-semibold tracking-tight">管理员登录</h1>
+            </CardTitle>
+            <CardDescription className="text-xs tabular-nums">
+              入口：{maskAdminPrefix(detectAdminBase())}
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
+          <CardContent className="px-5 sm:px-6">
+            <form onSubmit={handleSubmit} className="space-y-3.5">
+              <div className="space-y-1">
                 <label
                   htmlFor="login-username"
                   className="text-xs font-medium"
@@ -130,7 +131,7 @@ export function LoginPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <label
                   htmlFor="login-password"
                   className="text-xs font-medium"
@@ -163,7 +164,7 @@ export function LoginPage() {
                 </p>
               ) : null}
 
-              <Button type="submit" disabled={submitting} className="w-full" size="lg">
+              <Button type="submit" disabled={submitting} className="w-full" size="default">
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />

@@ -1620,19 +1620,19 @@ export function InboxDrawer() {
         <SheetContent
           side="right"
           showCloseButton={false}
-          className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[920px]"
+          className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[920px] lg:max-w-[1040px] xl:max-w-[1120px]"
         >
-          {/* Compact icon-safe header */}
+          {/* Compact icon-safe header: stacked address + toolbar on mobile, single row on sm+ */}
           <SheetHeader
-            className="flex shrink-0 flex-row items-center justify-between gap-2 space-y-0 border-b px-4 py-3"
+            className="flex shrink-0 flex-col gap-2 space-y-0 border-b px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3"
             style={{
               backgroundColor: 'var(--ds-surface-card)',
               borderColor: 'var(--ds-border-default)',
             }}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 w-full items-center gap-1.5 sm:flex-1 sm:gap-2">
               <SheetTitle
-                className="truncate text-sm font-medium"
+                className="line-clamp-2 min-w-0 break-all text-sm font-medium leading-snug sm:truncate"
                 style={{ fontFamily: 'var(--ds-font-prose)' }}
               >
                 {address}
@@ -1648,6 +1648,7 @@ export function InboxDrawer() {
                     type="button"
                     variant="ghost"
                     size="icon-xs"
+                    className="shrink-0"
                     onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
                     aria-label="复制邮箱地址"
                   >
@@ -1658,81 +1659,108 @@ export function InboxDrawer() {
               </Tooltip>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={handleMarkAllRead}
-                    aria-label="全部已读"
-                  >
-                    <CheckCheck className="size-4" strokeWidth={1.7} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>全部已读</TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() => {
-                      if (canClear) {
-                        setClearSnapshot({
-                          address,
-                          maxMessageId: serverSnapshot.maxMessageId,
-                          totalCount: serverSnapshot.totalCount,
-                        });
-                      }
-                    }}
-                    disabled={!canClear}
-                    aria-label="清空邮件"
-                  >
-                    <Eraser className="size-4" strokeWidth={1.7} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>清空邮件</TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() =>
-                      void loadMessages(false, {
-                        invalidateCache: true,
-                        preservePagination: false,
-                      })
-                    }
-                    aria-label="刷新"
-                  >
-                    <RefreshCw className="size-4" strokeWidth={1.7} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>刷新</TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <SheetClose asChild>
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭">
-                      <X className="size-4" strokeWidth={1.7} />
+            <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
+                      onClick={handleMarkAllRead}
+                      aria-label="全部已读"
+                    >
+                      <CheckCheck className="size-3.5 sm:size-4" strokeWidth={1.7} />
+                      <span className="sm:hidden">全部已读</span>
                     </Button>
-                  </SheetClose>
-                </TooltipTrigger>
-                <TooltipContent>关闭</TooltipContent>
-              </Tooltip>
+                  </TooltipTrigger>
+                  <TooltipContent>全部已读</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
+                      onClick={() =>
+                        void loadMessages(false, {
+                          invalidateCache: true,
+                          preservePagination: false,
+                        })
+                      }
+                      aria-label="刷新"
+                    >
+                      <RefreshCw className="size-3.5 sm:size-4" strokeWidth={1.7} />
+                      <span className="sm:hidden">刷新</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>刷新</TooltipContent>
+                </Tooltip>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="hidden h-4 w-px sm:mx-0.5 sm:block"
+                  style={{ backgroundColor: 'var(--ds-border-default)' }}
+                />
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
+                      style={
+                        canClear
+                          ? { color: 'var(--ds-status-danger-text)' }
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (canClear) {
+                          setClearSnapshot({
+                            address,
+                            maxMessageId: serverSnapshot.maxMessageId,
+                            totalCount: serverSnapshot.totalCount,
+                          });
+                        }
+                      }}
+                      disabled={!canClear}
+                      aria-label="清空邮件"
+                    >
+                      <Eraser className="size-3.5 sm:size-4" strokeWidth={1.7} />
+                      <span className="sm:hidden">清空</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>清空邮件</TooltipContent>
+                </Tooltip>
+
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-px sm:mx-0.5"
+                  style={{ backgroundColor: 'var(--ds-border-default)' }}
+                />
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <SheetClose asChild>
+                      <Button type="button" variant="ghost" size="icon-sm" className="size-7 sm:size-8" aria-label="关闭">
+                        <X className="size-4" strokeWidth={1.7} />
+                      </Button>
+                    </SheetClose>
+                  </TooltipTrigger>
+                  <TooltipContent>关闭</TooltipContent>
+                </Tooltip>
+              </div>
             </div>
           </SheetHeader>
 
           {/* Two-column reading layout on md+, stacked toggle on mobile */}
-          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[310px_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[340px_minmax(0,1fr)] lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]">
             <div
               className={`min-h-0 border-b md:border-r md:border-b-0 ${selectedId ? 'hidden md:block' : 'block'}`}
               style={{
@@ -1741,7 +1769,7 @@ export function InboxDrawer() {
               }}
             >
               <ScrollArea className="h-full">
-                <div className="space-y-2 p-3">
+                <div className="space-y-2 p-2.5 sm:p-3">
                   {loadingList && messages.length === 0 ? (
                     Array.from({ length: 5 }).map((_, i) => (
                       <div key={i} className="space-y-2 rounded-[var(--ds-radius-control)] border p-3">
@@ -1772,7 +1800,7 @@ export function InboxDrawer() {
                             key={msg.id}
                             onMouseEnter={() => handleHoverStart(msg.id)}
                             onMouseLeave={handleHoverEnd}
-                            className="rounded-[var(--ds-radius-control)] border p-3 transition-colors"
+                            className="rounded-[var(--ds-radius-control)] border p-2.5 transition-colors sm:p-3"
                             style={{
                               backgroundColor: active
                                 ? 'var(--ds-surface-option-active)'
@@ -1799,15 +1827,15 @@ export function InboxDrawer() {
                               >
                                 <span
                                   className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
-                                  style={{ color: 'var(--ds-text-primary)' }}
+                                  style={{ color: 'var(--ds-text-primary)', overflowWrap: 'anywhere' }}
                                 >
                                   {msg.subject}
                                 </span>
                                 <span
-                                  className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
+                                  className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
                                   style={{ color: 'var(--ds-text-muted)' }}
                                 >
-                                  <span className="truncate">{msg.from}</span>
+                                  <span className="min-w-0 flex-1 truncate">{msg.from}</span>
                                   <span className="shrink-0 tabular-nums">
                                     {formatShortTime(msg.received_at)}
                                   </span>
@@ -1884,15 +1912,142 @@ export function InboxDrawer() {
               style={{ backgroundColor: 'var(--ds-surface-card)' }}
             >
               {!selectedId ? (
-                <div
-                  className="flex flex-1 flex-col items-center justify-center gap-2 text-xs"
-                  style={{ color: 'var(--ds-text-muted)' }}
-                >
-                  <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
-                  <p>从左侧选择一封邮件查看正文</p>
-                </div>
+                messages.length > 0 ? (
+                  <ScrollArea className="h-full">
+                    <div className="flex flex-col gap-3 p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <MailOpen
+                            className="size-4 shrink-0"
+                            strokeWidth={1.7}
+                            style={{ color: 'var(--ds-text-muted)' }}
+                          />
+                          <p
+                            className="text-sm font-semibold"
+                            style={{ color: 'var(--ds-text-primary)' }}
+                          >
+                            从左侧选择一封邮件查看正文
+                          </p>
+                        </div>
+                        <span
+                          className="text-xs tabular-nums"
+                          style={{ color: 'var(--ds-text-muted)' }}
+                        >
+                          当前列表摘要
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div
+                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
+                          style={{
+                            backgroundColor: 'var(--ds-surface-soft)',
+                            borderColor: 'var(--ds-border-default)',
+                          }}
+                        >
+                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
+                            未读邮件
+                          </p>
+                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                            {messages.filter((m) => m.unread).length}
+                          </p>
+                        </div>
+                        <div
+                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
+                          style={{
+                            backgroundColor: 'var(--ds-surface-soft)',
+                            borderColor: 'var(--ds-border-default)',
+                          }}
+                        >
+                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
+                            已载入 / 总计
+                          </p>
+                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                            {messages.length} / {Math.max(serverSnapshot.totalCount, messages.length)}
+                          </p>
+                        </div>
+                        <div
+                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
+                          style={{
+                            backgroundColor: 'var(--ds-surface-soft)',
+                            borderColor: 'var(--ds-border-default)',
+                          }}
+                        >
+                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
+                            含验证码
+                          </p>
+                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                            {messages.filter((m) => Boolean(m.otp)).length}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p
+                          className="text-xs font-medium"
+                          style={{ color: 'var(--ds-text-subtle)' }}
+                        >
+                          最近主题
+                        </p>
+                        <div
+                          className="divide-y rounded-[var(--ds-radius-inner)] border"
+                          style={{
+                            borderColor: 'var(--ds-border-default)',
+                            backgroundColor: 'var(--ds-surface-card)',
+                          }}
+                        >
+                          {messages.slice(0, 6).map((msg) => (
+                            <div
+                              key={`summary-${msg.id}`}
+                              className="flex flex-col gap-1 px-3 py-2.5"
+                              style={{ borderColor: 'var(--ds-border-default)' }}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p
+                                  className={`line-clamp-2 min-w-0 flex-1 break-words text-xs leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
+                                  style={{ color: 'var(--ds-text-primary)', overflowWrap: 'anywhere' }}
+                                >
+                                  {msg.subject}
+                                </p>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {msg.unread ? (
+                                    <StatusPill tone="blue" bordered>
+                                      未读
+                                    </StatusPill>
+                                  ) : null}
+                                  {msg.otp ? (
+                                    <StatusPill tone="success" bordered>
+                                      含验证码
+                                    </StatusPill>
+                                  ) : null}
+                                </div>
+                              </div>
+                              <div
+                                className="flex items-center justify-between gap-2 text-[length:var(--ds-font-xs)]"
+                                style={{ color: 'var(--ds-text-muted)' }}
+                              >
+                                <span className="min-w-0 flex-1 truncate">{msg.from}</span>
+                                <span className="shrink-0 tabular-nums">
+                                  {formatShortTime(msg.received_at)}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </ScrollArea>
+                ) : (
+                  <div
+                    className="flex flex-1 flex-col items-center justify-center gap-2 text-xs"
+                    style={{ color: 'var(--ds-text-muted)' }}
+                  >
+                    <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
+                    <p>从左侧选择一封邮件查看正文</p>
+                  </div>
+                )
               ) : loadingDetail ? (
-                <div className="space-y-3 p-5">
+                <div className="space-y-3 p-4 sm:p-5">
                   <Button
                     type="button"
                     variant="link"
@@ -1908,7 +2063,7 @@ export function InboxDrawer() {
                   <Skeleton className="mt-4 h-48 w-full" />
                 </div>
               ) : detailError ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center sm:p-6">
                   <Button
                     type="button"
                     variant="link"
@@ -1938,11 +2093,11 @@ export function InboxDrawer() {
               ) : detail ? (
                 <>
                   <div
-                    className="shrink-0 space-y-2 border-b px-5 py-3.5"
+                    className="shrink-0 space-y-2 border-b px-3.5 py-2.5 sm:px-5 sm:py-3.5"
                     style={{ borderColor: 'var(--ds-border-default)' }}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <Button
                           type="button"
                           variant="link"
@@ -1953,17 +2108,22 @@ export function InboxDrawer() {
                           <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                           返回列表
                         </Button>
-                        <h3 className="break-words text-[length:var(--ds-font-growth)] font-semibold leading-snug">
+                        <h3
+                          className="break-words text-[length:var(--ds-font-growth)] font-semibold leading-snug"
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
                           {detail.subject}
                         </h3>
                         <p
-                          className="mt-1 break-all text-xs"
+                          className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
                           style={{
                             color: 'var(--ds-text-muted)',
                             fontFamily: 'var(--ds-font-prose)',
                           }}
                         >
-                          {detail.from} · <span className="tabular-nums">{detail.received_at}</span>
+                          <span className="break-all">{detail.from}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="shrink-0 tabular-nums">{detail.received_at}</span>
                         </p>
                       </div>
                     </div>
@@ -2045,7 +2205,7 @@ export function InboxDrawer() {
                     >
                       <ScrollArea className="h-full">
                         <pre
-                          className="whitespace-pre-wrap break-words p-5 text-sm leading-relaxed"
+                          className="whitespace-pre-wrap break-words p-3.5 text-sm leading-relaxed sm:p-5"
                           style={{
                             fontFamily: 'var(--ds-font-sans)',
                             color: 'var(--ds-text-primary)',

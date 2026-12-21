@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   Activity,
   AlertCircle,
+  ChevronDown,
   Clock,
   Cpu,
   Database,
@@ -500,6 +501,15 @@ function isCrossMachineMetric(key: string): boolean {
   return lower === 'client.sse_transit_ms' || lower === 'sse_transit_ms';
 }
 
+const PRIORITY_METRIC_KEYS = [
+  'client.sse_render_ms',
+  'client.detail_ms',
+  'client.list_ms',
+  'server.messages_list',
+  'server.message_detail',
+  'server.event_pipeline_ms',
+] as const;
+
 export function PerformancePanel() {
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
@@ -507,6 +517,7 @@ export function PerformancePanel() {
   const [unsupported, setUnsupported] = useState(false);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
 
   const requestRef = useRef<AbortController | null>(null);
   const deferredWindowRef = useRef<PerfWindowSeconds | null>(null);
@@ -606,15 +617,38 @@ export function PerformancePanel() {
     () => metricEntries.some(([key]) => isCrossMachineMetric(key)),
     [metricEntries]
   );
+  const keyHighlights = useMemo<Array<[string, PerfMetricStats]>>(() => {
+    const withSamples = metricEntries.filter(([, stats]) => stats.count > 0);
+    const chosen: Array<[string, PerfMetricStats]> = [];
+    const seen = new Set<string>();
+    for (const targetKey of PRIORITY_METRIC_KEYS) {
+      const found = withSamples.find(([key]) => key === targetKey);
+      if (found && !seen.has(found[0])) {
+        chosen.push(found);
+        seen.add(found[0]);
+      }
+      if (chosen.length >= 4) break;
+    }
+    if (chosen.length < 4) {
+      for (const entry of withSamples) {
+        if (!seen.has(entry[0])) {
+          chosen.push(entry);
+          seen.add(entry[0]);
+        }
+        if (chosen.length >= 4) break;
+      }
+    }
+    return chosen;
+  }, [metricEntries]);
   const activeWindowLabel =
     WINDOW_OPTIONS.find((opt) => opt.value === windowSec)?.label ?? '5分钟';
 
   return (
-    <Card className="gap-3 p-4 sm:p-5">
+    <Card className="gap-3 p-3.5 sm:p-5">
       <SectionCardHeading
         className="ds-tabular-badge ds-heading-safe"
         title="性能监控"
-        subtitle="近时段读信与推送延迟、服务资源 · 分位数按窗口采样估算，跨机指标含时钟误差"
+        subtitle="读信与推送延迟、服务资源 · 分位数按窗口估算"
         badge={!unsupported && snapshot ? `${totalSamples} 样本` : undefined}
         rightSlot={
           <Button
@@ -713,6 +747,43 @@ export function PerformancePanel() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {keyHighlights.length > 0 ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {keyHighlights.map(([name, stats]) => (
+                <div
+                  key={name}
+                  className="min-w-0 rounded-[var(--ds-radius-inner)] border px-3 py-2"
+                  style={{
+                    backgroundColor: 'var(--ds-surface-soft)',
+                    borderColor: 'var(--ds-border-default)',
+                  }}
+                >
+                  <p
+                    className="truncate text-[length:var(--ds-font-xs)] leading-snug"
+                    style={{ color: 'var(--ds-text-muted)' }}
+                    title={getMetricLabel(name)}
+                  >
+                    {getMetricLabel(name)}
+                  </p>
+                  <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                    <span
+                      className="text-sm font-semibold tabular-nums"
+                      style={{ color: 'var(--ds-text-primary)' }}
+                    >
+                      P95 {formatLatencyMs(stats.p95)}
+                    </span>
+                    <span
+                      className="shrink-0 text-[length:var(--ds-font-xs)] tabular-nums"
+                      style={{ color: 'var(--ds-text-muted)' }}
+                    >
+                      {stats.count}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -728,7 +799,7 @@ export function PerformancePanel() {
                     bordered
                     className="tabular-nums"
                   >
-                    前端正文缓存命中 {formatCompactNumber(clientCacheHit.ratioPct)}%（
+                    缓存命中 {formatCompactNumber(clientCacheHit.ratioPct)}%（
                     {clientCacheHit.cachedCount}/{clientCacheHit.total}）
                   </StatusPill>
                 ) : null}
@@ -758,222 +829,142 @@ export function PerformancePanel() {
                 暂无样本
               </div>
             ) : (
-              <>
-                <div
-                  className="hidden overflow-hidden rounded-[var(--ds-radius-inner)] border sm:block"
-                  style={{ borderColor: 'var(--ds-border-default)' }}
-                >
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="h-8 pl-3 text-xs">指标</TableHead>
-                        <TableHead className="h-8 text-right text-xs">样本数</TableHead>
-                        <TableHead className="h-8 text-right text-xs">P50</TableHead>
-                        <TableHead className="h-8 text-right text-xs">P95</TableHead>
-                        <TableHead className="h-8 pr-3 text-right text-xs">P99</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {metricEntries.map(([name, stats]) => {
-                        const label = getMetricLabel(name);
-                        const note = getMetricNote(name);
-                        const emptyRow = stats.count <= 0;
-                        return (
-                          <TableRow key={name}>
-                            <TableCell
-                              className="py-2 pl-3 text-xs font-medium"
-                              style={{ color: 'var(--ds-text-primary)' }}
-                            >
-                              <div>{label}</div>
-                              {note ? (
-                                <p
-                                  className="mt-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
-                                  style={{ color: 'var(--ds-text-muted)' }}
-                                >
-                                  {note}
-                                </p>
-                              ) : null}
-                            </TableCell>
-                            <TableCell className="py-2 text-right text-xs tabular-nums">
-                              {stats.count.toLocaleString('en-US')}
-                            </TableCell>
-                            {emptyRow ? (
-                              <TableCell
-                                colSpan={3}
-                                className="py-2 pr-3 text-right text-xs"
+              <div
+                className="console-perf-table overflow-hidden rounded-[var(--ds-radius-inner)] border"
+                style={{ borderColor: 'var(--ds-border-default)' }}
+              >
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="perf-col-name h-8 pl-3 text-xs">指标</TableHead>
+                      <TableHead className="perf-col-count h-8 text-right text-xs">样本数</TableHead>
+                      <TableHead className="perf-col-num h-8 text-right text-xs">P50</TableHead>
+                      <TableHead className="perf-col-num h-8 text-right text-xs">P95</TableHead>
+                      <TableHead className="perf-col-num h-8 pr-3 text-right text-xs">P99</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metricEntries.map(([name, stats]) => {
+                      const label = getMetricLabel(name);
+                      const note = getMetricNote(name);
+                      const emptyRow = stats.count <= 0;
+                      return (
+                        <TableRow key={name} className={emptyRow ? 'perf-row-empty' : undefined}>
+                          <TableCell
+                            className="perf-col-name py-2 pl-3 text-xs font-medium whitespace-normal"
+                            style={{ color: 'var(--ds-text-primary)' }}
+                          >
+                            <div>{label}</div>
+                            {note ? (
+                              <p
+                                className="mt-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
                                 style={{ color: 'var(--ds-text-muted)' }}
                               >
-                                暂无样本
-                              </TableCell>
-                            ) : (
-                              <>
-                                <TableCell className="py-2 text-right text-xs font-medium tabular-nums">
-                                  {formatLatencyMs(stats.p50)}
-                                </TableCell>
-                                <TableCell className="py-2 text-right text-xs font-medium tabular-nums">
-                                  {formatLatencyMs(stats.p95)}
-                                </TableCell>
-                                <TableCell className="py-2 pr-3 text-right text-xs font-semibold tabular-nums">
-                                  {formatLatencyMs(stats.p99)}
-                                </TableCell>
-                              </>
-                            )}
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                <div className="flex flex-col gap-2 sm:hidden">
-                  {metricEntries.map(([name, stats]) => {
-                    const label = getMetricLabel(name);
-                    const note = getMetricNote(name);
-                    const emptyRow = stats.count <= 0;
-                    return (
-                      <div
-                        key={name}
-                        className="flex flex-col gap-2 rounded-[var(--ds-radius-inner)] border p-2.5"
-                        style={{
-                          backgroundColor: 'var(--ds-surface-soft)',
-                          borderColor: 'var(--ds-border-default)',
-                        }}
-                      >
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <p
-                              className="min-w-0 break-words text-xs font-semibold"
-                              style={{ color: 'var(--ds-text-primary)' }}
-                            >
-                              {label}
-                            </p>
-                            <StatusPill tone="neutral" bordered className="tabular-nums">
-                              {stats.count.toLocaleString('en-US')} 样本
-                            </StatusPill>
-                          </div>
-                          {note ? (
-                            <p
-                              className="text-[length:var(--ds-font-xs)] leading-snug"
+                                {note}
+                              </p>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="perf-col-count py-2 text-right text-xs tabular-nums">
+                            {stats.count.toLocaleString('en-US')}
+                          </TableCell>
+                          {emptyRow ? (
+                            <TableCell
+                              colSpan={3}
+                              className="perf-col-empty py-2 pr-3 text-right text-xs"
                               style={{ color: 'var(--ds-text-muted)' }}
                             >
-                              {note}
-                            </p>
-                          ) : null}
-                        </div>
-
-                        {emptyRow ? (
-                          <p
-                            className="text-xs"
-                            style={{ color: 'var(--ds-text-muted)' }}
-                          >
-                            暂无样本
-                          </p>
-                        ) : (
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <div
-                              className="rounded-[var(--ds-radius-control)] border px-2 py-1"
-                              style={{
-                                backgroundColor: 'var(--ds-surface-card)',
-                                borderColor: 'var(--ds-border-default)',
-                              }}
-                            >
-                              <p
-                                className="text-[length:var(--ds-font-xs)]"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
-                                P50
-                              </p>
-                              <p
-                                className="text-xs font-semibold tabular-nums"
-                                style={{ color: 'var(--ds-text-primary)' }}
-                              >
-                                {formatLatencyMs(stats.p50)}
-                              </p>
-                            </div>
-                            <div
-                              className="rounded-[var(--ds-radius-control)] border px-2 py-1"
-                              style={{
-                                backgroundColor: 'var(--ds-surface-card)',
-                                borderColor: 'var(--ds-border-default)',
-                              }}
-                            >
-                              <p
-                                className="text-[length:var(--ds-font-xs)]"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
-                                P95
-                              </p>
-                              <p
-                                className="text-xs font-semibold tabular-nums"
-                                style={{ color: 'var(--ds-text-primary)' }}
-                              >
-                                {formatLatencyMs(stats.p95)}
-                              </p>
-                            </div>
-                            <div
-                              className="rounded-[var(--ds-radius-control)] border px-2 py-1"
-                              style={{
-                                backgroundColor: 'var(--ds-surface-card)',
-                                borderColor: 'var(--ds-border-default)',
-                              }}
-                            >
-                              <p
-                                className="text-[length:var(--ds-font-xs)]"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
-                                P99
-                              </p>
-                              <p
-                                className="text-xs font-semibold tabular-nums"
-                                style={{ color: 'var(--ds-text-primary)' }}
-                              >
-                                {formatLatencyMs(stats.p99)}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+                              暂无样本
+                            </TableCell>
+                          ) : (
+                            <>
+                              <TableCell className="perf-col-p50 perf-col-num py-2 text-right text-xs font-medium tabular-nums">
+                                <span className="perf-stat-label">P50</span>
+                                <span>{formatLatencyMs(stats.p50)}</span>
+                              </TableCell>
+                              <TableCell className="perf-col-p95 perf-col-num py-2 text-right text-xs font-medium tabular-nums">
+                                <span className="perf-stat-label">P95</span>
+                                <span>{formatLatencyMs(stats.p95)}</span>
+                              </TableCell>
+                              <TableCell className="perf-col-p99 perf-col-num py-2 pr-3 text-right text-xs font-semibold tabular-nums">
+                                <span className="perf-stat-label">P99</span>
+                                <span>{formatLatencyMs(stats.p99)}</span>
+                              </TableCell>
+                            </>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <h4
-              className="text-xs font-semibold"
-              style={{ color: 'var(--ds-text-subtle)' }}
+          <div
+            className="rounded-[var(--ds-radius-inner)] border"
+            style={{ borderColor: 'var(--ds-border-default)' }}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              aria-expanded={resourcesOpen}
+              aria-controls="perf-resources-panel"
+              onClick={() => setResourcesOpen((prev) => !prev)}
+              className="flex h-auto w-full items-center justify-between gap-2 rounded-[var(--ds-radius-inner)] px-3 py-2 text-left hover:bg-[var(--ds-surface-row-hover)]"
             >
-              运行资源
-            </h4>
-            {resourceEntries.length === 0 ? (
-              <div
-                className="rounded-[var(--ds-radius-inner)] border py-4 text-center text-xs"
-                style={{
-                  backgroundColor: 'var(--ds-surface-soft)',
-                  borderColor: 'var(--ds-border-default)',
-                  color: 'var(--ds-text-muted)',
-                }}
+              <span className="flex items-center gap-2">
+                <span
+                  className="text-xs font-semibold"
+                  style={{ color: 'var(--ds-text-subtle)' }}
+                >
+                  运行资源
+                </span>
+                <StatusPill tone="neutral" className="tabular-nums">
+                  {resourceEntries.length} 项
+                </StatusPill>
+              </span>
+              <span
+                className="inline-flex items-center gap-1 text-xs font-normal"
+                style={{ color: 'var(--ds-text-muted)' }}
               >
-                暂无样本
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                {resourceEntries.map(([key, value]) => {
-                  const meta = getResourceMeta(key, value);
-                  return (
-                    <MetricListRow
-                      key={key}
-                      icon={meta.icon}
-                      tone={meta.tone}
-                      title={meta.label}
-                      value={formatResourceValue(key, value)}
-                    />
-                  );
-                })}
-              </div>
-            )}
+                {resourcesOpen ? '收起' : '展开'}
+                <ChevronDown
+                  className={`size-3.5 transition-transform duration-150 ${resourcesOpen ? 'rotate-180' : ''}`}
+                  strokeWidth={1.7}
+                />
+              </span>
+            </Button>
+
+            <div
+              id="perf-resources-panel"
+              hidden={!resourcesOpen}
+              className="border-t px-2.5 py-2"
+              style={{ borderColor: 'var(--ds-border-default)' }}
+            >
+              {resourceEntries.length === 0 ? (
+                <p
+                  className="py-4 text-center text-xs"
+                  style={{ color: 'var(--ds-text-muted)' }}
+                >
+                  暂无样本
+                </p>
+              ) : (
+                <div className="console-perf-resources">
+                  {resourceEntries.map(([key, value]) => {
+                    const meta = getResourceMeta(key, value);
+                    return (
+                      <MetricListRow
+                        key={key}
+                        icon={meta.icon}
+                        tone={meta.tone}
+                        title={meta.label}
+                        value={formatResourceValue(key, value)}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
