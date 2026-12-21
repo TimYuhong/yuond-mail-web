@@ -20,26 +20,103 @@ import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusPill } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { formatBytes, formatShortTime } from '../lib/format';
+import { mailCache, type CachedMailContent } from '../lib/mailCache';
+import {
+  appendMailPage,
+  hasServerPreviewSupport,
+  matchesMailboxAddress,
+  mergePageOneWithLivePushes,
+  parseMailboxNewMailEvent,
+  upsertMailMessage,
+} from '../lib/mailEvents';
+import { recordPerf } from '../lib/perf';
 import type { MailDetail, MailListItem } from '../lib/types';
 
+const PAGE_SIZE = 20;
+const IDLE_PREFETCH_COUNT = 3;
+const HOVER_PREFETCH_DELAY_MS = 80;
+
+type IdleScheduleHandle = { kind: 'idle' | 'timeout'; id: number };
+
+interface ServerSnapshot {
+  maxMessageId: number;
+  totalCount: number;
+}
+
+interface PendingListRequest {
+  controller: AbortController;
+  foreground: boolean;
+  livePushes: MailListItem[];
+  deletedIds: Set<number>;
+}
+
+interface PendingListPerf {
+  address: string;
+  startedAt: number;
+}
+
+interface PendingDetailPerf {
+  address: string;
+  msgId: number;
+  name: 'detail_ms' | 'cached_ms';
+  startedAt: number;
+}
+
+function scheduleIdleWork(fn: () => void): IdleScheduleHandle {
+  if (typeof window.requestIdleCallback === 'function') {
+    return {
+      kind: 'idle',
+      id: window.requestIdleCallback(() => fn(), { timeout: 1500 }),
+    };
+  }
+  return {
+    kind: 'timeout',
+    id: window.setTimeout(fn, 250),
+  };
+}
+
+function cancelIdleWork(handle: IdleScheduleHandle | null): void {
+  if (!handle) return;
+  if (handle.kind === 'idle' && typeof window.cancelIdleCallback === 'function') {
+    window.cancelIdleCallback(handle.id);
+  } else {
+    window.clearTimeout(handle.id);
+  }
+}
+
 export function InboxDrawer() {
-  const { inboxTarget, closeInbox, copyWithFeedback, mailEventTick, lastMailEvent, refreshUnread } =
-    useAuth();
+  const {
+    authenticated,
+    sessionGen,
+    sseConnected,
+    inboxTarget,
+    closeInbox,
+    copyWithFeedback,
+    refreshUnread,
+    subscribeMail,
+    handleSessionRevoked,
+  } = useAuth();
   const address = inboxTarget?.address || '';
   const isVaulted = Boolean(inboxTarget?.isVaulted);
 
   const [messages, setMessages] = useState<MailListItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [maxMessageId, setMaxMessageId] = useState(0);
+  const [serverSnapshot, setServerSnapshot] = useState<ServerSnapshot>({
+    maxMessageId: 0,
+    totalCount: 0,
+  });
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [listLoaded, setListLoaded] = useState(false);
   const [listError, setListError] = useState('');
   const [loadingList, setLoadingList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [mailboxSseConnected, setMailboxSseConnected] = useState(false);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<MailDetail | null>(null);
   const [html, setHtml] = useState('');
+  const [htmlPending, setHtmlPending] = useState(false);
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -50,167 +127,1242 @@ export function InboxDrawer() {
     totalCount: number;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MailListItem | null>(null);
-  const reqSeq = useRef(0);
-  const detailSeq = useRef(0);
+
+  const listRequest = useRef<PendingListRequest | null>(null);
+  const loadMoreRequest = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+  const verifyDetailRequest = useRef<AbortController | null>(null);
+  const prefetchControllerRef = useRef<AbortController | null>(null);
+  const idlePrefetchHandleRef = useRef<IdleScheduleHandle | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const compensateTimerRef = useRef<number | null>(null);
+
+  const authenticatedRef = useRef(authenticated);
+  const sessionGenRef = useRef(sessionGen);
+  authenticatedRef.current = authenticated;
+  sessionGenRef.current = sessionGen;
+
+  const currentAddress = useRef(address);
+  const listEpochRef = useRef(0);
+  const loadedPagesRef = useRef(1);
+  const mailboxSseConnectedRef = useRef(false);
+  const supportsPreviewRef = useRef(false);
+  const selectedIdRef = useRef<number | null>(null);
+  const detailRef = useRef<MailDetail | null>(null);
+  const messagesRef = useRef<MailListItem[]>([]);
+  const markedReadIdsRef = useRef(new Set<number>());
+  const loadDetailRef = useRef<(msgId: number) => Promise<void>>(async () => {});
+
+  const pendingListPerfRef = useRef<PendingListPerf | null>(null);
+  const pendingDetailPerfRef = useRef<PendingDetailPerf | null>(null);
+
+  const isSessionCurrent = useCallback(
+    (expectedSessionGen: number): boolean =>
+      authenticatedRef.current && sessionGenRef.current === expectedSessionGen,
+    []
+  );
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => {
+    detailRef.current = detail;
+  }, [detail]);
+
+  const cancelPendingPrefetch = useCallback(() => {
+    cancelIdleWork(idlePrefetchHandleRef.current);
+    idlePrefetchHandleRef.current = null;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    prefetchControllerRef.current?.abort();
+    prefetchControllerRef.current = null;
+  }, []);
+
+  const clearCompensateTimer = useCallback(() => {
+    if (compensateTimerRef.current !== null) {
+      window.clearTimeout(compensateTimerRef.current);
+      compensateTimerRef.current = null;
+    }
+  }, []);
+
+  const handleBackToList = useCallback(() => {
+    detailRequest.current?.abort();
+    detailRequest.current = null;
+    verifyDetailRequest.current?.abort();
+    verifyDetailRequest.current = null;
+    pendingDetailPerfRef.current = null;
+    selectedIdRef.current = null;
+    detailRef.current = null;
+    setSelectedId(null);
+    setDetail(null);
+    setHtml('');
+    setHtmlPending(false);
+    setDetailError('');
+    setLoadingDetail(false);
+  }, []);
+
+  const invalidateAddressDetailState = useCallback(
+    (targetAddress: string) => {
+      cancelPendingPrefetch();
+      detailRequest.current?.abort();
+      detailRequest.current = null;
+      verifyDetailRequest.current?.abort();
+      verifyDetailRequest.current = null;
+      pendingDetailPerfRef.current = null;
+      mailCache.invalidateAddress(targetAddress);
+      markedReadIdsRef.current.clear();
+      if (authenticatedRef.current && targetAddress === currentAddress.current) {
+        prefetchControllerRef.current = new AbortController();
+      }
+    },
+    [cancelPendingPrefetch]
+  );
+
+  const fetchPreviewContent = useCallback(
+    async (
+      targetAddress: string,
+      msgId: number,
+      signal: AbortSignal
+    ): Promise<CachedMailContent> => {
+      const d = await api.getMessageDetail(msgId, targetAddress, { preview: true, signal });
+      const inlineHtml = typeof d.html === 'string' ? d.html : null;
+      return {
+        detail: d,
+        html: inlineHtml ?? '',
+        htmlResolved: inlineHtml !== null || !d.has_html,
+      };
+    },
+    []
+  );
+
+  const prefetchMessage = useCallback(
+    async (targetAddress: string, msgId: number) => {
+      const expectedSessionGen = sessionGenRef.current;
+      if (
+        !isSessionCurrent(expectedSessionGen) ||
+        !targetAddress ||
+        targetAddress !== currentAddress.current ||
+        !supportsPreviewRef.current ||
+        document.hidden
+      ) {
+        return;
+      }
+      if (mailCache.has(targetAddress, msgId) || mailCache.isInFlight(targetAddress, msgId)) {
+        return;
+      }
+      if (!prefetchControllerRef.current || prefetchControllerRef.current.signal.aborted) {
+        prefetchControllerRef.current = new AbortController();
+      }
+      const { signal } = prefetchControllerRef.current;
+      try {
+        await mailCache.load(
+          targetAddress,
+          msgId,
+          (sharedSignal) => fetchPreviewContent(targetAddress, msgId, sharedSignal),
+          { signal, cacheable: true }
+        );
+      } catch {
+        // Ignore aborted or failed background prefetch requests.
+      }
+    },
+    [fetchPreviewContent, isSessionCurrent]
+  );
+
+  const scheduleIdlePrefetch = useCallback(
+    (targetAddress: string, items: MailListItem[]) => {
+      cancelIdleWork(idlePrefetchHandleRef.current);
+      idlePrefetchHandleRef.current = null;
+      const expectedSessionGen = sessionGenRef.current;
+      if (
+        !isSessionCurrent(expectedSessionGen) ||
+        !targetAddress ||
+        targetAddress !== currentAddress.current ||
+        !supportsPreviewRef.current ||
+        document.hidden
+      ) {
+        return;
+      }
+      const candidateIds = items
+        .slice(0, IDLE_PREFETCH_COUNT)
+        .map((item) => item.id)
+        .filter((id) => !mailCache.has(targetAddress, id) && !mailCache.isInFlight(targetAddress, id));
+      if (candidateIds.length === 0) return;
+
+      idlePrefetchHandleRef.current = scheduleIdleWork(() => {
+        idlePrefetchHandleRef.current = null;
+        void (async () => {
+          for (const id of candidateIds) {
+            if (
+              !isSessionCurrent(expectedSessionGen) ||
+              targetAddress !== currentAddress.current ||
+              !supportsPreviewRef.current ||
+              document.hidden
+            ) {
+              break;
+            }
+            await prefetchMessage(targetAddress, id);
+          }
+        })();
+      });
+    },
+    [isSessionCurrent, prefetchMessage]
+  );
+
+  const handleHoverStart = useCallback(
+    (msgId: number) => {
+      if (!authenticatedRef.current || !address || !supportsPreviewRef.current) return;
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      if (mailCache.has(address, msgId) || mailCache.isInFlight(address, msgId)) return;
+      const targetAddress = address;
+      const expectedSessionGen = sessionGenRef.current;
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        if (isSessionCurrent(expectedSessionGen)) {
+          void prefetchMessage(targetAddress, msgId);
+        }
+      }, HOVER_PREFETCH_DELAY_MS);
+    },
+    [address, isSessionCurrent, prefetchMessage]
+  );
+
+  const handleHoverEnd = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  const markOpenedRead = useCallback(
+    (msgId: number, targetAddress: string) => {
+      const expectedSessionGen = sessionGenRef.current;
+      if (!isSessionCurrent(expectedSessionGen)) return;
+      const currentItem = messagesRef.current.find((m) => m.id === msgId);
+      const wasUnread = currentItem ? currentItem.unread : true;
+      const shouldRequestMark = !markedReadIdsRef.current.has(msgId) && wasUnread;
+      markedReadIdsRef.current.add(msgId);
+      messagesRef.current = messagesRef.current.map((m) =>
+        m.id === msgId ? { ...m, unread: false } : m
+      );
+      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
+      if (!shouldRequestMark) return;
+      void api
+        .markMessageRead(msgId, targetAddress)
+        .then(() => {
+          if (!isSessionCurrent(expectedSessionGen)) return;
+          if (!isVaulted) refreshUnread();
+        })
+        .catch(() => {
+          markedReadIdsRef.current.delete(msgId);
+          if (!isSessionCurrent(expectedSessionGen)) return;
+          if (targetAddress !== currentAddress.current) return;
+          if (wasUnread) {
+            messagesRef.current = messagesRef.current.map((m) =>
+              m.id === msgId ? { ...m, unread: true } : m
+            );
+            setMessages((prev) =>
+              prev.map((m) => (m.id === msgId ? { ...m, unread: true } : m))
+            );
+          }
+          toast.error('标记已读失败，请刷新重试');
+        });
+    },
+    [isSessionCurrent, isVaulted, refreshUnread]
+  );
+
+  const verifySelectedMessage = useCallback(
+    async (targetAddress: string, msgId: number, expectedSessionGen: number) => {
+      verifyDetailRequest.current?.abort();
+      const controller = new AbortController();
+      verifyDetailRequest.current = controller;
+      const cacheEpoch = mailCache.getSessionEpoch();
+      try {
+        const { content } = await mailCache.load(
+          targetAddress,
+          msgId,
+          (sharedSignal) => fetchPreviewContent(targetAddress, msgId, sharedSignal),
+          { signal: controller.signal, cacheable: true }
+        );
+        if (
+          controller.signal.aborted ||
+          !isSessionCurrent(expectedSessionGen) ||
+          targetAddress !== currentAddress.current ||
+          selectedIdRef.current !== msgId
+        ) {
+          return;
+        }
+        if (detailRef.current?.id !== msgId) {
+          const d = content.detail;
+          detailRef.current = d;
+          setDetail(d);
+          setLoadingDetail(false);
+          setDetailError('');
+          if (content.htmlResolved) {
+            setHtml(content.html);
+            setViewMode(d.has_html && Boolean(content.html) ? 'html' : 'text');
+            setHtmlPending(false);
+          } else {
+            setViewMode(d.has_html ? 'html' : 'text');
+            const fallbackHtml = await api
+              .getMessageHtml(msgId, targetAddress, controller.signal)
+              .catch(() => '');
+            if (
+              controller.signal.aborted ||
+              !isSessionCurrent(expectedSessionGen) ||
+              targetAddress !== currentAddress.current ||
+              selectedIdRef.current !== msgId
+            ) {
+              return;
+            }
+            setHtml(fallbackHtml);
+            setHtmlPending(false);
+            if (fallbackHtml) {
+              mailCache.set(
+                targetAddress,
+                msgId,
+                { detail: d, html: fallbackHtml, htmlResolved: true },
+                cacheEpoch
+              );
+            } else {
+              setViewMode('text');
+            }
+          }
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          !isSessionCurrent(expectedSessionGen) ||
+          targetAddress !== currentAddress.current ||
+          selectedIdRef.current !== msgId
+        ) {
+          return;
+        }
+        if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
+          handleBackToList();
+          return;
+        }
+        if (detailRef.current?.id !== msgId) {
+          setLoadingDetail(false);
+          setHtmlPending(false);
+          setDetailError(err instanceof Error ? err.message : '读取邮件失败');
+        }
+      } finally {
+        if (verifyDetailRequest.current === controller) {
+          verifyDetailRequest.current = null;
+        }
+      }
+    },
+    [fetchPreviewContent, handleBackToList, isSessionCurrent]
+  );
 
   const loadMessages = useCallback(
-    async (silent = false) => {
-      if (!address) return;
-      const seq = ++reqSeq.current;
+    async (
+      silent = false,
+      options?: { invalidateCache?: boolean; preservePagination?: boolean }
+    ) => {
+      const expectedSessionGen = sessionGenRef.current;
+      if (!isSessionCurrent(expectedSessionGen) || !address || address !== currentAddress.current) {
+        return;
+      }
+
+      const shouldInvalidate = Boolean(options?.invalidateCache);
+      const preservePagination = Boolean(options?.preservePagination);
+      const targetPages = preservePagination ? Math.max(1, loadedPagesRef.current) : 1;
+
+      if (shouldInvalidate) {
+        invalidateAddressDetailState(address);
+      }
+      loadMoreRequest.current?.abort();
+      loadMoreRequest.current = null;
+      setLoadingMore(false);
+      listEpochRef.current += 1;
+
+      const foreground = !silent || Boolean(listRequest.current?.foreground);
+      if (!silent && !pendingListPerfRef.current) {
+        pendingListPerfRef.current = { address, startedAt: performance.now() };
+      }
+
+      listRequest.current?.controller.abort();
+      const controller = new AbortController();
+      const reqState: PendingListRequest = {
+        controller,
+        foreground,
+        livePushes: [],
+        deletedIds: new Set<number>(),
+      };
+      listRequest.current = reqState;
       if (!silent) setLoadingList(true);
+
       try {
-        const res = await api.listMessages(address);
-        if (seq !== reqSeq.current) return;
-        const list = Array.isArray(res.messages) ? res.messages : [];
-        setMessages(list);
-        setTotalCount(Number(res.total_count ?? list.length));
-        setMaxMessageId(Number(res.max_message_id || 0));
+        const res = await api.listMessages(address, {
+          limit: PAGE_SIZE,
+          signal: controller.signal,
+        });
+        if (
+          controller.signal.aborted ||
+          !isSessionCurrent(expectedSessionGen) ||
+          address !== currentAddress.current
+        ) {
+          return;
+        }
+
+        const canPreview = hasServerPreviewSupport(res);
+        supportsPreviewRef.current = canPreview;
+
+        const rawPageOne = Array.isArray(res.messages) ? res.messages : [];
+        const authoritativeTotal = Math.max(0, Number(res.total_count ?? rawPageOne.length));
+        const authoritativeMaxId = Math.max(0, Number(res.max_message_id || 0));
+        let cursor =
+          typeof res.next_cursor === 'string' && res.next_cursor.length > 0
+            ? res.next_cursor
+            : null;
+
+        let accumulated = rawPageOne;
+        let fetchedPages = 1;
+
+        if (preservePagination && targetPages > 1 && cursor) {
+          while (fetchedPages < targetPages && cursor) {
+            try {
+              const nextRes = await api.listMessages(address, {
+                limit: PAGE_SIZE,
+                cursor,
+                signal: controller.signal,
+              });
+              if (
+                controller.signal.aborted ||
+                !isSessionCurrent(expectedSessionGen) ||
+                address !== currentAddress.current
+              ) {
+                return;
+              }
+              const pageItems = Array.isArray(nextRes.messages) ? nextRes.messages : [];
+              accumulated = appendMailPage(accumulated, pageItems);
+              fetchedPages += 1;
+              cursor =
+                typeof nextRes.next_cursor === 'string' &&
+                nextRes.next_cursor.length > 0 &&
+                nextRes.next_cursor !== cursor
+                  ? nextRes.next_cursor
+                  : null;
+            } catch {
+              if (controller.signal.aborted) return;
+              break;
+            }
+          }
+        }
+
+        loadedPagesRef.current = fetchedPages;
+
+        if (authoritativeTotal === 0) {
+          mailCache.invalidateAddress(address);
+        }
+
+        const { items } = mergePageOneWithLivePushes(
+          accumulated,
+          authoritativeMaxId,
+          reqState.livePushes,
+          reqState.deletedIds
+        );
+        let deletedInSnapshot = 0;
+        for (const deletedId of reqState.deletedIds) {
+          if (deletedId <= authoritativeMaxId) deletedInSnapshot += 1;
+        }
+        const adjustedServerTotal = Math.max(0, authoritativeTotal - deletedInSnapshot);
+
+        messagesRef.current = items;
+        setMessages(items);
+        setServerSnapshot({
+          maxMessageId: authoritativeMaxId,
+          totalCount: adjustedServerTotal,
+        });
+        setNextCursor(cursor);
         setListLoaded(true);
         setListError('');
+
+        const activeSelectedId = selectedIdRef.current;
+        if (activeSelectedId !== null && (shouldInvalidate || authoritativeTotal === 0)) {
+          if (authoritativeTotal === 0) {
+            handleBackToList();
+          } else if (items.some((item) => item.id === activeSelectedId)) {
+            if (detailRef.current?.id !== activeSelectedId) {
+              void loadDetailRef.current(activeSelectedId);
+            }
+          } else if (!canPreview || cursor === null) {
+            handleBackToList();
+          } else {
+            void verifySelectedMessage(address, activeSelectedId, expectedSessionGen);
+          }
+        }
+
+        if (canPreview && items.length > 0) {
+          scheduleIdlePrefetch(address, items);
+        }
       } catch (err) {
-        if (!silent && seq === reqSeq.current) {
+        if (
+          !controller.signal.aborted &&
+          foreground &&
+          isSessionCurrent(expectedSessionGen) &&
+          address === currentAddress.current
+        ) {
+          pendingListPerfRef.current = null;
           const msg = err instanceof Error ? err.message : '加载邮件失败';
           setListLoaded(false);
-          setTotalCount(0);
-          setMaxMessageId(0);
+          setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
+          setNextCursor(null);
           setListError(msg);
           toast.error(msg);
         }
       } finally {
-        if (seq === reqSeq.current) setLoadingList(false);
+        if (
+          !controller.signal.aborted &&
+          listRequest.current === reqState &&
+          isSessionCurrent(expectedSessionGen)
+        ) {
+          listRequest.current = null;
+          setLoadingList(false);
+        }
       }
     },
-    [address]
+    [
+      address,
+      handleBackToList,
+      invalidateAddressDetailState,
+      isSessionCurrent,
+      scheduleIdlePrefetch,
+      verifySelectedMessage,
+    ]
   );
+
+  const loadMoreMessages = useCallback(async () => {
+    const expectedSessionGen = sessionGenRef.current;
+    if (
+      !isSessionCurrent(expectedSessionGen) ||
+      !address ||
+      address !== currentAddress.current ||
+      !nextCursor ||
+      loadingMore
+    ) {
+      return;
+    }
+    const cursor = nextCursor;
+    const epoch = listEpochRef.current;
+
+    loadMoreRequest.current?.abort();
+    const controller = new AbortController();
+    loadMoreRequest.current = controller;
+    setLoadingMore(true);
+
+    try {
+      const res = await api.listMessages(address, {
+        limit: PAGE_SIZE,
+        cursor,
+        signal: controller.signal,
+      });
+      if (
+        controller.signal.aborted ||
+        !isSessionCurrent(expectedSessionGen) ||
+        address !== currentAddress.current ||
+        epoch !== listEpochRef.current
+      ) {
+        return;
+      }
+
+      const pageItems = Array.isArray(res.messages) ? res.messages : [];
+      const next =
+        typeof res.next_cursor === 'string' &&
+        res.next_cursor.length > 0 &&
+        res.next_cursor !== cursor
+          ? res.next_cursor
+          : null;
+
+      loadedPagesRef.current += 1;
+      messagesRef.current = appendMailPage(messagesRef.current, pageItems);
+      setMessages((prev) => appendMailPage(prev, pageItems));
+      setNextCursor(next);
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        isSessionCurrent(expectedSessionGen) &&
+        address === currentAddress.current &&
+        epoch === listEpochRef.current
+      ) {
+        toast.error(err instanceof Error ? err.message : '加载更多邮件失败');
+      }
+    } finally {
+      if (loadMoreRequest.current === controller) {
+        loadMoreRequest.current = null;
+        if (isSessionCurrent(expectedSessionGen)) {
+          setLoadingMore(false);
+        }
+      }
+    }
+  }, [address, isSessionCurrent, loadingMore, nextCursor]);
 
   const loadDetail = useCallback(
     async (msgId: number) => {
-      if (!address) return;
-      const seq = ++detailSeq.current;
+      const expectedSessionGen = sessionGenRef.current;
+      if (!isSessionCurrent(expectedSessionGen) || !address) return;
+      const startedAt = performance.now();
+      const cacheEpoch = mailCache.getSessionEpoch();
+      detailRequest.current?.abort();
+      verifyDetailRequest.current?.abort();
+      verifyDetailRequest.current = null;
+      const request = new AbortController();
+      detailRequest.current = request;
+      const { signal } = request;
       setSelectedId(msgId);
+      selectedIdRef.current = msgId;
+
+      const cached = mailCache.get(address, msgId);
+      if (cached && cached.htmlResolved) {
+        pendingDetailPerfRef.current = {
+          address,
+          msgId,
+          name: 'cached_ms',
+          startedAt,
+        };
+        detailRef.current = cached.detail;
+        setDetail(cached.detail);
+        setHtml(cached.html);
+        setViewMode(cached.detail.has_html && Boolean(cached.html) ? 'html' : 'text');
+        setDetailError('');
+        setLoadingDetail(false);
+        setHtmlPending(false);
+        if (supportsPreviewRef.current) {
+          markOpenedRead(msgId, address);
+        }
+        return;
+      }
+
+      pendingDetailPerfRef.current = {
+        address,
+        msgId,
+        name: 'detail_ms',
+        startedAt,
+      };
+      detailRef.current = null;
       setDetail(null);
       setHtml('');
       setDetailError('');
       setLoadingDetail(true);
+      setHtmlPending(true);
+
       try {
-        const [d, h] = await Promise.all([
-          api.getMessageDetail(msgId, address),
-          api.getMessageHtml(msgId, address).catch(() => ''),
-        ]);
-        if (seq !== detailSeq.current) return;
+        if (supportsPreviewRef.current) {
+          const { content } = await mailCache.load(
+            address,
+            msgId,
+            (sharedSignal) => fetchPreviewContent(address, msgId, sharedSignal),
+            { signal, cacheable: true }
+          );
+          if (
+            signal.aborted ||
+            !isSessionCurrent(expectedSessionGen) ||
+            address !== currentAddress.current
+          ) {
+            return;
+          }
+
+          const d = content.detail;
+          detailRef.current = d;
+          setDetail(d);
+          setLoadingDetail(false);
+          markOpenedRead(msgId, address);
+
+          if (content.htmlResolved) {
+            setHtml(content.html);
+            setViewMode(d.has_html && Boolean(content.html) ? 'html' : 'text');
+            setHtmlPending(false);
+            if (d.has_html && !content.html) {
+              toast.error('网页预览加载失败，已切换到纯文本');
+            }
+          } else {
+            setViewMode(d.has_html ? 'html' : 'text');
+            const fallbackHtml = await api.getMessageHtml(msgId, address, signal).catch(() => '');
+            if (
+              signal.aborted ||
+              !isSessionCurrent(expectedSessionGen) ||
+              address !== currentAddress.current
+            ) {
+              return;
+            }
+            setHtml(fallbackHtml);
+            setHtmlPending(false);
+            if (fallbackHtml) {
+              mailCache.set(
+                address,
+                msgId,
+                { detail: d, html: fallbackHtml, htmlResolved: true },
+                cacheEpoch
+              );
+            } else {
+              setViewMode('text');
+              if (d.has_html) toast.error('网页预览加载失败，已切换到纯文本');
+            }
+          }
+          return;
+        }
+
+        // Legacy server path: keep parallel detail + HTML requests without preview=1 or /read.
+        const info = api.getMessageDetail(msgId, address, { signal });
+        const preview = api.getMessageHtml(msgId, address, signal).catch(() => '');
+        const d = await info;
+        if (
+          signal.aborted ||
+          !isSessionCurrent(expectedSessionGen) ||
+          address !== currentAddress.current
+        ) {
+          return;
+        }
+        detailRef.current = d;
         setDetail(d);
-        setHtml(h);
-        setViewMode(h ? 'html' : 'text');
+        setLoadingDetail(false);
+        setViewMode(d.has_html ? 'html' : 'text');
+        messagesRef.current = messagesRef.current.map((m) =>
+          m.id === msgId ? { ...m, unread: false } : m
+        );
         setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
-        refreshUnread();
+        if (!isVaulted) refreshUnread();
+
+        const fetchedHtml = await preview;
+        if (
+          signal.aborted ||
+          !isSessionCurrent(expectedSessionGen) ||
+          address !== currentAddress.current
+        ) {
+          return;
+        }
+        const resolvedHtml = fetchedHtml || (typeof d.html === 'string' ? d.html : '');
+        setHtml(resolvedHtml);
+        setHtmlPending(false);
+        if (!d.has_html || Boolean(resolvedHtml)) {
+          mailCache.set(
+            address,
+            msgId,
+            { detail: d, html: resolvedHtml, htmlResolved: true },
+            cacheEpoch
+          );
+        }
+        if (!resolvedHtml) {
+          setViewMode('text');
+          if (d.has_html) toast.error('网页预览加载失败，已切换到纯文本');
+        }
       } catch (err) {
-        if (seq === detailSeq.current) {
+        if (!signal.aborted && isSessionCurrent(expectedSessionGen)) {
+          pendingDetailPerfRef.current = null;
           const msg = err instanceof Error ? err.message : '读取邮件失败';
           setDetailError(msg);
           toast.error(msg);
+          setLoadingDetail(false);
+          setHtmlPending(false);
+          request.abort();
         }
       } finally {
-        if (seq === detailSeq.current) setLoadingDetail(false);
+        if (
+          !signal.aborted &&
+          detailRequest.current === request &&
+          isSessionCurrent(expectedSessionGen)
+        ) {
+          setHtmlPending(false);
+        }
       }
     },
-    [address, refreshUnread]
+    [address, fetchPreviewContent, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread]
   );
 
+  loadDetailRef.current = loadDetail;
+
+  const scheduleCompensateRefresh = useCallback(
+    (targetAddress: string, invalidateCache: boolean) => {
+      if (compensateTimerRef.current !== null) return;
+      const expectedSessionGen = sessionGenRef.current;
+      compensateTimerRef.current = window.setTimeout(() => {
+        compensateTimerRef.current = null;
+        if (
+          !isSessionCurrent(expectedSessionGen) ||
+          targetAddress !== currentAddress.current ||
+          mailboxSseConnectedRef.current
+        ) {
+          return;
+        }
+        void loadMessages(true, {
+          invalidateCache,
+          preservePagination: true,
+        });
+      }, 120);
+    },
+    [isSessionCurrent, loadMessages]
+  );
+
+  // Immediately abort all pending operations and drop local state on logout / session reset.
   useEffect(() => {
-    reqSeq.current += 1;
-    detailSeq.current += 1;
+    if (authenticated) return;
+    currentAddress.current = '';
+    listEpochRef.current += 1;
+    loadedPagesRef.current = 1;
+    mailboxSseConnectedRef.current = false;
+    supportsPreviewRef.current = false;
+    selectedIdRef.current = null;
+    detailRef.current = null;
+    messagesRef.current = [];
+    markedReadIdsRef.current.clear();
+    pendingListPerfRef.current = null;
+    pendingDetailPerfRef.current = null;
+    cancelPendingPrefetch();
+    clearCompensateTimer();
+    listRequest.current?.controller.abort();
+    listRequest.current = null;
+    loadMoreRequest.current?.abort();
+    loadMoreRequest.current = null;
+    detailRequest.current?.abort();
+    detailRequest.current = null;
+    verifyDetailRequest.current?.abort();
+    verifyDetailRequest.current = null;
+
     setMessages([]);
-    setTotalCount(0);
-    setMaxMessageId(0);
+    setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
+    setNextCursor(null);
     setListLoaded(false);
     setListError('');
     setSelectedId(null);
     setDetail(null);
     setHtml('');
+    setHtmlPending(false);
     setDetailError('');
     setClearSnapshot(null);
     setDeleteTarget(null);
     setLoadingList(false);
+    setLoadingMore(false);
     setLoadingDetail(false);
-    if (address) {
-      loadMessages(false);
-    }
-  }, [address, loadMessages]);
+    setMailboxSseConnected(false);
+  }, [authenticated, sessionGen, cancelPendingPrefetch, clearCompensateTimer]);
 
+  // Reset state and load page 1 whenever address changes.
   useEffect(() => {
-    if (!address || mailEventTick === 0) return;
-    const hit = lastMailEvent?.addresses?.some(
-      (a) => a.trim().toLowerCase() === address.trim().toLowerCase()
-    );
-    if (!lastMailEvent?.addresses?.length || hit) {
-      loadMessages(true);
-    }
-  }, [address, mailEventTick, lastMailEvent, loadMessages]);
+    currentAddress.current = address;
+    listEpochRef.current += 1;
+    loadedPagesRef.current = 1;
+    mailboxSseConnectedRef.current = false;
+    supportsPreviewRef.current = false;
+    selectedIdRef.current = null;
+    detailRef.current = null;
+    messagesRef.current = [];
+    markedReadIdsRef.current.clear();
+    pendingListPerfRef.current = null;
+    pendingDetailPerfRef.current = null;
+    cancelPendingPrefetch();
+    clearCompensateTimer();
 
-  const handleMarkAllRead = async () => {
-    if (!address) return;
-    try {
-      await api.markAllRead(address);
-      setMessages((prev) => prev.map((m) => ({ ...m, unread: false })));
-      refreshUnread();
-      toast.success('已全部标为已读');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
-    }
-  };
-
-  const handleBackToList = () => {
-    detailSeq.current += 1;
+    setMessages([]);
+    setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
+    setNextCursor(null);
+    setListLoaded(false);
+    setListError('');
     setSelectedId(null);
     setDetail(null);
     setHtml('');
+    setHtmlPending(false);
     setDetailError('');
+    setClearSnapshot(null);
+    setDeleteTarget(null);
+    setLoadingList(false);
+    setLoadingMore(false);
     setLoadingDetail(false);
+    setMailboxSseConnected(false);
+
+    if (authenticated && address) {
+      prefetchControllerRef.current = new AbortController();
+      void loadMessages(false);
+    }
+    return () => {
+      currentAddress.current = '';
+      listEpochRef.current += 1;
+      loadedPagesRef.current = 1;
+      mailboxSseConnectedRef.current = false;
+      pendingListPerfRef.current = null;
+      pendingDetailPerfRef.current = null;
+      cancelPendingPrefetch();
+      clearCompensateTimer();
+      listRequest.current?.controller.abort();
+      listRequest.current = null;
+      loadMoreRequest.current?.abort();
+      loadMoreRequest.current = null;
+      detailRequest.current?.abort();
+      detailRequest.current = null;
+      verifyDetailRequest.current?.abort();
+      verifyDetailRequest.current = null;
+    };
+  }, [authenticated, address, cancelPendingPrefetch, clearCompensateTimer, loadMessages]);
+
+  // Dedicated per-mailbox SSE stream while drawer is open.
+  useEffect(() => {
+    if (!authenticated || !address || typeof EventSource === 'undefined') {
+      mailboxSseConnectedRef.current = false;
+      setMailboxSseConnected(false);
+      return;
+    }
+
+    const expectedSessionGen = sessionGenRef.current;
+    let closed = false;
+    let disconnected = false;
+    let es: EventSource | null = null;
+    let retryTimer: number | undefined;
+    let oldFormatRefreshTimer: number | undefined;
+
+    const scheduleLegacyRefresh = () => {
+      if (oldFormatRefreshTimer !== undefined) return;
+      oldFormatRefreshTimer = window.setTimeout(() => {
+        oldFormatRefreshTimer = undefined;
+        if (!closed && isSessionCurrent(expectedSessionGen) && address === currentAddress.current) {
+          void loadMessages(true, { preservePagination: true });
+        }
+      }, 100);
+    };
+
+    const onReady = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      mailboxSseConnectedRef.current = true;
+      setMailboxSseConnected(true);
+      if (disconnected) {
+        disconnected = false;
+        void loadMessages(true, { invalidateCache: true, preservePagination: true });
+      }
+    };
+
+    const onNewMail = (ev: MessageEvent) => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      mailboxSseConnectedRef.current = true;
+      setMailboxSseConnected(true);
+
+      const parsed = parseMailboxNewMailEvent(typeof ev.data === 'string' ? ev.data : '');
+      if (parsed.kind === 'message') {
+        const incoming = parsed.message;
+        if (listRequest.current) {
+          listRequest.current.livePushes.push(incoming);
+        }
+        const nextResult = upsertMailMessage(messagesRef.current, incoming);
+        messagesRef.current = nextResult.items;
+        setMessages((prev) => upsertMailMessage(prev, incoming).items);
+        if (supportsPreviewRef.current) {
+          scheduleIdlePrefetch(address, nextResult.items);
+        }
+        return;
+      }
+
+      if (parsed.kind === 'addresses') {
+        if (!matchesMailboxAddress(parsed.addresses, address)) return;
+        scheduleLegacyRefresh();
+        return;
+      }
+
+      scheduleLegacyRefresh();
+    };
+
+    const onMailboxChanged = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      mailboxSseConnectedRef.current = true;
+      setMailboxSseConnected(true);
+      void loadMessages(true, { invalidateCache: true, preservePagination: true });
+    };
+
+    const onRevoked = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen)) return;
+      handleSessionRevoked();
+    };
+
+    const connect = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen)) return;
+      es?.close();
+      const nextEs = new EventSource(api.getEventsUrl(address), { withCredentials: true });
+      es = nextEs;
+      nextEs.addEventListener('ready', onReady);
+      nextEs.addEventListener('new_mail', onNewMail);
+      nextEs.addEventListener('mailbox_changed', onMailboxChanged);
+      nextEs.addEventListener('revoked', onRevoked);
+      nextEs.onerror = () => {
+        if (closed || es !== nextEs || !isSessionCurrent(expectedSessionGen)) return;
+        disconnected = true;
+        mailboxSseConnectedRef.current = false;
+        setMailboxSseConnected(false);
+        mailCache.invalidateAddress(address);
+        if (nextEs.readyState === EventSource.CLOSED) {
+          window.clearTimeout(retryTimer);
+          retryTimer = window.setTimeout(connect, 5000);
+        }
+      };
+    };
+
+    connect();
+
+    const onOnline = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      void loadMessages(true, { invalidateCache: true, preservePagination: true });
+    };
+
+    const onVisibilityChange = () => {
+      if (
+        closed ||
+        document.hidden ||
+        !isSessionCurrent(expectedSessionGen) ||
+        address !== currentAddress.current
+      ) {
+        return;
+      }
+      if (!mailboxSseConnectedRef.current) {
+        scheduleCompensateRefresh(address, true);
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      closed = true;
+      mailboxSseConnectedRef.current = false;
+      setMailboxSseConnected(false);
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(oldFormatRefreshTimer);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      es?.close();
+      es = null;
+    };
+  }, [
+    authenticated,
+    address,
+    handleSessionRevoked,
+    isSessionCurrent,
+    loadMessages,
+    scheduleCompensateRefresh,
+    scheduleIdlePrefetch,
+  ]);
+
+  // Fallback to global SSE (and AuthContext's 5s poll when global SSE is also down)
+  // only while the per-mailbox SSE stream is disconnected.
+  useEffect(() => {
+    if (!authenticated || !address) return;
+    const unsubscribe = subscribeMail((addresses) => {
+      if (mailboxSseConnectedRef.current) return;
+      if (!matchesMailboxAddress(addresses, address)) return;
+      scheduleCompensateRefresh(address, addresses.length === 0);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [authenticated, address, subscribeMail, scheduleCompensateRefresh]);
+
+  // Polling compensation ONLY when global SSE is healthy (so AuthContext's 5s timer is inactive)
+  // while per-mailbox SSE is disconnected, ensuring a single 5s trigger across all disconnect modes.
+  useEffect(() => {
+    if (!authenticated || !address || !sseConnected || mailboxSseConnected) return;
+    const expectedSessionGen = sessionGenRef.current;
+    const pollTimer = window.setInterval(() => {
+      if (
+        !document.hidden &&
+        isSessionCurrent(expectedSessionGen) &&
+        address === currentAddress.current
+      ) {
+        void loadMessages(true, { invalidateCache: true, preservePagination: true });
+      }
+    }, 5000);
+    return () => {
+      window.clearInterval(pollTimer);
+    };
+  }, [authenticated, address, sseConnected, mailboxSseConnected, isSessionCurrent, loadMessages]);
+
+  // Record list_ms only after real list content has rendered.
+  useEffect(() => {
+    const pending = pendingListPerfRef.current;
+    if (
+      !authenticated ||
+      !pending ||
+      pending.address !== address ||
+      !listLoaded ||
+      loadingList ||
+      listError
+    ) {
+      return;
+    }
+    const expectedSessionGen = sessionGenRef.current;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!isSessionCurrent(expectedSessionGen) || pendingListPerfRef.current !== pending) return;
+      pendingListPerfRef.current = null;
+      recordPerf('list_ms', Math.max(0, performance.now() - pending.startedAt));
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [authenticated, address, listLoaded, loadingList, listError, messages, isSessionCurrent]);
+
+  // Record detail_ms / cached_ms only after real detail content has rendered.
+  useEffect(() => {
+    const pending = pendingDetailPerfRef.current;
+    if (
+      !authenticated ||
+      !pending ||
+      pending.address !== address ||
+      selectedId !== pending.msgId ||
+      !detail ||
+      detail.id !== pending.msgId ||
+      loadingDetail ||
+      detailError
+    ) {
+      return;
+    }
+    if (detail.has_html && viewMode === 'html' && htmlPending && !html) {
+      return;
+    }
+    const expectedSessionGen = sessionGenRef.current;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!isSessionCurrent(expectedSessionGen) || pendingDetailPerfRef.current !== pending) return;
+      pendingDetailPerfRef.current = null;
+      recordPerf(pending.name, Math.max(0, performance.now() - pending.startedAt));
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    authenticated,
+    address,
+    selectedId,
+    detail,
+    loadingDetail,
+    detailError,
+    viewMode,
+    htmlPending,
+    html,
+    isSessionCurrent,
+  ]);
+
+  const handleMarkAllRead = async () => {
+    const expectedSessionGen = sessionGenRef.current;
+    if (!isSessionCurrent(expectedSessionGen) || !address) return;
+    const targetAddress = address;
+    const maxKnownId = messagesRef.current.reduce(
+      (maxId, item) => (item.id > maxId ? item.id : maxId),
+      serverSnapshot.maxMessageId
+    );
+    try {
+      await api.markAllRead(targetAddress);
+      if (!isSessionCurrent(expectedSessionGen) || targetAddress !== currentAddress.current) return;
+      messagesRef.current = messagesRef.current.map((m) =>
+        maxKnownId <= 0 || m.id <= maxKnownId ? { ...m, unread: false } : m
+      );
+      setMessages((prev) =>
+        prev.map((m) => (maxKnownId <= 0 || m.id <= maxKnownId ? { ...m, unread: false } : m))
+      );
+      for (const item of messagesRef.current) {
+        if (maxKnownId <= 0 || item.id <= maxKnownId) {
+          markedReadIdsRef.current.add(item.id);
+        }
+      }
+      if (!isVaulted) refreshUnread();
+      toast.success('已全部标为已读');
+    } catch (err) {
+      if (isSessionCurrent(expectedSessionGen)) {
+        toast.error(err instanceof Error ? err.message : '操作失败');
+      }
+    }
   };
 
   const handleClearAll = async () => {
+    const expectedSessionGen = sessionGenRef.current;
     const snapshot = clearSnapshot;
-    if (!snapshot || snapshot.address !== address || snapshot.maxMessageId <= 0) {
+    if (
+      !isSessionCurrent(expectedSessionGen) ||
+      !snapshot ||
+      snapshot.address !== address ||
+      snapshot.maxMessageId <= 0
+    ) {
       setClearSnapshot(null);
       return;
     }
     try {
+      loadMoreRequest.current?.abort();
+      loadMoreRequest.current = null;
+      setLoadingMore(false);
+      listEpochRef.current += 1;
       await api.clearMessages(snapshot.address, snapshot.maxMessageId);
-      detailSeq.current += 1;
-      setMessages([]);
-      setTotalCount(0);
-      setMaxMessageId(0);
-      setSelectedId(null);
-      setDetail(null);
-      setHtml('');
-      setDetailError('');
-      refreshUnread();
+      mailCache.invalidateAddress(snapshot.address);
+      markedReadIdsRef.current.clear();
+      if (!isSessionCurrent(expectedSessionGen) || snapshot.address !== currentAddress.current) {
+        return;
+      }
+      if (selectedIdRef.current !== null && selectedIdRef.current <= snapshot.maxMessageId) {
+        handleBackToList();
+      }
+      // The deletion snapshot excludes newer arrivals. Keep those visible.
+      const remaining = messagesRef.current.filter((m) => m.id > snapshot.maxMessageId);
+      messagesRef.current = remaining;
+      loadedPagesRef.current = 1;
+      setMessages((prev) => prev.filter((m) => m.id > snapshot.maxMessageId));
+      setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
+      setNextCursor(null);
+      setListLoaded(false);
+      void loadMessages(false, { invalidateCache: true, preservePagination: false });
+      if (!isVaulted) refreshUnread();
       toast.success('已清空邮件');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '清空失败');
+      if (isSessionCurrent(expectedSessionGen)) {
+        toast.error(err instanceof Error ? err.message : '清空失败');
+      }
     } finally {
-      setClearSnapshot(null);
+      if (isSessionCurrent(expectedSessionGen) && snapshot.address === currentAddress.current) {
+        setClearSnapshot(null);
+      }
     }
   };
 
   const handleDeleteMessage = async () => {
-    if (!address || !deleteTarget) return;
+    const expectedSessionGen = sessionGenRef.current;
+    const target = deleteTarget;
+    const targetAddress = address;
+    if (!isSessionCurrent(expectedSessionGen) || !targetAddress || !target) return;
     try {
-      await api.deleteMessage(deleteTarget.id, address);
-      setMessages((prev) => prev.filter((m) => m.id !== deleteTarget.id));
-      setTotalCount((t) => Math.max(0, t - 1));
-      if (selectedId === deleteTarget.id) {
-        setSelectedId(null);
-        setDetail(null);
-        setHtml('');
+      await api.deleteMessage(target.id, targetAddress);
+      mailCache.invalidateMessage(targetAddress, target.id);
+      markedReadIdsRef.current.delete(target.id);
+      if (!isSessionCurrent(expectedSessionGen) || targetAddress !== currentAddress.current) return;
+      if (listRequest.current) {
+        listRequest.current.deletedIds.add(target.id);
+      }
+      loadMoreRequest.current?.abort();
+      loadMoreRequest.current = null;
+      setLoadingMore(false);
+      messagesRef.current = messagesRef.current.filter((m) => m.id !== target.id);
+      setMessages((prev) => prev.filter((m) => m.id !== target.id));
+      setServerSnapshot((prev) =>
+        target.id <= prev.maxMessageId
+          ? { ...prev, totalCount: Math.max(0, prev.totalCount - 1) }
+          : prev
+      );
+      if (selectedIdRef.current === target.id) {
+        handleBackToList();
       }
       setDeleteTarget(null);
-      refreshUnread();
+      if (!isVaulted) refreshUnread();
       toast.success('已删除邮件');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除失败');
+      if (isSessionCurrent(expectedSessionGen)) {
+        toast.error(err instanceof Error ? err.message : '删除失败');
+      }
     }
   };
+
+  const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
 
   return (
     <>
@@ -279,11 +1431,15 @@ export function InboxDrawer() {
                     variant="outline"
                     size="icon-sm"
                     onClick={() => {
-                      if (listLoaded && totalCount > 0 && maxMessageId > 0) {
-                        setClearSnapshot({ address, maxMessageId, totalCount });
+                      if (canClear) {
+                        setClearSnapshot({
+                          address,
+                          maxMessageId: serverSnapshot.maxMessageId,
+                          totalCount: serverSnapshot.totalCount,
+                        });
                       }
                     }}
-                    disabled={!listLoaded || totalCount <= 0 || maxMessageId <= 0}
+                    disabled={!canClear}
                     aria-label="清空邮件"
                   >
                     <Eraser className="size-4" strokeWidth={1.7} />
@@ -298,7 +1454,12 @@ export function InboxDrawer() {
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    onClick={() => loadMessages(false)}
+                    onClick={() =>
+                      void loadMessages(false, {
+                        invalidateCache: true,
+                        preservePagination: false,
+                      })
+                    }
                     aria-label="刷新"
                   >
                     <RefreshCw className="size-4" strokeWidth={1.7} />
@@ -353,88 +1514,112 @@ export function InboxDrawer() {
                       )}
                     </div>
                   ) : (
-                    messages.map((msg) => {
-                      const active = selectedId === msg.id;
-                      return (
-                        <div
-                          key={msg.id}
-                          className="rounded-[var(--ds-radius-control)] border p-3 transition-colors"
-                          style={{
-                            backgroundColor: active
-                              ? 'var(--ds-surface-option-active)'
-                              : 'var(--ds-surface-card)',
-                            borderColor: active
-                              ? 'var(--ds-border-hover)'
-                              : 'var(--ds-border-default)',
-                            borderLeftWidth: msg.unread ? 3 : 1,
-                            borderLeftColor: msg.unread
-                              ? 'var(--ds-text-primary)'
-                              : active
+                    <>
+                      {messages.map((msg) => {
+                        const active = selectedId === msg.id;
+                        return (
+                          <div
+                            key={msg.id}
+                            onMouseEnter={() => handleHoverStart(msg.id)}
+                            onMouseLeave={handleHoverEnd}
+                            className="rounded-[var(--ds-radius-control)] border p-3 transition-colors"
+                            style={{
+                              backgroundColor: active
+                                ? 'var(--ds-surface-option-active)'
+                                : 'var(--ds-surface-card)',
+                              borderColor: active
                                 ? 'var(--ds-border-hover)'
                                 : 'var(--ds-border-default)',
-                          }}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              onClick={() => loadDetail(msg.id)}
-                              className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left hover:bg-transparent"
-                            >
-                              <span
-                                className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
-                                style={{ color: 'var(--ds-text-primary)' }}
+                              borderLeftWidth: msg.unread ? 3 : 1,
+                              borderLeftColor: msg.unread
+                                ? 'var(--ds-text-primary)'
+                                : active
+                                  ? 'var(--ds-border-hover)'
+                                  : 'var(--ds-border-default)',
+                            }}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => void loadDetail(msg.id)}
+                                onFocus={() => handleHoverStart(msg.id)}
+                                onBlur={handleHoverEnd}
+                                className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left hover:bg-transparent"
                               >
-                                {msg.subject}
-                              </span>
-                              <span
-                                className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
-                                <span className="truncate">{msg.from}</span>
-                                <span className="shrink-0 tabular-nums">
-                                  {formatShortTime(msg.received_at)}
-                                </span>
-                              </span>
-                            </Button>
-
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  onClick={() => setDeleteTarget(msg)}
-                                  aria-label="删除邮件"
-                                  className="shrink-0 opacity-60 hover:opacity-100"
+                                <span
+                                  className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
+                                  style={{ color: 'var(--ds-text-primary)' }}
                                 >
-                                  <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>删除邮件</TooltipContent>
-                            </Tooltip>
-                          </div>
+                                  {msg.subject}
+                                </span>
+                                <span
+                                  className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
+                                  style={{ color: 'var(--ds-text-muted)' }}
+                                >
+                                  <span className="truncate">{msg.from}</span>
+                                  <span className="shrink-0 tabular-nums">
+                                    {formatShortTime(msg.received_at)}
+                                  </span>
+                                </span>
+                              </Button>
 
-                          {msg.otp ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              className="mt-2 tabular-nums"
-                              style={{
-                                backgroundColor: 'var(--ds-status-success-bg)',
-                                borderColor: 'var(--ds-status-success-border)',
-                                color: 'var(--ds-status-success-text)',
-                              }}
-                              onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
-                            >
-                              验证码 {msg.otp}
-                              <Copy className="size-3" strokeWidth={1.7} />
-                            </Button>
-                          ) : null}
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    onClick={() => setDeleteTarget(msg)}
+                                    aria-label="删除邮件"
+                                    className="shrink-0 opacity-60 hover:opacity-100"
+                                  >
+                                    <Trash2 className="size-3.5" strokeWidth={1.7} />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>删除邮件</TooltipContent>
+                              </Tooltip>
+                            </div>
+
+                            {msg.otp ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                className="mt-2 tabular-nums"
+                                style={{
+                                  backgroundColor: 'var(--ds-status-success-bg)',
+                                  borderColor: 'var(--ds-status-success-border)',
+                                  color: 'var(--ds-status-success-text)',
+                                }}
+                                onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
+                              >
+                                验证码 {msg.otp}
+                                <Copy className="size-3" strokeWidth={1.7} />
+                              </Button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+
+                      {nextCursor ? (
+                        <div className="pt-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            disabled={loadingMore}
+                            onClick={() => void loadMoreMessages()}
+                          >
+                            {loadingMore ? (
+                              <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                            ) : null}
+                            加载更多
+                          </Button>
                         </div>
-                      );
-                    })
+                      ) : null}
+                    </>
                   )}
                 </div>
               </ScrollArea>
@@ -491,7 +1676,7 @@ export function InboxDrawer() {
                     type="button"
                     variant="outline"
                     size="xs"
-                    onClick={() => selectedId && loadDetail(selectedId)}
+                    onClick={() => selectedId && void loadDetail(selectedId)}
                   >
                     重试
                   </Button>
@@ -613,7 +1798,7 @@ export function InboxDrawer() {
                             overflowWrap: 'anywhere',
                           }}
                         >
-                          {detail.text || '(无纯文本正文)'}
+                          {detail.text || (htmlPending && viewMode === 'html' ? '正在加载网页…' : '(无纯文本正文)')}
                         </pre>
                       </ScrollArea>
                     </div>
@@ -631,8 +1816,8 @@ export function InboxDrawer() {
         title="清空邮件历史"
         description={
           isVaulted
-            ? `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? totalCount} 封邮件吗？\n自用受保护邮箱仅清空邮件记录，不会删除邮箱本身。`
-            : `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? totalCount} 封邮件吗？此操作不可恢复。`
+            ? `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? serverSnapshot.totalCount} 封邮件吗？\n自用受保护邮箱仅清空邮件记录，不会删除邮箱本身。`
+            : `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? serverSnapshot.totalCount} 封邮件吗？此操作不可恢复。`
         }
         confirmLabel="清空"
         destructive

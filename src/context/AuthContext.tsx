@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
+import { mailCache } from '../lib/mailCache';
 import { dsFeedbackToast } from '@/design-system/patterns';
 import type { NewMailEvent, SessionInfo, UnreadEntry } from '../lib/types';
 
@@ -19,15 +20,17 @@ export interface MailNotification {
   color?: string;
 }
 
+type MailListener = (addresses: string[]) => void;
+
 interface AuthContextValue {
   booting: boolean;
   authenticated: boolean;
+  sessionGen: number;
   session: SessionInfo | null;
   sseConnected: boolean;
   unreadMap: Record<string, UnreadEntry>;
   notifications: MailNotification[];
-  lastMailEvent: NewMailEvent | null;
-  mailEventTick: number;
+  subscribeMail: (listener: MailListener) => () => void;
   inboxTarget: InboxTarget | null;
   openInbox: (address: string, isVaulted?: boolean) => void;
   closeInbox: () => void;
@@ -36,6 +39,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   refreshUnread: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  handleSessionRevoked: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -47,16 +51,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sseConnected, setSseConnected] = useState(false);
   const [unreadMap, setUnreadMap] = useState<Record<string, UnreadEntry>>({});
   const [notifications, setNotifications] = useState<MailNotification[]>([]);
-  const [lastMailEvent, setLastMailEvent] = useState<NewMailEvent | null>(null);
-  const [mailEventTick, setMailEventTick] = useState(0);
+  const mailListeners = useRef(new Set<MailListener>());
+  const subscribeMail = useCallback((listener: MailListener) => {
+    mailListeners.current.add(listener);
+    return () => {
+      mailListeners.current.delete(listener);
+    };
+  }, []);
   const [inboxTarget, setInboxTarget] = useState<InboxTarget | null>(null);
   const esRef = useRef<EventSource | null>(null);
   const unreadTimerRef = useRef<number | null>(null);
+  const unreadRequest = useRef<{ pending: boolean } | null>(null);
   const notifSeqRef = useRef(0);
   const authGenRef = useRef(0);
+  const [sessionGen, setSessionGen] = useState(0);
+  const authenticatedRef = useRef(false);
+  const sessionIdentityRef = useRef('');
+
+  const applySession = useCallback((sess: SessionInfo) => {
+    const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
+    if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
+      mailCache.clearAll();
+      authGenRef.current += 1;
+      setSessionGen(authGenRef.current);
+    }
+    sessionIdentityRef.current = nextIdentity;
+    authenticatedRef.current = true;
+    setSession(sess);
+    setAuthenticated(true);
+  }, []);
 
   const resetSessionState = useCallback(() => {
     authGenRef.current += 1;
+    setSessionGen(authGenRef.current);
+    authenticatedRef.current = false;
+    sessionIdentityRef.current = '';
+    api.resetSession();
+    unreadRequest.current = null;
     if (unreadTimerRef.current) {
       window.clearTimeout(unreadTimerRef.current);
       unreadTimerRef.current = null;
@@ -71,25 +102,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setInboxTarget(null);
     setUnreadMap({});
     setNotifications([]);
-    setLastMailEvent(null);
-    setMailEventTick(0);
   }, []);
 
+  const handleSessionRevoked = useCallback(() => {
+    if (!authenticatedRef.current) return;
+    resetSessionState();
+    toast.error('登录会话已失效，请重新登录');
+  }, [resetSessionState]);
+
   const refreshUnread = useCallback(async () => {
-    const gen = authGenRef.current;
-    try {
-      const summary = await api.getUnreadSummary();
-      if (gen !== authGenRef.current) return;
-      setUnreadMap(summary);
-    } catch {
-      // ignore transient errors
+    if (!authenticatedRef.current) return;
+    if (unreadTimerRef.current !== null) {
+      window.clearTimeout(unreadTimerRef.current);
+      unreadTimerRef.current = null;
     }
+    if (unreadRequest.current) {
+      unreadRequest.current.pending = true;
+      return;
+    }
+    const gen = authGenRef.current;
+    const request = { pending: false };
+    unreadRequest.current = request;
+    do {
+      request.pending = false;
+      try {
+        const summary = await api.getUnreadSummary();
+        if (
+          unreadRequest.current === request &&
+          authenticatedRef.current &&
+          gen === authGenRef.current
+        ) {
+          setUnreadMap(summary);
+        }
+      } catch (error) {
+        if (
+          unreadRequest.current === request &&
+          authenticatedRef.current &&
+          gen === authGenRef.current
+        ) {
+          console.warn('未读统计刷新失败', error);
+        }
+      }
+      if (
+        unreadRequest.current !== request ||
+        !authenticatedRef.current ||
+        gen !== authGenRef.current
+      ) {
+        return;
+      }
+    } while (request.pending);
+    unreadRequest.current = null;
   }, []);
 
   const scheduleUnreadRefresh = useCallback(() => {
-    if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
+    if (!authenticatedRef.current) return;
+    if (unreadTimerRef.current !== null) return;
     unreadTimerRef.current = window.setTimeout(() => {
-      refreshUnread();
+      unreadTimerRef.current = null;
+      if (authenticatedRef.current) {
+        void refreshUnread();
+      }
     }, 180);
   }, [refreshUnread]);
 
@@ -110,9 +182,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const gen = authGenRef.current;
     const sess = await api.getSession(true);
     if (gen !== authGenRef.current) return;
-    setSession(sess);
-    setAuthenticated(true);
-  }, []);
+    applySession(sess);
+  }, [applySession]);
 
   useEffect(() => {
     api.onUnauthorized = () => {
@@ -124,11 +195,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const sess = await api.getSession(true);
         if (!active || gen !== authGenRef.current) return;
-        setSession(sess);
-        setAuthenticated(true);
+        applySession(sess);
         refreshUnread();
       } catch {
         if (!active || gen !== authGenRef.current) return;
+        authenticatedRef.current = false;
         setAuthenticated(false);
       } finally {
         if (active) setBooting(false);
@@ -137,7 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [refreshUnread, resetSessionState]);
+  }, [applySession, refreshUnread, resetSessionState]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -149,25 +220,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const es = new EventSource(api.getEventsUrl(), { withCredentials: true });
-    esRef.current = es;
+    let disconnected = false;
+    let retryTimer: number | undefined;
+    const revalidate = () => {
+      if (document.hidden || !authenticatedRef.current) return;
+      scheduleUnreadRefresh();
+      mailListeners.current.forEach((listener) => listener([]));
+    };
 
-    es.addEventListener('ready', () => {
+    const onReady = () => {
+      if (!authenticatedRef.current) return;
       setSseConnected(true);
-    });
+      // The server does not replay events missed while the stream was down.
+      if (disconnected) revalidate();
+      disconnected = false;
+    };
 
-    es.addEventListener('new_mail', (ev: MessageEvent) => {
+    const onMail = (ev: MessageEvent) => {
+      if (!authenticatedRef.current) return;
       setSseConnected(true);
-      let data: NewMailEvent = { type: 'new_mail' };
+      let addresses: string[] = [];
       try {
-        data = JSON.parse(ev.data) as NewMailEvent;
+        const parsed: NewMailEvent = JSON.parse(ev.data);
+        if (Array.isArray(parsed?.addresses)) {
+          addresses = parsed.addresses.filter((a) => typeof a === 'string' && a.trim());
+        }
       } catch {
-        // fallback
+        // Without reliable routing data, refresh all open views.
       }
-      setLastMailEvent(data);
-      setMailEventTick((t) => t + 1);
-      const firstAddr = data.addresses?.[0];
-      const count = data.addresses?.length || 0;
+      mailListeners.current.forEach((listener) => listener(addresses));
+      const firstAddr = addresses[0];
+      const count = addresses.length;
       const item: MailNotification = {
         id: `mail-${++notifSeqRef.current}`,
         title: firstAddr || '收到新邮件推送',
@@ -179,48 +262,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       setNotifications((prev) => [item, ...prev].slice(0, 20));
       scheduleUnreadRefresh();
-    });
-
-    es.addEventListener('revoked', () => {
-      resetSessionState();
-      toast.error('登录会话已失效，请重新登录');
-    });
-
-    es.onerror = () => {
-      setSseConnected(false);
     };
 
-    const onFocus = () => {
-      refreshUnread();
+    const onVaultChanged = () => {
+      if (!authenticatedRef.current) return;
+      setSseConnected(true);
+      revalidate();
     };
-    window.addEventListener('focus', onFocus);
+
+    const onRevoked = () => {
+      handleSessionRevoked();
+    };
+
+    const connect = () => {
+      if (typeof EventSource === 'undefined') return;
+      const es = new EventSource(api.getEventsUrl(), { withCredentials: true });
+      esRef.current = es;
+      es.addEventListener('ready', onReady);
+      es.addEventListener('new_mail', onMail);
+      es.addEventListener('vault_changed', onVaultChanged);
+      es.addEventListener('revoked', onRevoked);
+      es.onerror = () => {
+        disconnected = true;
+        setSseConnected(false);
+        // CONNECTING retries natively. CLOSED requires a new EventSource.
+        if (es.readyState === EventSource.CLOSED) {
+          retryTimer = window.setTimeout(connect, 5000);
+        }
+      };
+    };
+    connect();
+
+    window.addEventListener('focus', revalidate);
+    document.addEventListener('visibilitychange', revalidate);
 
     return () => {
-      window.removeEventListener('focus', onFocus);
+      window.clearTimeout(retryTimer);
+      window.removeEventListener('focus', revalidate);
+      document.removeEventListener('visibilitychange', revalidate);
       if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
-      es.close();
+      unreadTimerRef.current = null;
+      esRef.current?.close();
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, refreshUnread, resetSessionState, scheduleUnreadRefresh]);
+  }, [authenticated, handleSessionRevoked, scheduleUnreadRefresh]);
+
+  useEffect(() => {
+    if (!authenticated || sseConnected) return;
+    const inboxTimer = window.setInterval(() => {
+      if (!document.hidden) mailListeners.current.forEach((listener) => listener([]));
+    }, 5000);
+    const unreadTimer = window.setInterval(() => {
+      if (!document.hidden) scheduleUnreadRefresh();
+    }, 10000);
+    return () => {
+      window.clearInterval(inboxTimer);
+      window.clearInterval(unreadTimer);
+    };
+  }, [authenticated, sseConnected, scheduleUnreadRefresh]);
 
   const login = useCallback(
     async (username: string, password: string) => {
+      mailCache.clearAll();
+      const gen = authGenRef.current;
       const sess = await api.login(username, password);
-      setSession(sess);
-      setAuthenticated(true);
+      if (gen !== authGenRef.current) return;
+      applySession(sess);
       refreshUnread();
     },
-    [refreshUnread]
+    [applySession, refreshUnread]
   );
 
   const logout = useCallback(async () => {
+    const logoutPromise = api.logout();
+    resetSessionState();
+    const postResetGen = authGenRef.current;
     try {
-      await api.logout();
+      await logoutPromise;
     } catch {
       // ignore
+    } finally {
+      if (postResetGen === authGenRef.current) {
+        mailCache.clearAll();
+      }
     }
-    resetSessionState();
   }, [resetSessionState]);
 
   const openInbox = useCallback((address: string, isVaulted = false) => {
@@ -229,20 +355,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeInbox = useCallback(() => {
     setInboxTarget(null);
-    if (authenticated) refreshUnread();
-  }, [authenticated, refreshUnread]);
+    if (authenticated && !inboxTarget?.isVaulted) scheduleUnreadRefresh();
+  }, [authenticated, inboxTarget, scheduleUnreadRefresh]);
 
   return (
     <AuthContext.Provider
       value={{
         booting,
         authenticated,
+        sessionGen,
         session,
         sseConnected,
         unreadMap,
         notifications,
-        lastMailEvent,
-        mailEventTick,
+        subscribeMail,
         inboxTarget,
         openInbox,
         closeInbox,
@@ -251,6 +377,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         refreshUnread,
         refreshSession,
+        handleSessionRevoked,
       }}
     >
       {children}
@@ -262,4 +389,33 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
+}
+
+// Only live subscribers refresh. Coalesce bursts without replaying old mail on mount.
+export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string) {
+  const { subscribeMail } = useAuth();
+  useEffect(() => {
+    if (address === '') return;
+    const target = address?.trim().toLowerCase();
+    let timer: number | undefined;
+    let pending = false;
+    let active = true;
+    const unsubscribe = subscribeMail((addresses) => {
+      if (target && addresses.length && !addresses.some((a) => a.trim().toLowerCase() === target)) return;
+      pending = true;
+      if (timer !== undefined) return;
+      timer = window.setTimeout(async () => {
+        while (active && pending) {
+          pending = false;
+          await load(true);
+        }
+        timer = undefined;
+      }, 100);
+    });
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [subscribeMail, load, address]);
 }

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
+import { PerformancePanel } from '../components/PerformancePanel';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -251,6 +252,8 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
+
+      <PerformancePanel />
     </BlurFade>
   );
 }

@@ -153,6 +153,7 @@ export interface MailListResponse {
   messages: MailListItem[];
   total_count: number;
   max_message_id: number;
+  next_cursor?: string | null;
 }
 
 export interface MailAttachment {
@@ -174,6 +175,7 @@ export interface MailDetail {
   text: string;
   attachments: MailAttachment[];
   html_url: string;
+  html?: string;
 }
 
 export interface VaultItem {
@@ -301,4 +303,5 @@ export interface NewMailEvent {
   addresses?: string[];
   synced_accounts?: number[];
   exact?: boolean;
+  message?: MailListItem;
 }

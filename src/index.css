@@ -69,6 +69,104 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Scope the compact layout to the overview's original StatKpiCard slots. */
+.overview-stats > * {
+  container-type: inline-size;
+}
+
+.overview-stats button {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ds-space-3) var(--ds-space-2);
+  padding: var(--ds-space-4);
+}
+
+.overview-stats button > :first-child {
+  grid-area: 1 / 2;
+  justify-self: end;
+}
+
+.overview-stats button > :nth-child(2) {
+  display: contents;
+}
+
+.overview-stats button > :nth-child(2) > div {
+  grid-row: 2;
+}
+
+.overview-stats button p {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.overview-stats button > :last-child {
+  grid-area: 2 / 2;
+  justify-self: end;
+  margin: 0;
+}
+
+@container (max-width: 215px) {
+  .overview-stats button {
+    padding: var(--ds-space-3);
+    gap: var(--ds-space-2);
+  }
+
+  .overview-stats button > :first-child span {
+    width: var(--ds-space-7);
+    height: var(--ds-space-7);
+  }
+
+  .overview-stats button > :last-child {
+    grid-area: 3 / 1 / auto / -1;
+    justify-self: start;
+  }
+}
+
+.overview-list {
+  container-type: inline-size;
+  border-top: 1px solid var(--ds-border-default);
+  padding-top: var(--ds-space-2);
+}
+
+.overview-list > div + div {
+  border-top: 1px solid var(--ds-border-default);
+}
+
+.overview-list .overview-ok > :last-child > :last-child {
+  background: var(--ds-status-success-bg) !important;
+  color: var(--ds-status-success-text) !important;
+}
+
+.overview-list .overview-error > :last-child > :last-child {
+  background: var(--ds-status-danger-soft) !important;
+  color: var(--ds-status-danger-text) !important;
+}
+
+/* The count bars use the same scale across both lists. */
+@container (min-width: 440px) {
+  .overview-list :is(.overview-ok, .overview-error) > :last-child::before {
+    content: '';
+    width: 24cqi;
+    height: 6px;
+    border-radius: var(--ds-radius-pill);
+    background: linear-gradient(to right, var(--ds-accent-teal) var(--alias-share), var(--ds-surface-muted) 0);
+  }
+}
+
+@container (max-width: 465px) {
+  .overview-list :is(.overview-ok, .overview-error) {
+    gap: var(--ds-space-2);
+    padding: var(--ds-space-2) 0;
+  }
+
+  .overview-list p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Settings long values in original MetricListRow pattern: preserve label width and wrap values at 390px */
 .ds-metric-list > * {
   grid-template-columns: auto minmax(5.5rem, auto) minmax(0, 1fr);

@@ -45,7 +45,7 @@ import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmailAddressCell, UnreadBadge } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, useMailRefresh } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { VaultItem } from '../lib/types';
@@ -66,7 +66,9 @@ interface BatchProgress {
 }
 
 export function VaultPage() {
-  const { openInbox, copyWithFeedback, mailEventTick } = useAuth();
+  const { openInbox, copyWithFeedback, inboxTarget } = useAuth();
+  const vaultSeq = useRef(0);
+  const wasViewingVault = useRef(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const accountParam = searchParams.get('account');
   const prevAccountParamRef = useRef<string | null>(accountParam);
@@ -85,14 +87,16 @@ export function VaultPage() {
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
 
   const loadVault = useCallback(async (silent = false) => {
+    const seq = ++vaultSeq.current;
     if (!silent) setLoading(true);
     try {
       const res = await api.listVault();
+      if (seq !== vaultSeq.current) return;
       setItems(Array.isArray(res.items) ? res.items : []);
     } catch (err) {
-      if (!silent) toast.error(err instanceof Error ? err.message : '加载自用收藏失败');
+      if (!silent && seq === vaultSeq.current) toast.error(err instanceof Error ? err.message : '加载自用收藏失败');
     } finally {
-      setLoading(false);
+      if (seq === vaultSeq.current) setLoading(false);
     }
   }, []);
 
@@ -100,9 +104,11 @@ export function VaultPage() {
     loadVault(false);
   }, [loadVault]);
 
+  useMailRefresh(loadVault);
   useEffect(() => {
-    if (mailEventTick > 0) loadVault(true);
-  }, [mailEventTick, loadVault]);
+    if (wasViewingVault.current && !inboxTarget) loadVault(true);
+    wasViewingVault.current = Boolean(inboxTarget?.isVaulted);
+  }, [inboxTarget, loadVault]);
 
   useEffect(() => {
     const prevAccountParam = prevAccountParamRef.current;

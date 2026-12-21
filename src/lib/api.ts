@@ -1,3 +1,4 @@
+import { mailCache } from './mailCache';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
 import type {
   Account,
@@ -262,6 +263,13 @@ export class ApiError extends Error {
 class MailWebApi {
   csrfToken = '';
   onUnauthorized?: () => void;
+  private sessionSeq = 0;
+
+  resetSession(): void {
+    this.sessionSeq += 1;
+    this.csrfToken = '';
+    mailCache.clearAll();
+  }
 
   private buildHeaders(extra: Record<string, string> = {}, isWrite = false): Record<string, string> {
     const headers: Record<string, string> = {
@@ -301,8 +309,11 @@ class MailWebApi {
     }
 
     if (!res.ok) {
-      if (res.status === 401 && !skipAuthCallback && this.onUnauthorized) {
-        this.onUnauthorized();
+      if (res.status === 401 && !skipAuthCallback) {
+        this.resetSession();
+        if (this.onUnauthorized) {
+          this.onUnauthorized();
+        }
       }
       let message = `HTTP ${res.status}`;
       let code = '';
@@ -338,12 +349,16 @@ class MailWebApi {
 
   // ---------- Auth ----------
   async login(username: string, password: string): Promise<SessionInfo> {
+    this.resetSession();
+    const loginSeq = this.sessionSeq;
     const csrfRaw = await this.requestJson<unknown>(`${getApiBase()}/auth/csrf`, {
       skipAuthCallback: true,
     });
     const csrfData = this.unwrapData<{ csrf_token?: string }>(csrfRaw);
     const loginCsrf = csrfData?.csrf_token || '';
-    this.csrfToken = loginCsrf;
+    if (this.sessionSeq === loginSeq) {
+      this.csrfToken = loginCsrf;
+    }
     const raw = await this.requestJson<unknown>(`${getApiBase()}/auth/login`, {
       method: 'POST',
       isWrite: true,
@@ -355,11 +370,14 @@ class MailWebApi {
       body: JSON.stringify({ username: username.trim(), password }),
     });
     const session = this.unwrapData<SessionInfo>(raw);
-    this.csrfToken = session?.csrf_token || '';
+    if (this.sessionSeq === loginSeq) {
+      this.csrfToken = session?.csrf_token || '';
+    }
     return session;
   }
 
   async getSession(skipAuthCallback = false): Promise<SessionInfo> {
+    const reqSeq = this.sessionSeq;
     const raw = await this.requestJson<unknown>(`${getApiBase()}/auth/session`, {
       skipAuthCallback,
     });
@@ -377,21 +395,26 @@ class MailWebApi {
       throw new ApiError('会话响应无效', 401, 'INVALID_SESSION');
     }
     const valid = unwrapped as SessionInfo;
-    if (csrfToken) {
+    if (csrfToken && this.sessionSeq === reqSeq) {
       this.csrfToken = csrfToken;
     }
     return valid;
   }
 
   async logout(): Promise<void> {
+    const logoutCsrf = this.csrfToken;
+    const logoutSeq = this.sessionSeq;
     try {
       await this.requestJson(`${getApiBase()}/auth/logout`, {
         method: 'POST',
         isWrite: true,
         skipAuthCallback: true,
+        headers: logoutCsrf ? { 'X-CSRF-Token': logoutCsrf } : undefined,
       });
     } finally {
-      this.csrfToken = '';
+      if (this.sessionSeq === logoutSeq) {
+        this.resetSession();
+      }
     }
   }
 
@@ -682,8 +705,10 @@ class MailWebApi {
   }
 
   // ---------- Mail Box (FastAPI) ----------
-  getEventsUrl(): string {
-    return `${getMailBoxBase()}/events`;
+  getEventsUrl(address?: string): string {
+    const base = `${getMailBoxBase()}/events`;
+    const trimmed = address?.trim();
+    return trimmed ? `${base}?address=${encodeURIComponent(trimmed)}` : base;
   }
 
   getDocsUrl(): string {
@@ -725,25 +750,59 @@ class MailWebApi {
     });
   }
 
-  async listMessages(address: string): Promise<MailListResponse> {
+  async listMessages(
+    address: string,
+    options?: AbortSignal | { limit?: number; cursor?: string | null; signal?: AbortSignal }
+  ): Promise<MailListResponse> {
+    const opts = options instanceof AbortSignal ? { signal: options } : options || {};
+    const qs = new URLSearchParams();
+    qs.set('address', address);
+    if (typeof opts.limit === 'number' && opts.limit > 0) {
+      qs.set('limit', String(opts.limit));
+    }
+    if (typeof opts.cursor === 'string' && opts.cursor.length > 0) {
+      qs.set('cursor', opts.cursor);
+    }
     return this.requestJson<MailListResponse>(
-      `${getMailBoxBase()}/messages?address=${encodeURIComponent(address)}`
+      `${getMailBoxBase()}/messages?${qs.toString()}`,
+      { signal: opts.signal }
     );
   }
 
-  async getMessageDetail(msgId: number, address: string): Promise<MailDetail> {
+  async getMessageDetail(
+    msgId: number,
+    address: string,
+    options?: AbortSignal | { preview?: boolean; signal?: AbortSignal }
+  ): Promise<MailDetail> {
+    const opts = options instanceof AbortSignal ? { signal: options } : options || {};
+    const qs = new URLSearchParams();
+    qs.set('address', address);
+    if (opts.preview) {
+      qs.set('preview', '1');
+    }
     return this.requestJson<MailDetail>(
-      `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}?address=${encodeURIComponent(address)}`
+      `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}?${qs.toString()}`,
+      { signal: opts.signal }
     );
   }
 
-  async getMessageHtml(msgId: number, address: string): Promise<string> {
+  async markMessageRead(msgId: number, address: string, signal?: AbortSignal): Promise<void> {
+    await this.requestJson<void>(
+      `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}/read?address=${encodeURIComponent(address)}`,
+      { method: 'POST', isWrite: true, signal }
+    );
+  }
+
+  async getMessageHtml(msgId: number, address: string, signal?: AbortSignal): Promise<string> {
     const res = await fetch(
       `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}/html?address=${encodeURIComponent(address)}`,
-      { credentials: 'include', headers: { Accept: 'text/html' } }
+      { signal, credentials: 'include', headers: { Accept: 'text/html' } }
     );
-    if (res.status === 401 && this.onUnauthorized) {
-      this.onUnauthorized();
+    if (res.status === 401) {
+      this.resetSession();
+      if (this.onUnauthorized) {
+        this.onUnauthorized();
+      }
       throw new ApiError('登录已过期', 401);
     }
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);

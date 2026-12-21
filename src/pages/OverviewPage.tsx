@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Globe, Layers, Mail, Plus, Radio, RefreshCw, Star } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,13 +13,15 @@ import { AliasCreateModal } from '../components/AliasCreateModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
-import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import type { Account, DomainEntry } from '../lib/types';
+
+function distributionStyle(count: number, peak: number): CSSProperties {
+  return { '--alias-share': `${(count / peak) * 100}%` } as CSSProperties;
+}
 
 export function OverviewPage() {
   const navigate = useNavigate();
   const { unreadMap, sseConnected } = useAuth();
-  const reducedMotion = usePrefersReducedMotion();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
@@ -62,6 +64,11 @@ export function OverviewPage() {
     (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || Boolean(d.idle?.connected)
   );
   const connectedCount = activeDomains.filter((d) => d.idle?.connected).length;
+  const peak = Math.max(
+    1,
+    ...accounts.map((a) => a.alias_count),
+    ...activeDomains.map((d) => d.accounts?.[0]?.alias_count ?? 0)
+  );
   const totalUnread = Object.values(unreadMap).reduce((sum, u) => sum + (u?.unread || 0), 0);
 
   return (
@@ -70,7 +77,7 @@ export function OverviewPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">总览</h1>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-            实时掌控主号、域名 IDLE 监听与隐私邮箱分布
+            邮箱分布与收信状态
           </p>
         </div>
 
@@ -90,51 +97,49 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {/* KPI Row using original StatKpiCard + NumberTicker + MagicCard spotlight */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      {/* Show the actual counts immediately, including after a manual refresh. */}
+      <div className="overview-stats grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-4 sm:p-5">
-              <Skeleton className="size-9 rounded-[var(--ds-radius-control)]" />
-              <Skeleton className="mt-4 h-7 w-20" />
-              <Skeleton className="mt-2 h-3 w-24" />
+            <Card key={i} className="gap-3 p-4">
+              <Skeleton className="h-7 w-20" />
+              <Skeleton className="h-5 w-24" />
             </Card>
           ))
         ) : (
           <>
             <StatKpiCard
               spotlight
-              animated={!reducedMotion}
               tone="teal"
               icon={<Mail className="size-[18px]" strokeWidth={1.7} />}
               value={externalTotal}
               label="外部隐私邮箱"
-              period={totalUnread > 0 ? `${totalUnread} 封未读` : '实时同步'}
+              period={`${totalUnread} 封未读`}
               onClick={() => navigate('/aliases')}
             />
             <StatKpiCard
-              animated={!reducedMotion}
               tone="blue"
               icon={<Layers className="size-[18px]" strokeWidth={1.7} />}
               value={accounts.length}
               label="已配置主号"
-              period={`含 ${accounts.filter(isCustomAccount).length} 个自定义域名`}
+              period={`${accounts.filter(isCustomAccount).length} 个自建主号`}
               onClick={() => navigate('/accounts')}
             />
             <StatKpiCard
-              animated={!reducedMotion}
               tone="gold"
               icon={<Star className="size-[18px]" strokeWidth={1.7} />}
               value={vaultTotal}
               label="自用隔离邮箱"
-              period="已防误删隔离"
+              period="防误删已开启"
               onClick={() => navigate('/vault')}
             />
             <StatKpiCard
-              tone={connectedCount === activeDomains.length && activeDomains.length > 0 ? 'teal' : 'coral'}
+              tone={
+                connectedCount === activeDomains.length && activeDomains.length > 0 ? 'teal' : 'coral'
+              }
               icon={<Radio className="size-[18px]" strokeWidth={1.7} />}
               value={`${connectedCount}/${activeDomains.length}`}
-              label="域名 IDLE 监听"
+              label="IDLE 监听"
               period={sseConnected ? 'SSE 在线推送' : '等待重连'}
               onClick={() => navigate('/settings')}
             />
@@ -142,11 +147,11 @@ export function OverviewPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
-        <Card className="p-4 sm:p-5">
+      <div className="grid grid-cols-1 items-start gap-3 sm:gap-4 min-[1120px]:grid-cols-2">
+        <Card className="min-w-0 gap-3 p-4 sm:p-5">
           <SectionCardHeading
             className="ds-tabular-badge ds-heading-safe"
-            title="域名 IDLE 实时监听"
+            title="域名监听"
             subtitle={mailHost ? `MX 主机：${mailHost}` : 'Maddy 中转箱推送状态'}
             badge={`${connectedCount} 在线`}
             rightSlot={
@@ -156,36 +161,42 @@ export function OverviewPage() {
               </Button>
             }
           />
-          <CardContent className="mt-4 space-y-1 p-0">
-            {activeDomains.length === 0 ? (
+          <CardContent className="overview-list p-0">
+            {loading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : activeDomains.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: 'var(--ds-text-muted)' }}>
                 暂无活跃自定义域名
               </p>
             ) : (
               activeDomains.map((d) => (
-                <MetricListRow
-                  key={d.domain}
-                  icon={<Globe className="size-4" strokeWidth={1.7} />}
-                  tone={d.idle?.connected ? 'teal' : 'coral'}
-                  title={d.domain}
-                  subtitle={d.idle?.mailbox || `inbox@${d.domain}`}
-                  value={`${d.accounts?.[0]?.alias_count ?? 0} 个`}
-                  badge={d.idle?.connected ? '监听中' : '异常'}
-                  onClick={() => {
-                    const aid = d.accounts?.[0]?.account_id;
-                    if (aid) navigate(`/accounts/${aid}`);
-                  }}
-                />
+                <div key={d.domain} style={distributionStyle(d.accounts?.[0]?.alias_count ?? 0, peak)}>
+                  <MetricListRow
+                    className={d.idle?.connected ? 'overview-ok' : 'overview-error'}
+                    density="comfortable"
+                    icon={<Globe className="size-4" strokeWidth={1.7} />}
+                    tone={d.idle?.connected ? 'teal' : 'coral'}
+                    title={d.domain}
+                    subtitle={d.idle?.mailbox || `inbox@${d.domain}`}
+                    value={`${d.accounts?.[0]?.alias_count ?? 0} 个`}
+                    badge={d.idle?.connected ? '监听中' : '异常'}
+                    onClick={
+                      d.accounts?.[0]
+                        ? () => navigate(`/accounts/${d.accounts[0].account_id}`)
+                        : undefined
+                    }
+                  />
+                </div>
               ))
             )}
           </CardContent>
         </Card>
 
-        <Card className="p-4 sm:p-5">
+        <Card className="min-w-0 gap-3 p-4 sm:p-5">
           <SectionCardHeading
             className="ds-heading-safe"
             title="主号概览"
-            subtitle="点击进入对应主号管理与批量生成"
+            subtitle="邮箱数量与最近同步时间"
             rightSlot={
               <Button type="button" variant="outline" size="xs" onClick={() => setAccountOpen(true)}>
                 <Plus className="size-3" strokeWidth={1.7} />
@@ -193,8 +204,10 @@ export function OverviewPage() {
               </Button>
             }
           />
-          <CardContent className="mt-4 space-y-1 p-0">
-            {accounts.length === 0 ? (
+          <CardContent className="overview-list p-0">
+            {loading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : accounts.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: 'var(--ds-text-muted)' }}>
                 暂无主号
               </p>
@@ -203,22 +216,25 @@ export function OverviewPage() {
                 const custom = isCustomAccount(acct);
                 const ok = acct.last_sync_status === 'ok';
                 return (
-                  <MetricListRow
-                    key={acct.id}
-                    icon={
-                      custom ? (
-                        <Globe className="size-4" strokeWidth={1.7} />
-                      ) : (
-                        <Layers className="size-4" strokeWidth={1.7} />
-                      )
-                    }
-                    tone={ok ? (custom ? 'teal' : 'blue') : 'coral'}
-                    title={formatAccountDisplay(acct)}
-                    subtitle={`${custom ? '自建域名' : 'iCloud'} · ${formatShortTime(acct.last_synced_at)}`}
-                    value={`${acct.alias_count} 个`}
-                    badge={ok ? '正常' : '异常'}
-                    onClick={() => navigate(`/accounts/${acct.id}`)}
-                  />
+                  <div key={acct.id} style={distributionStyle(acct.alias_count, peak)}>
+                    <MetricListRow
+                      className={ok ? 'overview-ok' : 'overview-error'}
+                      density="comfortable"
+                      icon={
+                        custom ? (
+                          <Globe className="size-4" strokeWidth={1.7} />
+                        ) : (
+                          <Layers className="size-4" strokeWidth={1.7} />
+                        )
+                      }
+                      tone={ok ? (custom ? 'teal' : 'blue') : 'coral'}
+                      title={formatAccountDisplay(acct)}
+                      subtitle={`${custom ? '自建域名' : 'iCloud'} · ${formatShortTime(acct.last_synced_at)}`}
+                      value={`${acct.alias_count} 个`}
+                      badge={ok ? '正常' : '异常'}
+                      onClick={() => navigate(`/accounts/${acct.id}`)}
+                    />
+                  </div>
                 );
               })
             )}
