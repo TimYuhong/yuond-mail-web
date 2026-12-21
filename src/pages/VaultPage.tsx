@@ -41,7 +41,7 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
-import { SectionCardHeading } from '@/design-system/patterns';
+import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
 import './mail-layout.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmailAddressCell, UnreadBadge } from '../components/MailBadges';
@@ -607,71 +607,75 @@ export function VaultPage() {
             {query ? (
               renderTable(searchResults, '没有匹配的自用邮箱')
             ) : loading && items.length === 0 ? (
-              <Card className="space-y-2 p-4">
+              <Card className="space-y-2 p-4 sm:p-5">
                 {Array.from({ length: 4 }).map((_, i) => (
                   <Skeleton key={i} className="h-12 w-full" />
                 ))}
               </Card>
             ) : items.length === 0 ? (
               <Card
-                className="flex flex-col items-center justify-center gap-2 py-12 text-center text-sm"
+                className="flex flex-col items-center justify-center gap-2 py-16 text-center text-sm"
                 style={{ color: 'var(--ds-text-muted)' }}
               >
                 <Star className="size-6 opacity-40" strokeWidth={1.7} />
                 <p>暂无自用收藏，可在「全部邮箱」点击星标移入隔离库</p>
               </Card>
             ) : (
-              <div className="mail-stack">
-                <p className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                  {groupMode === 'note' ? '用途分类' : '主号分类'}
-                </p>
-                <div className="vault-category-grid">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="vault-category-tile"
+              <div className="space-y-4">
+                <Card className="p-2 sm:p-2.5">
+                  <MetricListRow
+                    density="comfortable"
+                    icon={<Layers className="size-4" strokeWidth={1.7} />}
+                    tone="neutral"
+                    title="全部自用邮箱"
+                    subtitle="浏览全部已隔离的自用邮箱"
+                    value={`${items.length} 个`}
                     onClick={() => {
                       setQueryInput('');
                       setSelectedCategory({ mode: 'all', key: 'all', title: '全部自用邮箱' });
                     }}
-                  >
-                    <span className="vault-category-tile-icon is-gold">
-                      <Layers className="size-3.5" strokeWidth={1.7} />
-                    </span>
-                    <span className="vault-category-tile-title">全部自用邮箱</span>
-                    <span className="vault-category-tile-count">{items.length} 个</span>
-                  </Button>
-                  {categories.map((cat) => (
-                    <Button
-                      key={`${groupMode}-${cat.key}`}
-                      type="button"
-                      variant="outline"
-                      className="vault-category-tile"
-                      onClick={() => {
-                        setQueryInput('');
-                        setSelectedCategory({
-                          mode: groupMode,
-                          key: cat.key,
-                          title: cat.title,
-                        });
-                      }}
-                    >
-                      <span
-                        className={`vault-category-tile-icon ${
-                          groupMode === 'note' ? (cat.empty ? '' : 'is-gold') : 'is-teal'
-                        }`}
+                  />
+                </Card>
+
+                <Card className="p-4 sm:p-5">
+                  <SectionCardHeading
+                    className="ds-heading-safe"
+                    title={groupMode === 'note' ? '用途分类' : '主号分类'}
+                    subtitle="点击进入对应分类管理邮箱"
+                  />
+                  <div className="mt-3 divide-y" style={{ borderColor: 'var(--ds-border-default)' }}>
+                    {categories.map((cat) => (
+                      <div
+                        key={`${groupMode}-${cat.key}`}
+                        className="py-0.5 first:pt-0 last:pb-0"
+                        style={{ borderColor: 'var(--ds-border-default)' }}
                       >
-                        {groupMode === 'note' ? (
-                          <Tag className="size-3.5" strokeWidth={1.7} />
-                        ) : (
-                          <Globe className="size-3.5" strokeWidth={1.7} />
-                        )}
-                      </span>
-                      <span className="vault-category-tile-title">{cat.title}</span>
-                      <span className="vault-category-tile-count">{cat.count} 个</span>
-                    </Button>
-                  ))}
-                </div>
+                        <MetricListRow
+                          density="comfortable"
+                          icon={
+                            groupMode === 'note' ? (
+                              <Tag className="size-4" strokeWidth={1.7} />
+                            ) : (
+                              <Globe className="size-4" strokeWidth={1.7} />
+                            )
+                          }
+                          tone={groupMode === 'note' ? (cat.empty ? 'neutral' : 'gold') : 'teal'}
+                          title={cat.title}
+                          subtitle={groupMode === 'note' ? '按用途备注归类' : '按所属主号归类'}
+                          value={`${cat.count} 个`}
+                          onClick={() => {
+                            setQueryInput('');
+                            setSelectedCategory({
+                              mode: groupMode,
+                              key: cat.key,
+                              title: cat.title,
+                            });
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </Card>
               </div>
             )}
           </div>

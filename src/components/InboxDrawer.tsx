@@ -1620,6 +1620,7 @@ export function InboxDrawer() {
         <SheetContent
           side="right"
           showCloseButton={false}
+          onOpenAutoFocus={(e: Event) => e.preventDefault()}
           className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[920px] lg:max-w-[1040px] xl:max-w-[1120px]"
         >
           {/* Compact icon-safe header: stacked address + toolbar on mobile, single row on sm+ */}
@@ -1798,23 +1799,11 @@ export function InboxDrawer() {
                         return (
                           <div
                             key={msg.id}
+                            data-active={active ? 'true' : 'false'}
+                            data-unread={msg.unread ? 'true' : 'false'}
                             onMouseEnter={() => handleHoverStart(msg.id)}
                             onMouseLeave={handleHoverEnd}
-                            className="rounded-[var(--ds-radius-control)] border p-2.5 transition-colors sm:p-3"
-                            style={{
-                              backgroundColor: active
-                                ? 'var(--ds-surface-option-active)'
-                                : 'var(--ds-surface-card)',
-                              borderColor: active
-                                ? 'var(--ds-border-hover)'
-                                : 'var(--ds-border-default)',
-                              borderLeftWidth: msg.unread ? 3 : 1,
-                              borderLeftColor: msg.unread
-                                ? 'var(--ds-text-primary)'
-                                : active
-                                  ? 'var(--ds-border-hover)'
-                                  : 'var(--ds-border-default)',
-                            }}
+                            className="inbox-mail-card relative rounded-[var(--ds-radius-control)] border p-2.5 sm:p-3"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <Button
@@ -1823,7 +1812,7 @@ export function InboxDrawer() {
                                 onClick={() => void loadDetail(msg.id)}
                                 onFocus={() => handleHoverStart(msg.id)}
                                 onBlur={handleHoverEnd}
-                                className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left hover:bg-transparent"
+                                className="h-auto min-w-0 flex-1 cursor-pointer flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left after:absolute after:inset-0 after:z-0 after:rounded-[var(--ds-radius-control)] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-border-focus)]"
                               >
                                 <span
                                   className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
@@ -1850,7 +1839,7 @@ export function InboxDrawer() {
                                     size="icon-xs"
                                     onClick={() => setDeleteTarget(msg)}
                                     aria-label="删除邮件"
-                                    className="shrink-0 opacity-60 hover:opacity-100"
+                                    className="relative z-10 shrink-0 cursor-pointer opacity-60 hover:opacity-100"
                                   >
                                     <Trash2 className="size-3.5" strokeWidth={1.7} />
                                   </Button>
@@ -1868,7 +1857,7 @@ export function InboxDrawer() {
                                   handleOtpButtonRef(msg.id, el)
                                 }
                                 data-otp-action="true"
-                                className="mt-2 tabular-nums"
+                                className="relative z-10 mt-2 cursor-pointer tabular-nums"
                                 style={{
                                   backgroundColor: 'var(--ds-status-success-bg)',
                                   borderColor: 'var(--ds-status-success-border)',
@@ -1990,26 +1979,32 @@ export function InboxDrawer() {
                           最近主题
                         </p>
                         <div
-                          className="divide-y rounded-[var(--ds-radius-inner)] border"
+                          className="divide-y overflow-hidden rounded-[var(--ds-radius-inner)] border"
                           style={{
                             borderColor: 'var(--ds-border-default)',
                             backgroundColor: 'var(--ds-surface-card)',
                           }}
                         >
                           {messages.slice(0, 6).map((msg) => (
-                            <div
+                            <Button
                               key={`summary-${msg.id}`}
-                              className="flex flex-col gap-1 px-3 py-2.5"
-                              style={{ borderColor: 'var(--ds-border-default)' }}
+                              type="button"
+                              variant="ghost"
+                              onClick={() => void loadDetail(msg.id)}
+                              onMouseEnter={() => handleHoverStart(msg.id)}
+                              onMouseLeave={handleHoverEnd}
+                              onFocus={() => handleHoverStart(msg.id)}
+                              onBlur={handleHoverEnd}
+                              className="inbox-summary-row flex h-auto w-full cursor-pointer flex-col items-stretch justify-start gap-1 rounded-none px-3.5 py-2.5 text-left whitespace-normal"
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <p
+                              <span className="flex w-full items-start justify-between gap-2">
+                                <span
                                   className={`line-clamp-2 min-w-0 flex-1 break-words text-xs leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
                                   style={{ color: 'var(--ds-text-primary)', overflowWrap: 'anywhere' }}
                                 >
                                   {msg.subject}
-                                </p>
-                                <div className="flex shrink-0 items-center gap-1">
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1">
                                   {msg.unread ? (
                                     <StatusPill tone="blue" bordered>
                                       未读
@@ -2020,18 +2015,18 @@ export function InboxDrawer() {
                                       含验证码
                                     </StatusPill>
                                   ) : null}
-                                </div>
-                              </div>
-                              <div
-                                className="flex items-center justify-between gap-2 text-[length:var(--ds-font-xs)]"
+                                </span>
+                              </span>
+                              <span
+                                className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
                                 style={{ color: 'var(--ds-text-muted)' }}
                               >
                                 <span className="min-w-0 flex-1 truncate">{msg.from}</span>
                                 <span className="shrink-0 tabular-nums">
                                   {formatShortTime(msg.received_at)}
                                 </span>
-                              </div>
-                            </div>
+                              </span>
+                            </Button>
                           ))}
                         </div>
                       </div>

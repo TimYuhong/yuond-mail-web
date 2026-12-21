@@ -200,7 +200,7 @@ export function LogsPage() {
 
   return (
     <BlurFade duration={0.3} offset={4} blur="3px" className="console-logs-scope space-y-2.5 sm:space-y-3">
-      <Card className="gap-1.5 px-3 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3.5">
+      <Card className="gap-3 p-4 sm:p-5">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <h1

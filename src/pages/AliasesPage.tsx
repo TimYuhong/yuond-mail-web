@@ -480,10 +480,10 @@ export function AliasesPage() {
             }
           />
 
-          <div className="mail-stack mt-2">
-            <div className="mail-toolbar">
+          <div className="mail-stack mt-3">
+            <div className="flex flex-wrap items-center gap-2">
               <form
-                className="mail-search"
+                className="mail-search min-w-[200px] flex-1"
                 onSubmit={(e) => {
                   e.preventDefault();
                   applyQueryNow();
@@ -511,34 +511,37 @@ export function AliasesPage() {
                 ) : null}
               </form>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() => loadData(false)}
-                    aria-label="刷新列表"
-                  >
-                    <RefreshCw className="size-4" strokeWidth={1.7} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>刷新列表</TooltipContent>
-              </Tooltip>
-            </div>
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                {accounts.length > 0 ? (
+                  <SearchableSelect
+                    className="mail-filter-select min-w-0 flex-1 sm:w-[210px] sm:flex-none"
+                    options={filterItems}
+                    value={selectedAccountId}
+                    onValueChange={(val: string) => {
+                      setSelectedAccountId(val);
+                      setPage(0);
+                    }}
+                    placeholder="筛选主号…"
+                  />
+                ) : null}
 
-            {accounts.length > 0 ? (
-              <SearchableSelect
-                className="mail-filter-select"
-                options={filterItems}
-                value={selectedAccountId}
-                onValueChange={(val: string) => {
-                  setSelectedAccountId(val);
-                  setPage(0);
-                }}
-                placeholder="筛选主号…"
-              />
-            ) : null}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      className="shrink-0"
+                      onClick={() => loadData(false)}
+                      aria-label="刷新列表"
+                    >
+                      <RefreshCw className="size-4" strokeWidth={1.7} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>刷新列表</TooltipContent>
+                </Tooltip>
+              </div>
+            </div>
 
             {batchProgress ? (
               <div className="space-y-1.5">

@@ -200,6 +200,48 @@
   overflow-wrap: anywhere;
 }
 
+/* Inbox drawer interactive list & summary row states (CSS beats inline backgrounds) */
+.inbox-mail-card {
+  cursor: pointer;
+  background-color: var(--ds-surface-card);
+  border-color: var(--ds-border-default);
+  border-left-width: 1px;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.inbox-mail-card[data-unread="true"] {
+  border-left-width: 3px;
+  border-left-color: var(--ds-text-primary);
+}
+
+.inbox-mail-card:hover {
+  background-color: var(--ds-surface-report-hover);
+  border-color: var(--ds-border-hover);
+}
+
+.inbox-mail-card[data-unread="true"]:hover {
+  border-left-color: var(--ds-text-primary);
+}
+
+.inbox-mail-card[data-active="true"] {
+  background-color: var(--ds-surface-option-active);
+  border-color: var(--ds-border-hover);
+}
+
+.inbox-mail-card[data-unread="true"][data-active="true"] {
+  border-left-color: var(--ds-text-primary);
+}
+
+.inbox-summary-row {
+  background-color: transparent;
+  border-color: var(--ds-border-default);
+  transition: background-color 150ms ease;
+}
+
+.inbox-summary-row:hover {
+  background-color: var(--ds-surface-report-hover);
+}
+
 /* Ensure NotificationPopover list scrolls instead of clipping at max-h-64 */
 [data-slot="popover-content"] .max-h-64.overflow-hidden {
   overflow-y: auto;

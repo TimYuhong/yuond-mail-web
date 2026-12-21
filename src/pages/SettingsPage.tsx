@@ -129,7 +129,7 @@ export function SettingsPage() {
           className="mt-0 data-[state=inactive]:hidden"
         >
           <div className="console-settings-grid">
-            <Card className="min-w-0 gap-3 p-3.5 sm:p-5">
+            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
               <SectionCardHeading
                 className="ds-heading-safe"
                 title="当前连接与会话"
@@ -180,7 +180,7 @@ export function SettingsPage() {
                 ) : null}
               </div>
 
-              <div className="flex flex-wrap gap-2 border-t pt-3" style={{ borderColor: 'var(--ds-border-default)' }}>
+              <div className="mt-auto flex flex-wrap gap-2 border-t pt-3.5" style={{ borderColor: 'var(--ds-border-default)' }}>
                 <Button type="button" variant="outline" size="sm" asChild>
                   <a href={api.getDocsUrl()} target="_blank" rel="noreferrer">
                     <ExternalLink className="size-3.5" strokeWidth={1.7} />
@@ -190,7 +190,7 @@ export function SettingsPage() {
               </div>
             </Card>
 
-            <Card className="min-w-0 gap-3 p-3.5 sm:p-5">
+            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
               <SectionCardHeading
                 className="ds-tabular-badge ds-heading-safe"
                 title="活跃域名 IDLE 状态"
@@ -231,7 +231,7 @@ export function SettingsPage() {
           className="mt-0 data-[state=inactive]:hidden"
         >
           <div className="console-settings-grid">
-            <Card className="min-w-0 gap-3 p-3.5 sm:p-5">
+            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
               <SectionCardHeading
                 className="ds-heading-safe"
                 title="修改管理员密码"
@@ -301,7 +301,7 @@ export function SettingsPage() {
               </form>
             </Card>
 
-            <Card className="min-w-0 gap-3 p-3.5 sm:p-5">
+            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
               <SectionCardHeading
                 className="ds-heading-safe"
                 title="会话与退出"
@@ -327,7 +327,7 @@ export function SettingsPage() {
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ds-text-muted)' }}>
                 在公共或临时设备操作完成后，请退出当前会话。
               </p>
-              <div className="flex flex-wrap gap-2 border-t pt-3" style={{ borderColor: 'var(--ds-border-default)' }}>
+              <div className="mt-auto flex flex-wrap gap-2 border-t pt-3.5" style={{ borderColor: 'var(--ds-border-default)' }}>
                 <Button type="button" variant="destructive" size="sm" onClick={() => logout()}>
                   <LogOut className="size-3.5" strokeWidth={1.7} />
                   退出登录

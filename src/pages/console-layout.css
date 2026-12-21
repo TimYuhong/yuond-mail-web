@@ -356,8 +356,8 @@
 .console-settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: var(--ds-space-3);
+  align-items: stretch;
+  gap: var(--ds-space-4);
 }
 
 @container (min-width: 780px) {

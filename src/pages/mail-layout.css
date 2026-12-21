@@ -278,15 +278,15 @@
 
 @media (min-width: 640px) {
   .mail-page {
-    gap: 14px;
+    gap: 16px;
   }
 
   .mail-page .mail-header-card {
-    padding: 16px;
+    padding: 20px;
   }
 
   .mail-page [data-slot="card-footer"] {
-    padding: 10px 16px;
+    padding: 12px 20px;
   }
 
   .mail-page .mail-mobile-select {

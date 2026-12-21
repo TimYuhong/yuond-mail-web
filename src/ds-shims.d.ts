@@ -229,6 +229,7 @@ declare module '@/components/ui/sheet' {
     React.HTMLAttributes<HTMLDivElement> & {
       side?: 'top' | 'right' | 'bottom' | 'left';
       showCloseButton?: boolean;
+      onOpenAutoFocus?: (event: Event) => void;
     }
   >;
   export const SheetHeader: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;

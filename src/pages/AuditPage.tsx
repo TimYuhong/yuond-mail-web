@@ -184,7 +184,7 @@ export function AuditPage() {
 
   return (
     <BlurFade duration={0.3} offset={4} blur="3px" className="console-audit-scope space-y-3 sm:space-y-4">
-      <Card className="gap-0 px-3 py-2.5 sm:px-5 sm:py-4">
+      <Card className="gap-0 p-4 sm:p-5">
         <SectionCardHeading
           className="ds-tabular-badge ds-heading-safe items-center"
           title="操作审计"
