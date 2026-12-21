@@ -430,16 +430,26 @@ export function VaultPage() {
                     </TableCell>
                     <TableCell className="mail-col-actions py-2.5 pr-4">
                       <div className="mail-actions">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="xs"
-                          onClick={() => openInbox(item.address, true)}
-                        >
-                          <MailOpen className="size-3.5" strokeWidth={1.7} />
-                          看信
-                          <UnreadBadge count={item.unread} />
-                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size={item.unread > 0 ? 'xs' : 'icon-xs'}
+                              className={item.unread > 0 ? 'px-1.5' : undefined}
+                              onClick={() => openInbox(item.address, true)}
+                              aria-label={
+                                item.unread > 0 ? `查看邮件（${item.unread} 封未读）` : '查看邮件'
+                              }
+                            >
+                              <MailOpen className="size-3.5" strokeWidth={1.7} />
+                              <UnreadBadge count={item.unread} />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {item.unread > 0 ? `查看邮件（${item.unread} 封未读）` : '查看邮件'}
+                          </TooltipContent>
+                        </Tooltip>
                         <Button
                           type="button"
                           variant="outline"

@@ -1319,16 +1319,26 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                               </TableCell>
                               <TableCell className="py-2.5 pr-4 whitespace-nowrap">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="xs"
-                                    onClick={() => openInbox(item.address, false)}
-                                  >
-                                    <MailOpen className="size-3.5" strokeWidth={1.7} />
-                                    看信
-                                    <UnreadBadge count={unread} />
-                                  </Button>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size={unread > 0 ? 'xs' : 'icon-xs'}
+                                        className={unread > 0 ? 'px-1.5' : undefined}
+                                        onClick={() => openInbox(item.address, false)}
+                                        aria-label={
+                                          unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
+                                        }
+                                      >
+                                        <MailOpen className="size-3.5" strokeWidth={1.7} />
+                                        <UnreadBadge count={unread} />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
+                                    </TooltipContent>
+                                  </Tooltip>
                                   <Button
                                     type="button"
                                     variant="outline"
