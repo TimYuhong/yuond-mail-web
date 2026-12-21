@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { Account } from './types';
+import type { Account, AliasItem } from './types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -36,6 +36,14 @@ export function formatAccountDisplay(acct?: Partial<Account> | null, fallbackEma
 export function isCustomAccount(acct?: Partial<Account> | null): boolean {
   if (!acct) return false;
   return acct.mailbox_type === 'custom' || Boolean(acct.email?.startsWith('custom@'));
+}
+
+export function parseStrictPositiveInt(raw: string, min: number, max: number): number | null {
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < min || n > max) return null;
+  return n;
 }
 
 export function formatBytes(bytes: number): string {
@@ -79,4 +87,96 @@ export function downloadTextFile(filename: string, content: string, mime = 'text
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function resolveAbsoluteUrl(path?: string | null): string {
+  const raw = (path || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  const suffix = raw.startsWith('/') ? raw : `/${raw}`;
+  return typeof window !== 'undefined' ? `${window.location.origin}${suffix}` : suffix;
+}
+
+export function hasImapCredentials(item: AliasItem): boolean {
+  return Boolean(item.address && item.imap_password && item.client_id && item.refresh_token);
+}
+
+export function formatImapExportLine(item: AliasItem): string {
+  return `${item.address}----${item.imap_password}----${item.client_id}----${item.refresh_token}`;
+}
+
+export function hasLegacyDirectLink(item: AliasItem): boolean {
+  return (
+    item.credential_mode === 'legacy' &&
+    Boolean(item.legacy_direct_link_path || item.direct_link_path)
+  );
+}
+
+export function formatLegacyDirectLink(item: AliasItem): string {
+  return resolveAbsoluteUrl(item.legacy_direct_link_path || item.direct_link_path);
+}
+
+export interface AliasDateGroup {
+  key: string;
+  label: string;
+  items: AliasItem[];
+}
+
+function parseDateValue(raw?: string | null): Date | null {
+  if (!raw) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  const dt = new Date(text.includes('T') ? text : text.replace(' ', 'T'));
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function shanghaiDateKey(raw?: string | null): string | null {
+  const dt = parseDateValue(raw);
+  if (!dt) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(dt);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (year && month && day) return `${year}-${month}-${day}`;
+  } catch {
+    // fall back to local timezone when Asia/Shanghai is unsupported
+  }
+  const year = String(dt.getFullYear());
+  const month = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function groupAliasesByDate(aliases: AliasItem[]): AliasDateGroup[] {
+  const map = new Map<string, AliasItem[]>();
+  for (const item of aliases) {
+    const key = shanghaiDateKey(item.created_at) || 'unknown';
+    const bucket = map.get(key);
+    if (bucket) bucket.push(item);
+    else map.set(key, [item]);
+  }
+  const keys = Array.from(map.keys()).sort((a, b) => {
+    if (a === 'unknown') return 1;
+    if (b === 'unknown') return -1;
+    return b.localeCompare(a);
+  });
+  return keys.map((key) => {
+    const items = [...(map.get(key) || [])].sort((a, b) => {
+      const ta = parseDateValue(a.created_at)?.getTime() ?? 0;
+      const tb = parseDateValue(b.created_at)?.getTime() ?? 0;
+      if (ta !== tb) return tb - ta;
+      return a.address.localeCompare(b.address);
+    });
+    const label =
+      key === 'unknown'
+        ? '历史账号（无创建日期）'
+        : `${key.slice(0, 4)}年${key.slice(5, 7)}月${key.slice(8, 10)}日`;
+    return { key, label, items };
+  });
 }

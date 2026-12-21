@@ -13,11 +13,13 @@ import { AliasCreateModal } from '../components/AliasCreateModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import type { Account, DomainEntry } from '../lib/types';
 
 export function OverviewPage() {
   const navigate = useNavigate();
   const { unreadMap, sseConnected } = useAuth();
+  const reducedMotion = usePrefersReducedMotion();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
@@ -74,15 +76,15 @@ export function OverviewPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className="size-3.5" strokeWidth={1.7} />
             刷新
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setAliasOpen(true)}>
-            <Plus className="size-3.5" />
+            <Plus className="size-3.5" strokeWidth={1.7} />
             新建邮箱
           </Button>
           <Button type="button" size="sm" onClick={() => setOnboardOpen(true)}>
-            <Globe className="size-3.5" />
+            <Globe className="size-3.5" strokeWidth={1.7} />
             一键接入域名
           </Button>
         </div>
@@ -102,7 +104,7 @@ export function OverviewPage() {
           <>
             <StatKpiCard
               spotlight
-              animated
+              animated={!reducedMotion}
               tone="teal"
               icon={<Mail className="size-[18px]" strokeWidth={1.7} />}
               value={externalTotal}
@@ -111,7 +113,7 @@ export function OverviewPage() {
               onClick={() => navigate('/aliases')}
             />
             <StatKpiCard
-              animated
+              animated={!reducedMotion}
               tone="blue"
               icon={<Layers className="size-[18px]" strokeWidth={1.7} />}
               value={accounts.length}
@@ -120,7 +122,7 @@ export function OverviewPage() {
               onClick={() => navigate('/accounts')}
             />
             <StatKpiCard
-              animated
+              animated={!reducedMotion}
               tone="gold"
               icon={<Star className="size-[18px]" strokeWidth={1.7} />}
               value={vaultTotal}
@@ -141,14 +143,15 @@ export function OverviewPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2">
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <SectionCardHeading
+            className="ds-tabular-badge ds-heading-safe"
             title="域名 IDLE 实时监听"
             subtitle={mailHost ? `MX 主机：${mailHost}` : 'Maddy 中转箱推送状态'}
             badge={`${connectedCount} 在线`}
             rightSlot={
               <Button type="button" variant="outline" size="xs" onClick={() => setOnboardOpen(true)}>
-                <Plus className="size-3" />
+                <Plus className="size-3" strokeWidth={1.7} />
                 接入
               </Button>
             }
@@ -178,13 +181,14 @@ export function OverviewPage() {
           </CardContent>
         </Card>
 
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <SectionCardHeading
+            className="ds-heading-safe"
             title="主号概览"
             subtitle="点击进入对应主号管理与批量生成"
             rightSlot={
               <Button type="button" variant="outline" size="xs" onClick={() => setAccountOpen(true)}>
-                <Plus className="size-3" />
+                <Plus className="size-3" strokeWidth={1.7} />
                 添加主号
               </Button>
             }

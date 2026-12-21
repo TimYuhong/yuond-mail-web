@@ -53,10 +53,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const esRef = useRef<EventSource | null>(null);
   const unreadTimerRef = useRef<number | null>(null);
   const notifSeqRef = useRef(0);
+  const authGenRef = useRef(0);
+
+  const resetSessionState = useCallback(() => {
+    authGenRef.current += 1;
+    if (unreadTimerRef.current) {
+      window.clearTimeout(unreadTimerRef.current);
+      unreadTimerRef.current = null;
+    }
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+    setAuthenticated(false);
+    setSession(null);
+    setSseConnected(false);
+    setInboxTarget(null);
+    setUnreadMap({});
+    setNotifications([]);
+    setLastMailEvent(null);
+    setMailEventTick(0);
+  }, []);
 
   const refreshUnread = useCallback(async () => {
+    const gen = authGenRef.current;
     try {
       const summary = await api.getUnreadSummary();
+      if (gen !== authGenRef.current) return;
       setUnreadMap(summary);
     } catch {
       // ignore transient errors
@@ -84,28 +107,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshSession = useCallback(async () => {
+    const gen = authGenRef.current;
     const sess = await api.getSession(true);
+    if (gen !== authGenRef.current) return;
     setSession(sess);
     setAuthenticated(true);
   }, []);
 
   useEffect(() => {
     api.onUnauthorized = () => {
-      setAuthenticated(false);
-      setSession(null);
-      setInboxTarget(null);
-      setSseConnected(false);
+      resetSessionState();
     };
     let active = true;
+    const gen = authGenRef.current;
     (async () => {
       try {
         const sess = await api.getSession(true);
-        if (!active) return;
+        if (!active || gen !== authGenRef.current) return;
         setSession(sess);
         setAuthenticated(true);
         refreshUnread();
       } catch {
-        if (!active) return;
+        if (!active || gen !== authGenRef.current) return;
         setAuthenticated(false);
       } finally {
         if (active) setBooting(false);
@@ -114,7 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [refreshUnread]);
+  }, [refreshUnread, resetSessionState]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -159,10 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     es.addEventListener('revoked', () => {
-      setSseConnected(false);
-      es.close();
-      setAuthenticated(false);
-      setSession(null);
+      resetSessionState();
       toast.error('登录会话已失效，请重新登录');
     });
 
@@ -182,7 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, refreshUnread, scheduleUnreadRefresh]);
+  }, [authenticated, refreshUnread, resetSessionState, scheduleUnreadRefresh]);
 
   const login = useCallback(
     async (username: string, password: string) => {
@@ -200,12 +220,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    setAuthenticated(false);
-    setSession(null);
-    setInboxTarget(null);
-    setUnreadMap({});
-    setNotifications([]);
-  }, []);
+    resetSessionState();
+  }, [resetSessionState]);
 
   const openInbox = useCallback((address: string, isVaulted = false) => {
     setInboxTarget({ address, isVaulted });
@@ -213,8 +229,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeInbox = useCallback(() => {
     setInboxTarget(null);
-    refreshUnread();
-  }, [refreshUnread]);
+    if (authenticated) refreshUnread();
+  }, [authenticated, refreshUnread]);
 
   return (
     <AuthContext.Provider

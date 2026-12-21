@@ -15,11 +15,147 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SectionCardHeading } from '@/design-system/patterns';
+import { StatusPill } from '../components/MailBadges';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { AuditEntry } from '../lib/types';
 
+const ACTION_LABELS: Record<string, string> = {
+  login: '管理员登录',
+  auth_login: '管理员登录',
+  logout: '管理员登出',
+  auth_logout: '管理员登出',
+  change_password: '修改管理员密码',
+  auth_change_password: '修改管理员密码',
+  password_change: '修改管理员密码',
+  update_password: '修改管理员密码',
+  account_create: '创建主号',
+  create_account: '创建主号',
+  account_update: '更新主号',
+  update_account: '更新主号',
+  account_delete: '删除主号',
+  delete_account: '删除主号',
+  account_sync: '同步主号',
+  sync_account: '同步主号',
+  alias_create: '创建隐私邮箱',
+  create_alias: '创建隐私邮箱',
+  alias_update: '更新隐私邮箱',
+  update_alias: '更新隐私邮箱',
+  alias_delete: '删除隐私邮箱',
+  delete_alias: '删除隐私邮箱',
+  alias_rotate_key: '轮换 API Key',
+  rotate_alias_key: '轮换 API Key',
+  alias_rotate_credentials: '轮换整套凭证',
+  rotate_alias_credentials: '轮换整套凭证',
+  rotate_key: '轮换 API Key',
+  rotate_credentials: '轮换整套凭证',
+  aliases_random: '随机生成隐私邮箱',
+  create_random_aliases: '随机生成隐私邮箱',
+  random_aliases: '随机生成隐私邮箱',
+  auto_creation_update: '更新自动创建任务',
+  update_auto_creation: '更新自动创建任务',
+  aliases_auto_create: '更新自动创建任务',
+  vault_add: '移入自用收藏',
+  add_to_vault: '移入自用收藏',
+  vault_update: '修改自用备注',
+  update_vault_note: '修改自用备注',
+  vault_remove: '移出自用收藏',
+  remove_from_vault: '移出自用收藏',
+  vault_purge: '永久删除自用邮箱',
+  purge_vaulted_alias: '永久删除自用邮箱',
+  vault_batch_delete: '批量永久删除自用邮箱',
+  batch_delete_vault: '批量永久删除自用邮箱',
+  domain_create: '接入域名',
+  create_domain: '接入域名',
+  check_domain_mx: '检查域名 MX',
+  apple_auth: 'Apple 登录',
+  apple_auth_start: 'Apple 登录',
+  apple_login: 'Apple 登录',
+  apple_verify: 'Apple 双重认证',
+  apple_auth_verify: 'Apple 双重认证',
+  apple_logout: '退出 Apple 登录',
+  apple_auth_clear: '退出 Apple 登录',
+  apple_auth_logout: '退出 Apple 登录',
+  apple_sync: '同步 Apple 隐藏邮箱',
+  sync_apple_aliases: '同步 Apple 隐藏邮箱',
+};
+
+const RESOURCE_LABELS: Record<string, string> = {
+  account: '主号',
+  accounts: '主号',
+  alias: '隐私邮箱',
+  aliases: '隐私邮箱',
+  vault: '自用收藏',
+  domain: '域名',
+  domains: '域名',
+  admin: '管理员',
+  session: '会话',
+  auth: '认证',
+  apple: 'Apple 会话',
+  auto: '自动创建',
+  mailbox: '邮箱',
+  log: '日志',
+  logs: '日志',
+  system: '系统',
+};
+
+function normalizeKey(raw?: string | null): string {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.:/\s-]+/g, '_')
+    .replace(/__+/g, '_');
+}
+
+function actionLabel(action?: string): string {
+  const raw = (action || '').trim();
+  if (!raw) return '—';
+  const key = normalizeKey(raw);
+  const candidates = [
+    key,
+    key.replace(/^api_/, ''),
+    key.replace(/^(auth|admin)_/, ''),
+    key.replace(/^accounts?_/, 'account_').replace(/^aliases?_/, 'alias_'),
+  ];
+  for (const candidate of candidates) {
+    if (ACTION_LABELS[candidate]) return ACTION_LABELS[candidate];
+  }
+  return raw;
+}
+
+function resourceLabel(type?: string): string {
+  const raw = (type || '').trim();
+  if (!raw) return '—';
+  const key = raw.toLowerCase().split(/[._]/)[0] || raw.toLowerCase();
+  return RESOURCE_LABELS[key] || raw;
+}
+
+function formatResource(row: AuditEntry): string {
+  const type = resourceLabel(row.resource_type);
+  const id = row.resource_id;
+  const hasId = id !== undefined && id !== null && id !== '';
+  if (type === '—' && !hasId) return '—';
+  if (!hasId) return type;
+  return type === '—' ? `#${id}` : `${type} #${id}`;
+}
+
+function resultInfo(result?: string): {
+  label: string;
+  tone: 'success' | 'danger' | 'neutral';
+} {
+  const key = normalizeKey(result);
+  if (['success', 'ok', 'succeeded', 'true', 'allow', 'allowed'].includes(key)) {
+    return { label: '成功', tone: 'success' };
+  }
+  if (['failure', 'failed', 'error', 'denied', 'forbidden', 'false'].includes(key)) {
+    return { label: '失败', tone: 'danger' };
+  }
+  return { label: result?.trim() || '—', tone: 'neutral' };
+}
+
 export function AuditPage() {
+  const { copyWithFeedback } = useAuth();
   const [items, setItems] = useState<AuditEntry[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -47,14 +183,15 @@ export function AuditPage() {
 
   return (
     <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-5">
+      <Card className="p-4 sm:p-5">
         <SectionCardHeading
+          className="ds-tabular-badge ds-heading-safe"
           title="操作审计"
           subtitle="管理员与接口的关键变更记录"
           badge={`${total} 条`}
           rightSlot={
             <Button type="button" variant="outline" size="sm" onClick={loadAudit}>
-              <RefreshCw className="size-3.5" />
+              <RefreshCw className="size-3.5" strokeWidth={1.7} />
               刷新
             </Button>
           }
@@ -65,18 +202,23 @@ export function AuditPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-4">时间</TableHead>
-              <TableHead>操作</TableHead>
-              <TableHead className="hidden md:table-cell">目标</TableHead>
-              <TableHead className="hidden sm:table-cell">结果</TableHead>
-              <TableHead className="pr-4">详情</TableHead>
+              <TableHead className="py-2.5 pl-4 whitespace-nowrap">时间</TableHead>
+              <TableHead className="hidden py-2.5 whitespace-nowrap sm:table-cell">
+                管理员
+              </TableHead>
+              <TableHead className="py-2.5">操作</TableHead>
+              <TableHead className="hidden py-2.5 whitespace-nowrap md:table-cell">对象</TableHead>
+              <TableHead className="py-2.5 whitespace-nowrap">结果</TableHead>
+              <TableHead className="hidden py-2.5 pr-4 whitespace-nowrap lg:table-cell">
+                请求编号
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={5} className="py-3.5">
+                  <TableCell colSpan={6} className="py-3.5">
                     <Skeleton className="h-4 w-full" />
                   </TableCell>
                 </TableRow>
@@ -84,7 +226,7 @@ export function AuditPage() {
             ) : items.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={5}
+                  colSpan={6}
                   className="py-14 text-center text-sm"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
@@ -93,55 +235,58 @@ export function AuditPage() {
               </TableRow>
             ) : (
               items.map((row, idx) => {
-                const ok = row.status === 'success' || row.status === 'ok';
+                const result = resultInfo(row.result);
                 return (
-                  <TableRow key={row.id || idx}>
+                  <TableRow key={`${row.id}-${idx}`}>
                     <TableCell
-                      className="pl-4 text-xs tabular-nums"
+                      className="py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
                       style={{ color: 'var(--ds-text-muted)' }}
                     >
                       {formatShortTime(row.created_at)}
                     </TableCell>
-                    <TableCell className="text-xs font-medium">{row.action || '—'}</TableCell>
                     <TableCell
-                      className="hidden text-xs tabular-nums md:table-cell"
+                      className="hidden py-2.5 text-xs whitespace-nowrap sm:table-cell"
+                      style={{ fontFamily: 'var(--ds-font-prose)' }}
+                    >
+                      {row.username || '—'}
+                    </TableCell>
+                    <TableCell className="py-2.5 text-xs font-medium">
+                      {actionLabel(row.action)}
+                    </TableCell>
+                    <TableCell
+                      className="hidden py-2.5 text-xs whitespace-nowrap md:table-cell"
                       style={{ color: 'var(--ds-text-subtle)' }}
                     >
-                      {row.target_type || ''} {row.target_id || ''}
+                      {formatResource(row)}
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      <span
-                        className="inline-flex rounded-[var(--ds-radius-pill)] px-2 py-0.5 text-[length:var(--ds-font-xs)] font-medium"
-                        style={
-                          ok
-                            ? {
-                                backgroundColor: 'var(--ds-status-success-bg)',
-                                color: 'var(--ds-status-success-text)',
-                              }
-                            : {
-                                backgroundColor: 'var(--ds-status-danger-soft)',
-                                color: 'var(--ds-status-danger-text)',
-                              }
-                        }
-                      >
-                        {row.status || '—'}
-                      </span>
+                    <TableCell className="py-2.5 whitespace-nowrap">
+                      <StatusPill tone={result.tone} bordered>
+                        {result.label}
+                      </StatusPill>
                     </TableCell>
-                    <TableCell
-                      className="max-w-[320px] truncate pr-4 text-xs"
-                      style={{ color: 'var(--ds-text-muted)' }}
-                    >
-                      {row.message || row.ip ? (
+                    <TableCell className="hidden py-2.5 pr-4 text-xs whitespace-nowrap lg:table-cell">
+                      {row.request_id ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <span className="cursor-help">{row.message || row.ip}</span>
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="xs"
+                              className="h-auto max-w-[180px] justify-start truncate p-0 text-left text-[length:var(--ds-font-xs)] font-normal"
+                              style={{ fontFamily: 'var(--ds-font-mono)' }}
+                              onClick={() =>
+                                copyWithFeedback(row.request_id || '', '已复制请求编号')
+                              }
+                            >
+                              {row.request_id}
+                            </Button>
                           </TooltipTrigger>
-                          <TooltipContent className="max-w-[360px] break-all">
-                            {row.message || row.ip}
+                          <TooltipContent className="max-w-[320px] break-all">
+                            {row.request_id} · 点击复制
                           </TooltipContent>
                         </Tooltip>
                       ) : (
-                        '—'
+                        <span style={{ color: 'var(--ds-text-muted)' }}>—</span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -155,7 +300,7 @@ export function AuditPage() {
           className="flex items-center justify-between border-t px-4 py-3 text-xs"
           style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
         >
-          <span className="tabular-nums">第 {page + 1} 页</span>
+          <span className="tabular-nums">共 {total} 条 · 第 {page + 1} 页</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"

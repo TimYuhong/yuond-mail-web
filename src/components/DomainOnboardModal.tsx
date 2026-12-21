@@ -135,7 +135,7 @@ export function DomainOnboardModal({
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Globe className="size-4" style={{ color: 'var(--ds-accent-teal)' }} />
+            <Globe className="size-4" strokeWidth={1.7} style={{ color: 'var(--ds-accent-teal)' }} />
             一键接入自定义域名
           </DialogTitle>
           <DialogDescription>
@@ -167,7 +167,11 @@ export function DomainOnboardModal({
                 onClick={handleCheckMx}
                 disabled={checking || submitting}
               >
-                {checking ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+                {checking ? (
+                  <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                ) : (
+                  <Search className="size-4" strokeWidth={1.7} />
+                )}
                 测 MX
               </Button>
             </div>
@@ -211,9 +215,9 @@ export function DomainOnboardModal({
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
               ) : (
-                <CheckCircle2 className="size-4" />
+                <CheckCircle2 className="size-4" strokeWidth={1.7} />
               )}
               立即接入
             </Button>

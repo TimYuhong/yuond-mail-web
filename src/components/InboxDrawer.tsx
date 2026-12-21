@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StatusPill } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatBytes, formatShortTime } from '../lib/format';
@@ -32,6 +33,8 @@ export function InboxDrawer() {
   const [messages, setMessages] = useState<MailListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [maxMessageId, setMaxMessageId] = useState(0);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [listError, setListError] = useState('');
   const [loadingList, setLoadingList] = useState(false);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -39,8 +42,13 @@ export function InboxDrawer() {
   const [html, setHtml] = useState('');
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState('');
 
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [clearSnapshot, setClearSnapshot] = useState<{
+    address: string;
+    maxMessageId: number;
+    totalCount: number;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MailListItem | null>(null);
   const reqSeq = useRef(0);
   const detailSeq = useRef(0);
@@ -57,9 +65,16 @@ export function InboxDrawer() {
         setMessages(list);
         setTotalCount(Number(res.total_count ?? list.length));
         setMaxMessageId(Number(res.max_message_id || 0));
+        setListLoaded(true);
+        setListError('');
       } catch (err) {
         if (!silent && seq === reqSeq.current) {
-          toast.error(err instanceof Error ? err.message : '加载邮件失败');
+          const msg = err instanceof Error ? err.message : '加载邮件失败';
+          setListLoaded(false);
+          setTotalCount(0);
+          setMaxMessageId(0);
+          setListError(msg);
+          toast.error(msg);
         }
       } finally {
         if (seq === reqSeq.current) setLoadingList(false);
@@ -73,8 +88,10 @@ export function InboxDrawer() {
       if (!address) return;
       const seq = ++detailSeq.current;
       setSelectedId(msgId);
+      setDetail(null);
+      setHtml('');
+      setDetailError('');
       setLoadingDetail(true);
-      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
       try {
         const [d, h] = await Promise.all([
           api.getMessageDetail(msgId, address),
@@ -84,10 +101,13 @@ export function InboxDrawer() {
         setDetail(d);
         setHtml(h);
         setViewMode(h ? 'html' : 'text');
+        setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
         refreshUnread();
       } catch (err) {
         if (seq === detailSeq.current) {
-          toast.error(err instanceof Error ? err.message : '读取邮件失败');
+          const msg = err instanceof Error ? err.message : '读取邮件失败';
+          setDetailError(msg);
+          toast.error(msg);
         }
       } finally {
         if (seq === detailSeq.current) setLoadingDetail(false);
@@ -97,17 +117,24 @@ export function InboxDrawer() {
   );
 
   useEffect(() => {
-    if (!address) {
-      setMessages([]);
-      setSelectedId(null);
-      setDetail(null);
-      setHtml('');
-      return;
-    }
+    reqSeq.current += 1;
+    detailSeq.current += 1;
+    setMessages([]);
+    setTotalCount(0);
+    setMaxMessageId(0);
+    setListLoaded(false);
+    setListError('');
     setSelectedId(null);
     setDetail(null);
     setHtml('');
-    loadMessages(false);
+    setDetailError('');
+    setClearSnapshot(null);
+    setDeleteTarget(null);
+    setLoadingList(false);
+    setLoadingDetail(false);
+    if (address) {
+      loadMessages(false);
+    }
   }, [address, loadMessages]);
 
   useEffect(() => {
@@ -132,21 +159,37 @@ export function InboxDrawer() {
     }
   };
 
+  const handleBackToList = () => {
+    detailSeq.current += 1;
+    setSelectedId(null);
+    setDetail(null);
+    setHtml('');
+    setDetailError('');
+    setLoadingDetail(false);
+  };
+
   const handleClearAll = async () => {
-    if (!address || maxMessageId <= 0) return;
+    const snapshot = clearSnapshot;
+    if (!snapshot || snapshot.address !== address || snapshot.maxMessageId <= 0) {
+      setClearSnapshot(null);
+      return;
+    }
     try {
-      await api.clearMessages(address, maxMessageId);
+      await api.clearMessages(snapshot.address, snapshot.maxMessageId);
+      detailSeq.current += 1;
       setMessages([]);
       setTotalCount(0);
       setMaxMessageId(0);
       setSelectedId(null);
       setDetail(null);
       setHtml('');
-      setClearConfirmOpen(false);
+      setDetailError('');
       refreshUnread();
       toast.success('已清空邮件');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '清空失败');
+    } finally {
+      setClearSnapshot(null);
     }
   };
 
@@ -186,18 +229,16 @@ export function InboxDrawer() {
             }}
           >
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <SheetTitle className="truncate text-sm font-semibold">{address}</SheetTitle>
+              <SheetTitle
+                className="truncate text-sm font-medium"
+                style={{ fontFamily: 'var(--ds-font-prose)' }}
+              >
+                {address}
+              </SheetTitle>
               {isVaulted ? (
-                <span
-                  className="shrink-0 rounded-[var(--ds-radius-pill)] border px-2 py-0.5 text-[length:var(--ds-font-xs)] font-medium"
-                  style={{
-                    backgroundColor: 'var(--ds-accent-gold-soft)',
-                    borderColor: 'var(--ds-status-warning-border)',
-                    color: 'var(--ds-status-warning-text)',
-                  }}
-                >
+                <StatusPill tone="gold" bordered>
                   自用
-                </span>
+                </StatusPill>
               ) : null}
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -208,7 +249,7 @@ export function InboxDrawer() {
                     onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
                     aria-label="复制邮箱地址"
                   >
-                    <Copy className="size-3.5" />
+                    <Copy className="size-3.5" strokeWidth={1.7} />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>复制邮箱地址</TooltipContent>
@@ -225,7 +266,7 @@ export function InboxDrawer() {
                     onClick={handleMarkAllRead}
                     aria-label="全部已读"
                   >
-                    <CheckCheck className="size-4" />
+                    <CheckCheck className="size-4" strokeWidth={1.7} />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>全部已读</TooltipContent>
@@ -237,11 +278,15 @@ export function InboxDrawer() {
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    onClick={() => totalCount > 0 && setClearConfirmOpen(true)}
-                    disabled={totalCount === 0}
+                    onClick={() => {
+                      if (listLoaded && totalCount > 0 && maxMessageId > 0) {
+                        setClearSnapshot({ address, maxMessageId, totalCount });
+                      }
+                    }}
+                    disabled={!listLoaded || totalCount <= 0 || maxMessageId <= 0}
                     aria-label="清空邮件"
                   >
-                    <Eraser className="size-4" />
+                    <Eraser className="size-4" strokeWidth={1.7} />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>清空邮件</TooltipContent>
@@ -256,7 +301,7 @@ export function InboxDrawer() {
                     onClick={() => loadMessages(false)}
                     aria-label="刷新"
                   >
-                    <RefreshCw className="size-4" />
+                    <RefreshCw className="size-4" strokeWidth={1.7} />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>刷新</TooltipContent>
@@ -266,7 +311,7 @@ export function InboxDrawer() {
                 <TooltipTrigger asChild>
                   <SheetClose asChild>
                     <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭">
-                      <X className="size-4" />
+                      <X className="size-4" strokeWidth={1.7} />
                     </Button>
                   </SheetClose>
                 </TooltipTrigger>
@@ -298,8 +343,14 @@ export function InboxDrawer() {
                       className="flex flex-col items-center justify-center gap-2 py-20 text-center text-xs"
                       style={{ color: 'var(--ds-text-muted)' }}
                     >
-                      <MailOpen className="size-8 opacity-40" />
-                      <p>暂无归档邮件，新信到达会实时推送</p>
+                      <MailOpen className="size-8 opacity-40" strokeWidth={1.7} />
+                      {listError ? (
+                        <p role="alert" style={{ color: 'var(--ds-status-danger-text)' }}>
+                          {listError}
+                        </p>
+                      ) : (
+                        <p>暂无归档邮件，新信到达会实时推送</p>
+                      )}
                     </div>
                   ) : (
                     messages.map((msg) => {
@@ -357,7 +408,7 @@ export function InboxDrawer() {
                                   aria-label="删除邮件"
                                   className="shrink-0 opacity-60 hover:opacity-100"
                                 >
-                                  <Trash2 className="size-3.5" />
+                                  <Trash2 className="size-3.5" strokeWidth={1.7} />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>删除邮件</TooltipContent>
@@ -378,7 +429,7 @@ export function InboxDrawer() {
                               onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
                             >
                               验证码 {msg.otp}
-                              <Copy className="size-3" />
+                              <Copy className="size-3" strokeWidth={1.7} />
                             </Button>
                           ) : null}
                         </div>
@@ -398,14 +449,52 @@ export function InboxDrawer() {
                   className="flex flex-1 flex-col items-center justify-center gap-2 text-xs"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
-                  <MailOpen className="size-8 opacity-35" />
+                  <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
                   <p>从左侧选择一封邮件查看正文</p>
                 </div>
               ) : loadingDetail ? (
                 <div className="space-y-3 p-5">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="px-0 md:hidden"
+                    onClick={handleBackToList}
+                  >
+                    <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                    返回列表
+                  </Button>
                   <Skeleton className="h-5 w-2/3" />
                   <Skeleton className="h-3 w-1/2" />
                   <Skeleton className="mt-4 h-48 w-full" />
+                </div>
+              ) : detailError ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="self-start px-0 md:hidden"
+                    onClick={handleBackToList}
+                  >
+                    <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                    返回列表
+                  </Button>
+                  <p
+                    role="alert"
+                    className="max-w-sm text-xs"
+                    style={{ color: 'var(--ds-status-danger-text)' }}
+                  >
+                    {detailError}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => selectedId && loadDetail(selectedId)}
+                  >
+                    重试
+                  </Button>
                 </div>
               ) : detail ? (
                 <>
@@ -420,9 +509,9 @@ export function InboxDrawer() {
                           variant="link"
                           size="xs"
                           className="mb-1 px-0 md:hidden"
-                          onClick={() => setSelectedId(null)}
+                          onClick={handleBackToList}
                         >
-                          <ArrowLeft className="size-3.5" />
+                          <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                           返回列表
                         </Button>
                         <h3 className="break-words text-[length:var(--ds-font-growth)] font-semibold leading-snug">
@@ -430,7 +519,10 @@ export function InboxDrawer() {
                         </h3>
                         <p
                           className="mt-1 break-all text-xs"
-                          style={{ color: 'var(--ds-text-muted)' }}
+                          style={{
+                            color: 'var(--ds-text-muted)',
+                            fontFamily: 'var(--ds-font-prose)',
+                          }}
                         >
                           {detail.from} · <span className="tabular-nums">{detail.received_at}</span>
                         </p>
@@ -453,7 +545,7 @@ export function InboxDrawer() {
                             onClick={() => copyWithFeedback(detail.otp, `验证码 ${detail.otp} 已复制`)}
                           >
                             验证码：{detail.otp}
-                            <Copy className="size-3" />
+                            <Copy className="size-3" strokeWidth={1.7} />
                           </Button>
                         ) : null}
                       </div>
@@ -464,8 +556,8 @@ export function InboxDrawer() {
                         value={viewMode}
                         onChange={(v: string | number) => setViewMode(v === 'text' ? 'text' : 'html')}
                         items={[
-                          { value: 'html', label: '网页' },
-                          { value: 'text', label: '纯文本' },
+                          { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
+                          { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },
                         ]}
                       />
                     </div>
@@ -482,7 +574,7 @@ export function InboxDrawer() {
                               color: 'var(--ds-text-subtle)',
                             }}
                           >
-                            <Paperclip className="size-3 shrink-0" />
+                            <Paperclip className="size-3 shrink-0" strokeWidth={1.7} />
                             <span className="truncate">{att.filename}</span>
                             <span className="shrink-0">({formatBytes(att.size)})</span>
                           </span>
@@ -491,11 +583,13 @@ export function InboxDrawer() {
                     ) : null}
                   </div>
 
-                  <div
-                    className="min-h-0 flex-1"
-                    style={{ backgroundColor: viewMode === 'html' && html ? '#ffffff' : 'var(--ds-surface-card)' }}
-                  >
-                    {viewMode === 'html' && html ? (
+                  <div className="relative min-h-0 flex-1">
+                    <div
+                      id="mail-panel-html"
+                      hidden={viewMode !== 'html' || !html}
+                      className="h-full w-full"
+                      style={{ backgroundColor: '#ffffff' }}
+                    >
                       <iframe
                         title="邮件 HTML 预览"
                         srcDoc={html}
@@ -503,7 +597,13 @@ export function InboxDrawer() {
                         referrerPolicy="no-referrer"
                         className="h-full w-full border-0 bg-white"
                       />
-                    ) : (
+                    </div>
+                    <div
+                      id="mail-panel-text"
+                      hidden={viewMode === 'html' && Boolean(html)}
+                      className="h-full"
+                      style={{ backgroundColor: 'var(--ds-surface-card)' }}
+                    >
                       <ScrollArea className="h-full">
                         <pre
                           className="whitespace-pre-wrap break-words p-5 text-sm leading-relaxed"
@@ -516,7 +616,7 @@ export function InboxDrawer() {
                           {detail.text || '(无纯文本正文)'}
                         </pre>
                       </ScrollArea>
-                    )}
+                    </div>
                   </div>
                 </>
               ) : null}
@@ -526,13 +626,13 @@ export function InboxDrawer() {
       </Sheet>
 
       <ConfirmDialog
-        open={clearConfirmOpen}
-        onOpenChange={setClearConfirmOpen}
+        open={Boolean(clearSnapshot)}
+        onOpenChange={(o) => !o && setClearSnapshot(null)}
         title="清空邮件历史"
         description={
           isVaulted
-            ? `确定清空 ${address} 下的全部 ${totalCount} 封邮件吗？\n自用受保护邮箱仅清空邮件记录，不会删除邮箱本身。`
-            : `确定清空 ${address} 下的全部 ${totalCount} 封邮件吗？此操作不可恢复。`
+            ? `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? totalCount} 封邮件吗？\n自用受保护邮箱仅清空邮件记录，不会删除邮箱本身。`
+            : `确定清空 ${clearSnapshot?.address || address} 下的全部 ${clearSnapshot?.totalCount ?? totalCount} 封邮件吗？此操作不可恢复。`
         }
         confirmLabel="清空"
         destructive

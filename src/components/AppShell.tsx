@@ -7,10 +7,13 @@ import {
   Star,
   Layers,
   ShieldCheck,
+  FileText,
   Settings,
   LogOut,
   Menu,
+  Moon,
   PanelLeftOpen,
+  Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -21,7 +24,9 @@ import {
   FloatingSidebar,
   NotificationPopover,
 } from '@/design-system/patterns';
-import { useAuth, type MailNotification } from '../context/AuthContext';
+import { StatusPill } from './MailBadges';
+import { useAuth } from '../context/AuthContext';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 
@@ -29,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { resolvedTheme, setTheme } = useTheme();
+  const reducedMotion = usePrefersReducedMotion();
   const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -58,6 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (p.startsWith('/aliases')) return 'aliases';
     if (p.startsWith('/vault')) return 'vault';
     if (p.startsWith('/accounts')) return 'accounts';
+    if (p.startsWith('/logs')) return 'logs';
     if (p.startsWith('/audit')) return 'audit';
     if (p.startsWith('/settings')) return 'settings';
     return 'overview';
@@ -82,6 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {
         label: '系统',
         items: [
+          { id: 'logs', label: '全部日志', icon: FileText },
           { id: 'audit', label: '操作审计', icon: ShieldCheck },
           { id: 'settings', label: '设置与状态', icon: Settings },
         ],
@@ -99,6 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { id: 'nav:/aliases', label: '全部隐私邮箱', meta: '筛选、复制短链、批量管理' },
           { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号分组隔离' },
           { id: 'nav:/accounts', label: '主号管理', meta: 'iCloud 与自定义域名接入' },
+          { id: 'nav:/logs', label: '全部日志', meta: '运行日志、错误详情与筛选' },
           { id: 'nav:/audit', label: '操作审计', meta: '历史变更日志' },
           { id: 'nav:/settings', label: '设置与状态', meta: '修改密码、IDLE 与文档' },
         ],
@@ -113,6 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       aliases: '/aliases',
       vault: '/vault',
       accounts: '/accounts',
+      logs: '/logs',
       audit: '/audit',
       settings: '/settings',
     };
@@ -138,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="展开侧边栏"
             className="mx-auto"
           >
-            <PanelLeftOpen className="size-4" />
+            <PanelLeftOpen className="size-4" strokeWidth={1.7} />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="right">展开侧边栏</TooltipContent>
@@ -152,11 +162,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             color: 'var(--ds-text-inverse)',
           }}
         >
-          <Mail className="size-3.5" strokeWidth={2} />
+          <Mail className="size-3.5" strokeWidth={1.7} />
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold leading-tight">Yuond Mail</p>
-          <p className="truncate text-[11px] leading-tight" style={{ color: 'var(--ds-text-muted)' }}>
+          <p
+            className="truncate text-[length:var(--ds-font-xs)] leading-tight"
+            style={{ color: 'var(--ds-text-muted)' }}
+          >
             Admin Console
           </p>
         </div>
@@ -168,7 +181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {!isCollapsed ? (
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className="size-2 shrink-0 rounded-full"
+            className="size-2 shrink-0 rounded-[var(--ds-radius-pill)]"
             style={{
               backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
             }}
@@ -188,7 +201,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="退出登录"
             className={isCollapsed ? 'mx-auto' : 'shrink-0'}
           >
-            <LogOut className="size-4" />
+            <LogOut className="size-4" strokeWidth={1.7} />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="right">退出登录</TooltipContent>
@@ -223,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SheetContent
           side="left"
           showCloseButton={false}
-          className="w-[270px] p-3"
+          className="w-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-4))] p-3"
           style={{
             backgroundColor: 'var(--ds-surface-card)',
             borderColor: 'var(--ds-border-default)',
@@ -263,17 +276,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMobileOpen(true)}
               aria-label="打开导航"
             >
-              <Menu className="size-4" />
+              <Menu className="size-4" strokeWidth={1.7} />
             </Button>
 
-            <div className="w-full max-w-[340px]">
+            <div className="w-full max-w-xs">
               <CommandCombobox
                 groups={commandGroups}
                 placeholder="跳转页面或功能…"
                 shortcutHint="Ctrl K"
                 enableShortcut
                 ariaLabel="全局快捷导航"
-                onSelect={(item: { id: string }) => {
+                onSelect={(item) => {
                   const target = item.id.replace(/^nav:/, '');
                   navigate(target === '/overview' ? '/' : target);
                 }}
@@ -282,46 +295,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <span
-              className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:inline-flex"
-              style={{
-                backgroundColor: 'var(--ds-surface-card)',
-                borderColor: 'var(--ds-border-default)',
-                color: 'var(--ds-text-subtle)',
-              }}
-            >
+            <StatusPill tone="neutral" bordered className="max-sm:hidden">
               <span
-                className="size-1.5 rounded-full"
+                className="size-1.5 rounded-[var(--ds-radius-pill)]"
                 style={{
                   backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
                 }}
               />
               {sseConnected ? 'SSE 实时' : '连接中'}
-            </span>
+            </StatusPill>
 
             <NotificationPopover
               items={notifications}
               heading="实时新信推送"
               triggerLabel="查看实时新信通知"
               useAnimatedList={false}
-              onItemSelect={(item: MailNotification) => {
+              onItemSelect={(item) => {
                 if (item.address) openInbox(item.address, false);
               }}
             />
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <AnimatedThemeToggler
-                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                    onThemeChange={(next) => setTheme(next)}
+            {reducedMotion ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
                     aria-label="切换明暗主题"
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
-                  />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>切换明暗主题</TooltipContent>
-            </Tooltip>
+                  >
+                    {resolvedTheme === 'dark' ? (
+                      <Sun className="size-4" strokeWidth={1.7} />
+                    ) : (
+                      <Moon className="size-4" strokeWidth={1.7} />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>切换明暗主题</TooltipContent>
+              </Tooltip>
+            ) : (
+              <AnimatedThemeToggler
+                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                onThemeChange={(next) => setTheme(next)}
+                aria-label="切换明暗主题"
+                title="切换明暗主题"
+                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
+              />
+            )}
           </div>
         </header>
 

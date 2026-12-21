@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Copy,
-  Download,
   ExternalLink,
   KeyRound,
   MailOpen,
@@ -11,6 +11,7 @@ import {
   Search,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -19,12 +20,14 @@ import { Card, CardFooter } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -36,18 +39,42 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
-import { SectionCardHeading } from '@/design-system/patterns';
+import { SearchableSelect, SectionCardHeading } from '@/design-system/patterns';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import {
+  EmailAddressCell,
+  StatusPill,
+  SyncStatusBadge,
+  UnreadBadge,
+} from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
-import { downloadTextFile, formatAccountDisplay, formatShortTime } from '../lib/format';
+import {
+  downloadTextFile,
+  formatAccountDisplay,
+  formatImapExportLine,
+  formatLegacyDirectLink,
+  formatShortTime,
+  hasImapCredentials,
+  hasLegacyDirectLink,
+  resolveAbsoluteUrl,
+} from '../lib/format';
 import type { Account, AliasItem } from '../lib/types';
 
 const PAGE_SIZE = 30;
+const ALIASES_TABLE_ID = 'aliases-table-panel';
+const ACCOUNT_FILTER_RADIO_MAX = 6;
+
+interface BatchProgress {
+  label: string;
+  completed: number;
+  total: number;
+}
 
 export function AliasesPage() {
+  const navigate = useNavigate();
   const { unreadMap, openInbox, copyWithFeedback, refreshUnread } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<AliasItem[]>([]);
@@ -62,6 +89,7 @@ export function AliasesPage() {
 
   const [loading, setLoading] = useState(true);
   const [busyBatch, setBusyBatch] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
@@ -70,22 +98,35 @@ export function AliasesPage() {
   const reqSeq = useRef(0);
 
   const acctIdNum = selectedAccountId === 'all' ? null : Number(selectedAccountId);
+  const latestFilterRef = useRef({ acctIdNum, query: activeQuery, page });
+  const latestQueryInputRef = useRef('');
+  const loadDataRef = useRef<(silent?: boolean) => void>(() => {});
 
   const loadData = useCallback(
     async (silent = false) => {
+      const paramsSnapshot = { acctIdNum, query: activeQuery, page };
       const seq = ++reqSeq.current;
       if (!silent) setLoading(true);
       try {
         const [aliasRes, acctList] = await Promise.all([
           api.listAliases({
-            accountId: acctIdNum,
-            query: activeQuery,
+            accountId: paramsSnapshot.acctIdNum,
+            query: paramsSnapshot.query,
             limit: PAGE_SIZE,
-            offset: page * PAGE_SIZE,
+            offset: paramsSnapshot.page * PAGE_SIZE,
           }),
           api.listAccounts().catch(() => null),
         ]);
         if (seq !== reqSeq.current) return;
+        const latest = latestFilterRef.current;
+        if (
+          latestQueryInputRef.current !== paramsSnapshot.query ||
+          latest.acctIdNum !== paramsSnapshot.acctIdNum ||
+          latest.query !== paramsSnapshot.query ||
+          latest.page !== paramsSnapshot.page
+        ) {
+          return;
+        }
         setItems(aliasRes.items);
         setTotal(aliasRes.pagination.total);
         setHasMore(aliasRes.pagination.has_more);
@@ -109,15 +150,54 @@ export function AliasesPage() {
     [acctIdNum, activeQuery, page]
   );
 
+  latestFilterRef.current = { acctIdNum, query: activeQuery, page };
+  latestQueryInputRef.current = queryInput.trim();
+  loadDataRef.current = loadData;
+
+  const reloadLatest = useCallback(() => {
+    if (latestQueryInputRef.current !== latestFilterRef.current.query) {
+      setActiveQuery(latestQueryInputRef.current);
+      setPage(0);
+      return;
+    }
+    loadDataRef.current(true);
+  }, []);
+
   useEffect(() => {
     loadData(false);
   }, [loadData]);
+
+  useEffect(() => {
+    const next = queryInput.trim();
+    if (next === activeQuery) return;
+    const timer = window.setTimeout(() => {
+      setActiveQuery(next);
+      setPage(0);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, activeQuery]);
+
+  const applyQueryNow = () => {
+    setActiveQuery(queryInput.trim());
+    setPage(0);
+  };
+
+  const clearQuery = () => {
+    setQueryInput('');
+    setActiveQuery('');
+    setPage(0);
+  };
 
   const accountMap = useMemo(() => {
     const m = new Map<number, Account>();
     for (const a of accounts) m.set(a.id, a);
     return m;
   }, [accounts]);
+
+  const selectedImapEligible = useMemo(
+    () => items.filter((x) => selectedIds.has(x.id) && hasImapCredentials(x)),
+    [items, selectedIds]
+  );
 
   const allSelected = items.length > 0 && selectedIds.size === items.length;
   const someSelected = selectedIds.size > 0 && selectedIds.size < items.length;
@@ -136,7 +216,13 @@ export function AliasesPage() {
   const handleCopyOtp = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
-      await copyWithFeedback(`${item.address}----${link.short_otp_url}`, '已复制取码短链');
+      const shortOtpUrl = link.short_code ? link.short_otp_url : '';
+      const otpUrl = shortOtpUrl || resolveAbsoluteUrl(item.otp_url_path);
+      if (!otpUrl) {
+        toast.error('未获取到取码链接');
+        return;
+      }
+      await copyWithFeedback(`${item.address}----${otpUrl}`, '已复制取码短链');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '获取取码链接失败');
     }
@@ -151,11 +237,17 @@ export function AliasesPage() {
     }
   };
 
-  const handleBatchCopy = async (kind: 'otp' | 'view', exportFile = false) => {
-    const picked =
-      selectedIds.size > 0
-        ? items.filter((x) => selectedIds.has(x.id))
-        : null;
+  const handleCopyImap = async (item: AliasItem) => {
+    if (!hasImapCredentials(item)) return;
+    await copyWithFeedback(formatImapExportLine(item), '已复制 IMAP 凭证');
+  };
+
+  const handleBatchCopy = async (
+    kind: 'otp' | 'view',
+    scope: 'selected' | 'all',
+    exportFile = false
+  ) => {
+    const picked = scope === 'selected' ? items.filter((x) => selectedIds.has(x.id)) : null;
     setBusyBatch(true);
     try {
       const targets = picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
@@ -163,18 +255,52 @@ export function AliasesPage() {
         toast.info('当前没有可导出的邮箱');
         return;
       }
+      const label = exportFile
+        ? '正在导出 TXT'
+        : kind === 'otp'
+          ? '正在批量复制取码'
+          : '正在批量复制 view';
+      setBatchProgress({ label, completed: 0, total: targets.length });
       const lines: string[] = [];
+      let skippedVaultCount = 0;
       for (let i = 0; i < targets.length; i += 200) {
-        const chunk = targets.slice(i, i + 200).map((x) => x.address);
-        const res = await api.batchShortLinks(chunk);
-        for (const addr of chunk) {
-          const entry = res.items[addr.toLowerCase()];
-          if (!entry) continue;
-          lines.push(kind === 'otp' ? `${entry.address}----${entry.short_otp_url}` : entry.short_view_url);
+        const chunkItems = targets.slice(i, i + 200);
+        const res = await api.batchShortLinks(chunkItems.map((x) => x.address));
+        const skippedSet = new Set(
+          (res.skipped_vault_addresses || []).map((a) => a.toLowerCase())
+        );
+        for (const item of chunkItems) {
+          const addrKey = item.address.toLowerCase();
+          if (skippedSet.has(addrKey)) {
+            skippedVaultCount += 1;
+            continue;
+          }
+          const entry = res.items[addrKey];
+          if (kind === 'otp') {
+            if (entry?.short_otp_url) {
+              lines.push(`${entry.address || item.address}----${entry.short_otp_url}`);
+            } else if (!entry && item.enabled) {
+              const fallback = resolveAbsoluteUrl(item.otp_url_path);
+              if (fallback) lines.push(`${item.address}----${fallback}`);
+            }
+          } else if (entry?.short_view_url) {
+            lines.push(entry.short_view_url);
+          }
         }
+        setBatchProgress({
+          label,
+          completed: Math.min(i + chunkItems.length, targets.length),
+          total: targets.length,
+        });
       }
+      const skippedNote =
+        skippedVaultCount > 0 ? `（已跳过 ${skippedVaultCount} 个自用隔离邮箱）` : '';
       if (lines.length === 0) {
-        toast.info('未获取到可用短链');
+        if (skippedVaultCount > 0) {
+          toast.info(`所选 ${skippedVaultCount} 个邮箱均为自用隔离邮箱，已跳过导出`);
+        } else {
+          toast.info('未获取到可用短链');
+        }
         return;
       }
       if (exportFile) {
@@ -182,12 +308,36 @@ export function AliasesPage() {
           `yuond-mail-${kind}-${new Date().toISOString().slice(0, 10)}.txt`,
           lines.join('\n')
         );
-        toast.success(`已导出 ${lines.length} 条`);
+        toast.success(`已导出 ${lines.length} 条${skippedNote}`);
       } else {
-        await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条`);
+        await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条${skippedNote}`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批量获取短链失败');
+    } finally {
+      setBusyBatch(false);
+      setBatchProgress(null);
+    }
+  };
+
+  const handleBatchImap = async (scope: 'selected' | 'all') => {
+    setBusyBatch(true);
+    try {
+      const targets =
+        scope === 'selected'
+          ? items.filter((x) => selectedIds.has(x.id))
+          : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
+      const eligible = targets.filter(hasImapCredentials);
+      if (eligible.length === 0) {
+        toast.info(scope === 'selected' ? '所选邮箱没有完整 IMAP 凭证' : '当前没有可导出的 IMAP 凭证');
+        return;
+      }
+      await copyWithFeedback(
+        eligible.map(formatImapExportLine).join('\n'),
+        `已复制 ${eligible.length} 条 IMAP 凭证`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '批量复制 IMAP 失败');
     } finally {
       setBusyBatch(false);
     }
@@ -197,18 +347,21 @@ export function AliasesPage() {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
     setBusyBatch(true);
+    setBatchDeleteOpen(false);
+    setBatchProgress({ label: '正在批量删除', completed: 0, total: ids.length });
     let okCount = 0;
     let failCount = 0;
-    for (const id of ids) {
+    for (const [index, id] of ids.entries()) {
       try {
         await api.deleteAlias(id);
         okCount += 1;
       } catch {
         failCount += 1;
       }
+      setBatchProgress({ label: '正在批量删除', completed: index + 1, total: ids.length });
     }
+    setBatchProgress(null);
     setBusyBatch(false);
-    setBatchDeleteOpen(false);
     setSelectedIds(new Set());
     if (failCount > 0) {
       toast.warning(`已删除 ${okCount} 个，跳过/失败 ${failCount} 个`);
@@ -216,7 +369,7 @@ export function AliasesPage() {
       toast.success(`已删除 ${okCount} 个隐私邮箱`);
     }
     refreshUnread();
-    loadData(true);
+    reloadLatest();
   };
 
   const handleDeleteOne = async () => {
@@ -226,7 +379,7 @@ export function AliasesPage() {
       toast.success('已删除隐私邮箱');
       setDeleteTarget(null);
       refreshUnread();
-      loadData(true);
+      reloadLatest();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
     }
@@ -238,7 +391,7 @@ export function AliasesPage() {
     toast.success('已移入自用收藏隔离库');
     setVaultTarget(null);
     refreshUnread();
-    loadData(true);
+    reloadLatest();
   };
 
   const handleLabelSave = async (label: string) => {
@@ -246,14 +399,14 @@ export function AliasesPage() {
     await api.patchAlias(labelTarget.id, { label });
     toast.success('备注标签已更新');
     setLabelTarget(null);
-    loadData(true);
+    reloadLatest();
   };
 
   const handleToggleEnabled = async (item: AliasItem) => {
     try {
       await api.patchAlias(item.id, { enabled: !item.enabled });
       toast.success(item.enabled ? '已停用' : '已启用');
-      loadData(true);
+      reloadLatest();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }
@@ -263,7 +416,7 @@ export function AliasesPage() {
     try {
       await api.rotateAliasCredential(item.id, mode);
       toast.success(mode === 'credentials' ? '已轮换整套凭证' : '已轮换 API Key');
-      loadData(true);
+      reloadLatest();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '轮换失败');
     }
@@ -277,10 +430,16 @@ export function AliasesPage() {
     [accounts]
   );
 
+  const batchPct =
+    batchProgress && batchProgress.total > 0
+      ? Math.round((batchProgress.completed / batchProgress.total) * 100)
+      : 0;
+
   return (
     <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
       <Card className="p-4 sm:p-5">
         <SectionCardHeading
+          className="ds-tabular-badge ds-heading-safe"
           title="全部隐私邮箱"
           subtitle="与自用收藏完全隔离；新信到达时未读角标实时刷新"
           badge={`${total} 个`}
@@ -288,24 +447,29 @@ export function AliasesPage() {
           actions={[
             {
               id: 'copy-all-otp',
-              label: selectedIds.size > 0 ? `复制取码 (${selectedIds.size})` : '全部复制取码',
-              onSelect: () => handleBatchCopy('otp', false),
+              label: '全部取码',
+              onSelect: () => handleBatchCopy('otp', 'all', false),
+            },
+            {
+              id: 'copy-all-imap',
+              label: '全部 IMAP',
+              onSelect: () => handleBatchImap('all'),
+            },
+            {
+              id: 'copy-all-view',
+              label: '全部 view',
+              onSelect: () => handleBatchCopy('view', 'all', false),
             },
             {
               id: 'export-txt',
               label: '导出 TXT',
-              onSelect: () => handleBatchCopy('otp', true),
-            },
-            {
-              id: 'copy-view',
-              label: selectedIds.size > 0 ? `复制 view (${selectedIds.size})` : '全部复制 view',
-              onSelect: () => handleBatchCopy('view', false),
+              onSelect: () => handleBatchCopy('otp', 'all', true),
               separatorBefore: true,
             },
           ]}
           rightSlot={
             <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-3.5" />
+              <Plus className="size-3.5" strokeWidth={1.7} />
               新建
             </Button>
           }
@@ -317,12 +481,12 @@ export function AliasesPage() {
               className="relative flex min-w-[240px] flex-1 items-center"
               onSubmit={(e) => {
                 e.preventDefault();
-                setPage(0);
-                setActiveQuery(queryInput.trim());
+                applyQueryNow();
               }}
             >
               <Search
                 className="pointer-events-none absolute left-3 size-4"
+                strokeWidth={1.7}
                 style={{ color: 'var(--ds-icon-muted)' }}
               />
               <Input
@@ -330,11 +494,18 @@ export function AliasesPage() {
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder="搜索邮箱地址或备注标签…"
                 aria-label="搜索邮箱地址或备注标签"
-                className="pl-9 pr-16"
+                className="pl-9 pr-9"
               />
-              {queryInput !== activeQuery ? (
-                <Button type="submit" size="xs" className="absolute right-1.5">
-                  搜索
+              {queryInput ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="absolute right-1.5"
+                  onClick={clearQuery}
+                  aria-label="清空搜索"
+                >
+                  <X className="size-3.5" strokeWidth={1.7} />
                 </Button>
               ) : null}
             </form>
@@ -348,7 +519,7 @@ export function AliasesPage() {
                   onClick={() => loadData(false)}
                   aria-label="刷新列表"
                 >
-                  <RefreshCw className="size-4" />
+                  <RefreshCw className="size-4" strokeWidth={1.7} />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>刷新列表</TooltipContent>
@@ -360,66 +531,143 @@ export function AliasesPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleBatchCopy('view', false)}
+                  className="tabular-nums"
+                  onClick={() => handleBatchCopy('otp', 'selected', false)}
                   disabled={busyBatch}
                 >
-                  <ExternalLink className="size-3.5" />
-                  复制 view ({selectedIds.size})
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  勾选取码 ({selectedIds.size})
+                </Button>
+                {selectedImapEligible.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="tabular-nums"
+                    onClick={() => handleBatchImap('selected')}
+                    disabled={busyBatch}
+                  >
+                    <KeyRound className="size-3.5" strokeWidth={1.7} />
+                    勾选 IMAP ({selectedImapEligible.length})
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="tabular-nums"
+                  onClick={() => handleBatchCopy('view', 'selected', false)}
+                  disabled={busyBatch}
+                >
+                  <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                  勾选 view ({selectedIds.size})
                 </Button>
                 <Button
                   type="button"
                   variant="destructive"
                   size="sm"
+                  className="tabular-nums"
                   onClick={() => setBatchDeleteOpen(true)}
                   disabled={busyBatch}
                 >
-                  <Trash2 className="size-3.5" />
+                  <Trash2 className="size-3.5" strokeWidth={1.7} />
                   批量删除 ({selectedIds.size})
                 </Button>
               </>
-            ) : null}
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBatchCopy('otp', 'all', false)}
+                  disabled={busyBatch || total === 0}
+                >
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  全部取码
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBatchImap('all')}
+                  disabled={busyBatch || total === 0}
+                >
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  全部 IMAP
+                </Button>
+              </>
+            )}
           </div>
 
           {accounts.length > 0 ? (
-            <div className="overflow-x-auto pb-1">
-              <JellyRadio
-                compact
-                ariaLabel="按主号筛选"
-                value={selectedAccountId}
-                onChange={(val: string | number) => {
-                  setSelectedAccountId(String(val));
-                  setPage(0);
-                }}
-                items={filterItems}
-              />
+            accounts.length <= ACCOUNT_FILTER_RADIO_MAX ? (
+              <div className="overflow-x-auto pb-1">
+                <JellyRadio
+                  compact
+                  ariaLabel="按主号筛选"
+                  value={selectedAccountId}
+                  onChange={(val: string | number) => {
+                    setSelectedAccountId(String(val));
+                    setPage(0);
+                  }}
+                  items={filterItems.map((opt) => ({ ...opt, ariaControls: ALIASES_TABLE_ID }))}
+                />
+              </div>
+            ) : (
+              <div className="w-full max-w-xs">
+                <SearchableSelect
+                  options={filterItems}
+                  value={selectedAccountId}
+                  onValueChange={(val: string) => {
+                    setSelectedAccountId(val);
+                    setPage(0);
+                  }}
+                  placeholder="筛选主号…"
+                />
+              </div>
+            )
+          ) : null}
+
+          {batchProgress ? (
+            <div className="space-y-1.5">
+              <p className="text-xs tabular-nums" style={{ color: 'var(--ds-text-subtle)' }}>
+                {batchProgress.label} {batchProgress.completed} / {batchProgress.total} ({batchPct}%)
+              </p>
+              <Progress value={batchPct} aria-label={batchProgress.label} />
             </div>
           ) : null}
         </div>
       </Card>
 
-      <Card className="overflow-hidden py-0">
+      <Card id={ALIASES_TABLE_ID} className="overflow-hidden py-0">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-10 pl-4">
+              <TableHead className="w-10 py-2.5 pl-4">
                 <Checkbox
                   checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                   onCheckedChange={(v) => toggleAll(v === true)}
                   aria-label="全选当前页"
                 />
               </TableHead>
-              <TableHead>邮箱地址</TableHead>
-              <TableHead className="hidden md:table-cell">主号</TableHead>
-              <TableHead className="hidden sm:table-cell">最近收信</TableHead>
-              <TableHead className="hidden lg:table-cell">状态</TableHead>
-              <TableHead className="pr-4 text-right">操作</TableHead>
+              <TableHead className="py-2.5">隐私邮箱</TableHead>
+              <TableHead className="hidden py-2.5 md:table-cell">所属主号</TableHead>
+              <TableHead className="hidden py-2.5 whitespace-nowrap xl:table-cell">
+                最近调用
+              </TableHead>
+              <TableHead className="hidden py-2.5 whitespace-nowrap sm:table-cell">
+                最新邮件
+              </TableHead>
+              <TableHead className="hidden py-2.5 whitespace-nowrap lg:table-cell">状态</TableHead>
+              <TableHead className="py-2.5 pr-4 text-right">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={6} className="py-3.5">
+                  <TableCell colSpan={7} className="py-3.5">
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
@@ -427,7 +675,7 @@ export function AliasesPage() {
             ) : items.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={6}
+                  colSpan={7}
                   className="py-16 text-center text-sm"
                   style={{ color: 'var(--ds-text-muted)' }}
                 >
@@ -438,71 +686,51 @@ export function AliasesPage() {
               items.map((item) => {
                 const checked = selectedIds.has(item.id);
                 const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
-                const ok = item.last_sync_status === 'ok';
                 const acctLabel = formatAccountDisplay(
                   accountMap.get(item.account_id),
                   item.account_email
                 );
+                const imapReady = hasImapCredentials(item);
+                const legacyReady = hasLegacyDirectLink(item);
                 return (
                   <TableRow key={item.id} data-state={checked ? 'selected' : undefined}>
-                    <TableCell className="pl-4">
+                    <TableCell className="py-2.5 pl-4">
                       <Checkbox
                         checked={checked}
                         onCheckedChange={(v) => toggleOne(item.id, v === true)}
                         aria-label={`选择 ${item.address}`}
                       />
                     </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="h-auto justify-start p-0 text-[13px] font-semibold"
-                          onClick={() => copyWithFeedback(item.address, '邮箱地址已复制')}
-                        >
-                          {item.address}
-                        </Button>
-                        {item.label ? (
-                          <span className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                            {item.label}
-                          </span>
-                        ) : null}
-                      </div>
+                    <TableCell className="py-2.5">
+                      <EmailAddressCell
+                        address={item.address}
+                        label={item.label}
+                        onCopy={(address) => copyWithFeedback(address, '邮箱地址已复制')}
+                      />
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <span
-                        className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          backgroundColor: 'var(--ds-accent-blue-soft)',
-                          color: 'var(--ds-accent-blue)',
-                        }}
-                      >
-                        {acctLabel}
-                      </span>
+                    <TableCell className="hidden py-2.5 whitespace-nowrap md:table-cell">
+                      <StatusPill tone="blue">{acctLabel}</StatusPill>
                     </TableCell>
                     <TableCell
-                      className="hidden text-xs tabular-nums sm:table-cell"
+                      className="hidden py-2.5 text-xs tabular-nums whitespace-nowrap xl:table-cell"
+                      style={{ color: 'var(--ds-text-muted)' }}
+                    >
+                      {formatShortTime(item.last_accessed_at)}
+                    </TableCell>
+                    <TableCell
+                      className="hidden py-2.5 text-xs tabular-nums whitespace-nowrap sm:table-cell"
                       style={{ color: 'var(--ds-text-muted)' }}
                     >
                       {formatShortTime(item.latest_received_at)}
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <span className="inline-flex items-center gap-1.5 text-xs">
-                        <span
-                          className="size-1.5 rounded-full"
-                          style={{
-                            backgroundColor: !item.enabled
-                              ? 'var(--ds-icon-muted)'
-                              : ok
-                                ? 'var(--ds-accent-green)'
-                                : 'var(--ds-status-warning)',
-                          }}
-                        />
-                        {!item.enabled ? '停用' : ok ? '正常' : '异常'}
-                      </span>
+                    <TableCell className="hidden py-2.5 whitespace-nowrap lg:table-cell">
+                      <SyncStatusBadge
+                        enabled={item.enabled}
+                        status={item.last_sync_status}
+                        error={item.last_sync_error}
+                      />
                     </TableCell>
-                    <TableCell className="pr-4">
+                    <TableCell className="py-2.5 pr-4 whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
@@ -510,22 +738,16 @@ export function AliasesPage() {
                           size="xs"
                           onClick={() => openInbox(item.address, false)}
                         >
-                          <MailOpen className="size-3.5" />
+                          <MailOpen className="size-3.5" strokeWidth={1.7} />
                           看信
-                          {unread > 0 ? (
-                            <span
-                              className="inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white tabular-nums"
-                              style={{ backgroundColor: 'var(--ds-status-danger)' }}
-                            >
-                              {unread > 99 ? '99+' : unread}
-                            </span>
-                          ) : null}
+                          <UnreadBadge count={unread} />
                         </Button>
 
                         <Button
                           type="button"
                           variant="outline"
                           size="xs"
+                          className="hidden sm:inline-flex"
                           onClick={() => handleCopyOtp(item)}
                         >
                           取码
@@ -535,10 +757,23 @@ export function AliasesPage() {
                           type="button"
                           variant="outline"
                           size="xs"
+                          className="hidden sm:inline-flex"
                           onClick={() => handleCopyView(item)}
                         >
                           view
                         </Button>
+
+                        {imapReady ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            className="hidden xl:inline-flex"
+                            onClick={() => handleCopyImap(item)}
+                          >
+                            IMAP
+                          </Button>
+                        ) : null}
 
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -546,6 +781,7 @@ export function AliasesPage() {
                               type="button"
                               variant="outline"
                               size="icon-xs"
+                              className="hidden sm:inline-flex"
                               onClick={() => setVaultTarget(item)}
                               aria-label="收藏为自用"
                               style={{
@@ -554,7 +790,7 @@ export function AliasesPage() {
                                 color: 'var(--ds-accent-gold)',
                               }}
                             >
-                              <Star className="size-3.5" />
+                              <Star className="size-3.5" strokeWidth={1.7} />
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>移入自用收藏</TooltipContent>
@@ -563,19 +799,59 @@ export function AliasesPage() {
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button type="button" variant="ghost" size="icon-xs" aria-label="更多操作">
-                              <MoreHorizontal className="size-3.5" />
+                              <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem className="sm:hidden" onClick={() => handleCopyOtp(item)}>
+                              <Copy className="size-3.5" strokeWidth={1.7} />
+                              复制取码
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="sm:hidden" onClick={() => handleCopyView(item)}>
+                              <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                              复制 view
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="sm:hidden" onClick={() => setVaultTarget(item)}>
+                              <Star className="size-3.5" strokeWidth={1.7} />
+                              移入自用收藏
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator className="sm:hidden" />
+                            {imapReady ? (
+                              <DropdownMenuItem onClick={() => handleCopyImap(item)}>
+                                <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                复制 IMAP 格式
+                              </DropdownMenuItem>
+                            ) : null}
+                            {legacyReady ? (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  copyWithFeedback(
+                                    formatLegacyDirectLink(item),
+                                    '已复制旧直达链接'
+                                  )
+                                }
+                              >
+                                <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                                复制旧直达链接
+                              </DropdownMenuItem>
+                            ) : null}
                             <DropdownMenuItem onClick={() => setLabelTarget(item)}>
                               编辑备注标签
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleToggleEnabled(item)}>
-                              {item.enabled ? '停用邮箱' : '启用邮箱'}
+                            <DropdownMenuCheckboxItem
+                              checked={item.enabled}
+                              onCheckedChange={() => handleToggleEnabled(item)}
+                            >
+                              启用邮箱
+                            </DropdownMenuCheckboxItem>
+                            <DropdownMenuItem
+                              onClick={() => navigate(`/accounts/${item.account_id}`)}
+                            >
+                              管理所属主号
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => handleRotate(item, 'key')}>
-                              <KeyRound className="size-3.5" />
+                              <KeyRound className="size-3.5" strokeWidth={1.7} />
                               轮换 API Key
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleRotate(item, 'credentials')}>
@@ -586,7 +862,7 @@ export function AliasesPage() {
                               variant="destructive"
                               onClick={() => setDeleteTarget(item)}
                             >
-                              <Trash2 className="size-3.5" />
+                              <Trash2 className="size-3.5" strokeWidth={1.7} />
                               删除邮箱
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -635,7 +911,7 @@ export function AliasesPage() {
         accounts={accounts}
         defaultAccountId={acctIdNum}
         onOpenChange={setCreateOpen}
-        onSuccess={() => loadData(true)}
+        onSuccess={() => reloadLatest()}
       />
 
       <NoteModal

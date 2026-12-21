@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Loader2, Mail } from 'lucide-react';
+import { ArrowRight, Loader2, Mail, Moon, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -45,19 +45,34 @@ export function LoginPage() {
       style={{ backgroundColor: 'var(--ds-surface-page)' }}
     >
       <div className="fixed top-4 right-4 z-10">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
-              <AnimatedThemeToggler
-                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                onThemeChange={(next) => setTheme(next)}
+        {reducedMotion ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
                 aria-label="切换明暗主题"
-                className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)]"
-              />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>切换明暗主题</TooltipContent>
-        </Tooltip>
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Sun className="size-4" strokeWidth={1.7} />
+                ) : (
+                  <Moon className="size-4" strokeWidth={1.7} />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>切换明暗主题</TooltipContent>
+          </Tooltip>
+        ) : (
+          <AnimatedThemeToggler
+            theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+            onThemeChange={(next) => setTheme(next)}
+            aria-label="切换明暗主题"
+            title="切换明暗主题"
+            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)]"
+          />
+        )}
       </div>
 
       <BlurFade duration={0.3} offset={4} blur="3px" className="w-full max-w-[400px]">
@@ -69,10 +84,10 @@ export function LoginPage() {
               color: 'var(--ds-text-inverse)',
             }}
           >
-            <Mail className="size-5" strokeWidth={1.8} />
+            <Mail className="size-5" strokeWidth={1.7} />
           </div>
           <p
-            className="text-[11px] font-semibold tracking-[0.14em] uppercase"
+            className="text-[length:var(--ds-font-xs)] font-semibold tracking-[0.14em] uppercase"
             style={{ color: 'var(--ds-text-muted)' }}
           >
             ＊ Yuond / Private Mail
@@ -151,13 +166,13 @@ export function LoginPage() {
               <Button type="submit" disabled={submitting} className="w-full" size="lg">
                 {submitting ? (
                   <>
-                    <Loader2 className="size-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
                     正在登录…
                   </>
                 ) : (
                   <>
                     登录控制台
-                    <ArrowRight className="size-4" />
+                    <ArrowRight className="size-4" strokeWidth={1.7} />
                   </>
                 )}
               </Button>

@@ -55,6 +55,53 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* DESIGN.md §2.1: Numeric count badge inside original SectionCardHeading pattern */
+.ds-tabular-badge h3 + span {
+  font-variant-numeric: tabular-nums;
+}
+
+/* DESIGN.md §2.1: Numeric count badges inside original FloatingSidebar / NotificationPopover patterns */
+[data-layout-scope] span.font-semibold {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="popover-content"] span[class*="rounded-full"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings long values in original MetricListRow pattern: preserve label width and wrap values at 390px */
+.ds-metric-list > * {
+  grid-template-columns: auto minmax(5.5rem, auto) minmax(0, 1fr);
+}
+
+.ds-metric-list > * > :last-child {
+  min-width: 0;
+  justify-content: flex-end;
+  white-space: normal;
+}
+
+.ds-metric-list > * > :last-child > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+/* Allow SectionCardHeading titles/subtitles with long hostnames or emails to wrap cleanly at 390px */
+.ds-heading-safe {
+  flex-wrap: wrap;
+}
+
+.ds-heading-safe > :first-child {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.ds-heading-safe h3,
+.ds-heading-safe p {
+  overflow-wrap: anywhere;
+}
+
 /* Ensure NotificationPopover list scrolls instead of clipping at max-h-64 */
 [data-slot="popover-content"] .max-h-64.overflow-hidden {
   overflow-y: auto;
@@ -69,5 +116,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
   }
 }

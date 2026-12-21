@@ -10,6 +10,7 @@ import { VaultPage } from './pages/VaultPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { AccountDetailPage } from './pages/AccountDetailPage';
 import { AuditPage } from './pages/AuditPage';
+import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
@@ -21,7 +22,11 @@ export default function App() {
         className="flex min-h-dvh items-center justify-center"
         style={{ backgroundColor: 'var(--ds-surface-page)' }}
       >
-        <Loader2 className="size-6 animate-spin" style={{ color: 'var(--ds-text-muted)' }} />
+        <Loader2
+          className="size-6 animate-spin"
+          strokeWidth={1.7}
+          style={{ color: 'var(--ds-text-muted)' }}
+        />
       </div>
     );
   }
@@ -39,6 +44,7 @@ export default function App() {
           <Route path="/vault" element={<VaultPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/accounts/:id" element={<AccountDetailPage />} />
+          <Route path="/logs" element={<LogsPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

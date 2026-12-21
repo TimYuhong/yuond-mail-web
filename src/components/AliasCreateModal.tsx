@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SearchableSelect } from '@/design-system/patterns';
 import { api } from '../lib/api';
-import { formatAccountDisplay, isCustomAccount } from '../lib/format';
+import { formatAccountDisplay, isCustomAccount, parseStrictPositiveInt } from '../lib/format';
 import type { Account } from '../lib/types';
 
 interface AliasCreateModalProps {
@@ -72,9 +72,9 @@ export function AliasCreateModal({
     setError('');
     try {
       if (mode === 'random' && allowRandom) {
-        const count = Number.parseInt(randomCount, 10);
-        if (!Number.isFinite(count) || count < 1 || count > 200) {
-          setError('数量请输入 1 到 200 之间的整数');
+        const count = parseStrictPositiveInt(randomCount, 1, 1000);
+        if (count === null) {
+          setError('数量请输入 1 到 1000 之间的整数');
           setSubmitting(false);
           return;
         }
@@ -167,13 +167,13 @@ export function AliasCreateModal({
               <TabsContent value="random" className="space-y-3 pt-2">
                 <div className="space-y-1.5">
                   <label htmlFor="alias-count" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                    生成数量（1 - 200）
+                    生成数量（1 - 1000）
                   </label>
                   <Input
                     id="alias-count"
                     type="number"
                     min={1}
-                    max={200}
+                    max={1000}
                     value={randomCount}
                     onChange={(e) => setRandomCount(e.target.value)}
                     className="tabular-nums"
@@ -199,7 +199,7 @@ export function AliasCreateModal({
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
               {mode === 'random' && allowRandom ? '批量生成' : '创建'}
             </Button>
           </DialogFooter>

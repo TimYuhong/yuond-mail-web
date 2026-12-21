@@ -4,10 +4,15 @@ import type {
   AccountDetailResponse,
   AccountUpsertPayload,
   AliasItem,
+  AppleAuthStartResponse,
+  AppleSessionInfo,
   AuditEntry,
+  AutoCreationInfo,
   DomainCheckMxResponse,
   DomainCreateResponse,
   DomainsResponse,
+  LogEntry,
+  LogsResponse,
   MailDetail,
   MailListResponse,
   Pagination,
@@ -18,6 +23,229 @@ import type {
   VaultBatchDeleteResponse,
   VaultListResponse,
 } from './types';
+
+type RawRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): RawRecord {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as RawRecord) : {};
+}
+
+function pickValue(rec: RawRecord, ...keys: string[]): unknown {
+  for (const key of keys) {
+    const val = rec[key];
+    if (val !== undefined && val !== null) return val;
+  }
+  return undefined;
+}
+
+function pickString(rec: RawRecord, ...keys: string[]): string | undefined {
+  const val = pickValue(rec, ...keys);
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number') return String(val);
+  return undefined;
+}
+
+function pickNullableString(rec: RawRecord, ...keys: string[]): string | null | undefined {
+  for (const key of keys) {
+    if (!(key in rec)) continue;
+    const val = rec[key];
+    if (val === null) return null;
+    if (val === undefined) continue;
+    if (typeof val === 'string') return val;
+    if (typeof val === 'number') return String(val);
+  }
+  return undefined;
+}
+
+function pickNumber(rec: RawRecord, ...keys: string[]): number | undefined {
+  const val = pickValue(rec, ...keys);
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() && Number.isFinite(Number(val))) return Number(val);
+  return undefined;
+}
+
+function pickBoolean(rec: RawRecord, fallback: boolean, ...keys: string[]): boolean {
+  for (const key of keys) {
+    const val = rec[key];
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'number') return val !== 0;
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      if (lower === 'true' || lower === '1') return true;
+      if (lower === 'false' || lower === '0') return false;
+    }
+  }
+  return fallback;
+}
+
+function normalizeAccount(raw: unknown): Account {
+  const rec = asRecord(raw);
+  return {
+    id: pickNumber(rec, 'id') ?? 0,
+    name: pickString(rec, 'name') ?? '',
+    email: pickString(rec, 'email') ?? '',
+    mailbox_type: pickString(rec, 'mailbox_type', 'mailboxType'),
+    provider: pickString(rec, 'provider'),
+    email_suffix: pickString(rec, 'email_suffix', 'emailSuffix'),
+    imap_host: pickString(rec, 'imap_host', 'imapHost'),
+    imap_port: pickNumber(rec, 'imap_port', 'imapPort'),
+    imap_username: pickString(rec, 'imap_username', 'imapUsername'),
+    enabled: pickBoolean(rec, true, 'enabled'),
+    last_sync_status: pickString(rec, 'last_sync_status', 'lastSyncStatus') ?? '',
+    last_sync_error: pickString(rec, 'last_sync_error', 'lastSyncError'),
+    last_synced_at: pickNullableString(rec, 'last_synced_at', 'lastSyncedAt'),
+    alias_count: pickNumber(rec, 'alias_count', 'aliasCount') ?? 0,
+  };
+}
+
+function normalizeAliasItem(raw: unknown): AliasItem {
+  const rec = asRecord(raw);
+  const progressRaw = pickValue(rec, 'sync_progress', 'syncProgress');
+  const progressRec = asRecord(progressRaw);
+  const hasProgress = Boolean(progressRaw && typeof progressRaw === 'object');
+  return {
+    id: pickNumber(rec, 'id') ?? 0,
+    account_id: pickNumber(rec, 'account_id', 'accountId') ?? 0,
+    account_email: pickString(rec, 'account_email', 'accountEmail'),
+    address: pickString(rec, 'address') ?? '',
+    label: pickString(rec, 'label') ?? '',
+    enabled: pickBoolean(rec, true, 'enabled'),
+    last_sync_status: pickString(rec, 'last_sync_status', 'lastSyncStatus') ?? '',
+    last_sync_error: pickString(rec, 'last_sync_error', 'lastSyncError'),
+    last_synced_at: pickNullableString(rec, 'last_synced_at', 'lastSyncedAt'),
+    last_accessed_at: pickNullableString(rec, 'last_accessed_at', 'lastAccessedAt'),
+    latest_received_at: pickNullableString(rec, 'latest_received_at', 'latestReceivedAt'),
+    created_at: pickNullableString(rec, 'created_at', 'createdAt'),
+    updated_at: pickNullableString(rec, 'updated_at', 'updatedAt'),
+    api_key: pickString(rec, 'api_key', 'apiKey'),
+    api_key_prefix: pickString(rec, 'api_key_prefix', 'apiKeyPrefix'),
+    imap_password: pickString(rec, 'imap_password', 'imapPassword'),
+    client_id: pickString(rec, 'client_id', 'clientId'),
+    refresh_token: pickString(rec, 'refresh_token', 'refreshToken'),
+    credential_mode: pickString(rec, 'credential_mode', 'credentialMode'),
+    credential_version: pickNumber(rec, 'credential_version', 'credentialVersion'),
+    otp_url: pickString(rec, 'otp_url', 'otpUrl'),
+    otp_url_path: pickString(rec, 'otp_url_path', 'otpUrlPath'),
+    direct_link_path: pickString(rec, 'direct_link_path', 'directLinkPath'),
+    legacy_direct_link_path: pickString(rec, 'legacy_direct_link_path', 'legacyDirectLinkPath'),
+    sync_progress: hasProgress
+      ? {
+          active: pickBoolean(progressRec, false, 'active'),
+          source: pickString(progressRec, 'source'),
+          stage: pickString(progressRec, 'stage'),
+          percentage: pickNumber(progressRec, 'percentage') ?? null,
+        }
+      : null,
+  };
+}
+
+function normalizeAppleSession(raw: unknown): AppleSessionInfo | null {
+  if (raw === null || raw === undefined) return null;
+  const rec = asRecord(raw);
+  if (Object.keys(rec).length === 0) return null;
+  return {
+    status: pickString(rec, 'status'),
+    apple_id: pickString(rec, 'apple_id', 'appleId'),
+    region: pickString(rec, 'region'),
+    authenticated_at: pickNullableString(rec, 'authenticated_at', 'authenticatedAt'),
+    expires_at: pickNullableString(rec, 'expires_at', 'expiresAt'),
+    updated_at: pickString(rec, 'updated_at', 'updatedAt'),
+  };
+}
+
+function normalizeAutoCreation(raw: unknown): AutoCreationInfo | null {
+  if (raw === null || raw === undefined) return null;
+  const rec = asRecord(raw);
+  if (Object.keys(rec).length === 0) return null;
+  const plannedRaw = pickValue(rec, 'planned_times', 'plannedTimes');
+  return {
+    enabled: pickBoolean(rec, false, 'enabled'),
+    task_id: pickString(rec, 'task_id', 'taskId'),
+    target_count: pickNumber(rec, 'target_count', 'targetCount'),
+    completed_count: pickNumber(rec, 'completed_count', 'completedCount'),
+    task_state: pickString(rec, 'task_state', 'taskState'),
+    status: pickString(rec, 'status'),
+    next_run_at: pickNullableString(rec, 'next_run_at', 'nextRunAt'),
+    planned_at: pickNullableString(rec, 'planned_at', 'plannedAt'),
+    planned_times: Array.isArray(plannedRaw)
+      ? plannedRaw.filter((x): x is string => typeof x === 'string')
+      : undefined,
+    last_attempted_at: pickNullableString(rec, 'last_attempted_at', 'lastAttemptedAt'),
+    last_created_at: pickNullableString(rec, 'last_created_at', 'lastCreatedAt'),
+    last_alias_address: pickString(rec, 'last_alias_address', 'lastAliasAddress'),
+    last_error: pickString(rec, 'last_error', 'lastError'),
+  };
+}
+
+function normalizeAuditEntry(raw: unknown): AuditEntry {
+  const rec = asRecord(raw);
+  const resourceId = pickValue(rec, 'resource_id', 'resourceId', 'target_id', 'targetId');
+  return {
+    id: pickNumber(rec, 'id') ?? 0,
+    username: pickString(rec, 'username', 'actor', 'user'),
+    action: pickString(rec, 'action'),
+    resource_type: pickString(rec, 'resource_type', 'resourceType', 'target_type', 'targetType'),
+    resource_id: typeof resourceId === 'string' || typeof resourceId === 'number' ? resourceId : undefined,
+    result: pickString(rec, 'result', 'status'),
+    request_id: pickString(rec, 'request_id', 'requestId'),
+    created_at: pickString(rec, 'created_at', 'createdAt', 'timestamp', 'time'),
+  };
+}
+
+function pickRecord(...values: unknown[]): Record<string, unknown> | null {
+  for (const value of values) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+    if (typeof value === 'string' && value.trim()) {
+      try {
+        const parsed = JSON.parse(value) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // ignore malformed attribute strings
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeTimestamp(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value > 1e12 ? value : value > 1e9 ? value * 1000 : value;
+    const dt = new Date(ms);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+  }
+  return undefined;
+}
+
+function normalizeLogEntry(raw: unknown, fallbackId = 0): LogEntry {
+  const rec = asRecord(raw);
+  const attributes = pickRecord(
+    rec.attributes,
+    rec.attrs,
+    rec.fields,
+    rec.context,
+    rec.meta,
+    rec.metadata,
+    rec.details,
+    rec.data
+  );
+  return {
+    id: pickNumber(rec, 'id') ?? fallbackId,
+    level: pickString(rec, 'level', 'severity'),
+    message: pickString(rec, 'message', 'msg'),
+    source: pickString(rec, 'source', 'scope', 'logger', 'module', 'component', 'service'),
+    account_id: pickNumber(rec, 'account_id', 'accountId') ?? null,
+    account_name: pickString(rec, 'account_name', 'accountName'),
+    account_email: pickString(rec, 'account_email', 'accountEmail'),
+    alias_id: pickNumber(rec, 'alias_id', 'aliasId') ?? null,
+    address: pickString(rec, 'address'),
+    request_id: pickString(rec, 'request_id', 'requestId'),
+    created_at: normalizeTimestamp(pickValue(rec, 'created_at', 'createdAt', 'timestamp', 'time', 'ts')),
+    attributes,
+  };
+}
 
 export class ApiError extends Error {
   status: number;
@@ -59,11 +287,15 @@ class MailWebApi {
     if (res.status === 204) return undefined as T;
 
     const text = await res.text();
+    const trimmed = text.trim();
     let payload: unknown = null;
-    if (text) {
+    if (trimmed.length > 0) {
       try {
-        payload = JSON.parse(text);
+        payload = JSON.parse(trimmed);
       } catch {
+        if (res.ok) {
+          throw new ApiError('服务返回非 JSON 响应', res.status, 'INVALID_JSON');
+        }
         payload = null;
       }
     }
@@ -88,6 +320,10 @@ class MailWebApi {
         }
       }
       throw new ApiError(message, res.status, code);
+    }
+
+    if (trimmed.length > 0 && payload === null) {
+      throw new ApiError('服务返回非 JSON 响应', res.status, 'INVALID_JSON');
     }
 
     return payload as T;
@@ -127,11 +363,24 @@ class MailWebApi {
     const raw = await this.requestJson<unknown>(`${getApiBase()}/auth/session`, {
       skipAuthCallback,
     });
-    const session = this.unwrapData<SessionInfo>(raw);
-    if (session?.csrf_token) {
-      this.csrfToken = session.csrf_token;
+    const unwrapped = this.unwrapData<unknown>(raw);
+    const session = asRecord(unwrapped);
+    const csrfToken = typeof session.csrf_token === 'string' ? session.csrf_token : '';
+    const admin = asRecord(session.admin);
+    const username = typeof admin.username === 'string' ? admin.username : '';
+    if (
+      !unwrapped ||
+      typeof unwrapped !== 'object' ||
+      Array.isArray(unwrapped) ||
+      (!csrfToken && !username)
+    ) {
+      throw new ApiError('会话响应无效', 401, 'INVALID_SESSION');
     }
-    return session;
+    const valid = unwrapped as SessionInfo;
+    if (csrfToken) {
+      this.csrfToken = csrfToken;
+    }
+    return valid;
   }
 
   async logout(): Promise<void> {
@@ -160,26 +409,48 @@ class MailWebApi {
 
   // ---------- Accounts ----------
   async listAccounts(): Promise<Account[]> {
-    const raw = await this.requestJson<unknown>(`${getApiBase()}/accounts?limit=200&offset=0`);
-    const data = this.unwrapData<{ items?: Account[]; accounts?: Account[] }>(raw);
-    return Array.isArray(data?.items)
-      ? data.items
-      : Array.isArray(data?.accounts)
-        ? data.accounts
-        : [];
+    const all: Account[] = [];
+    let offset = 0;
+    const limit = 200;
+    for (let i = 0; i < 1000; i += 1) {
+      const raw = await this.requestJson<unknown>(
+        `${getApiBase()}/accounts?limit=${limit}&offset=${offset}`
+      );
+      const data = asRecord(this.unwrapData<unknown>(raw));
+      const list = Array.isArray(data.items)
+        ? data.items
+        : Array.isArray(data.accounts)
+          ? data.accounts
+          : [];
+      const pageItems = list.map(normalizeAccount);
+      all.push(...pageItems);
+      const pag = asRecord(data.pagination);
+      const total =
+        pickNumber(pag, 'total') ?? pickNumber(data, 'total') ?? offset + pageItems.length;
+      const hasMoreRaw =
+        pickValue(pag, 'has_more', 'hasMore') ?? pickValue(data, 'has_more', 'hasMore');
+      const hasMore =
+        typeof hasMoreRaw === 'boolean'
+          ? hasMoreRaw
+          : pageItems.length > 0 && offset + pageItems.length < total;
+      const nextOffset = offset + pageItems.length;
+      if (!hasMore || pageItems.length === 0 || nextOffset <= offset) break;
+      offset = nextOffset;
+    }
+    return all;
   }
 
   async getAccountDetail(accountId: number): Promise<AccountDetailResponse> {
     const raw = await this.requestJson<unknown>(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}`
     );
-    const data = this.unwrapData<AccountDetailResponse>(raw);
+    const data = asRecord(this.unwrapData<unknown>(raw));
     return {
-      account: data.account,
-      aliases: Array.isArray(data.aliases) ? data.aliases : [],
-      sync_pending: data.sync_pending,
-      apple_session: data.apple_session,
-      auto_creation: data.auto_creation,
+      account: normalizeAccount(data.account),
+      aliases: Array.isArray(data.aliases) ? data.aliases.map(normalizeAliasItem) : [],
+      sync_pending: typeof data.sync_pending === 'boolean' ? data.sync_pending : undefined,
+      apple_session: normalizeAppleSession(data.apple_session ?? data.appleSession),
+      auto_creation: normalizeAutoCreation(data.auto_creation ?? data.autoCreation),
     };
   }
 
@@ -222,30 +493,76 @@ class MailWebApi {
     );
   }
 
-  async startAppleAuth(accountId: number, password: string): Promise<{ status?: string; challenge_id?: string }> {
+  async startAppleAuth(
+    accountId: number,
+    payload: { apple_id: string; password: string; region: string }
+  ): Promise<AppleAuthStartResponse> {
     const raw = await this.requestJson<unknown>(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/apple-auth`,
       {
         method: 'POST',
         isWrite: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          apple_id: payload.apple_id.trim(),
+          password: payload.password,
+          region: payload.region,
+        }),
       }
     );
-    return this.unwrapData<{ status?: string; challenge_id?: string }>(raw);
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    const session = normalizeAppleSession(data.apple_session ?? data.appleSession);
+    return {
+      status: pickString(data, 'status'),
+      challenge_id: pickString(data, 'challenge_id', 'challengeId'),
+      flow: pickString(data, 'flow'),
+      ...(session ? { apple_session: session } : {}),
+    };
   }
 
-  async verifyAppleAuth(accountId: number, code: string, challengeId = ''): Promise<{ status?: string }> {
+  async verifyAppleAuth(
+    accountId: number,
+    payload: { code: string; challenge_id?: string; flow?: string }
+  ): Promise<{ status?: string; apple_session?: AppleSessionInfo | null }> {
     const raw = await this.requestJson<unknown>(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/apple-auth/verify`,
       {
         method: 'POST',
         isWrite: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: code.trim(), ...(challengeId ? { challenge_id: challengeId } : {}) }),
+        body: JSON.stringify({
+          code: payload.code.trim(),
+          challenge_id: payload.challenge_id || '',
+          ...(payload.flow ? { flow: payload.flow } : {}),
+        }),
       }
     );
-    return this.unwrapData<{ status?: string }>(raw);
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return {
+      status: pickString(data, 'status'),
+      apple_session: normalizeAppleSession(data.apple_session ?? data.appleSession),
+    };
+  }
+
+  async updateAutoCreation(
+    accountId: number,
+    enabled: boolean,
+    targetCount?: number
+  ): Promise<AutoCreationInfo | null> {
+    const raw = await this.requestJson<unknown>(
+      `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/aliases/auto-create`,
+      {
+        method: 'PUT',
+        isWrite: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled,
+          ...(enabled && targetCount ? { target_count: targetCount } : {}),
+        }),
+      }
+    );
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return normalizeAutoCreation(data.auto_creation ?? data.autoCreation ?? data);
   }
 
   async clearAppleAuth(accountId: number): Promise<void> {
@@ -293,24 +610,23 @@ class MailWebApi {
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
     const raw = await this.requestJson<unknown>(`${getApiBase()}/aliases?${qs.toString()}`);
-    const data = this.unwrapData<{
-      items?: AliasItem[];
-      aliases?: AliasItem[];
-      pagination?: Pagination;
-    }>(raw);
-    const items = Array.isArray(data?.items)
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    const rawItems = Array.isArray(data.items)
       ? data.items
-      : Array.isArray(data?.aliases)
+      : Array.isArray(data.aliases)
         ? data.aliases
         : [];
+    const items = rawItems.map(normalizeAliasItem);
+    const pag = asRecord(data.pagination);
+    const limit = pickNumber(pag, 'limit') ?? params.limit ?? 50;
+    const offset = pickNumber(pag, 'offset') ?? params.offset ?? 0;
+    const total = pickNumber(pag, 'total') ?? items.length;
+    const hasMoreRaw = pickValue(pag, 'has_more', 'hasMore');
+    const hasMore =
+      typeof hasMoreRaw === 'boolean' ? hasMoreRaw : items.length > 0 && offset + items.length < total;
     return {
       items,
-      pagination: data?.pagination || {
-        limit: params.limit ?? 50,
-        offset: params.offset ?? 0,
-        total: items.length,
-        has_more: false,
-      },
+      pagination: { limit, offset, total, has_more: hasMore },
     };
   }
 
@@ -318,7 +634,7 @@ class MailWebApi {
     const all: AliasItem[] = [];
     let offset = 0;
     const limit = 200;
-    for (let i = 0; i < 100; i += 1) {
+    for (let i = 0; i < 10000; i += 1) {
       const page = await this.listAliases({ ...params, limit, offset });
       all.push(...page.items);
       if (!page.pagination.has_more || page.items.length === 0) break;
@@ -337,8 +653,8 @@ class MailWebApi {
         body: JSON.stringify({ address: address.trim(), label: label.trim() }),
       }
     );
-    const data = this.unwrapData<{ alias?: AliasItem } & AliasItem>(raw);
-    return data?.alias || data;
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return normalizeAliasItem(data.alias ?? data);
   }
 
   async patchAlias(aliasId: number, body: { enabled?: boolean; label?: string }): Promise<void> {
@@ -530,25 +846,80 @@ class MailWebApi {
     const raw = await this.requestJson<unknown>(
       `${getApiBase()}/audit?limit=${limit}&offset=${offset}`
     );
-    const data = this.unwrapData<{
-      items?: AuditEntry[];
-      audit?: AuditEntry[];
-      audit_logs?: AuditEntry[];
-      logs?: AuditEntry[];
-      pagination?: Pagination;
-    }>(raw);
-    const items = Array.isArray(data?.items)
-      ? data.items
-      : Array.isArray(data?.audit_logs)
-        ? data.audit_logs
-        : Array.isArray(data?.audit)
-          ? data.audit
-          : Array.isArray(data?.logs)
-            ? data.logs
-            : [];
+    const unwrapped = this.unwrapData<unknown>(raw);
+    const dataRec = asRecord(unwrapped);
+    const rawItems = Array.isArray(unwrapped)
+      ? unwrapped
+      : Array.isArray(dataRec.items)
+        ? dataRec.items
+        : Array.isArray(dataRec.audit_logs)
+          ? dataRec.audit_logs
+          : Array.isArray(dataRec.audit)
+            ? dataRec.audit
+            : Array.isArray(dataRec.logs)
+              ? dataRec.logs
+              : [];
+    const items = rawItems.map(normalizeAuditEntry);
+    const pag = asRecord(dataRec.pagination);
+    const total = pickNumber(pag, 'total') ?? pickNumber(dataRec, 'total') ?? items.length;
+    const hasMoreRaw =
+      pickValue(pag, 'has_more', 'hasMore') ?? pickValue(dataRec, 'has_more', 'hasMore');
     return {
       items,
-      pagination: data?.pagination || { limit, offset, total: items.length, has_more: false },
+      pagination: {
+        limit: pickNumber(pag, 'limit') ?? limit,
+        offset: pickNumber(pag, 'offset') ?? offset,
+        total,
+        has_more: typeof hasMoreRaw === 'boolean' ? hasMoreRaw : offset + items.length < total,
+      },
+    };
+  }
+
+  // ---------- Logs ----------
+  async listLogs(
+    params: {
+      level?: string;
+      query?: string;
+      accountId?: number | null;
+      limit?: number;
+      offset?: number;
+      beforeId?: number | null;
+    } = {}
+  ): Promise<LogsResponse> {
+    const qs = new URLSearchParams();
+    const level = (params.level || '').trim().toLowerCase();
+    if (level && level !== 'all') qs.set('level', level);
+    if (params.query?.trim()) qs.set('query', params.query.trim());
+    if (params.accountId) qs.set('account_id', String(params.accountId));
+    qs.set('limit', String(params.limit ?? 50));
+    qs.set('offset', String(params.offset ?? 0));
+    if (params.beforeId) qs.set('before_id', String(params.beforeId));
+    const raw = await this.requestJson<unknown>(`${getApiBase()}/logs?${qs.toString()}`);
+    const unwrapped = this.unwrapData<unknown>(raw);
+    const dataRec = asRecord(unwrapped);
+    const rawItems = Array.isArray(unwrapped)
+      ? unwrapped
+      : Array.isArray(dataRec.items)
+        ? dataRec.items
+        : Array.isArray(dataRec.logs)
+          ? dataRec.logs
+          : Array.isArray(dataRec.entries)
+            ? dataRec.entries
+            : [];
+    const items = rawItems.map((item, index) => normalizeLogEntry(item, index + 1));
+    const pag = asRecord(dataRec.pagination);
+    const offset = pickNumber(pag, 'offset') ?? params.offset ?? 0;
+    const total = pickNumber(pag, 'total') ?? pickNumber(dataRec, 'total') ?? items.length;
+    const hasMoreRaw =
+      pickValue(pag, 'has_more', 'hasMore') ?? pickValue(dataRec, 'has_more', 'hasMore');
+    return {
+      items,
+      pagination: {
+        limit: pickNumber(pag, 'limit') ?? params.limit ?? 50,
+        offset,
+        total,
+        has_more: typeof hasMoreRaw === 'boolean' ? hasMoreRaw : offset + items.length < total,
+      },
     };
   }
 }

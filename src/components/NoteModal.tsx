@@ -113,7 +113,7 @@ export function NoteModal({
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
               {confirmLabel}
             </Button>
           </DialogFooter>

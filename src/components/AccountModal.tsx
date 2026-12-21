@@ -164,8 +164,16 @@ export function AccountModal({
                   value={mailboxType}
                   onChange={handleTypeChange}
                   items={[
-                    { value: 'icloud', label: 'iCloud 主号' },
-                    { value: 'custom', label: '自定义域名' },
+                    {
+                      value: 'icloud',
+                      label: 'iCloud 主号',
+                      ariaControls: 'account-panel-icloud',
+                    },
+                    {
+                      value: 'custom',
+                      label: '自定义域名',
+                      ariaControls: 'account-panel-custom',
+                    },
                   ]}
                 />
               </div>
@@ -185,31 +193,37 @@ export function AccountModal({
               />
             </div>
 
-            {mailboxType === 'custom' ? (
-              <div className="space-y-1.5">
-                <label htmlFor="acct-suffix" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                  域名后缀
-                </label>
-                <Input
-                  id="acct-suffix"
-                  value={emailSuffix}
-                  onChange={(e) => setEmailSuffix(e.target.value)}
-                  placeholder="example.com"
-                />
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <label htmlFor="acct-email" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                  iCloud 邮箱
-                </label>
-                <Input
-                  id="acct-email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@icloud.com"
-                />
-              </div>
-            )}
+            <div
+              id="account-panel-icloud"
+              hidden={mailboxType !== 'icloud'}
+              className="space-y-1.5"
+            >
+              <label htmlFor="acct-email" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                iCloud 邮箱
+              </label>
+              <Input
+                id="acct-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@icloud.com"
+              />
+            </div>
+
+            <div
+              id="account-panel-custom"
+              hidden={mailboxType !== 'custom'}
+              className="space-y-1.5"
+            >
+              <label htmlFor="acct-suffix" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
+                域名后缀
+              </label>
+              <Input
+                id="acct-suffix"
+                value={emailSuffix}
+                onChange={(e) => setEmailSuffix(e.target.value)}
+                placeholder="example.com"
+              />
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
@@ -292,7 +306,7 @@ export function AccountModal({
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
               {isEdit ? '保存修改' : '创建主号'}
             </Button>
           </DialogFooter>

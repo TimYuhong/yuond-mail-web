@@ -31,6 +31,13 @@ export interface Account {
   alias_count: number;
 }
 
+export interface AliasSyncProgress {
+  active: boolean;
+  source?: string;
+  stage?: string;
+  percentage?: number | null;
+}
+
 export interface AliasItem {
   id: number;
   account_id: number;
@@ -43,21 +50,52 @@ export interface AliasItem {
   last_synced_at?: string | null;
   last_accessed_at?: string | null;
   latest_received_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  api_key?: string;
+  api_key_prefix?: string;
+  imap_password?: string;
+  client_id?: string;
+  refresh_token?: string;
   credential_mode?: string;
+  credential_version?: number;
   otp_url?: string;
   otp_url_path?: string;
+  direct_link_path?: string;
+  legacy_direct_link_path?: string;
+  sync_progress?: AliasSyncProgress | null;
 }
 
 export interface AppleSessionInfo {
   status?: string;
-  expires_at?: string;
+  apple_id?: string;
+  region?: 'global' | 'cn' | string;
+  authenticated_at?: string | null;
+  expires_at?: string | null;
   updated_at?: string;
+}
+
+export interface AppleAuthStartResponse {
+  status?: string;
+  challenge_id?: string;
+  flow?: string;
+  apple_session?: AppleSessionInfo | null;
 }
 
 export interface AutoCreationInfo {
   enabled: boolean;
+  task_id?: string;
   target_count?: number;
+  completed_count?: number;
+  task_state?: string;
   status?: string;
+  next_run_at?: string | null;
+  planned_at?: string | null;
+  planned_times?: string[];
+  last_attempted_at?: string | null;
+  last_created_at?: string | null;
+  last_alias_address?: string;
+  last_error?: string;
 }
 
 export interface AccountDetailResponse {
@@ -229,15 +267,33 @@ export interface DomainCreateResponse {
 
 export interface AuditEntry {
   id: number;
-  actor?: string;
-  actor_type?: string;
+  username?: string;
   action?: string;
-  target_type?: string;
-  target_id?: string | number;
-  status?: string;
-  message?: string;
-  ip?: string;
+  resource_type?: string;
+  resource_id?: string | number;
+  result?: string;
+  request_id?: string;
   created_at?: string;
+}
+
+export interface LogEntry {
+  id: number;
+  level?: string;
+  message?: string;
+  source?: string;
+  account_id?: number | null;
+  account_name?: string;
+  account_email?: string;
+  alias_id?: number | null;
+  address?: string;
+  request_id?: string;
+  created_at?: string;
+  attributes?: Record<string, unknown> | null;
+}
+
+export interface LogsResponse {
+  items: LogEntry[];
+  pagination: Pagination;
 }
 
 export interface NewMailEvent {

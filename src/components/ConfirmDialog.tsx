@@ -34,8 +34,10 @@ export function ConfirmDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="whitespace-pre-line">{description}</DialogDescription>
+          <DialogTitle className="tabular-nums">{title}</DialogTitle>
+          <DialogDescription className="whitespace-pre-line tabular-nums">
+            {description}
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
@@ -52,7 +54,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={loading}
           >
-            {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+            {loading ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
             {confirmLabel}
           </Button>
         </DialogFooter>
