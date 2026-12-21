@@ -4,11 +4,20 @@ import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
 import { dsFeedbackToast } from '@/design-system/patterns';
-import type { NewMailEvent, SessionInfo, UnreadEntry } from '../lib/types';
+import type { MailListResponse, NewMailEvent, SessionInfo, UnreadEntry } from '../lib/types';
+
+export const INBOX_PAGE_SIZE = 20;
+
+export interface InboxListPrefetch {
+  startedAt: number;
+  controller: AbortController;
+  response: Promise<MailListResponse>;
+}
 
 export interface InboxTarget {
   address: string;
   isVaulted?: boolean;
+  takeFirstPage?: () => InboxListPrefetch | undefined;
 }
 
 export interface MailNotification {
@@ -59,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
   const [inboxTarget, setInboxTarget] = useState<InboxTarget | null>(null);
+  const inboxPrefetchRef = useRef<AbortController | null>(null);
   const esRef = useRef<EventSource | null>(null);
   const unreadTimerRef = useRef<number | null>(null);
   const unreadRequest = useRef<{ pending: boolean } | null>(null);
@@ -72,6 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
     if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
       mailCache.clearAll();
+      inboxPrefetchRef.current?.abort();
+      inboxPrefetchRef.current = null;
+      setInboxTarget(null);
       authGenRef.current += 1;
       setSessionGen(authGenRef.current);
     }
@@ -86,6 +99,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionGen(authGenRef.current);
     authenticatedRef.current = false;
     sessionIdentityRef.current = '';
+    inboxPrefetchRef.current?.abort();
+    inboxPrefetchRef.current = null;
     api.resetSession();
     unreadRequest.current = null;
     if (unreadTimerRef.current) {
@@ -102,6 +117,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setInboxTarget(null);
     setUnreadMap({});
     setNotifications([]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      inboxPrefetchRef.current?.abort();
+      inboxPrefetchRef.current = null;
+    };
   }, []);
 
   const handleSessionRevoked = useCallback(() => {
@@ -350,10 +372,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [resetSessionState]);
 
   const openInbox = useCallback((address: string, isVaulted = false) => {
-    setInboxTarget({ address, isVaulted });
+    inboxPrefetchRef.current?.abort();
+    const controller = new AbortController();
+    const startedAt = performance.now();
+    const response = api.listMessages(address, { limit: INBOX_PAGE_SIZE, signal: controller.signal });
+    // The drawer handles the original rejection. Closing before mount may leave it unclaimed.
+    void response.catch(() => {});
+    let pending: InboxListPrefetch | undefined = { startedAt, controller, response };
+    const takeFirstPage = () => {
+      const first = pending;
+      pending = undefined;
+      return first?.controller.signal.aborted ? undefined : first;
+    };
+    inboxPrefetchRef.current = controller;
+    setInboxTarget({ address, isVaulted, takeFirstPage });
   }, []);
 
   const closeInbox = useCallback(() => {
+    inboxPrefetchRef.current?.abort();
+    inboxPrefetchRef.current = null;
     setInboxTarget(null);
     if (authenticated && !inboxTarget?.isVaulted) scheduleUnreadRefresh();
   }, [authenticated, inboxTarget, scheduleUnreadRefresh]);

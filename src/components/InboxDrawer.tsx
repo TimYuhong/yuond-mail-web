@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusPill } from './MailBadges';
-import { useAuth } from '../context/AuthContext';
+import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { formatBytes, formatShortTime } from '../lib/format';
 import { mailCache, type CachedMailContent } from '../lib/mailCache';
@@ -34,7 +34,6 @@ import {
 import { recordPerf } from '../lib/perf';
 import type { MailDetail, MailListItem } from '../lib/types';
 
-const PAGE_SIZE = 20;
 const IDLE_PREFETCH_COUNT = 3;
 const HOVER_PREFETCH_DELAY_MS = 80;
 
@@ -100,6 +99,7 @@ export function InboxDrawer() {
   } = useAuth();
   const address = inboxTarget?.address || '';
   const isVaulted = Boolean(inboxTarget?.isVaulted);
+  const takeFirstPage = inboxTarget?.takeFirstPage;
 
   const [messages, setMessages] = useState<MailListItem[]>([]);
   const [serverSnapshot, setServerSnapshot] = useState<ServerSnapshot>({
@@ -467,13 +467,18 @@ export function InboxDrawer() {
   const loadMessages = useCallback(
     async (
       silent = false,
-      options?: { invalidateCache?: boolean; preservePagination?: boolean }
+      options?: {
+        invalidateCache?: boolean;
+        preservePagination?: boolean;
+        listPrefetch?: InboxListPrefetch;
+      }
     ) => {
       const expectedSessionGen = sessionGenRef.current;
       if (!isSessionCurrent(expectedSessionGen) || !address || address !== currentAddress.current) {
         return;
       }
 
+      const prefetched = options?.listPrefetch;
       const shouldInvalidate = Boolean(options?.invalidateCache);
       const preservePagination = Boolean(options?.preservePagination);
       const targetPages = preservePagination ? Math.max(1, loadedPagesRef.current) : 1;
@@ -488,11 +493,14 @@ export function InboxDrawer() {
 
       const foreground = !silent || Boolean(listRequest.current?.foreground);
       if (!silent && !pendingListPerfRef.current) {
-        pendingListPerfRef.current = { address, startedAt: performance.now() };
+        pendingListPerfRef.current = {
+          address,
+          startedAt: prefetched?.startedAt ?? performance.now(),
+        };
       }
 
       listRequest.current?.controller.abort();
-      const controller = new AbortController();
+      const controller = prefetched?.controller ?? new AbortController();
       const reqState: PendingListRequest = {
         controller,
         foreground,
@@ -503,10 +511,12 @@ export function InboxDrawer() {
       if (!silent) setLoadingList(true);
 
       try {
-        const res = await api.listMessages(address, {
-          limit: PAGE_SIZE,
-          signal: controller.signal,
-        });
+        const res = prefetched
+          ? await prefetched.response
+          : await api.listMessages(address, {
+              limit: PAGE_SIZE,
+              signal: controller.signal,
+            });
         if (
           controller.signal.aborted ||
           !isSessionCurrent(expectedSessionGen) ||
@@ -981,7 +991,7 @@ export function InboxDrawer() {
 
     if (authenticated && address) {
       prefetchControllerRef.current = new AbortController();
-      void loadMessages(false);
+      void loadMessages(false, { listPrefetch: takeFirstPage?.() });
     }
     return () => {
       currentAddress.current = '';
@@ -1001,7 +1011,14 @@ export function InboxDrawer() {
       verifyDetailRequest.current?.abort();
       verifyDetailRequest.current = null;
     };
-  }, [authenticated, address, cancelPendingPrefetch, clearCompensateTimer, loadMessages]);
+  }, [
+    authenticated,
+    address,
+    takeFirstPage,
+    cancelPendingPrefetch,
+    clearCompensateTimer,
+    loadMessages,
+  ]);
 
   // Dedicated per-mailbox SSE stream while drawer is open.
   useEffect(() => {
