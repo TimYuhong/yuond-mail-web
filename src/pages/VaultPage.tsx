@@ -3,9 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Copy,
-  ExternalLink,
   Globe,
   Layers,
+  Link2,
   MailOpen,
   MoreHorizontal,
   Pencil,
@@ -297,28 +297,32 @@ export function VaultPage() {
 
   const batchBar =
     selectedIds.size > 0 ? (
-      <div className="mail-batch-bar">
-        <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={() => setSelectedIds(new Set())}
-          disabled={busyBatch}
-        >
-          取消选择
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          size="xs"
-          className="tabular-nums"
-          onClick={() => setBatchDeleteOpen(true)}
-          disabled={busyBatch}
-        >
-          <Trash2 className="size-3.5" strokeWidth={1.7} />
-          批量删除 ({selectedIds.size})
-        </Button>
+      <div className="mail-batch-bar" role="region" aria-label="批量操作">
+        <div className="mail-batch-bar__left">
+          <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setSelectedIds(new Set())}
+            disabled={busyBatch}
+          >
+            取消选择
+          </Button>
+        </div>
+        <div className="mail-batch-bar__actions">
+          <Button
+            type="button"
+            variant="destructive"
+            size="xs"
+            className="tabular-nums"
+            onClick={() => setBatchDeleteOpen(true)}
+            disabled={busyBatch}
+          >
+            <Trash2 className="size-3.5" strokeWidth={1.7} />
+            批量删除 ({selectedIds.size})
+          </Button>
+        </div>
       </div>
     ) : null;
 
@@ -327,6 +331,7 @@ export function VaultPage() {
     const someSelected = selectedIds.size > 0 && selectedIds.size < rows.length;
     return (
       <Card className="mail-table-card overflow-hidden">
+        {batchBar}
         <div className="mail-mobile-select">
           <Checkbox
             checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -507,7 +512,7 @@ export function VaultPage() {
                                 copyWithFeedback(item.short_view_url, '已复制 view 链接')
                               }
                             >
-                              <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                              <Link2 className="size-3.5" strokeWidth={1.7} />
                               复制 view
                             </DropdownMenuItem>
                             <DropdownMenuItem
@@ -549,7 +554,7 @@ export function VaultPage() {
           duration={0.3}
           offset={4}
           blur="3px"
-          className={`mail-page vault-page${batchBar ? ' has-batch-bar' : ''}`}
+          className="mail-page vault-page"
         >
           <Card className="mail-header-card">
             <SectionCardHeading
@@ -728,7 +733,6 @@ export function VaultPage() {
             onConfirm={handleBatchDelete}
           />
         </BlurFade>
-        {batchBar}
       </>
     );
   }
@@ -739,7 +743,7 @@ export function VaultPage() {
         duration={0.3}
         offset={4}
         blur="3px"
-        className={`mail-page vault-page${batchBar ? ' has-batch-bar' : ''}`}
+        className="mail-page vault-page"
       >
         <Card className="mail-header-card">
           <SectionCardHeading
@@ -853,7 +857,6 @@ export function VaultPage() {
           onConfirm={handleBatchDelete}
         />
       </BlurFade>
-      {batchBar}
     </>
   );
 }

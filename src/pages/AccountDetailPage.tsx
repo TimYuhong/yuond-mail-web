@@ -6,8 +6,8 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  ExternalLink,
   KeyRound,
+  Link2,
   LogOut,
   MailOpen,
   MoreHorizontal,
@@ -892,7 +892,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 onClick={() => handleBatchCopy('view')}
                 disabled={batchBusy || selectedIds.size === 0}
               >
-                <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                <Link2 className="size-3.5" strokeWidth={1.7} />
                 复制选中 view ({selectedIds.size})
               </Button>
               <Button
@@ -1409,7 +1409,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                         className="sm:hidden"
                                         onClick={() => handleCopyView(item)}
                                       >
-                                        <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                                        <Link2 className="size-3.5" strokeWidth={1.7} />
                                         复制 view
                                       </DropdownMenuItem>
                                       <DropdownMenuItem
@@ -1442,7 +1442,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             )
                                           }
                                         >
-                                          <ExternalLink
+                                          <Link2
                                             className="size-3.5"
                                             strokeWidth={1.7}
                                           />

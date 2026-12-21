@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Copy,
-  ExternalLink,
   KeyRound,
+  Link2,
   MailOpen,
   MoreHorizontal,
   Plus,
@@ -440,7 +440,7 @@ export function AliasesPage() {
         duration={0.3}
         offset={4}
         blur="3px"
-        className={`mail-page aliases-page${selectedIds.size > 0 ? ' has-batch-bar' : ''}`}
+        className="mail-page aliases-page"
       >
         <Card className="mail-header-card">
           <SectionCardHeading
@@ -555,6 +555,70 @@ export function AliasesPage() {
         </Card>
 
       <Card id={ALIASES_TABLE_ID} className="mail-table-card overflow-hidden">
+        {selectedIds.size > 0 ? (
+          <div className="mail-batch-bar" role="region" aria-label="批量操作">
+            <div className="mail-batch-bar__left">
+              <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setSelectedIds(new Set())}
+                disabled={busyBatch}
+              >
+                取消选择
+              </Button>
+            </div>
+            <div className="mail-batch-bar__actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="tabular-nums"
+                onClick={() => handleBatchCopy('otp', 'selected', false)}
+                disabled={busyBatch}
+              >
+                <Copy className="size-3.5" strokeWidth={1.7} />
+                勾选取码 ({selectedIds.size})
+              </Button>
+              {selectedImapEligible.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="tabular-nums"
+                  onClick={() => handleBatchImap('selected')}
+                  disabled={busyBatch}
+                >
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  勾选 IMAP ({selectedImapEligible.length})
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="tabular-nums"
+                onClick={() => handleBatchCopy('view', 'selected', false)}
+                disabled={busyBatch}
+              >
+                <Link2 className="size-3.5" strokeWidth={1.7} />
+                勾选 view ({selectedIds.size})
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="xs"
+                className="tabular-nums"
+                onClick={() => setBatchDeleteOpen(true)}
+                disabled={busyBatch}
+              >
+                <Trash2 className="size-3.5" strokeWidth={1.7} />
+                批量删除 ({selectedIds.size})
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <div className="mail-mobile-select">
           <Checkbox
             checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -726,7 +790,7 @@ export function AliasesPage() {
                               复制取码
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleCopyView(item)}>
-                              <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                              <Link2 className="size-3.5" strokeWidth={1.7} />
                               复制 view
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => setVaultTarget(item)}>
@@ -749,7 +813,7 @@ export function AliasesPage() {
                                   )
                                 }
                               >
-                                <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                                <Link2 className="size-3.5" strokeWidth={1.7} />
                                 复制旧直达链接
                               </DropdownMenuItem>
                             ) : null}
@@ -874,66 +938,6 @@ export function AliasesPage() {
         onConfirm={handleBatchDelete}
       />
       </BlurFade>
-      {selectedIds.size > 0 ? (
-        <div className="mail-batch-bar">
-          <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() => setSelectedIds(new Set())}
-            disabled={busyBatch}
-          >
-            取消选择
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="tabular-nums"
-            onClick={() => handleBatchCopy('otp', 'selected', false)}
-            disabled={busyBatch}
-          >
-            <Copy className="size-3.5" strokeWidth={1.7} />
-            勾选取码 ({selectedIds.size})
-          </Button>
-          {selectedImapEligible.length > 0 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="tabular-nums"
-              onClick={() => handleBatchImap('selected')}
-              disabled={busyBatch}
-            >
-              <KeyRound className="size-3.5" strokeWidth={1.7} />
-              勾选 IMAP ({selectedImapEligible.length})
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="tabular-nums"
-            onClick={() => handleBatchCopy('view', 'selected', false)}
-            disabled={busyBatch}
-          >
-            <ExternalLink className="size-3.5" strokeWidth={1.7} />
-            勾选 view ({selectedIds.size})
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="xs"
-            className="tabular-nums"
-            onClick={() => setBatchDeleteOpen(true)}
-            disabled={busyBatch}
-          >
-            <Trash2 className="size-3.5" strokeWidth={1.7} />
-            批量删除 ({selectedIds.size})
-          </Button>
-        </div>
-      ) : null}
     </>
   );
 }
