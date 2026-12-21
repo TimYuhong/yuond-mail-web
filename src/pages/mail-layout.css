@@ -400,19 +400,42 @@
 .vault-page .vault-category-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
 }
 
-@container (min-width: 620px) {
+@container (min-width: 520px) {
   .vault-page .vault-category-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container (min-width: 960px) {
+@container (min-width: 820px) {
   .vault-page .vault-category-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+@container (min-width: 1120px) {
+  .vault-page .vault-category-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.vault-page .vault-category-card {
+  overflow: hidden;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--ds-radius-inner);
+  background-color: var(--ds-surface-card);
+  padding: 4px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.vault-page .vault-category-card:hover {
+  border-color: var(--ds-border-hover);
+}
+
+.vault-page .vault-category-card > button:hover {
+  background-color: var(--ds-surface-report-hover);
 }
 
 .vault-page .vault-category-tile {

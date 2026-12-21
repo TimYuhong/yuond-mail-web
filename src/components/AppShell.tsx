@@ -210,8 +210,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const contentOffsetClass = collapsed
-    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--ds-space-8))]'
-    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-8))]';
+    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--ds-space-10))] lg:pr-[var(--ds-space-5)]'
+    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-10))] lg:pr-[var(--ds-space-5)]';
 
   return (
     <div className="min-h-dvh" style={{ backgroundColor: 'var(--ds-surface-page)' }}>
@@ -258,15 +258,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      {/* Main Content Area */}
+      {/* Main Content Area: aligned top/left/right with FloatingSidebar on lg+ */}
       <div className={`transition-[padding] duration-[var(--ds-duration-normal)] ease-out ${contentOffsetClass}`}>
-        <header
-          className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] items-center justify-between gap-3 border-b px-3 sm:px-6 lg:px-7"
-          style={{
-            backgroundColor: 'var(--ds-surface-card)',
-            borderColor: 'var(--ds-border-default)',
-          }}
+        <div
+          className="sticky top-0 z-[var(--ds-z-sticky)] lg:pt-[var(--ds-space-5)]"
+          style={{ backgroundColor: 'var(--ds-surface-page)' }}
         >
+          <header
+            className="flex h-[var(--ds-layout-sidebar-header-height)] items-center justify-between gap-3 border-b px-3 sm:px-6 lg:rounded-[var(--ds-radius-card)] lg:border lg:px-5"
+            style={{
+              backgroundColor: 'var(--ds-surface-card)',
+              borderColor: 'var(--ds-border-default)',
+            }}
+          >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Button
               type="button"
@@ -344,9 +348,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
             )}
           </div>
-        </header>
+          </header>
+        </div>
 
-        <main className="mx-auto w-full max-w-[var(--ds-layout-max-width)] px-3 py-4 sm:px-6 sm:py-5 lg:px-7">
+        <main className="w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-0 lg:pt-4 lg:pb-[var(--ds-space-5)]">
           {children}
         </main>
       </div>

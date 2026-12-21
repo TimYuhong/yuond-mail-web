@@ -621,62 +621,55 @@ export function VaultPage() {
                 <p>暂无自用收藏，可在「全部邮箱」点击星标移入隔离库</p>
               </Card>
             ) : (
-              <div className="space-y-4">
-                <Card className="p-2 sm:p-2.5">
-                  <MetricListRow
-                    density="comfortable"
-                    icon={<Layers className="size-4" strokeWidth={1.7} />}
-                    tone="neutral"
-                    title="全部自用邮箱"
-                    subtitle="浏览全部已隔离的自用邮箱"
-                    value={`${items.length} 个`}
-                    onClick={() => {
-                      setQueryInput('');
-                      setSelectedCategory({ mode: 'all', key: 'all', title: '全部自用邮箱' });
-                    }}
-                  />
-                </Card>
-
-                <Card className="p-4 sm:p-5">
-                  <SectionCardHeading
-                    className="ds-heading-safe"
-                    title={groupMode === 'note' ? '用途分类' : '主号分类'}
-                    subtitle="点击进入对应分类管理邮箱"
-                  />
-                  <div className="mt-3 divide-y" style={{ borderColor: 'var(--ds-border-default)' }}>
-                    {categories.map((cat) => (
-                      <div
-                        key={`${groupMode}-${cat.key}`}
-                        className="py-0.5 first:pt-0 last:pb-0"
-                        style={{ borderColor: 'var(--ds-border-default)' }}
-                      >
-                        <MetricListRow
-                          density="comfortable"
-                          icon={
-                            groupMode === 'note' ? (
-                              <Tag className="size-4" strokeWidth={1.7} />
-                            ) : (
-                              <Globe className="size-4" strokeWidth={1.7} />
-                            )
-                          }
-                          tone={groupMode === 'note' ? (cat.empty ? 'neutral' : 'gold') : 'teal'}
-                          title={cat.title}
-                          subtitle={groupMode === 'note' ? '按用途备注归类' : '按所属主号归类'}
-                          value={`${cat.count} 个`}
-                          onClick={() => {
-                            setQueryInput('');
-                            setSelectedCategory({
-                              mode: groupMode,
-                              key: cat.key,
-                              title: cat.title,
-                            });
-                          }}
-                        />
-                      </div>
-                    ))}
+              <Card className="p-4 sm:p-5">
+                <SectionCardHeading
+                  className="ds-heading-safe"
+                  title={groupMode === 'note' ? '用途分类' : '主号分类'}
+                  subtitle="点击进入对应分类管理邮箱"
+                />
+                <div className="vault-category-grid mt-3">
+                  <div className="vault-category-card">
+                    <MetricListRow
+                      density="comfortable"
+                      icon={<Layers className="size-4" strokeWidth={1.7} />}
+                      tone="neutral"
+                      title="全部自用邮箱"
+                      subtitle="浏览全部隔离邮箱"
+                      value={`${items.length} 个`}
+                      onClick={() => {
+                        setQueryInput('');
+                        setSelectedCategory({ mode: 'all', key: 'all', title: '全部自用邮箱' });
+                      }}
+                    />
                   </div>
-                </Card>
-              </div>
+                  {categories.map((cat) => (
+                    <div key={`${groupMode}-${cat.key}`} className="vault-category-card">
+                      <MetricListRow
+                        density="comfortable"
+                        icon={
+                          groupMode === 'note' ? (
+                            <Tag className="size-4" strokeWidth={1.7} />
+                          ) : (
+                            <Globe className="size-4" strokeWidth={1.7} />
+                          )
+                        }
+                        tone={groupMode === 'note' ? (cat.empty ? 'neutral' : 'gold') : 'teal'}
+                        title={cat.title}
+                        subtitle={groupMode === 'note' ? '按用途备注归类' : '按所属主号归类'}
+                        value={`${cat.count} 个`}
+                        onClick={() => {
+                          setQueryInput('');
+                          setSelectedCategory({
+                            mode: groupMode,
+                            key: cat.key,
+                            title: cat.title,
+                          });
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Card>
             )}
           </div>
 
