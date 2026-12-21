@@ -31,7 +31,22 @@ import {
   parseMailboxNewMailEvent,
   upsertMailMessage,
 } from '../lib/mailEvents';
-import { recordPerf } from '../lib/perf';
+import {
+  clearPerfQueue,
+  enqueuePerfMetric,
+  fetchPerformanceClock,
+  recordPerf,
+} from '../lib/perf';
+import {
+  createSseClockCalibrator,
+  enqueuePendingSseRender,
+  getMonotonicUtcNowMs,
+  isRenderedButtonUsable,
+  MAX_MEASURED_SSE_OTP_IDS,
+  parseSseEmitMs,
+  type PendingSseRenderEntry,
+  type SseClockCalibrator,
+} from '../lib/sseTiming';
 import type { MailDetail, MailListItem } from '../lib/types';
 
 const IDLE_PREFETCH_COUNT = 3;
@@ -155,6 +170,12 @@ export function InboxDrawer() {
 
   const pendingListPerfRef = useRef<PendingListPerf | null>(null);
   const pendingDetailPerfRef = useRef<PendingDetailPerf | null>(null);
+  const addressEpochRef = useRef(0);
+  const pendingSseRendersRef = useRef<Map<number, PendingSseRenderEntry>>(new Map());
+  const otpButtonRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const measuredSseOtpIdsRef = useRef<Set<number>>(new Set());
+  const sseRenderRafRef = useRef<number | null>(null);
+  const clockCalibratorRef = useRef<SseClockCalibrator | null>(null);
 
   const isSessionCurrent = useCallback(
     (expectedSessionGen: number): boolean =>
@@ -191,6 +212,103 @@ export function InboxDrawer() {
       compensateTimerRef.current = null;
     }
   }, []);
+
+  const cancelSseRenderRaf = useCallback(() => {
+    if (sseRenderRafRef.current !== null) {
+      window.cancelAnimationFrame(sseRenderRafRef.current);
+      sseRenderRafRef.current = null;
+    }
+  }, []);
+
+  const resetSseTimingState = useCallback(() => {
+    addressEpochRef.current += 1;
+    pendingSseRendersRef.current.clear();
+    otpButtonRefs.current.clear();
+    measuredSseOtpIdsRef.current.clear();
+    cancelSseRenderRaf();
+    clockCalibratorRef.current?.invalidate();
+  }, [cancelSseRenderRaf]);
+
+  const scheduleSseRenderFlush = useCallback(() => {
+    if (sseRenderRafRef.current !== null) return;
+    if (!authenticatedRef.current || pendingSseRendersRef.current.size === 0) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      pendingSseRendersRef.current.clear();
+      return;
+    }
+    const scheduledSessionGen = sessionGenRef.current;
+    const scheduledAddress = currentAddress.current;
+    const scheduledEpoch = addressEpochRef.current;
+    const rafId = window.requestAnimationFrame(() => {
+      if (sseRenderRafRef.current === rafId) {
+        sseRenderRafRef.current = null;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        pendingSseRendersRef.current.clear();
+        return;
+      }
+      if (
+        !isSessionCurrent(scheduledSessionGen) ||
+        currentAddress.current !== scheduledAddress ||
+        addressEpochRef.current !== scheduledEpoch
+      ) {
+        return;
+      }
+      const nowPerf = performance.now();
+      for (const [msgId, entry] of Array.from(pendingSseRendersRef.current.entries())) {
+        if (
+          entry.sessionGen !== scheduledSessionGen ||
+          entry.address !== scheduledAddress ||
+          entry.addressEpoch !== scheduledEpoch
+        ) {
+          pendingSseRendersRef.current.delete(msgId);
+          continue;
+        }
+        const btn = otpButtonRefs.current.get(msgId) ?? null;
+        if (!btn) {
+          // Real button has not mounted yet (commit still queued). Keep pending.
+          continue;
+        }
+        if (!btn.isConnected) {
+          // Detached old DOM reference; drop dead ref without losing a pending remount.
+          otpButtonRefs.current.delete(msgId);
+          continue;
+        }
+        pendingSseRendersRef.current.delete(msgId);
+        if (measuredSseOtpIdsRef.current.has(msgId)) {
+          continue;
+        }
+        if (!isRenderedButtonUsable(btn)) {
+          continue;
+        }
+        const renderMs = nowPerf - entry.receivedPerfMs;
+        if (Number.isFinite(renderMs) && renderMs >= 0) {
+          while (measuredSseOtpIdsRef.current.size >= MAX_MEASURED_SSE_OTP_IDS) {
+            const oldest = measuredSseOtpIdsRef.current.values().next();
+            if (oldest.done) break;
+            measuredSseOtpIdsRef.current.delete(oldest.value);
+          }
+          measuredSseOtpIdsRef.current.add(msgId);
+          enqueuePerfMetric('sse_render_ms', renderMs);
+        }
+      }
+    });
+    sseRenderRafRef.current = rafId;
+  }, [isSessionCurrent]);
+
+  const handleOtpButtonRef = useCallback(
+    (msgId: number, el: HTMLButtonElement | null) => {
+      if (el) {
+        otpButtonRefs.current.set(msgId, el);
+        if (pendingSseRendersRef.current.has(msgId)) {
+          scheduleSseRenderFlush();
+        }
+      } else {
+        otpButtonRefs.current.delete(msgId);
+      }
+    },
+    [scheduleSseRenderFlush]
+  );
 
   const handleBackToList = useCallback(() => {
     detailRequest.current?.abort();
@@ -589,6 +707,27 @@ export function InboxDrawer() {
         const adjustedServerTotal = Math.max(0, authoritativeTotal - deletedInSnapshot);
 
         messagesRef.current = items;
+        if (authoritativeTotal === 0 && items.length === 0) {
+          pendingSseRendersRef.current.clear();
+          measuredSseOtpIdsRef.current.clear();
+        } else {
+          const presentIds = new Set<number>();
+          const presentOtpIds = new Set<number>();
+          for (const item of items) {
+            presentIds.add(item.id);
+            if (item.otp) presentOtpIds.add(item.id);
+          }
+          for (const id of Array.from(pendingSseRendersRef.current.keys())) {
+            if (id <= authoritativeMaxId && !presentOtpIds.has(id)) {
+              pendingSseRendersRef.current.delete(id);
+            }
+          }
+          for (const id of Array.from(measuredSseOtpIdsRef.current.values())) {
+            if (id <= authoritativeMaxId && !presentIds.has(id)) {
+              measuredSseOtpIdsRef.current.delete(id);
+            }
+          }
+        }
         setMessages(items);
         setServerSnapshot({
           maxMessageId: authoritativeMaxId,
@@ -913,6 +1052,13 @@ export function InboxDrawer() {
     [isSessionCurrent, loadMessages]
   );
 
+  useEffect(() => {
+    clearPerfQueue();
+    if (!authenticated) {
+      resetSseTimingState();
+    }
+  }, [authenticated, sessionGen, resetSseTimingState]);
+
   // Immediately abort all pending operations and drop local state on logout / session reset.
   useEffect(() => {
     if (authenticated) return;
@@ -927,6 +1073,7 @@ export function InboxDrawer() {
     markedReadIdsRef.current.clear();
     pendingListPerfRef.current = null;
     pendingDetailPerfRef.current = null;
+    resetSseTimingState();
     cancelPendingPrefetch();
     clearCompensateTimer();
     listRequest.current?.controller.abort();
@@ -954,7 +1101,7 @@ export function InboxDrawer() {
     setLoadingMore(false);
     setLoadingDetail(false);
     setMailboxSseConnected(false);
-  }, [authenticated, sessionGen, cancelPendingPrefetch, clearCompensateTimer]);
+  }, [authenticated, sessionGen, cancelPendingPrefetch, clearCompensateTimer, resetSseTimingState]);
 
   // Reset state and load page 1 whenever address changes.
   useEffect(() => {
@@ -969,6 +1116,7 @@ export function InboxDrawer() {
     markedReadIdsRef.current.clear();
     pendingListPerfRef.current = null;
     pendingDetailPerfRef.current = null;
+    resetSseTimingState();
     cancelPendingPrefetch();
     clearCompensateTimer();
 
@@ -1000,6 +1148,7 @@ export function InboxDrawer() {
       mailboxSseConnectedRef.current = false;
       pendingListPerfRef.current = null;
       pendingDetailPerfRef.current = null;
+      resetSseTimingState();
       cancelPendingPrefetch();
       clearCompensateTimer();
       listRequest.current?.controller.abort();
@@ -1018,6 +1167,7 @@ export function InboxDrawer() {
     cancelPendingPrefetch,
     clearCompensateTimer,
     loadMessages,
+    resetSseTimingState,
   ]);
 
   // Dedicated per-mailbox SSE stream while drawer is open.
@@ -1031,9 +1181,34 @@ export function InboxDrawer() {
     const expectedSessionGen = sessionGenRef.current;
     let closed = false;
     let disconnected = false;
+    let needsRecalibrate = false;
+    let connectClockGen = 0;
     let es: EventSource | null = null;
     let retryTimer: number | undefined;
     let oldFormatRefreshTimer: number | undefined;
+
+    const calibrator = createSseClockCalibrator({
+      fetchSample: fetchPerformanceClock,
+      onMinRtt: (rttMs) => {
+        if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+          return;
+        }
+        enqueuePerfMetric('sse_clock_rtt_ms', rttMs);
+      },
+    });
+    clockCalibratorRef.current = calibrator;
+
+    const handlePostConnectClock = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      if (needsRecalibrate) {
+        needsRecalibrate = false;
+        calibrator.recalibrate();
+      } else {
+        calibrator.triggerPostConnect(connectClockGen);
+      }
+    };
 
     const scheduleLegacyRefresh = () => {
       if (oldFormatRefreshTimer !== undefined) return;
@@ -1045,12 +1220,20 @@ export function InboxDrawer() {
       }, 100);
     };
 
+    const onOpen = () => {
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
+        return;
+      }
+      handlePostConnectClock();
+    };
+
     const onReady = () => {
       if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
       mailboxSseConnectedRef.current = true;
       setMailboxSseConnected(true);
+      handlePostConnectClock();
       if (disconnected) {
         disconnected = false;
         void loadMessages(true, { invalidateCache: true, preservePagination: true });
@@ -1061,12 +1244,37 @@ export function InboxDrawer() {
       if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
+      const receivedPerfMs = performance.now();
+      const receivedUtcMs = getMonotonicUtcNowMs();
       mailboxSseConnectedRef.current = true;
       setMailboxSseConnected(true);
+      handlePostConnectClock();
 
-      const parsed = parseMailboxNewMailEvent(typeof ev.data === 'string' ? ev.data : '');
+      const rawData = typeof ev.data === 'string' ? ev.data : '';
+      const parsed = parseMailboxNewMailEvent(rawData);
       if (parsed.kind === 'message') {
         const incoming = parsed.message;
+        if (!document.hidden) {
+          const serverEmitMs = parseSseEmitMs(rawData);
+          const transitMs = calibrator.estimateTransitMs(serverEmitMs, receivedUtcMs);
+          if (transitMs !== null) {
+            enqueuePerfMetric('sse_transit_ms', transitMs);
+          }
+          const hadOtpRendered =
+            otpButtonRefs.current.get(incoming.id)?.isConnected === true ||
+            measuredSseOtpIdsRef.current.has(incoming.id);
+          if (incoming.otp && !hadOtpRendered) {
+            enqueuePendingSseRender(pendingSseRendersRef.current, {
+              msgId: incoming.id,
+              address,
+              sessionGen: expectedSessionGen,
+              addressEpoch: addressEpochRef.current,
+              receivedPerfMs,
+            });
+          } else if (!incoming.otp) {
+            pendingSseRendersRef.current.delete(incoming.id);
+          }
+        }
         if (listRequest.current) {
           listRequest.current.livePushes.push(incoming);
         }
@@ -1105,8 +1313,11 @@ export function InboxDrawer() {
     const connect = () => {
       if (closed || !isSessionCurrent(expectedSessionGen)) return;
       es?.close();
+      needsRecalibrate = false;
+      connectClockGen = calibrator.startPreConnect();
       const nextEs = new EventSource(api.getEventsUrl(address), { withCredentials: true });
       es = nextEs;
+      nextEs.addEventListener('open', onOpen);
       nextEs.addEventListener('ready', onReady);
       nextEs.addEventListener('new_mail', onNewMail);
       nextEs.addEventListener('mailbox_changed', onMailboxChanged);
@@ -1114,6 +1325,8 @@ export function InboxDrawer() {
       nextEs.onerror = () => {
         if (closed || es !== nextEs || !isSessionCurrent(expectedSessionGen)) return;
         disconnected = true;
+        needsRecalibrate = true;
+        calibrator.invalidate();
         mailboxSseConnectedRef.current = false;
         setMailboxSseConnected(false);
         mailCache.invalidateAddress(address);
@@ -1134,16 +1347,18 @@ export function InboxDrawer() {
     };
 
     const onVisibilityChange = () => {
-      if (
-        closed ||
-        document.hidden ||
-        !isSessionCurrent(expectedSessionGen) ||
-        address !== currentAddress.current
-      ) {
+      if (document.hidden) {
+        pendingSseRendersRef.current.clear();
+        cancelSseRenderRaf();
+        return;
+      }
+      if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
       if (!mailboxSseConnectedRef.current) {
         scheduleCompensateRefresh(address, true);
+      } else if (!calibrator.hasStarted()) {
+        calibrator.recalibrate();
       }
     };
 
@@ -1152,6 +1367,10 @@ export function InboxDrawer() {
 
     return () => {
       closed = true;
+      calibrator.dispose();
+      if (clockCalibratorRef.current === calibrator) {
+        clockCalibratorRef.current = null;
+      }
       mailboxSseConnectedRef.current = false;
       setMailboxSseConnected(false);
       window.clearTimeout(retryTimer);
@@ -1164,6 +1383,7 @@ export function InboxDrawer() {
   }, [
     authenticated,
     address,
+    cancelSseRenderRaf,
     handleSessionRevoked,
     isSessionCurrent,
     loadMessages,
@@ -1324,6 +1544,16 @@ export function InboxDrawer() {
       // The deletion snapshot excludes newer arrivals. Keep those visible.
       const remaining = messagesRef.current.filter((m) => m.id > snapshot.maxMessageId);
       messagesRef.current = remaining;
+      for (const id of Array.from(pendingSseRendersRef.current.keys())) {
+        if (id <= snapshot.maxMessageId) {
+          pendingSseRendersRef.current.delete(id);
+        }
+      }
+      for (const id of Array.from(measuredSseOtpIdsRef.current.values())) {
+        if (id <= snapshot.maxMessageId) {
+          measuredSseOtpIdsRef.current.delete(id);
+        }
+      }
       loadedPagesRef.current = 1;
       setMessages((prev) => prev.filter((m) => m.id > snapshot.maxMessageId));
       setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
@@ -1360,6 +1590,9 @@ export function InboxDrawer() {
       loadMoreRequest.current = null;
       setLoadingMore(false);
       messagesRef.current = messagesRef.current.filter((m) => m.id !== target.id);
+      pendingSseRendersRef.current.delete(target.id);
+      measuredSseOtpIdsRef.current.delete(target.id);
+      otpButtonRefs.current.delete(target.id);
       setMessages((prev) => prev.filter((m) => m.id !== target.id));
       setServerSnapshot((prev) =>
         target.id <= prev.maxMessageId
@@ -1603,6 +1836,10 @@ export function InboxDrawer() {
                                 type="button"
                                 variant="outline"
                                 size="xs"
+                                ref={(el: HTMLButtonElement | null) =>
+                                  handleOtpButtonRef(msg.id, el)
+                                }
+                                data-otp-action="true"
                                 className="mt-2 tabular-nums"
                                 style={{
                                   backgroundColor: 'var(--ds-status-success-bg)',

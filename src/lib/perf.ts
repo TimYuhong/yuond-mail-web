@@ -1,7 +1,20 @@
 import { api } from './api';
 import { getMailBoxBase } from './runtime';
+import {
+  CLOCK_SAMPLE_TIMEOUT_MS,
+  computeClockEstimate,
+  getMonoNowMs,
+  getMonotonicUtcNowMs,
+  type ClockSampleResult,
+} from './sseTiming';
 
-export type PerfMetricName = 'list_ms' | 'detail_ms' | 'cached_ms';
+export type PerfMetricName =
+  | 'list_ms'
+  | 'detail_ms'
+  | 'cached_ms'
+  | 'sse_transit_ms'
+  | 'sse_render_ms'
+  | 'sse_clock_rtt_ms';
 export type PerfWindowSeconds = 300 | 3600 | 86400;
 
 export interface PerfMetricStats {
@@ -27,11 +40,29 @@ const ALLOWED_PERF_NAMES: ReadonlySet<string> = new Set<string>([
   'list_ms',
   'detail_ms',
   'cached_ms',
+  'sse_transit_ms',
+  'sse_render_ms',
+  'sse_clock_rtt_ms',
 ]);
 
 const ALLOWED_WINDOWS: ReadonlySet<number> = new Set<number>([300, 3600, 86400]);
 
+const MAX_PERF_BATCH_SIZE = 16;
+const MAX_PERF_QUEUE_SIZE = 64;
+const PERF_BATCH_FLUSH_MS = 250;
+
+interface PerfSample {
+  name: PerfMetricName;
+  ms: number;
+}
+
 let perfRecordDisabled = false;
+let perfBatchDisabled = false;
+let clockDisabled = false;
+
+const perfQueue: PerfSample[] = [];
+let queuedCsrf = '';
+let perfFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function isAllowedPerfName(value: unknown): value is PerfMetricName {
   return typeof value === 'string' && ALLOWED_PERF_NAMES.has(value);
@@ -118,6 +149,99 @@ export function getPerformanceUrl(windowSeconds?: PerfWindowSeconds): string {
   return `${base}?window=${normalized}`;
 }
 
+export function getPerformanceClockUrl(): string {
+  return `${getMailBoxBase()}/performance/clock`;
+}
+
+export async function fetchPerformanceClock(signal?: AbortSignal): Promise<ClockSampleResult> {
+  if (clockDisabled) {
+    return { status: 'unsupported' };
+  }
+  if (signal?.aborted) {
+    return { status: 'aborted' };
+  }
+  if (typeof fetch !== 'function') {
+    return { status: 'error' };
+  }
+
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timeoutId = setTimeout(() => controller.abort(), CLOCK_SAMPLE_TIMEOUT_MS);
+
+  try {
+    const t0UtcMs = getMonotonicUtcNowMs();
+    const mono0 = getMonoNowMs();
+    const res = await fetch(getPerformanceClockUrl(), {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      clockDisabled = true;
+      return { status: 'unsupported' };
+    }
+    if (!res.ok) {
+      return { status: 'error' };
+    }
+
+    const text = await res.text();
+    const t1UtcMs = getMonotonicUtcNowMs();
+    const mono1 = getMonoNowMs();
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return { status: 'error' };
+    }
+
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { status: 'error' };
+    }
+
+    const top = asPlainObject(parsed);
+    if (!top) {
+      return { status: 'error' };
+    }
+    const inner = asPlainObject(top.data);
+    const serverMsRaw = 'server_ms' in top ? top.server_ms : inner?.server_ms;
+    if (typeof serverMsRaw !== 'number' || !Number.isFinite(serverMsRaw) || serverMsRaw <= 0) {
+      return { status: 'error' };
+    }
+
+    const est = computeClockEstimate(serverMsRaw, t0UtcMs, t1UtcMs, mono1 - mono0);
+    if (!est) {
+      return { status: 'error' };
+    }
+
+    return {
+      status: 'ok',
+      serverMs: serverMsRaw,
+      rttMs: est.rttMs,
+      offsetMs: est.offsetMs,
+    };
+  } catch (err) {
+    if (signal?.aborted) {
+      return { status: 'aborted' };
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { status: 'error' };
+    }
+    return { status: 'error' };
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
 export async function fetchPerformance(
   windowSeconds: PerfWindowSeconds,
   signal?: AbortSignal
@@ -172,6 +296,8 @@ export async function fetchPerformance(
     }
 
     perfRecordDisabled = false;
+    perfBatchDisabled = false;
+    clockDisabled = false;
     const respWindow = toFiniteNonNegative(body.window) ?? normalizedWindow;
 
     return {
@@ -238,4 +364,105 @@ export function recordPerf(name: PerfMetricName, ms: number): void {
   } else {
     setTimeout(dispatch, 0);
   }
+}
+
+export function clearPerfQueue(): void {
+  if (perfFlushTimer !== null) {
+    clearTimeout(perfFlushTimer);
+    perfFlushTimer = null;
+  }
+  perfQueue.length = 0;
+  queuedCsrf = '';
+}
+
+function schedulePerfFlush(): void {
+  if (perfFlushTimer !== null) return;
+  perfFlushTimer = setTimeout(() => {
+    perfFlushTimer = null;
+    flushPerfQueue();
+  }, PERF_BATCH_FLUSH_MS);
+}
+
+export function flushPerfQueue(): void {
+  if (perfFlushTimer !== null) {
+    clearTimeout(perfFlushTimer);
+    perfFlushTimer = null;
+  }
+  if (perfQueue.length === 0) return;
+  if (
+    perfRecordDisabled ||
+    perfBatchDisabled ||
+    (typeof document !== 'undefined' && document.hidden) ||
+    typeof fetch !== 'function'
+  ) {
+    clearPerfQueue();
+    return;
+  }
+  const csrf = api.csrfToken;
+  if (!csrf || (queuedCsrf && csrf !== queuedCsrf)) {
+    clearPerfQueue();
+    return;
+  }
+
+  const batch = perfQueue.splice(0, MAX_PERF_BATCH_SIZE);
+  if (perfQueue.length === 0) {
+    queuedCsrf = '';
+  } else {
+    schedulePerfFlush();
+  }
+
+  try {
+    void fetch(getPerformanceUrl(), {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify({ samples: batch }),
+    })
+      .then((res) => {
+        if (res.status === 404 || res.status === 405 || res.status === 501) {
+          perfRecordDisabled = true;
+          clearPerfQueue();
+        } else if (res.status === 400 || res.status === 422) {
+          perfBatchDisabled = true;
+          clearPerfQueue();
+        }
+      })
+      .catch(() => {
+        // Silent by design: never disrupt mail reading.
+      });
+  } catch {
+    // Ignore synchronous runtime failures.
+  }
+}
+
+export function enqueuePerfMetric(name: PerfMetricName, ms: number): void {
+  if (perfRecordDisabled || perfBatchDisabled) return;
+  if (!isAllowedPerfName(name)) return;
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (typeof fetch !== 'function') return;
+  const csrf = api.csrfToken;
+  if (!csrf) return;
+
+  if (queuedCsrf && queuedCsrf !== csrf) {
+    clearPerfQueue();
+  }
+  queuedCsrf = csrf;
+
+  const roundedMs = Math.round(ms * 100) / 100;
+  while (perfQueue.length >= MAX_PERF_QUEUE_SIZE) {
+    perfQueue.shift();
+  }
+  perfQueue.push({ name, ms: roundedMs });
+
+  if (perfQueue.length >= MAX_PERF_BATCH_SIZE) {
+    flushPerfQueue();
+    return;
+  }
+  schedulePerfFlush();
 }

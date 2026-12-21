@@ -48,9 +48,29 @@ const METRIC_LABELS: Record<string, string> = {
   'client.list_ms': '前端列表渲染',
   'client.detail_ms': '前端详情打开',
   'client.cached_ms': '前端缓存命中',
+  'client.sse_transit_ms': '精确流跨机传输（估算）',
+  'client.sse_render_ms': '精确流验证码渲染',
+  'client.sse_clock_rtt_ms': '精确流校时往返',
   list_ms: '前端列表渲染',
   detail_ms: '前端详情打开',
   cached_ms: '前端缓存命中',
+  sse_transit_ms: '精确流跨机传输（估算）',
+  sse_render_ms: '精确流验证码渲染',
+  sse_clock_rtt_ms: '精确流校时往返',
+
+  // Server SSE / event pipeline metrics
+  'server.event_prepare_ms': '事件组装耗时',
+  'server.otp_ms': '验证码提取耗时',
+  'server.sse_auth_ms': '精确流鉴权耗时',
+  'server.sse_queue_ms': '精确流排队耗时',
+  'server.sse_send_ms': '精确流发送耗时',
+  'server.event_pipeline_ms': '事件消费至待发耗时',
+  event_prepare_ms: '事件组装耗时',
+  otp_ms: '验证码提取耗时',
+  sse_auth_ms: '精确流鉴权耗时',
+  sse_queue_ms: '精确流排队耗时',
+  sse_send_ms: '精确流发送耗时',
+  event_pipeline_ms: '事件消费至待发耗时',
 
   // Server route metrics (perf.py: _classify_http_route)
   'server.messages_list': '邮件列表接口',
@@ -138,6 +158,27 @@ const METRIC_LABELS: Record<string, string> = {
   public_short_page: '短链查信页',
   public_short_otp: '短链验证码',
   healthz: '健康检查',
+};
+
+const METRIC_NOTES: Record<string, string> = {
+  'client.sse_transit_ms': '跨机估算，含时钟误差；按连接前后校时修正',
+  sse_transit_ms: '跨机估算，含时钟误差；按连接前后校时修正',
+  'client.sse_render_ms': '浏览器收到新信至验证码按钮实际渲染可用',
+  sse_render_ms: '浏览器收到新信至验证码按钮实际渲染可用',
+  'client.sse_clock_rtt_ms': '精确流连接前后校时请求最小往返耗时',
+  sse_clock_rtt_ms: '精确流连接前后校时请求最小往返耗时',
+  'server.event_prepare_ms': '服务端组装精确流新信载荷耗时',
+  event_prepare_ms: '服务端组装精确流新信载荷耗时',
+  'server.otp_ms': '服务端提取邮件验证码耗时',
+  otp_ms: '服务端提取邮件验证码耗时',
+  'server.sse_auth_ms': '服务端精确流鉴权耗时',
+  sse_auth_ms: '服务端精确流鉴权耗时',
+  'server.sse_queue_ms': '服务端事件在精确流发送队列等待耗时',
+  sse_queue_ms: '服务端事件在精确流发送队列等待耗时',
+  'server.sse_send_ms': '服务端发送精确流事件耗时',
+  sse_send_ms: '服务端发送精确流事件耗时',
+  'server.event_pipeline_ms': '服务端从消费事件到准备发送耗时',
+  event_pipeline_ms: '服务端从消费事件到准备发送耗时',
 };
 
 const METRIC_PREFIX_LABELS: Record<string, string> = {
@@ -441,6 +482,24 @@ function getMetricLabel(key: string): string {
   return key;
 }
 
+function getMetricNote(key: string): string | null {
+  const trimmed = key.trim();
+  if (METRIC_NOTES[trimmed]) return METRIC_NOTES[trimmed];
+  const lower = trimmed.toLowerCase();
+  if (METRIC_NOTES[lower]) return METRIC_NOTES[lower];
+  const dotIdx = lower.indexOf('.');
+  if (dotIdx > 0) {
+    const suffix = lower.slice(dotIdx + 1);
+    if (METRIC_NOTES[suffix]) return METRIC_NOTES[suffix];
+  }
+  return null;
+}
+
+function isCrossMachineMetric(key: string): boolean {
+  const lower = key.trim().toLowerCase();
+  return lower === 'client.sse_transit_ms' || lower === 'sse_transit_ms';
+}
+
 export function PerformancePanel() {
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
@@ -543,6 +602,10 @@ export function PerformancePanel() {
   }, [snapshot]);
 
   const hasMetricSamples = metricEntries.length > 0 && totalSamples > 0;
+  const hasCrossMachineMetric = useMemo(
+    () => metricEntries.some(([key]) => isCrossMachineMetric(key)),
+    [metricEntries]
+  );
   const activeWindowLabel =
     WINDOW_OPTIONS.find((opt) => opt.value === windowSec)?.label ?? '5分钟';
 
@@ -551,7 +614,7 @@ export function PerformancePanel() {
       <SectionCardHeading
         className="ds-tabular-badge ds-heading-safe"
         title="性能监控"
-        subtitle="近时段读信延迟与服务资源 · 分位数按窗口采样估算"
+        subtitle="近时段读信与推送延迟、服务资源 · 分位数按窗口采样估算，跨机指标含时钟误差"
         badge={!unsupported && snapshot ? `${totalSamples} 样本` : undefined}
         rightSlot={
           <Button
@@ -669,6 +732,11 @@ export function PerformancePanel() {
                     {clientCacheHit.cachedCount}/{clientCacheHit.total}）
                   </StatusPill>
                 ) : null}
+                {hasCrossMachineMetric ? (
+                  <StatusPill tone="neutral" bordered>
+                    跨机估算含时钟误差
+                  </StatusPill>
+                ) : null}
               </div>
               <span
                 className="text-xs"
@@ -708,6 +776,7 @@ export function PerformancePanel() {
                     <TableBody>
                       {metricEntries.map(([name, stats]) => {
                         const label = getMetricLabel(name);
+                        const note = getMetricNote(name);
                         const emptyRow = stats.count <= 0;
                         return (
                           <TableRow key={name}>
@@ -715,7 +784,15 @@ export function PerformancePanel() {
                               className="py-2 pl-3 text-xs font-medium"
                               style={{ color: 'var(--ds-text-primary)' }}
                             >
-                              {label}
+                              <div>{label}</div>
+                              {note ? (
+                                <p
+                                  className="mt-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
+                                  style={{ color: 'var(--ds-text-muted)' }}
+                                >
+                                  {note}
+                                </p>
+                              ) : null}
                             </TableCell>
                             <TableCell className="py-2 text-right text-xs tabular-nums">
                               {stats.count.toLocaleString('en-US')}
@@ -751,6 +828,7 @@ export function PerformancePanel() {
                 <div className="flex flex-col gap-2 sm:hidden">
                   {metricEntries.map(([name, stats]) => {
                     const label = getMetricLabel(name);
+                    const note = getMetricNote(name);
                     const emptyRow = stats.count <= 0;
                     return (
                       <div
@@ -761,16 +839,26 @@ export function PerformancePanel() {
                           borderColor: 'var(--ds-border-default)',
                         }}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <p
-                            className="min-w-0 break-words text-xs font-semibold"
-                            style={{ color: 'var(--ds-text-primary)' }}
-                          >
-                            {label}
-                          </p>
-                          <StatusPill tone="neutral" bordered className="tabular-nums">
-                            {stats.count.toLocaleString('en-US')} 样本
-                          </StatusPill>
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p
+                              className="min-w-0 break-words text-xs font-semibold"
+                              style={{ color: 'var(--ds-text-primary)' }}
+                            >
+                              {label}
+                            </p>
+                            <StatusPill tone="neutral" bordered className="tabular-nums">
+                              {stats.count.toLocaleString('en-US')} 样本
+                            </StatusPill>
+                          </div>
+                          {note ? (
+                            <p
+                              className="text-[length:var(--ds-font-xs)] leading-snug"
+                              style={{ color: 'var(--ds-text-muted)' }}
+                            >
+                              {note}
+                            </p>
+                          ) : null}
                         </div>
 
                         {emptyRow ? (

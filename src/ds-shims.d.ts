@@ -11,7 +11,7 @@ declare module '@/components/ui/button' {
     | 'icon-sm'
     | 'icon-lg';
   export const Button: React.ComponentType<
-    React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    React.ComponentPropsWithRef<'button'> & {
       variant?: ButtonVariant;
       size?: ButtonSize;
       asChild?: boolean;
