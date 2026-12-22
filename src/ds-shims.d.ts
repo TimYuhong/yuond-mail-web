@@ -615,3 +615,46 @@ declare module '@/design-system/patterns' {
   export const createCursorFeedbackBus: () => CursorFeedbackBus;
   export const dsFeedbackToast: CursorFeedbackBus;
 }
+
+declare module '@/design-system/patterns/EChartCard.jsx' {
+  import type * as React from 'react';
+  const EChartCard: React.ComponentType<{
+    title: string;
+    subtitle?: string;
+    option: Record<string, unknown>;
+    height?: number;
+    isDemoData?: boolean;
+    reducedMotion?: boolean;
+    headerSlot?: React.ReactNode;
+    footerNote?: string;
+    className?: string;
+  }>;
+  export default EChartCard;
+}
+
+declare module '@/components/ui/animated-circular-progress-bar' {
+  export const AnimatedCircularProgressBar: React.ComponentType<{
+    max?: number;
+    min?: number;
+    value?: number;
+    gaugePrimaryColor?: string;
+    gaugeSecondaryColor?: string;
+    strokeWidth?: number;
+    gapPercent?: number;
+    className?: string;
+  }>;
+}
+
+declare module '@/design-system/tokens/chart.js' {
+  export const CHART_TOKENS: {
+    renderer: 'svg';
+    palette: string[];
+    axis: {
+      labelColor: string;
+      labelSize: number;
+      gridlineColor: string;
+      gridlineDash: [number, number];
+      gridlineWidth: number;
+    };
+  };
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -32,6 +32,9 @@ import {
   type PerfSnapshot,
   type PerfWindowSeconds,
 } from '../lib/perf';
+import type { PerformanceChartMetric, PerformanceRatioItem } from './PerformanceCharts';
+
+const PerformanceCharts = lazy(() => import('./PerformanceCharts'));
 
 interface WindowOption {
   value: PerfWindowSeconds;
@@ -613,6 +616,67 @@ export function PerformancePanel() {
   }, [snapshot]);
 
   const hasMetricSamples = metricEntries.length > 0 && totalSamples > 0;
+  const chartMetrics = useMemo<PerformanceChartMetric[]>(
+    () =>
+      metricEntries
+        .filter(([, stats]) => stats.count > 0)
+        .map(([key, stats]) => ({
+          key,
+          label: getMetricLabel(key),
+          stats,
+        })),
+    [metricEntries]
+  );
+
+  const ratioItems = useMemo<PerformanceRatioItem[]>(() => {
+    if (!snapshot) return [];
+    const list: PerformanceRatioItem[] = [];
+    if (clientCacheHit) {
+      list.push({
+        id: 'client-cache',
+        label: '前端缓存命中率',
+        detail: `${clientCacheHit.cachedCount} / ${clientCacheHit.total} 次`,
+        percent: clientCacheHit.ratioPct,
+        tone: 'teal',
+      });
+    }
+    const idleConn = snapshot.resources.idle_connected_mailboxes;
+    const idleTotal = snapshot.resources.idle_total_mailboxes;
+    if (
+      typeof idleConn === 'number' &&
+      typeof idleTotal === 'number' &&
+      Number.isFinite(idleConn) &&
+      Number.isFinite(idleTotal) &&
+      idleTotal > 0
+    ) {
+      list.push({
+        id: 'idle-ratio',
+        label: 'IDLE 邮箱连接率',
+        detail: `${Math.round(idleConn)} / ${Math.round(idleTotal)} 邮箱`,
+        percent: (idleConn / idleTotal) * 100,
+        tone: 'blue',
+      });
+    }
+    const pgAvail = snapshot.resources.pg_pool_available;
+    const pgSize = snapshot.resources.pg_pool_size;
+    if (
+      typeof pgAvail === 'number' &&
+      typeof pgSize === 'number' &&
+      Number.isFinite(pgAvail) &&
+      Number.isFinite(pgSize) &&
+      pgSize > 0
+    ) {
+      list.push({
+        id: 'pg-avail',
+        label: '数据库连接可用率',
+        detail: `${Math.round(pgAvail)} / ${Math.round(pgSize)} 连接`,
+        percent: (pgAvail / pgSize) * 100,
+        tone: 'gold',
+      });
+    }
+    return list;
+  }, [snapshot, clientCacheHit]);
+
   const hasCrossMachineMetric = useMemo(
     () => metricEntries.some(([key]) => isCrossMachineMetric(key)),
     [metricEntries]
@@ -782,6 +846,24 @@ export function PerformancePanel() {
                 </div>
               ))}
             </div>
+          ) : null}
+
+          {chartMetrics.length > 0 || ratioItems.length > 0 ? (
+            <Suspense
+              fallback={
+                <div className="console-perf-charts-grid">
+                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-card)]" />
+                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-card)]" />
+                </div>
+              }
+            >
+              <PerformanceCharts
+                metrics={chartMetrics}
+                ratios={ratioItems}
+                totalSamples={totalSamples}
+                activeWindowLabel={activeWindowLabel}
+              />
+            </Suspense>
           ) : null}
 
           <div className="flex flex-col gap-2">

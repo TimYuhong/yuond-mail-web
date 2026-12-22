@@ -520,6 +520,38 @@
   }
 }
 
+.console-perf-charts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--ds-space-3);
+}
+
+@container (min-width: 880px) {
+  .console-perf-charts-grid {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: var(--ds-space-4);
+  }
+}
+
+.console-perf-ratios-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ds-space-2);
+}
+
+@container (min-width: 600px) {
+  .console-perf-ratios-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 960px) {
+  .console-perf-ratios-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .console-perf-resources {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
