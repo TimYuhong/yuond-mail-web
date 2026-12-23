@@ -139,7 +139,7 @@ export function EmailAddressCell({
             type="button"
             variant="link"
             size="xs"
-            className="h-auto max-w-[240px] justify-start truncate p-0 text-left text-[length:var(--ds-font-menu)] font-medium sm:max-w-[320px] lg:max-w-[380px]"
+            className="h-auto max-w-[240px] justify-start truncate px-0.5 py-0 text-left text-[length:var(--ds-font-menu)] font-medium sm:max-w-[320px] lg:max-w-[380px]"
             style={{ fontFamily: 'var(--ds-font-prose)' }}
             onClick={() => onCopy(address)}
           >
@@ -153,7 +153,7 @@ export function EmailAddressCell({
       </Tooltip>
       {label ? (
         <span
-          className="truncate text-[length:var(--ds-font-xs)]"
+          className="truncate px-0.5 text-[length:var(--ds-font-xs)]"
           style={{ color: 'var(--ds-text-muted)' }}
         >
           {label}
