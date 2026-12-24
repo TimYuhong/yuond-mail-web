@@ -404,17 +404,20 @@ export function VaultPage() {
                       />
                     </TableCell>
                     <TableCell className="mail-col-account py-2.5">
-                      <StatusPill tone="blue">{acctLabel}</StatusPill>
+                      <StatusPill tone="blue" className="max-w-full">
+                        <span className="truncate">{acctLabel}</span>
+                      </StatusPill>
                     </TableCell>
                     <TableCell className="mail-col-note py-2.5">
                       <Button
                         type="button"
                         variant="ghost"
                         size="xs"
+                        className="-ml-2 max-w-full justify-start"
                         onClick={() => setNoteTarget(item)}
                       >
-                        <Pencil className="size-3" strokeWidth={1.7} />
-                        {item.note || '添加备注'}
+                        <Pencil className="size-3 shrink-0" strokeWidth={1.7} />
+                        <span className="truncate">{item.note || '添加备注'}</span>
                       </Button>
                     </TableCell>
                     <TableCell className="mail-col-count py-2.5 text-xs tabular-nums whitespace-nowrap">
@@ -579,7 +582,7 @@ export function VaultPage() {
               }
             />
 
-            <div className="mail-stack mt-2">
+            <div className="mail-stack mt-3">
               <div className="mail-toolbar">
                 <div className="mail-search">
                   <Search className="mail-search-icon" strokeWidth={1.7} />
@@ -768,7 +771,7 @@ export function VaultPage() {
             }
           />
 
-          <div className="mail-toolbar mt-2">
+          <div className="mail-toolbar mt-3">
             <div className="mail-search">
               <Search className="mail-search-icon" strokeWidth={1.7} />
               <Input

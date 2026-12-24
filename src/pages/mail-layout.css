@@ -245,24 +245,39 @@
     width: 268px;
   }
 
+  .mail-page .vault-table [data-slot="table-head"] {
+    padding: 10px 12px;
+  }
+
+  .mail-page .vault-table [data-slot="table-cell"] {
+    padding: 11px 12px;
+  }
+
+  .mail-page .vault-table .mail-col-check {
+    width: 48px;
+    padding-left: 16px;
+    padding-right: 4px;
+  }
+
   .mail-page .vault-table .mail-col-account {
-    width: 152px;
+    width: 18%;
   }
 
   .mail-page .vault-table .mail-col-note {
-    width: 120px;
+    width: 12%;
   }
 
   .mail-page .vault-table .mail-col-count {
-    width: 96px;
+    width: 8%;
   }
 
   .mail-page .vault-table .mail-col-latest {
-    width: 112px;
+    width: 11%;
   }
 
   .mail-page .vault-table .mail-col-actions {
-    width: 260px;
+    width: 244px;
+    padding-right: 16px;
   }
 }
 
@@ -293,23 +308,23 @@
   }
 
   .mail-page .vault-table .mail-col-account {
-    width: 220px;
+    width: 18%;
   }
 
   .mail-page .vault-table .mail-col-note {
-    width: 180px;
+    width: 15%;
   }
 
   .mail-page .vault-table .mail-col-count {
-    width: 132px;
+    width: 10%;
   }
 
   .mail-page .vault-table .mail-col-latest {
-    width: 148px;
+    width: 12%;
   }
 
   .mail-page .vault-table .mail-col-actions {
-    width: 268px;
+    width: 256px;
   }
 }
 
