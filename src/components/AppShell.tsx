@@ -221,8 +221,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const contentOffsetClass = collapsed
-    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--ds-space-10))] lg:pr-[var(--ds-space-5)]'
-    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-10))] lg:pr-[var(--ds-space-5)]';
+    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--yuond-shell-gap)*2)] lg:pr-[var(--yuond-shell-gap)]'
+    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--yuond-shell-gap)*2)] lg:pr-[var(--yuond-shell-gap)]';
 
   return (
     <div className="yuond-aurora-canvas min-h-dvh lg:h-dvh lg:overflow-hidden">
@@ -235,6 +235,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed={collapsed}
           onCollapsedChange={handleCollapsedChange}
           mode="fixed"
+          offsetTop="var(--yuond-shell-gap)"
           layoutScope="yuond-admin-sidebar"
           ariaLabel="后台主导航"
           header={renderBrandHeader}
@@ -271,11 +272,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area: symmetric static floating workspace shell on lg+, edge-to-edge sticky header on < lg */}
       <div
-        className={`min-h-dvh transition-[padding] duration-[var(--ds-duration-normal)] ease-out lg:h-full lg:min-h-0 lg:overflow-hidden lg:py-[var(--ds-space-5)] ${contentOffsetClass}`}
+        className={`min-h-dvh transition-[padding] duration-[var(--ds-duration-normal)] ease-out lg:h-full lg:min-h-0 lg:overflow-hidden lg:py-[var(--yuond-shell-gap)] ${contentOffsetClass}`}
       >
         <div className="yuond-workspace-shell flex min-h-dvh flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
           <header
-            className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-6 lg:static lg:z-auto lg:px-7"
+            className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-6 lg:static lg:z-auto lg:px-6"
             style={{
               backgroundColor: 'var(--ds-surface-card)',
               borderColor: 'var(--ds-border-default)',
@@ -362,7 +363,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <main
             ref={mainRef}
-            className="yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-7 lg:py-6"
+            className="yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-6 lg:py-5"
           >
             {children}
           </main>

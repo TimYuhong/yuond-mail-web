@@ -11,6 +11,8 @@
 
   /* Plan B airy aurora canvas & floating shell tokens */
   --yuond-canvas-bg: #f6f8fb;
+  --yuond-shell-gap: var(--ds-space-3);
+  --yuond-shell-radius: 14px;
   --yuond-shell-border: rgba(212, 220, 232, 0.85);
   --yuond-shell-shadow: 0 14px 36px -14px rgba(30, 58, 95, 0.12), 0 2px 8px -2px rgba(15, 23, 42, 0.05);
   --yuond-shell-shadow-hover: 0 18px 42px -12px rgba(30, 58, 95, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.07);
@@ -81,7 +83,7 @@
   .yuond-workspace-shell {
     background-color: var(--ds-surface-card);
     border: 1px solid var(--yuond-shell-border);
-    border-radius: var(--ds-radius-shell);
+    border-radius: var(--yuond-shell-radius);
     box-shadow: var(--yuond-shell-shadow);
   }
 
@@ -137,10 +139,14 @@
   background-color: var(--ds-surface-card) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+  border-radius: var(--yuond-shell-radius) !important;
 }
 
-/* Harmonize desktop FloatingSidebar resting border & shadow with the right floating shell without altering hover lift */
+/* Harmonize desktop FloatingSidebar spacing, radius, resting border & shadow with the right floating shell without altering hover lift */
 [data-layout-scope="yuond-admin-sidebar"] {
+  top: var(--yuond-shell-gap) !important;
+  bottom: var(--yuond-shell-gap) !important;
+  left: var(--yuond-shell-gap) !important;
   border-color: var(--yuond-shell-border) !important;
   box-shadow: var(--yuond-shell-shadow);
 }
