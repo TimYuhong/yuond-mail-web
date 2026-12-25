@@ -40,14 +40,17 @@ export function LoginPage() {
   };
 
   return (
-    <div className="yuond-aurora-canvas relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10">
+    <div
+      className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10"
+      style={{ backgroundColor: 'var(--op-canvas)' }}
+    >
       <div className="fixed top-3 right-3 z-10 sm:top-4 sm:right-4">
         {reducedMotion ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon-sm"
                 onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
                 aria-label="切换明暗主题"
@@ -67,55 +70,69 @@ export function LoginPage() {
             onThemeChange={(next) => setTheme(next)}
             aria-label="切换明暗主题"
             title="切换明暗主题"
-            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--yuond-shell-border)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] shadow-xs transition-colors hover:bg-[var(--ds-surface-hover)]"
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border border-[var(--op-border)] bg-[var(--op-sheet)] text-[var(--op-text-2)] shadow-[var(--op-shadow-card)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
           />
         )}
       </div>
 
-      <BlurFade duration={0.3} offset={4} blur="3px" className="w-full max-w-[380px]">
-        <div className="mb-4 flex items-center justify-center gap-2.5">
+      <BlurFade duration={0.28} offset={4} blur="3px" className="w-full max-w-[380px]">
+        <div className="mb-5 flex items-center justify-center gap-2.5">
           <div
-            className="grid size-8 shrink-0 place-items-center rounded-[var(--ds-radius-control)]"
+            className="grid size-8 shrink-0 place-items-center rounded-[8px] shadow-[0_1px_2px_rgba(15,17,21,0.16)]"
             style={{
-              backgroundColor: 'var(--ds-text-primary)',
-              color: 'var(--ds-text-inverse)',
+              backgroundColor: 'var(--op-text-1)',
+              color: 'var(--op-sheet)',
             }}
           >
-            <Mail className="size-4" strokeWidth={1.7} />
+            <Mail className="size-4" strokeWidth={1.8} />
           </div>
           <span
-            className="text-sm font-semibold tracking-tight"
-            style={{ color: 'var(--ds-text-primary)' }}
+            className="text-[14px] font-semibold tracking-[-0.015em]"
+            style={{ color: 'var(--op-text-1)' }}
           >
             Yuond Mail
           </span>
+          <span
+            className="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase"
+            style={{
+              backgroundColor: 'var(--op-nav-hover-bg)',
+              color: 'var(--op-text-3)',
+            }}
+          >
+            CONSOLE
+          </span>
         </div>
 
-        <Card className="yuond-login-card relative gap-4 overflow-hidden py-5 sm:py-6">
+        <Card className="op-card yuond-login-card relative gap-4 overflow-hidden py-5 sm:py-6">
           {!reducedMotion ? (
             <BorderBeam
-              size={96}
-              duration={10}
-              borderWidth={1.4}
-              colorFrom="var(--ds-accent-teal)"
-              colorTo="var(--ds-border-hover)"
+              size={88}
+              duration={12}
+              borderWidth={1.25}
+              colorFrom="var(--op-accent)"
+              colorTo="var(--op-border-strong)"
             />
           ) : null}
           <CardHeader className="gap-1 px-5 pb-0 sm:px-6">
-            <CardTitle className="text-base leading-tight">
-              <h1 className="text-base font-semibold tracking-tight">管理员登录</h1>
+            <CardTitle className="text-[15px] leading-tight">
+              <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                管理员登录
+              </h1>
             </CardTitle>
-            <CardDescription className="text-xs tabular-nums">
+            <CardDescription
+              className="text-[12px] tabular-nums"
+              style={{ color: 'var(--op-text-3)' }}
+            >
               入口：{maskAdminPrefix(detectAdminBase())}
             </CardDescription>
           </CardHeader>
           <CardContent className="px-5 sm:px-6">
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="login-username"
-                  className="text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="text-[12px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
                 >
                   用户名
                 </label>
@@ -128,11 +145,11 @@ export function LoginPage() {
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="login-password"
-                  className="text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="text-[12px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
                 >
                   密码
                 </label>
@@ -150,7 +167,7 @@ export function LoginPage() {
               {error ? (
                 <p
                   role="alert"
-                  className="rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs font-medium"
+                  className="rounded-[8px] border px-3 py-2 text-[12px] font-medium"
                   style={{
                     backgroundColor: 'var(--ds-status-danger-soft)',
                     borderColor: 'var(--ds-status-danger-border)',

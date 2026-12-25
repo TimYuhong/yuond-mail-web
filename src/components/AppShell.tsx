@@ -1,34 +1,55 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import {
-  LayoutDashboard,
-  Mail,
-  Star,
-  Layers,
-  ShieldCheck,
   FileText,
-  Settings,
+  Layers,
+  LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Moon,
-  PanelLeftOpen,
+  PanelLeft,
+  Search,
+  Settings,
+  ShieldCheck,
+  Star,
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
-import {
-  CommandCombobox,
-  FloatingSidebar,
-  NotificationPopover,
-} from '@/design-system/patterns';
-import { StatusPill } from './MailBadges';
+import { CommandCombobox, NotificationPopover } from '@/design-system/patterns';
+import { StatusDot } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
+import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
+
+interface NavItemDef {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  badge?: string;
+}
+
+interface NavGroupDef {
+  label: string;
+  items: NavItemDef[];
+}
+
+function getFallbackRouteTitle(pathname: string): string {
+  if (pathname.startsWith('/aliases')) return '全部隐私邮箱';
+  if (pathname.startsWith('/vault')) return '自用收藏';
+  if (pathname.startsWith('/accounts/')) return '主号详情';
+  if (pathname.startsWith('/accounts')) return '主号管理';
+  if (pathname.startsWith('/logs')) return '全部日志';
+  if (pathname.startsWith('/audit')) return '操作审计';
+  if (pathname.startsWith('/settings')) return '设置与状态';
+  return '总览';
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -36,8 +57,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
+  const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
+
   const mainRef = useRef<HTMLElement | null>(null);
+  const desktopSearchRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchRef = useRef<HTMLInputElement | null>(null);
+  const pendingDesktopSearchFocusRef = useRef(false);
+  const pendingMobileSearchFocusRef = useRef(false);
+
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const isMac = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+  }, []);
+
+  const shortcutHint = isMac ? '⌘K' : 'Ctrl K';
+
+  const handleCollapsedChange = useCallback((next: boolean) => {
+    setCollapsed(next);
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage quota / privacy mode errors
+    }
+  }, []);
 
   const vaultAccountParam =
     location.pathname === '/vault' ? new URLSearchParams(location.search).get('account') || '' : '';
@@ -48,22 +99,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname, vaultAccountParam]);
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
 
-  const handleCollapsedChange = (next: boolean) => {
-    setCollapsed(next);
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
-    } catch {
-      // ignore
+  // Focus desktop search after expanding from collapsed state
+  useEffect(() => {
+    if (!collapsed && pendingDesktopSearchFocusRef.current) {
+      pendingDesktopSearchFocusRef.current = false;
+      const frame = window.requestAnimationFrame(() => {
+        desktopSearchRef.current?.focus();
+        desktopSearchRef.current?.select();
+      });
+      return () => window.cancelAnimationFrame(frame);
     }
-  };
+    return undefined;
+  }, [collapsed]);
+
+  // Focus mobile search if drawer was opened via keyboard shortcut
+  useEffect(() => {
+    if (mobileOpen && pendingMobileSearchFocusRef.current) {
+      pendingMobileSearchFocusRef.current = false;
+      const timer = window.setTimeout(() => {
+        mobileSearchRef.current?.focus();
+        mobileSearchRef.current?.select();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [mobileOpen]);
+
+  // Handle Ctrl/Cmd+K when desktop sidebar is collapsed or on mobile viewport
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+      const isDesktop = window.matchMedia('(min-width: 64rem)').matches;
+      if (isDesktop) {
+        if (!collapsed) return; // Handled directly by mounted desktop CommandCombobox
+        event.preventDefault();
+        pendingDesktopSearchFocusRef.current = true;
+        handleCollapsedChange(false);
+      } else {
+        event.preventDefault();
+        if (mobileOpen) {
+          mobileSearchRef.current?.focus();
+          mobileSearchRef.current?.select();
+        } else {
+          pendingMobileSearchFocusRef.current = true;
+          setMobileOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [collapsed, handleCollapsedChange, mobileOpen]);
 
   const totalUnread = useMemo(
     () => Object.values(unreadMap).reduce((sum, entry) => sum + (entry?.unread || 0), 0),
@@ -81,7 +167,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return 'overview';
   }, [location.pathname]);
 
-  const navGroups = useMemo(
+  const fallbackTitle = useMemo(
+    () => getFallbackRouteTitle(location.pathname),
+    [location.pathname]
+  );
+
+  const navGroups = useMemo<NavGroupDef[]>(
     () => [
       {
         label: '工作台',
@@ -115,211 +206,457 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         heading: '页面导航',
         items: [
           { id: 'nav:/overview', label: '总览', meta: 'KPI 与实时状态' },
-          { id: 'nav:/aliases', label: '全部隐私邮箱', meta: '筛选、复制短链、批量管理' },
-          { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号分组隔离' },
-          { id: 'nav:/accounts', label: '主号管理', meta: 'iCloud 与自定义域名接入' },
-          { id: 'nav:/logs', label: '全部日志', meta: '运行日志、错误详情与筛选' },
+          { id: 'nav:/aliases', label: '全部隐私邮箱', meta: '筛选与批量管理' },
+          { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号隔离' },
+          { id: 'nav:/accounts', label: '主号管理', meta: 'iCloud 与域名接入' },
+          { id: 'nav:/logs', label: '全部日志', meta: '运行日志与筛选' },
           { id: 'nav:/audit', label: '操作审计', meta: '历史变更日志' },
-          { id: 'nav:/settings', label: '设置与状态', meta: '修改密码、IDLE 与文档' },
+          { id: 'nav:/settings', label: '设置与状态', meta: '安全、IDLE 与监控' },
         ],
       },
     ],
     []
   );
 
-  const handleNavSelect = (id: string) => {
-    const map: Record<string, string> = {
-      overview: '/',
-      aliases: '/aliases',
-      vault: '/vault',
-      accounts: '/accounts',
-      logs: '/logs',
-      audit: '/audit',
-      settings: '/settings',
-    };
-    navigate(map[id] || '/');
-    setMobileOpen(false);
-  };
+  const handleNavSelect = useCallback(
+    (id: string) => {
+      const map: Record<string, string> = {
+        overview: '/',
+        aliases: '/aliases',
+        vault: '/vault',
+        accounts: '/accounts',
+        logs: '/logs',
+        audit: '/audit',
+        settings: '/settings',
+      };
+      navigate(map[id] || '/');
+      setMobileOpen(false);
+    },
+    [navigate]
+  );
 
-  const renderBrandHeader = ({
-    collapsed: isCollapsed,
-    toggleCollapsed,
-  }: {
-    collapsed: boolean;
-    toggleCollapsed: () => void;
-  }) =>
-    isCollapsed ? (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={toggleCollapsed}
-            aria-label="展开侧边栏"
-            className="mx-auto"
-          >
-            <PanelLeftOpen className="size-4" strokeWidth={1.7} />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right">展开侧边栏</TooltipContent>
-      </Tooltip>
-    ) : (
-      <div className="flex items-center gap-2.5 pl-1.5">
+  const handleCommandSelect = useCallback(
+    (item: { id: string; label: string; meta?: string }) => {
+      const target = item.id.replace(/^nav:/, '');
+      navigate(target === '/overview' ? '/' : target);
+      setMobileOpen(false);
+    },
+    [navigate]
+  );
+
+  const username = session?.admin?.username || 'admin';
+  const avatarInitial = username.slice(0, 1).toUpperCase();
+
+  const renderQuietSidebarContent = (opts: { isCollapsed: boolean; isMobile?: boolean }) => {
+    const { isCollapsed, isMobile = false } = opts;
+
+    return (
+      <div className="flex h-full min-h-0 flex-col select-none">
+        {/* Brand Row */}
         <div
-          className="grid size-7 shrink-0 place-items-center rounded-[var(--ds-radius-control)]"
-          style={{
-            backgroundColor: 'var(--ds-text-primary)',
-            color: 'var(--ds-text-inverse)',
-          }}
+          className={`flex h-[52px] shrink-0 items-center ${
+            isCollapsed ? 'justify-center px-2' : 'justify-between gap-2 px-3.5'
+          }`}
         >
-          <Mail className="size-3.5" strokeWidth={1.7} />
-        </div>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold leading-tight">Yuond Mail</p>
-          <p
-            className="truncate text-[length:var(--ds-font-xs)] leading-tight"
-            style={{ color: 'var(--ds-text-muted)' }}
+          <button
+            type="button"
+            onClick={() => handleNavSelect('overview')}
+            aria-label="Yuond Mail 返回总览"
+            className="flex min-w-0 items-center gap-2.5 rounded-[8px] py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-focus)]"
           >
-            Admin Console
-          </p>
+            <span
+              className="grid size-7 shrink-0 place-items-center rounded-[8px] shadow-[0_1px_2px_rgba(15,17,21,0.16)]"
+              style={{
+                backgroundColor: 'var(--op-text-1)',
+                color: 'var(--op-sheet)',
+              }}
+            >
+              <Mail className="size-3.5" strokeWidth={1.85} />
+            </span>
+            {!isCollapsed ? (
+              <span className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--op-text-1)]">
+                Yuond Mail
+              </span>
+            ) : null}
+          </button>
+
+          {!isCollapsed ? (
+            <span
+              className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase"
+              style={{
+                backgroundColor: 'var(--op-nav-hover-bg)',
+                color: 'var(--op-text-3)',
+              }}
+            >
+              CONSOLE
+            </span>
+          ) : null}
+        </div>
+
+        {/* Search Trigger / CommandCombobox */}
+        <div className={isCollapsed ? 'flex shrink-0 justify-center px-2 pb-2.5' : 'shrink-0 px-3 pb-2.5'}>
+          {isCollapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="搜索页面或邮箱"
+                  onClick={() => {
+                    pendingDesktopSearchFocusRef.current = true;
+                    handleCollapsedChange(false);
+                  }}
+                  className="inline-flex size-9 items-center justify-center rounded-[8px] border transition-colors"
+                  style={{
+                    borderColor: 'var(--op-border)',
+                    backgroundColor: 'var(--op-sheet)',
+                    color: 'var(--op-text-2)',
+                    boxShadow: 'var(--op-nav-active-shadow)',
+                  }}
+                >
+                  <Search className="size-4" strokeWidth={1.75} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">搜索页面或邮箱 ({shortcutHint})</TooltipContent>
+            </Tooltip>
+          ) : (
+            <CommandCombobox
+              groups={commandGroups}
+              placeholder="搜索页面或邮箱…"
+              shortcutHint={isMobile ? '' : shortcutHint}
+              enableShortcut={!isMobile && !collapsed}
+              inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
+              ariaLabel={isMobile ? '移动端全局快捷导航' : '全局快捷导航'}
+              className="op-sidebar-search w-full"
+              onSelect={handleCommandSelect}
+            />
+          )}
+        </div>
+
+        {/* Grouped Navigation */}
+        <nav
+          aria-label={isMobile ? '移动端导航' : '后台主导航'}
+          className={`flex-1 min-h-0 overflow-y-auto ${
+            isCollapsed ? 'space-y-2 px-2 py-1' : 'space-y-3.5 px-2.5 py-1'
+          }`}
+        >
+          {navGroups.map((group, groupIndex) => (
+            <div key={group.label} className="space-y-0.5">
+              {!isCollapsed ? (
+                <div
+                  className="px-2.5 pt-1 pb-1 text-[11px] font-medium"
+                  style={{ color: 'var(--op-text-3)' }}
+                >
+                  {group.label}
+                </div>
+              ) : groupIndex > 0 ? (
+                <div
+                  className="mx-2 my-2 h-px"
+                  style={{ backgroundColor: 'var(--op-border-subtle)' }}
+                  aria-hidden="true"
+                />
+              ) : null}
+
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeId === item.id;
+
+                const button = (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    aria-label={isCollapsed ? item.label : undefined}
+                    onClick={() => handleNavSelect(item.id)}
+                    className={`group relative flex items-center rounded-[8px] border text-left transition-[background-color,color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
+                      isCollapsed
+                        ? 'mx-auto size-9 justify-center'
+                        : 'h-[33px] w-full gap-2.5 px-2.5 text-[13px]'
+                    } ${
+                      isActive
+                        ? 'font-semibold text-[var(--op-text-1)]'
+                        : 'border-transparent font-medium text-[var(--op-text-2)] hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]'
+                    }`}
+                    style={
+                      isActive
+                        ? {
+                            backgroundColor: 'var(--op-nav-active-bg)',
+                            borderColor: 'var(--op-nav-active-border)',
+                            boxShadow: 'var(--op-nav-active-shadow)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <Icon
+                      className={`size-[15px] shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-[var(--op-text-1)]'
+                          : 'text-[var(--op-text-3)] group-hover:text-[var(--op-text-1)]'
+                      }`}
+                      strokeWidth={isActive ? 1.9 : 1.7}
+                    />
+                    {!isCollapsed ? (
+                      <>
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        {item.badge ? (
+                          <span
+                            className="inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
+                            style={{
+                              backgroundColor: 'var(--op-text-1)',
+                              color: 'var(--op-sheet)',
+                            }}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : item.badge ? (
+                      <span
+                        className="absolute top-1.5 right-1.5 size-[7px] rounded-full border"
+                        style={{
+                          backgroundColor: 'var(--op-text-1)',
+                          borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-canvas)',
+                        }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </button>
+                );
+
+                if (!isCollapsed) {
+                  return <React.Fragment key={item.id}>{button}</React.Fragment>;
+                }
+
+                return (
+                  <Tooltip key={item.id}>
+                    <TooltipTrigger asChild>{button}</TooltipTrigger>
+                    <TooltipContent side="right">
+                      {item.badge ? `${item.label} · ${item.badge} 封未读` : item.label}
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        {/* User & SSE Status Footer */}
+        <div
+          className={`shrink-0 border-t ${
+            isCollapsed
+              ? 'flex flex-col items-center gap-2 px-2 py-2.5'
+              : 'flex items-center justify-between gap-2 px-3 py-2.5'
+          }`}
+          style={{ borderColor: 'var(--op-border-subtle)' }}
+        >
+          {isCollapsed ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div
+                    className="relative grid size-8 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
+                    style={{
+                      backgroundColor: 'var(--op-sheet)',
+                      borderColor: 'var(--op-border)',
+                      boxShadow: 'var(--op-nav-active-shadow)',
+                    }}
+                  >
+                    {avatarInitial}
+                    <span
+                      className={`op-status-dot absolute -right-0.5 -bottom-0.5 ${
+                        sseConnected ? 'is-ok' : 'is-warn'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {username} · {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => logout()}
+                    aria-label="退出登录"
+                    className="inline-flex size-8 items-center justify-center rounded-[7px] text-[var(--op-text-3)] transition-colors hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]"
+                  >
+                    <LogOut className="size-3.5" strokeWidth={1.75} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">退出登录</TooltipContent>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="grid size-7 shrink-0 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
+                  style={{
+                    backgroundColor: 'var(--op-sheet)',
+                    borderColor: 'var(--op-border)',
+                    boxShadow: 'var(--op-nav-active-shadow)',
+                  }}
+                >
+                  {avatarInitial}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[12.5px] leading-tight font-semibold text-[var(--op-text-1)]">
+                    {username}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-tight text-[var(--op-text-3)]">
+                    <span
+                      className={`op-status-dot ${sseConnected ? 'is-ok' : 'is-warn'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => logout()}
+                    aria-label="退出登录"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--op-text-3)] transition-colors hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]"
+                  >
+                    <LogOut className="size-3.5" strokeWidth={1.75} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">退出登录</TooltipContent>
+              </Tooltip>
+            </>
+          )}
         </div>
       </div>
     );
-
-  const renderSidebarFooter = ({ collapsed: isCollapsed }: { collapsed: boolean }) => (
-    <div className="flex w-full items-center justify-between gap-2 px-1">
-      {!isCollapsed ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className="size-2 shrink-0 rounded-[var(--ds-radius-pill)]"
-            style={{
-              backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
-            }}
-          />
-          <span className="truncate text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-            {session?.admin?.username || 'admin'} · {sseConnected ? '实时在线' : '重连中'}
-          </span>
-        </div>
-      ) : null}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => logout()}
-            aria-label="退出登录"
-            className={isCollapsed ? 'mx-auto' : 'shrink-0'}
-          >
-            <LogOut className="size-4" strokeWidth={1.7} />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right">退出登录</TooltipContent>
-      </Tooltip>
-    </div>
-  );
-
-  const contentOffsetClass = collapsed
-    ? 'lg:pl-[calc(var(--ds-layout-sidebar-collapsed-width)+var(--yuond-shell-gap)*2)] lg:pr-[var(--yuond-shell-gap)]'
-    : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--yuond-shell-gap)*2)] lg:pr-[var(--yuond-shell-gap)]';
+  };
 
   return (
-    <div className="yuond-aurora-canvas min-h-dvh lg:h-dvh lg:overflow-hidden">
-      {/* Desktop FloatingSidebar (original my-design-system pattern) */}
-      <div className="hidden lg:block">
-        <FloatingSidebar
-          groups={navGroups}
-          activeId={activeId}
-          onSelect={handleNavSelect}
-          collapsed={collapsed}
-          onCollapsedChange={handleCollapsedChange}
-          mode="fixed"
-          offsetTop="var(--yuond-shell-gap)"
-          layoutScope="yuond-admin-sidebar"
-          ariaLabel="后台主导航"
-          header={renderBrandHeader}
-          footer={renderSidebarFooter}
-        />
-      </div>
+    <div className="op-app-frame">
+      {/* Desktop Level 0 Quiet Inset Sidebar */}
+      <aside
+        className={`hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
+          collapsed ? 'w-[64px]' : 'w-[232px]'
+        }`}
+      >
+        {renderQuietSidebarContent({ isCollapsed: collapsed })}
+      </aside>
 
-      {/* Mobile navigation Sheet (original my-design-system primitive) */}
+      {/* Mobile Navigation Drawer */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
           showCloseButton={false}
-          className="w-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-4))] p-3"
+          onOpenAutoFocus={(event) => {
+            if (!pendingMobileSearchFocusRef.current) {
+              event.preventDefault();
+            }
+          }}
+          className="w-[264px] max-w-[85vw] p-0"
           style={{
-            backgroundColor: 'var(--ds-surface-card)',
-            borderColor: 'var(--ds-border-default)',
+            backgroundColor: 'var(--op-canvas)',
+            borderColor: 'var(--op-border)',
           }}
         >
           <SheetTitle className="sr-only">后台导航菜单</SheetTitle>
-          <FloatingSidebar
-            groups={navGroups}
-            activeId={activeId}
-            onSelect={handleNavSelect}
-            mode="embedded"
-            collapsible={false}
-            layoutScope="yuond-mobile-sidebar"
-            ariaLabel="移动端导航"
-            header={renderBrandHeader}
-            footer={renderSidebarFooter}
-            className="w-full"
-          />
+          {renderQuietSidebarContent({ isCollapsed: false, isMobile: true })}
         </SheetContent>
       </Sheet>
 
-      {/* Main Content Area: symmetric static floating workspace shell on lg+, edge-to-edge sticky header on < lg */}
-      <div
-        className={`min-h-dvh transition-[padding] duration-[var(--ds-duration-normal)] ease-out lg:h-full lg:min-h-0 lg:overflow-hidden lg:py-[var(--yuond-shell-gap)] ${contentOffsetClass}`}
-      >
-        <div className="yuond-workspace-shell flex min-h-dvh flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
-          <header
-            className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-6 lg:static lg:z-auto lg:px-6"
-            style={{
-              backgroundColor: 'var(--ds-surface-card)',
-              borderColor: 'var(--ds-border-default)',
-            }}
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="lg:hidden"
-                onClick={() => setMobileOpen(true)}
-                aria-label="打开导航"
-              >
-                <Menu className="size-4" strokeWidth={1.7} />
-              </Button>
+      {/* Right Level 1 Elevated Main Workspace Sheet */}
+      <div className="op-sheet flex-1">
+        {/* 52px Unified Topbar */}
+        <header
+          className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[52px] shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5 lg:static lg:z-auto"
+          style={{
+            backgroundColor: 'var(--op-sheet)',
+            borderColor: 'var(--op-border-subtle)',
+          }}
+        >
+          {/* Left: Toggle + Divider + PageTopbar Slot (or Fallback Title) */}
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {/* Desktop Sidebar Collapse Toggle */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => handleCollapsedChange(!collapsed)}
+                  aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+                  aria-expanded={!collapsed}
+                  className="hidden size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)] lg:inline-flex"
+                >
+                  <PanelLeft className="size-4" strokeWidth={1.7} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {collapsed ? '展开侧边栏' : '收起侧边栏'}
+              </TooltipContent>
+            </Tooltip>
 
-              <div className="w-full max-w-xs">
-                <CommandCombobox
-                  groups={commandGroups}
-                  placeholder="跳转页面或功能…"
-                  shortcutHint="Ctrl K"
-                  enableShortcut
-                  ariaLabel="全局快捷导航"
-                  onSelect={(item) => {
-                    const target = item.id.replace(/^nav:/, '');
-                    navigate(target === '/overview' ? '/' : target);
-                  }}
-                />
+            {/* Mobile Drawer Trigger */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-8 shrink-0 lg:hidden"
+              onClick={() => setMobileOpen(true)}
+              aria-label="打开导航"
+            >
+              <Menu className="size-4" strokeWidth={1.7} />
+            </Button>
+
+            <span
+              className="h-4 w-px shrink-0"
+              style={{ backgroundColor: 'var(--op-border)' }}
+              aria-hidden="true"
+            />
+
+            {/* Declarative <PageTopbar> Portal Target (Left) */}
+            <div
+              ref={setLeftSlot}
+              className={hasPageTopbar ? 'flex min-w-0 flex-1 items-center gap-2' : 'hidden'}
+            />
+
+            {/* Graceful Route Title Fallback for Pages Not Rendering <PageTopbar> */}
+            {!hasPageTopbar ? (
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                  {fallbackTitle}
+                </span>
+                {activeId === 'overview' ? (
+                  <StatusDot
+                    pill
+                    tone={sseConnected ? 'ok' : 'warn'}
+                    label={sseConnected ? '实时推送在线' : '推送重连中'}
+                    className="max-sm:hidden"
+                  />
+                ) : null}
               </div>
-            </div>
+            ) : null}
+          </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusPill tone="neutral" bordered className="max-sm:hidden">
-                <span
-                  className="size-1.5 rounded-[var(--ds-radius-pill)]"
-                  style={{
-                    backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
-                  }}
-                />
-                {sseConnected ? 'SSE 实时' : '连接中'}
-              </StatusPill>
+          {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell + Theme Toggle */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              ref={setActionsSlot}
+              className={hasActions ? 'flex items-center gap-1.5' : 'hidden'}
+            />
 
+            {hasActions ? (
+              <span
+                className="mx-0.5 h-4 w-px shrink-0"
+                style={{ backgroundColor: 'var(--op-border)' }}
+                aria-hidden="true"
+              />
+            ) : null}
+
+            <div className="op-topbar-utilities flex items-center gap-0.5">
               <NotificationPopover
                 items={notifications}
                 heading="实时新信推送"
@@ -355,19 +692,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onThemeChange={(next) => setTheme(next)}
                   aria-label="切换明暗主题"
                   title="切换明暗主题"
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[7px] border border-transparent text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
                 />
               )}
             </div>
-          </header>
+          </div>
+        </header>
 
-          <main
-            ref={mainRef}
-            className="yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-6 lg:py-5"
-          >
-            {children}
-          </main>
-        </div>
+        {/* Scrollable Workspace Content */}
+        <main
+          ref={mainRef}
+          className={
+            flush
+              ? 'yuond-workspace-scroll flex w-full flex-1 flex-col lg:min-h-0 lg:overflow-y-auto'
+              : 'yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-6 lg:py-5'
+          }
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

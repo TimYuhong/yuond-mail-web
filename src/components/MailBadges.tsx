@@ -3,12 +3,13 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 type PillTone = 'neutral' | 'success' | 'warning' | 'danger' | 'blue' | 'gold';
+export type StatusDotTone = 'ok' | 'warn' | 'err' | 'muted';
 
 const PILL_TONE_STYLES: Record<PillTone, CSSProperties> = {
   neutral: {
-    backgroundColor: 'var(--ds-surface-pill)',
-    borderColor: 'var(--ds-border-default)',
-    color: 'var(--ds-text-subtle)',
+    backgroundColor: 'var(--op-recessed)',
+    borderColor: 'var(--op-border)',
+    color: 'var(--op-text-2)',
   },
   success: {
     backgroundColor: 'var(--ds-status-success-bg)',
@@ -26,9 +27,9 @@ const PILL_TONE_STYLES: Record<PillTone, CSSProperties> = {
     color: 'var(--ds-status-danger-text)',
   },
   blue: {
-    backgroundColor: 'var(--ds-accent-blue-soft)',
-    borderColor: 'var(--ds-accent-blue-soft)',
-    color: 'var(--ds-accent-blue)',
+    backgroundColor: 'var(--op-recessed)',
+    borderColor: 'var(--op-border)',
+    color: 'var(--op-text-2)',
   },
   gold: {
     backgroundColor: 'var(--ds-accent-gold-soft)',
@@ -36,6 +37,58 @@ const PILL_TONE_STYLES: Record<PillTone, CSSProperties> = {
     color: 'var(--ds-status-warning-text)',
   },
 };
+
+const DOT_TONE_CLASS: Record<StatusDotTone, string> = {
+  ok: 'is-ok',
+  warn: 'is-warn',
+  err: 'is-err',
+  muted: '',
+};
+
+const DOT_LABEL_COLOR: Record<StatusDotTone, string> = {
+  ok: 'var(--op-text-2)',
+  warn: 'var(--ds-status-warning-text)',
+  err: 'var(--ds-status-danger-text)',
+  muted: 'var(--op-text-3)',
+};
+
+export function StatusDot({
+  tone = 'muted',
+  label,
+  pill = false,
+  className = '',
+}: {
+  tone?: StatusDotTone;
+  label?: ReactNode;
+  pill?: boolean;
+  className?: string;
+}) {
+  if (pill) {
+    return (
+      <span
+        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] leading-tight font-medium tabular-nums ${className}`.trim()}
+        style={{
+          backgroundColor: 'var(--op-recessed)',
+          borderColor: 'var(--op-border)',
+          color: DOT_LABEL_COLOR[tone],
+        }}
+      >
+        <span className={`op-status-dot ${DOT_TONE_CLASS[tone]}`.trim()} aria-hidden="true" />
+        {label ? <span>{label}</span> : null}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] leading-tight font-medium tabular-nums ${className}`.trim()}
+      style={{ color: DOT_LABEL_COLOR[tone] }}
+    >
+      <span className={`op-status-dot ${DOT_TONE_CLASS[tone]}`.trim()} aria-hidden="true" />
+      {label ? <span>{label}</span> : null}
+    </span>
+  );
+}
 
 export function StatusPill({
   tone = 'neutral',
@@ -50,7 +103,7 @@ export function StatusPill({
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--ds-radius-pill)] px-2 py-0.5 text-[length:var(--ds-font-xs)] leading-tight font-medium ${bordered ? 'border' : ''} ${className}`.trim()}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--ds-radius-pill)] px-2 py-0.5 text-[length:var(--ds-font-xs)] leading-tight font-medium tabular-nums ${bordered ? 'border' : ''} ${className}`.trim()}
       style={PILL_TONE_STYLES[tone]}
     >
       {children}
@@ -62,8 +115,11 @@ export function UnreadBadge({ count, className = '' }: { count: number; classNam
   if (count <= 0) return null;
   return (
     <span
-      className={`inline-flex min-w-4 items-center justify-center rounded-[var(--ds-radius-pill)] px-1 text-[length:var(--ds-font-ring)] font-bold text-white tabular-nums ${className}`.trim()}
-      style={{ backgroundColor: 'var(--ds-status-danger)' }}
+      className={`inline-flex h-[17px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] leading-none font-semibold tabular-nums ${className}`.trim()}
+      style={{
+        backgroundColor: 'var(--op-text-1)',
+        color: 'var(--op-sheet)',
+      }}
     >
       {count > 99 ? '99+' : count}
     </span>
@@ -80,41 +136,37 @@ export function SyncStatusBadge({
   error?: string | null;
 }) {
   const errorText = (error || '').trim();
-  let tone: PillTone = 'neutral';
+  let tone: StatusDotTone = 'muted';
   let label = '已停用';
   let tooltip = '';
 
   if (!enabled && errorText === 'APPLE_ALIAS_CONFIRMATION_PENDING') {
-    tone = 'warning';
+    tone = 'warn';
     label = '等待目录确认';
     tooltip = '等待 Apple 目录确认';
   } else if (!enabled) {
-    tone = 'neutral';
+    tone = 'muted';
     label = '已停用';
   } else if (status === 'ok') {
-    tone = 'success';
+    tone = 'ok';
     label = '正常';
   } else if (status === 'error') {
-    tone = 'danger';
+    tone = 'err';
     label = '同步异常';
     tooltip = errorText;
   } else {
-    tone = 'warning';
+    tone = 'warn';
     label = '待同步';
     tooltip = '等待首次同步，收到新邮件或同步成功后将自动更新状态';
   }
 
-  const pill = (
-    <StatusPill tone={tone} bordered>
-      {label}
-    </StatusPill>
-  );
+  const indicator = <StatusDot tone={tone} label={label} />;
 
-  if (!tooltip) return pill;
+  if (!tooltip) return indicator;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="inline-flex cursor-help">{pill}</span>
+        <span className="inline-flex cursor-help">{indicator}</span>
       </TooltipTrigger>
       <TooltipContent className="max-w-[320px] break-all">{tooltip}</TooltipContent>
     </Tooltip>
@@ -140,8 +192,8 @@ export function EmailAddressCell({
             type="button"
             variant="link"
             size="xs"
-            className="h-auto max-w-[240px] justify-start truncate px-0.5 py-0 text-left text-[length:var(--ds-font-menu)] font-medium sm:max-w-[320px] lg:max-w-[380px]"
-            style={{ fontFamily: 'var(--ds-font-prose)' }}
+            className="h-auto max-w-full justify-start whitespace-normal break-all px-0.5 py-0 text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] sm:max-w-[320px] sm:truncate sm:whitespace-nowrap sm:break-normal lg:max-w-[380px]"
+            style={{ fontFamily: 'var(--ds-font-mono)' }}
             onClick={() => onCopy(address)}
           >
             {address}
@@ -154,8 +206,8 @@ export function EmailAddressCell({
       </Tooltip>
       {label ? (
         <span
-          className="truncate px-0.5 text-[length:var(--ds-font-xs)]"
-          style={{ color: 'var(--ds-text-muted)' }}
+          className="truncate px-0.5 text-[11.5px]"
+          style={{ color: 'var(--op-text-3)' }}
         >
           {label}
         </span>

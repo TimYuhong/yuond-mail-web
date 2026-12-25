@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from './context/AuthContext';
+import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import { InboxDrawer } from './components/InboxDrawer';
 import { LoginPage } from './pages/LoginPage';
@@ -203,11 +204,14 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="yuond-aurora-canvas flex min-h-dvh items-center justify-center">
+      <div
+        className="flex min-h-dvh items-center justify-center"
+        style={{ backgroundColor: 'var(--op-canvas)' }}
+      >
         <Loader2
-          className="size-6 animate-spin"
-          strokeWidth={1.7}
-          style={{ color: 'var(--ds-text-muted)' }}
+          className="size-5 animate-spin"
+          strokeWidth={1.75}
+          style={{ color: 'var(--op-text-3)' }}
         />
       </div>
     );
@@ -219,9 +223,11 @@ export default function App() {
 
   return (
     <HashRouter>
-      <AppShell>
-        <AuthenticatedRoutes />
-      </AppShell>
+      <TopbarProvider>
+        <AppShell>
+          <AuthenticatedRoutes />
+        </AppShell>
+      </TopbarProvider>
       <InboxDrawer />
     </HashRouter>
   );
