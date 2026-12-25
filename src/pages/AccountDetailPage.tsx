@@ -794,63 +794,391 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
+  const showAutoCard = Boolean(!custom && autoCreation && autoBadge);
+
   return (
     <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
-      <Card className="p-4 sm:p-5">
-        <SectionCardHeading
-          className="ds-tabular-badge ds-heading-safe"
-          title={formatAccountDisplay(account)}
-          subtitle={`${custom ? '自建域名' : 'iCloud'} · 外部 ${account.alias_count} 个 · 上次同步 ${formatShortTime(account.last_synced_at)}`}
-          menuLabel="主号操作"
-          actions={headerActions}
-          rightSlot={
-            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-3.5" strokeWidth={1.7} />
-              新建邮箱
-            </Button>
-          }
-        />
-
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={() => navigate('/accounts')}>
-            <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-            返回主号列表
-          </Button>
-          <Button type="button" variant="outline" size="xs" asChild>
-            <Link to={`/vault?account=${account.id}`}>
-              <Star className="size-3.5" strokeWidth={1.7} />
-              本主号自用{vaultCount > 0 ? ` (${vaultCount})` : ''}
-            </Link>
-          </Button>
-          <Button type="button" variant="outline" size="xs" onClick={handleSync} disabled={syncing}>
-            <RefreshCw
-              className={`size-3.5 ${syncing ? 'animate-spin' : ''}`}
-              strokeWidth={1.7}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Card
+          className={`flex flex-col justify-between p-4 sm:p-5 ${
+            custom
+              ? 'xl:col-span-7'
+              : showAutoCard
+                ? 'xl:col-span-5'
+                : 'xl:col-span-12'
+          }`}
+        >
+          <div>
+            <SectionCardHeading
+              className="ds-tabular-badge ds-heading-safe"
+              title={formatAccountDisplay(account)}
+              subtitle={`${custom ? '自建域名' : 'iCloud'} · 外部 ${account.alias_count} 个 · 上次同步 ${formatShortTime(account.last_synced_at)}`}
+              menuLabel="主号操作"
+              actions={headerActions}
+              rightSlot={
+                <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="size-3.5" strokeWidth={1.7} />
+                  新建邮箱
+                </Button>
+              }
             />
-            立即同步
-          </Button>
-          <SyncStatusBadge
-            enabled={account.enabled}
-            status={account.last_sync_status}
-            error={account.last_sync_error}
-          />
-        </div>
 
-        {account.last_sync_error ? (
-          <p
-            className="mt-3 rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-normal"
-            style={{
-              backgroundColor: 'var(--ds-status-danger-soft)',
-              borderColor: 'var(--ds-status-danger-border)',
-              color: 'var(--ds-status-danger-text)',
-            }}
-          >
-            {account.last_sync_error}
-          </p>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => navigate('/accounts')}
+              >
+                <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                返回主号列表
+              </Button>
+              <Button type="button" variant="outline" size="xs" asChild>
+                <Link to={`/vault?account=${account.id}`}>
+                  <Star className="size-3.5" strokeWidth={1.7} />
+                  本主号自用{vaultCount > 0 ? ` (${vaultCount})` : ''}
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={handleSync}
+                disabled={syncing}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${syncing ? 'animate-spin' : ''}`}
+                  strokeWidth={1.7}
+                />
+                立即同步
+              </Button>
+              <SyncStatusBadge
+                enabled={account.enabled}
+                status={account.last_sync_status}
+                error={account.last_sync_error}
+              />
+            </div>
+
+            {account.last_sync_error ? (
+              <p
+                className="mt-3 rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-normal"
+                style={{
+                  backgroundColor: 'var(--ds-status-danger-soft)',
+                  borderColor: 'var(--ds-status-danger-border)',
+                  color: 'var(--ds-status-danger-text)',
+                }}
+              >
+                {account.last_sync_error}
+              </p>
+            ) : null}
+          </div>
+
+          {!custom ? (
+            <div
+              className="mt-4 space-y-2.5 border-t pt-3.5"
+              style={{ borderColor: 'var(--ds-border-default)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <StatusPill tone={appleAuthenticated ? 'success' : 'neutral'} bordered>
+                    {appleAuthenticated
+                      ? `Apple 已登录 (${appleRegionLabel})`
+                      : 'Apple 未登录'}
+                  </StatusPill>
+                  {appleAuthenticated && appleSession?.apple_id ? (
+                    <span
+                      className="truncate text-xs"
+                      style={{
+                        color: 'var(--ds-text-muted)',
+                        fontFamily: 'var(--ds-font-prose)',
+                      }}
+                    >
+                      {appleSession.apple_id}
+                    </span>
+                  ) : null}
+                </div>
+                {appleAuthenticated && appleSession?.expires_at ? (
+                  <span
+                    className="shrink-0 text-xs tabular-nums"
+                    style={{ color: 'var(--ds-text-muted)' }}
+                  >
+                    到期 {formatShortTime(appleSession.expires_at)}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={handleSyncAppleAliases}
+                  disabled={syncingApple}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${syncingApple ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                  同步隐私邮箱
+                </Button>
+                <Button type="button" variant="outline" size="xs" onClick={openAppleDialog}>
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  Apple 登录 / 2FA
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setMaddyOpen(true)}
+                >
+                  <Server className="size-3.5" strokeWidth={1.7} />
+                  {maddyConnected ? '切换 Maddy 转发' : '接入本机 Maddy'}
+                </Button>
+                {appleAuthenticated ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => setAppleLogoutOpen(true)}
+                  >
+                    <LogOut className="size-3.5" strokeWidth={1.7} />
+                    退出 Apple 登录
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </Card>
+
+        {custom ? (
+          <Card className="flex flex-col justify-between p-4 sm:p-5 xl:col-span-5">
+            <SectionCardHeading
+              className="ds-heading-safe"
+              title="自动生成随机邮箱"
+              subtitle={`按 8–12 位随机英文数字 + @${suffix} 生成，不调用 iCloud 规则，单次最多 1000 个。`}
+              badge="自定义规则"
+            />
+            <div className="mt-4 flex flex-wrap items-end gap-2">
+              <div className="w-32 space-y-1.5">
+                <label
+                  htmlFor="random-alias-count"
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--ds-text-subtle)' }}
+                >
+                  生成数量
+                </label>
+                <Input
+                  id="random-alias-count"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={randomCount}
+                  onChange={(e) => setRandomCount(e.target.value)}
+                  className="tabular-nums"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleRandomGenerate}
+                disabled={!account.enabled || randomBusy}
+              >
+                {randomBusy ? (
+                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                ) : (
+                  <Plus className="size-3.5" strokeWidth={1.7} />
+                )}
+                生成邮箱
+              </Button>
+            </div>
+          </Card>
         ) : null}
 
-        <div className="mt-4 flex items-center gap-2">
-          <div className="relative flex min-w-0 flex-1 items-center">
+        {showAutoCard && autoCreation && autoBadge ? (
+          <Card className="flex flex-col justify-between p-4 sm:p-5 xl:col-span-7">
+            <div>
+              <SectionCardHeading
+                className="ds-heading-safe"
+                title="自动创建隐私邮箱"
+                subtitle="按计划自动补充 iCloud 隐藏邮箱"
+                rightSlot={
+                  <StatusPill tone={autoBadge.tone} bordered>
+                    {autoBadge.label}
+                  </StatusPill>
+                }
+              />
+
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div
+                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                >
+                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                    已完成 / 目标
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm font-semibold tabular-nums"
+                    style={{ color: 'var(--ds-text-primary)' }}
+                  >
+                    {autoCompleted} / {autoTarget}
+                  </div>
+                </div>
+                <div
+                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                >
+                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                    下次执行
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm font-semibold tabular-nums"
+                    style={{ color: 'var(--ds-text-primary)' }}
+                  >
+                    {formatShortTime(autoCreation.next_run_at || autoCreation.planned_at)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                >
+                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                    最近尝试
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm font-semibold tabular-nums"
+                    style={{ color: 'var(--ds-text-primary)' }}
+                  >
+                    {formatShortTime(autoCreation.last_attempted_at)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                >
+                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                    最近创建
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm font-semibold tabular-nums"
+                    style={{ color: 'var(--ds-text-primary)' }}
+                  >
+                    {formatShortTime(autoCreation.last_created_at)}
+                  </div>
+                </div>
+              </div>
+
+              {autoTarget > 0 ? (
+                <div className="mt-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
+                      {autoCreation.planned_times?.length
+                        ? `计划时间：${autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}`
+                        : '任务进度'}
+                    </span>
+                    <span
+                      className="shrink-0 font-semibold tabular-nums"
+                      style={{ color: 'var(--ds-text-primary)' }}
+                    >
+                      {autoPct}%
+                    </span>
+                  </div>
+                  <Progress
+                    className="h-[5px]"
+                    value={autoPct}
+                    aria-label="自动创建隐私邮箱进度"
+                  />
+                </div>
+              ) : autoCreation.planned_times?.length ? (
+                <p className="mt-2.5 text-xs tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
+                  计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
+                </p>
+              ) : null}
+
+              {autoCreation.last_error ? (
+                <p
+                  className="mt-2.5 rounded-[var(--ds-radius-control)] border px-3 py-1.5 text-xs leading-normal"
+                  style={{
+                    backgroundColor: 'var(--ds-status-danger-soft)',
+                    borderColor: 'var(--ds-status-danger-border)',
+                    color: 'var(--ds-status-danger-text)',
+                  }}
+                >
+                  最近错误：{autoCreation.last_error}
+                </p>
+              ) : null}
+            </div>
+
+            <div
+              className="mt-4 flex flex-wrap items-end gap-2 border-t pt-3.5"
+              style={{ borderColor: 'var(--ds-border-default)' }}
+            >
+              <div className="w-36 space-y-1">
+                <label
+                  htmlFor="auto-target-count"
+                  className="whitespace-nowrap text-[11px] font-medium"
+                  style={{ color: 'var(--ds-text-muted)' }}
+                >
+                  目标数量（1–1000）
+                </label>
+                <Input
+                  id="auto-target-count"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={autoTargetCount}
+                  onChange={(e) => setAutoTargetCount(e.target.value)}
+                  className="h-8 tabular-nums"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleAutoCreation(true)}
+                disabled={autoBusy || !account.enabled}
+              >
+                {autoBusy ? (
+                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                ) : (
+                  <Plus className="size-3.5" strokeWidth={1.7} />
+                )}
+                提交生成任务
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="tabular-nums"
+                onClick={handleCreateAliasNow}
+                disabled={
+                  !account.enabled ||
+                  !appleAuthenticated ||
+                  createNowBusy ||
+                  createNowCooldown > 0
+                }
+              >
+                {createNowBusy ? (
+                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                ) : (
+                  <Zap className="size-3.5" strokeWidth={1.7} />
+                )}
+                {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleAutoCreation(false)}
+                disabled={autoBusy}
+              >
+                停止任务
+              </Button>
+            </div>
+          </Card>
+        ) : null}
+      </div>
+
+      <Card className="p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex min-w-[220px] flex-1 items-center">
             <Search
               className="pointer-events-none absolute left-3 size-4"
               strokeWidth={1.7}
@@ -883,6 +1211,21 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             >
               找到 {filtered.length} 个
             </span>
+          ) : null}
+          {groups.length > 1 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="shrink-0"
+              onClick={() =>
+                setOpenGroupKeys(
+                  allGroupsOpen ? new Set() : new Set(groups.map((g) => g.key))
+                )
+              }
+            >
+              {allGroupsOpen ? '全部折叠' : '全部展开'}
+            </Button>
           ) : null}
         </div>
 
@@ -975,290 +1318,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
         {batchProgress ? (
           <div className="mt-3 space-y-1.5">
-            <p className="text-xs tabular-nums" style={{ color: 'var(--ds-text-subtle)' }}>
-              {batchProgress.label} {batchProgress.completed} / {batchProgress.total} ({batchPct}%)
-            </p>
-            <Progress value={batchPct} aria-label={batchProgress.label} />
-          </div>
-        ) : null}
-
-        {groups.length > 1 ? (
-          <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() =>
-                setOpenGroupKeys(
-                  allGroupsOpen ? new Set() : new Set(groups.map((g) => g.key))
-                )
-              }
-            >
-              {allGroupsOpen ? '全部折叠' : '全部展开'}
-            </Button>
+            <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+              <span style={{ color: 'var(--ds-text-subtle)' }}>
+                {batchProgress.label} {batchProgress.completed} / {batchProgress.total}
+              </span>
+              <span className="font-semibold" style={{ color: 'var(--ds-text-primary)' }}>
+                {batchPct}%
+              </span>
+            </div>
+            <Progress className="h-[5px]" value={batchPct} aria-label={batchProgress.label} />
           </div>
         ) : null}
       </Card>
-
-      {custom ? (
-        <Card className="p-4 sm:p-5">
-          <SectionCardHeading
-            className="ds-heading-safe"
-            title="自动生成随机邮箱"
-            subtitle={`按 8–12 位随机英文数字 + @${suffix} 生成，不调用 iCloud 规则，且不会重复已有地址（单次最多 1000 个）。`}
-            badge="自定义规则"
-          />
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div className="w-32 space-y-1.5">
-              <label
-                htmlFor="random-alias-count"
-                className="text-xs font-medium"
-                style={{ color: 'var(--ds-text-subtle)' }}
-              >
-                生成数量
-              </label>
-              <Input
-                id="random-alias-count"
-                type="number"
-                min={1}
-                max={1000}
-                value={randomCount}
-                onChange={(e) => setRandomCount(e.target.value)}
-                className="tabular-nums"
-              />
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleRandomGenerate}
-              disabled={!account.enabled || randomBusy}
-            >
-              {randomBusy ? (
-                <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-              ) : (
-                <Plus className="size-3.5" strokeWidth={1.7} />
-              )}
-              生成邮箱
-            </Button>
-          </div>
-        </Card>
-      ) : null}
-
-      {!custom ? (
-        <Card className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={appleAuthenticated ? 'success' : 'neutral'} bordered>
-                  {appleAuthenticated
-                    ? `Apple 已登录 (${appleRegionLabel})`
-                    : 'Apple 未登录'}
-                </StatusPill>
-                {appleAuthenticated && appleSession?.apple_id ? (
-                  <span
-                    className="truncate text-xs"
-                    style={{
-                      color: 'var(--ds-text-muted)',
-                      fontFamily: 'var(--ds-font-prose)',
-                    }}
-                  >
-                    {appleSession.apple_id}
-                  </span>
-                ) : null}
-              </div>
-              {appleAuthenticated && appleSession?.expires_at ? (
-                <p className="mt-1 text-xs tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
-                  会话到期 {formatShortTime(appleSession.expires_at)}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={handleSyncAppleAliases}
-                disabled={syncingApple}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${syncingApple ? 'animate-spin' : ''}`}
-                  strokeWidth={1.7}
-                />
-                同步隐私邮箱
-              </Button>
-              <Button type="button" variant="outline" size="xs" onClick={openAppleDialog}>
-                <KeyRound className="size-3.5" strokeWidth={1.7} />
-                Apple 登录 / 2FA
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setMaddyOpen(true)}
-              >
-                <Server className="size-3.5" strokeWidth={1.7} />
-                {maddyConnected ? '切换 Maddy 转发' : '接入本机 Maddy'}
-              </Button>
-              {appleAuthenticated ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setAppleLogoutOpen(true)}
-                >
-                  <LogOut className="size-3.5" strokeWidth={1.7} />
-                  退出 Apple 登录
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        </Card>
-      ) : null}
-
-      {!custom && autoCreation && autoBadge ? (
-        <Card className="p-4 sm:p-5">
-          <SectionCardHeading
-            className="ds-heading-safe"
-            title="自动创建隐私邮箱"
-            subtitle="按计划自动补充 iCloud 隐藏邮箱"
-            rightSlot={
-              <StatusPill tone={autoBadge.tone} bordered>
-                {autoBadge.label}
-              </StatusPill>
-            }
-          />
-          <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-            <div
-              className="flex items-center justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2"
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
-            >
-              <span style={{ color: 'var(--ds-text-muted)' }}>已完成 / 目标</span>
-              <span className="font-medium tabular-nums">
-                {autoCompleted} / {autoTarget}
-              </span>
-            </div>
-            <div
-              className="flex items-center justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2"
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
-            >
-              <span style={{ color: 'var(--ds-text-muted)' }}>下次执行</span>
-              <span className="tabular-nums">
-                {formatShortTime(autoCreation.next_run_at || autoCreation.planned_at)}
-              </span>
-            </div>
-            <div
-              className="flex items-center justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2"
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
-            >
-              <span style={{ color: 'var(--ds-text-muted)' }}>最近尝试</span>
-              <span className="tabular-nums">{formatShortTime(autoCreation.last_attempted_at)}</span>
-            </div>
-            <div
-              className="flex items-center justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2"
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
-            >
-              <span style={{ color: 'var(--ds-text-muted)' }}>最近创建</span>
-              <span className="tabular-nums">{formatShortTime(autoCreation.last_created_at)}</span>
-            </div>
-            <div
-              className="flex items-start justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2 sm:col-span-2"
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
-            >
-              <span className="shrink-0" style={{ color: 'var(--ds-text-muted)' }}>
-                最近错误
-              </span>
-              <span className="min-w-0 break-all text-right">
-                {autoCreation.last_error || '—'}
-              </span>
-            </div>
-          </div>
-          {autoCreation.planned_times?.length ? (
-            <p className="mt-2 text-xs tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
-              计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
-            </p>
-          ) : null}
-          {autoTarget > 0 ? (
-            <Progress className="mt-3" value={autoPct} aria-label="自动创建隐私邮箱进度" />
-          ) : null}
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div className="w-36 space-y-1.5">
-              <label
-                htmlFor="auto-target-count"
-                className="whitespace-nowrap text-xs font-medium"
-                style={{ color: 'var(--ds-text-subtle)' }}
-              >
-                目标数量（1–1000）
-              </label>
-              <Input
-                id="auto-target-count"
-                type="number"
-                min={1}
-                max={1000}
-                value={autoTargetCount}
-                onChange={(e) => setAutoTargetCount(e.target.value)}
-                className="tabular-nums"
-              />
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => handleAutoCreation(true)}
-              disabled={autoBusy || !account.enabled}
-            >
-              {autoBusy ? (
-                <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-              ) : (
-                <Plus className="size-3.5" strokeWidth={1.7} />
-              )}
-              提交生成任务
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="tabular-nums"
-              onClick={handleCreateAliasNow}
-              disabled={
-                !account.enabled ||
-                !appleAuthenticated ||
-                createNowBusy ||
-                createNowCooldown > 0
-              }
-            >
-              {createNowBusy ? (
-                <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-              ) : (
-                <Zap className="size-3.5" strokeWidth={1.7} />
-              )}
-              {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => handleAutoCreation(false)}
-              disabled={autoBusy}
-            >
-              停止任务
-            </Button>
-          </div>
-        </Card>
-      ) : null}
 
       <div id="alias-date-directories" className="space-y-3">
         {filtered.length === 0 ? (
