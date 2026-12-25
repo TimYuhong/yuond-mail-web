@@ -41,7 +41,7 @@
   min-width: 0;
 }
 
-/* Level 3 Obsidian Hero Asset Card */
+/* Level 3 Aurora MagicCard Hero Asset Card */
 .ov-hero {
   display: flex;
   flex-direction: column;
@@ -58,12 +58,18 @@
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  color: rgba(248, 250, 252, 0.88);
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--op-border);
+  color: var(--op-text-2);
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.dark .ov-hero-pill {
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--op-text-1);
 }
 
 .ov-hero-cta {
@@ -73,22 +79,35 @@
   height: 28px;
   padding: 0 11px;
   border-radius: 7px;
-  background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(248, 250, 252, 0.92);
+  background-color: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--op-border-strong);
+  color: var(--op-text-1);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.04);
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .ov-hero-cta:hover {
+  background-color: #ffffff;
+  border-color: var(--op-text-3);
+}
+
+.dark .ov-hero-cta {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--op-text-1);
+  box-shadow: none;
+}
+
+.dark .ov-hero-cta:hover {
   background-color: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .ov-hero-cta:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--ds-border-focus);
   outline-offset: 2px;
 }
 
@@ -100,17 +119,17 @@
   border: 0;
   background: transparent;
   text-align: left;
-  color: #ffffff;
+  color: var(--op-text-1);
   border-radius: 6px;
   transition: opacity 150ms ease;
 }
 
 .ov-hero-metric-btn:hover {
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 .ov-hero-metric-btn:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--ds-border-focus);
   outline-offset: 4px;
 }
 
@@ -119,6 +138,7 @@
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
+  color: var(--op-text-1);
   font-variant-numeric: tabular-nums;
 }
 
@@ -130,6 +150,10 @@
   padding: 0;
   border-radius: 999px;
   overflow: hidden;
+  background-color: rgba(15, 17, 21, 0.08);
+}
+
+.dark .ov-composition-track {
   background-color: rgba(255, 255, 255, 0.1);
 }
 
@@ -632,25 +656,31 @@ button.ov-list-row:focus-visible {
     padding-right: 4px;
   }
 
-  .mail-page .aliases-table .mail-col-address,
+  .mail-page .aliases-table .mail-col-address {
+    width: 34%;
+    padding-right: 16px;
+  }
+
   .mail-page .vault-table .mail-col-address {
     width: auto;
   }
 
   .mail-page .aliases-table .mail-col-account {
-    width: 176px;
+    width: 22%;
+    padding-right: 14px;
   }
 
   .mail-page .aliases-table .mail-col-latest {
-    width: 112px;
+    width: 12%;
   }
 
   .mail-page .aliases-table .mail-col-status {
-    width: 94px;
+    width: 10%;
   }
 
   .mail-page .aliases-table .mail-col-actions {
-    width: 296px;
+    width: 22%;
+    min-width: 232px;
     padding-right: 20px;
   }
 
@@ -682,28 +712,33 @@ button.ov-list-row:focus-visible {
     display: table-cell;
   }
 
+  .mail-page .aliases-table .mail-col-address {
+    width: 26%;
+  }
+
   .mail-page .aliases-table .mail-col-account {
-    width: 204px;
+    width: 16%;
   }
 
   .mail-page .aliases-table .mail-col-created {
-    width: 120px;
+    width: 10%;
   }
 
   .mail-page .aliases-table .mail-col-accessed {
-    width: 120px;
+    width: 10%;
   }
 
   .mail-page .aliases-table .mail-col-latest {
-    width: 120px;
+    width: 10%;
   }
 
   .mail-page .aliases-table .mail-col-status {
-    width: 104px;
+    width: 8%;
   }
 
   .mail-page .aliases-table .mail-col-actions {
-    width: 304px;
+    width: 20%;
+    min-width: 286px;
   }
 
   .mail-page .vault-table .mail-col-actions {

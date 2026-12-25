@@ -4,6 +4,7 @@ import { ArrowUpRight, Globe, Layers, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { MagicCard } from '@/components/ui/magic-card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './mail-layout.css';
@@ -246,131 +247,139 @@ export function OverviewPage() {
       <BlurFade duration={0.28} offset={4} blur="3px" className="ov-page">
         {/* Top 12-Col Asymmetric 7:5 Focal Deck */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          {/* Left 7 Cols: Sole Obsidian Hero Asset Card */}
+          {/* Left 7 Cols: Aurora MagicCard Hero Asset Card */}
           <div className="xl:col-span-7">
-            {loading ? (
-              <div className="op-hero-obsidian ov-hero">
-                <div className="flex items-center justify-between gap-2">
-                  <Skeleton className="h-5 w-40 bg-white/10" />
-                  <Skeleton className="h-7 w-28 bg-white/10" />
-                </div>
-                <div className="flex items-end justify-between gap-4">
-                  <Skeleton className="h-10 w-36 bg-white/10" />
-                  <Skeleton className="h-8 w-24 bg-white/10" />
-                </div>
-                <div className="space-y-2.5">
-                  <Skeleton className="h-1.5 w-full bg-white/10" />
-                  <Skeleton className="h-4 w-3/4 bg-white/10" />
-                </div>
-              </div>
-            ) : (
-              <div className="op-hero-obsidian ov-hero">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-medium text-white/70">
-                      外部隐私邮箱总资产
-                    </span>
-                    <span className="ov-hero-pill">
-                      <span
-                        className={`op-status-dot ${heroSyncSummary.dotClass}`.trim()}
-                        aria-hidden="true"
-                      />
-                      <span>{heroSyncSummary.label}</span>
-                    </span>
+            <MagicCard
+              className="op-hero-aurora h-full rounded-[12px]"
+              gradientSize={280}
+              gradientColor="rgba(44, 165, 157, 0.14)"
+              gradientFrom="var(--ds-accent-teal)"
+              gradientTo="var(--ds-accent-blue)"
+            >
+              {loading ? (
+                <div className="ov-hero">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-7 w-28" />
                   </div>
-
-                  <button
-                    type="button"
-                    className="ov-hero-cta"
-                    onClick={() => navigate('/aliases')}
-                  >
-                    <span>进入全部邮箱</span>
-                    <ArrowUpRight className="size-3.5" strokeWidth={1.8} />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                  <button
-                    type="button"
-                    className="ov-hero-metric-btn"
-                    onClick={() => navigate('/aliases')}
-                  >
-                    <span className="ov-hero-num">{externalTotal}</span>
-                    <span className="text-[13px] font-medium text-white/70">
-                      个活跃隐私邮箱
-                    </span>
-                  </button>
-
-                  <div className="text-right">
-                    <div className="text-[17px] leading-tight font-semibold tracking-[-0.015em] text-white tabular-nums">
-                      {totalUnread} 封未读
-                    </div>
-                    <div className="mt-1 text-[11.5px] text-white/55 tabular-nums">
-                      {metrics.latestSyncRaw
-                        ? `最近同步 · ${formatShortTime(metrics.latestSyncRaw)}`
-                        : sseConnected
-                          ? '实时推送就绪'
-                          : '等待推送连接'}
-                    </div>
+                  <div className="flex items-end justify-between gap-4">
+                    <Skeleton className="h-10 w-36" />
+                    <Skeleton className="h-8 w-24" />
+                  </div>
+                  <div className="space-y-2.5">
+                    <Skeleton className="h-1.5 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
                   </div>
                 </div>
-
-                <div className="space-y-2.5">
-                  <div
-                    className="ov-composition-track"
-                    role="img"
-                    aria-label={`资产构成：自建域名 ${metrics.customAliasCount} 个，iCloud 隐私 ${metrics.icloudAliasCount} 个，自用隔离 ${vaultTotal} 个`}
-                  >
-                    {metrics.customAliasCount > 0 ? (
-                      <span
-                        className="ov-composition-seg is-custom"
-                        style={{ width: `${customPct}%` }}
-                      />
-                    ) : null}
-                    {metrics.icloudAliasCount > 0 ? (
-                      <span
-                        className="ov-composition-seg is-icloud"
-                        style={{ width: `${icloudPct}%` }}
-                      />
-                    ) : null}
-                    {vaultTotal > 0 ? (
-                      <span
-                        className="ov-composition-seg is-vault"
-                        style={{ width: `${vaultPct}%` }}
-                      />
-                    ) : null}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-white/65 tabular-nums">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-[#10b981]" aria-hidden="true" />
-                        <span>自建域名</span>
-                        <strong className="font-semibold text-white/90">
-                          {metrics.customAliasCount}
-                        </strong>
+              ) : (
+                <div className="ov-hero">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-medium text-[var(--op-text-2)]">
+                        外部隐私邮箱总资产
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-[#3b82f6]" aria-hidden="true" />
-                        <span>iCloud 隐私</span>
-                        <strong className="font-semibold text-white/90">
-                          {metrics.icloudAliasCount}
-                        </strong>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-[#f59e0b]" aria-hidden="true" />
-                        <span>自用隔离</span>
-                        <strong className="font-semibold text-white/90">{vaultTotal}</strong>
+                      <span className="op-hero-pill">
+                        <span
+                          className={`op-status-dot ${heroSyncSummary.dotClass}`.trim()}
+                          aria-hidden="true"
+                        />
+                        <span>{heroSyncSummary.label}</span>
                       </span>
                     </div>
 
-                    <span className="font-mono text-[11px] text-white/50">
-                      总计 {externalTotal + vaultTotal} · {accounts.length} 主号
-                    </span>
+                    <button
+                      type="button"
+                      className="ov-hero-cta"
+                      onClick={() => navigate('/aliases')}
+                    >
+                      <span>进入全部邮箱</span>
+                      <ArrowUpRight className="size-3.5" strokeWidth={1.8} />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <button
+                      type="button"
+                      className="ov-hero-metric-btn"
+                      onClick={() => navigate('/aliases')}
+                    >
+                      <span className="ov-hero-num">{externalTotal}</span>
+                      <span className="text-[13px] font-medium text-[var(--op-text-2)]">
+                        个活跃隐私邮箱
+                      </span>
+                    </button>
+
+                    <div className="text-right">
+                      <div className="text-[17px] leading-tight font-semibold tracking-[-0.015em] text-[var(--op-text-1)] tabular-nums">
+                        {totalUnread} 封未读
+                      </div>
+                      <div className="mt-1 text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                        {metrics.latestSyncRaw
+                          ? `最近同步 · ${formatShortTime(metrics.latestSyncRaw)}`
+                          : sseConnected
+                            ? '实时推送就绪'
+                            : '等待推送连接'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div
+                      className="ov-composition-track"
+                      role="img"
+                      aria-label={`资产构成：自建域名 ${metrics.customAliasCount} 个，iCloud 隐私 ${metrics.icloudAliasCount} 个，自用隔离 ${vaultTotal} 个`}
+                    >
+                      {metrics.customAliasCount > 0 ? (
+                        <span
+                          className="ov-composition-seg is-custom"
+                          style={{ width: `${customPct}%` }}
+                        />
+                      ) : null}
+                      {metrics.icloudAliasCount > 0 ? (
+                        <span
+                          className="ov-composition-seg is-icloud"
+                          style={{ width: `${icloudPct}%` }}
+                        />
+                      ) : null}
+                      {vaultTotal > 0 ? (
+                        <span
+                          className="ov-composition-seg is-vault"
+                          style={{ width: `${vaultPct}%` }}
+                        />
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--op-text-2)] tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-2 rounded-full bg-[#10b981]" aria-hidden="true" />
+                          <span>自建域名</span>
+                          <strong className="font-semibold text-[var(--op-text-1)]">
+                            {metrics.customAliasCount}
+                          </strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-2 rounded-full bg-[#3b82f6]" aria-hidden="true" />
+                          <span>iCloud 隐私</span>
+                          <strong className="font-semibold text-[var(--op-text-1)]">
+                            {metrics.icloudAliasCount}
+                          </strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-2 rounded-full bg-[#f59e0b]" aria-hidden="true" />
+                          <span>自用隔离</span>
+                          <strong className="font-semibold text-[var(--op-text-1)]">{vaultTotal}</strong>
+                        </span>
+                      </div>
+
+                      <span className="font-mono text-[11px] text-[var(--op-text-3)]">
+                        总计 {externalTotal + vaultTotal} · {accounts.length} 主号
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </MagicCard>
           </div>
 
           {/* Right 5 Cols: 2-Up Recessed KPIs + 1-Wide Elevated Maddy IDLE Card */}

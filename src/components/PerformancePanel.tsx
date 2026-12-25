@@ -22,6 +22,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { MagicCard } from '@/components/ui/magic-card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -853,95 +854,106 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Asymmetric Top Telemetry Deck: 7fr Obsidian Core Latency + 5fr Recessed Health Cabin */}
+          {/* Asymmetric Top Telemetry Deck: 7fr Aurora MagicCard Core Latency + 5fr Recessed Health Cabin */}
           <div className="console-perf-hero-grid">
-            {/* Primary Anchor: Obsidian Hero Card */}
-            <section
-              aria-label="核心延迟指标"
-              className="op-hero-obsidian flex flex-col justify-between gap-4 p-4 sm:p-5"
+            {/* Primary Anchor: Aurora MagicCard */}
+            <MagicCard
+              className="op-hero-aurora h-full rounded-[12px]"
+              gradientSize={280}
+              gradientColor="rgba(44, 165, 157, 0.14)"
+              gradientFrom="var(--ds-accent-teal)"
+              gradientTo="var(--ds-accent-blue)"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12px] font-medium text-white/70">
-                    核心延迟遥测
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-white/85 tabular-nums">
-                    <span className="op-status-dot is-ok" aria-hidden="true" />
-                    {totalSamples.toLocaleString('en-US')} 样本
+              <section
+                aria-label="核心延迟指标"
+                className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12px] font-medium text-[var(--op-text-2)]">
+                      核心延迟遥测
+                    </span>
+                    <span className="op-hero-pill tabular-nums">
+                      <span className="op-status-dot is-ok" aria-hidden="true" />
+                      {totalSamples.toLocaleString('en-US')} 样本
+                    </span>
+                  </div>
+                  <span className="console-mono text-[11px] text-[var(--op-text-3)]">
+                    窗口 {activeWindowLabel} · 分位数估算
                   </span>
                 </div>
-                <span className="console-mono text-[11px] text-white/55">
-                  窗口 {activeWindowLabel} · 分位数估算
-                </span>
-              </div>
 
-              {primaryHighlight ? (
-                <div className="space-y-3.5">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="truncate text-[12px] text-white/65">
-                        {getMetricLabel(primaryHighlight[0])}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="text-[11px] font-medium tracking-[0.04em] text-[#2dd4bf]">
-                            P50
-                          </span>
-                          <span className="console-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-white sm:text-[34px]">
-                            {formatLatencyMs(primaryHighlight[1].p50)}
-                          </span>
-                        </div>
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="text-[11px] font-medium tracking-[0.04em] text-white/55">
-                            P95
-                          </span>
-                          <span className="console-mono text-[22px] leading-none font-semibold text-white/90 sm:text-[24px]">
-                            {formatLatencyMs(primaryHighlight[1].p95)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="block text-[11px] text-white/50">P99 尾延迟</span>
-                      <span className="console-mono text-[14px] font-semibold text-white/85">
-                        {formatLatencyMs(primaryHighlight[1].p99)}
-                      </span>
-                      <span className="console-mono mt-0.5 block text-[11px] text-white/45">
-                        {primaryHighlight[1].count.toLocaleString('en-US')} 样本
-                      </span>
-                    </div>
-                  </div>
-
-                  {secondaryHighlights.length > 0 ? (
-                    <div className="console-perf-hero-subgrid">
-                      {secondaryHighlights.map(([name, stats]) => (
-                        <div key={name} className="console-perf-obsidian-tile">
-                          <p
-                            className="truncate text-[11px] text-white/60"
-                            title={getMetricLabel(name)}
-                          >
-                            {getMetricLabel(name)}
-                          </p>
-                          <div className="mt-1 flex items-baseline justify-between gap-2">
-                            <span className="console-mono text-[13px] font-semibold text-white">
-                              P95 {formatLatencyMs(stats.p95)}
+                {primaryHighlight ? (
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="truncate text-[12px] text-[var(--op-text-2)]">
+                          {getMetricLabel(primaryHighlight[0])}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                          <div className="flex items-baseline gap-1.5">
+                            <span
+                              className="text-[11px] font-semibold tracking-[0.04em]"
+                              style={{ color: 'var(--op-status-ok-text)' }}
+                            >
+                              P50
                             </span>
-                            <span className="console-mono shrink-0 text-[10.5px] text-white/50">
-                              P50 {formatLatencyMs(stats.p50)}
+                            <span className="console-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--op-text-1)] sm:text-[34px]">
+                              {formatLatencyMs(primaryHighlight[1].p50)}
+                            </span>
+                          </div>
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-[11px] font-medium tracking-[0.04em] text-[var(--op-text-3)]">
+                              P95
+                            </span>
+                            <span className="console-mono text-[22px] leading-none font-semibold text-[var(--op-text-1)] sm:text-[24px]">
+                              {formatLatencyMs(primaryHighlight[1].p95)}
                             </span>
                           </div>
                         </div>
-                      ))}
+                      </div>
+
+                      <div className="text-right">
+                        <span className="block text-[11px] text-[var(--op-text-3)]">P99 尾延迟</span>
+                        <span className="console-mono text-[14px] font-semibold text-[var(--op-text-1)]">
+                          {formatLatencyMs(primaryHighlight[1].p99)}
+                        </span>
+                        <span className="console-mono mt-0.5 block text-[11px] text-[var(--op-text-3)]">
+                          {primaryHighlight[1].count.toLocaleString('en-US')} 样本
+                        </span>
+                      </div>
                     </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="py-5 text-[12.5px] text-white/60">
-                  当前 {activeWindowLabel} 窗口内暂无延迟采样，触发读信或推送后自动汇总。
-                </div>
-              )}
-            </section>
+
+                    {secondaryHighlights.length > 0 ? (
+                      <div className="console-perf-hero-subgrid">
+                        {secondaryHighlights.map(([name, stats]) => (
+                          <div key={name} className="console-perf-obsidian-tile">
+                            <p
+                              className="truncate text-[11px] text-[var(--op-text-3)]"
+                              title={getMetricLabel(name)}
+                            >
+                              {getMetricLabel(name)}
+                            </p>
+                            <div className="mt-1 flex items-baseline justify-between gap-2">
+                              <span className="console-mono text-[13px] font-semibold text-[var(--op-text-1)]">
+                                P95 {formatLatencyMs(stats.p95)}
+                              </span>
+                              <span className="console-mono shrink-0 text-[10.5px] text-[var(--op-text-3)]">
+                                P50 {formatLatencyMs(stats.p50)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="py-5 text-[12.5px] text-[var(--op-text-3)]">
+                    当前 {activeWindowLabel} 窗口内暂无延迟采样，触发读信或推送后自动汇总。
+                  </div>
+                )}
+              </section>
+            </MagicCard>
 
             {/* Secondary Cabin: Recessed Runtime Resources Snapshot */}
             <section

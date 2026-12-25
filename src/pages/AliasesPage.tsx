@@ -1027,7 +1027,7 @@ export function AliasesPage() {
                               type="button"
                               variant="outline"
                               size="xs"
-                              className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                              className="hidden h-[26px] px-2 text-[11.5px] min-[1620px]:inline-flex"
                               onClick={() => handleCopyImap(item)}
                             >
                               IMAP

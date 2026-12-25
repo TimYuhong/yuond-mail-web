@@ -774,10 +774,15 @@
 
 .console-perf-obsidian-tile {
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--op-border);
+  background-color: rgba(255, 255, 255, 0.72);
   padding: 9px 11px;
   min-width: 0;
+}
+
+.dark .console-perf-obsidian-tile {
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.045);
 }
 
 .console-perf-table {
