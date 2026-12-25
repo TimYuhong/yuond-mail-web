@@ -39,12 +39,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mainRef = useRef<HTMLElement | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const vaultAccountParam =
+    location.pathname === '/vault' ? new URLSearchParams(location.search).get('account') || '' : '';
+
   useEffect(() => {
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [location.pathname]);
+  }, [location.pathname, vaultAccountParam]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
