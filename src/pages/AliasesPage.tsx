@@ -128,26 +128,18 @@ export function AliasesPage() {
           return;
         }
         const nextTotal = aliasRes.pagination.total;
-        if (paramsSnapshot.page > 0 && nextTotal === 0) {
+        if (paramsSnapshot.page > 0 && aliasRes.items.length === 0) {
           setItems([]);
-          setTotal(0);
-          setHasMore(false);
-          if (acctList) setAccounts(acctList);
-          setPage(0);
-          return;
-        }
-        if (
-          paramsSnapshot.page > 0 &&
-          nextTotal > 0 &&
-          (aliasRes.items.length === 0 || paramsSnapshot.page * PAGE_SIZE >= nextTotal)
-        ) {
-          const lastValidPage = Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1);
-          if (acctList) setAccounts(acctList);
           setTotal(nextTotal);
-          if (lastValidPage !== paramsSnapshot.page) {
-            setPage(lastValidPage);
-            return;
-          }
+          setHasMore(false);
+          setSelectedIds(new Set());
+          if (acctList) setAccounts(acctList);
+          const fallbackPage =
+            nextTotal > 0
+              ? Math.min(paramsSnapshot.page - 1, Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1))
+              : 0;
+          setPage(fallbackPage);
+          return;
         }
         setItems(aliasRes.items);
         setTotal(nextTotal);

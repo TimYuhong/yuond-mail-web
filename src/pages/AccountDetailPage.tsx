@@ -180,6 +180,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [createNowBusy, setCreateNowBusy] = useState(false);
   const [createNowCooldown, setCreateNowCooldown] = useState(0);
   const [mailHost, setMailHost] = useState('');
+  const [mailHostState, setMailHostState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -223,18 +224,23 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const refreshMailHost = useCallback(() => {
     api
       .listDomains()
       .then((res) => {
-        if (active) setMailHost(res.mail_host || '');
+        if (!mountedRef.current) return;
+        setMailHost(res.mail_host || '');
+        setMailHostState('ready');
       })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+      .catch(() => {
+        if (!mountedRef.current) return;
+        setMailHostState((prev) => (prev === 'ready' ? prev : 'error'));
+      });
   }, []);
+
+  useEffect(() => {
+    refreshMailHost();
+  }, [refreshMailHost]);
 
   useEffect(() => {
     if (createNowCooldown <= 0) return;
@@ -353,6 +359,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       mailHost &&
       account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase()
   );
+  const relayStatus = useMemo(() => {
+    if (maddyConnected) return { tone: 'ok' as const, label: 'Maddy 转发已绑定' };
+    if (mailHostState === 'ready' && Boolean(mailHost)) {
+      return { tone: 'muted' as const, label: 'iCloud 直连' };
+    }
+    return {
+      tone: 'muted' as const,
+      label: mailHostState === 'loading' ? '转发状态检测中' : '转发状态未知',
+    };
+  }, [maddyConnected, mailHostState, mailHost]);
 
   const handleSync = async () => {
     if (!account) return;
@@ -1100,8 +1116,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 {!custom ? (
                   <StatusDot
                     pill
-                    tone={maddyConnected ? 'ok' : 'muted'}
-                    label={maddyConnected ? 'Maddy 转发已绑定' : 'iCloud 直连'}
+                    tone={relayStatus.tone}
+                    label={relayStatus.label}
                   />
                 ) : null}
               </div>
@@ -2059,7 +2075,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           accountId={account.id}
           accountEmail={account.email}
           onOpenChange={setMaddyOpen}
-          onBound={() => loadDetail(true)}
+          onBound={() => {
+            refreshMailHost();
+            loadDetail(true);
+          }}
         />
 
         <Dialog
