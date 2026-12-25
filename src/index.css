@@ -1,15 +1,37 @@
 @import "./styles/ui-system.css";
 @import "./design-system/tokens/tokens.css";
 
-/* App-level semantic extensions missing in upstream tokens.css (zero edits to copied tokens.css) */
+/* App-level semantic extensions & Plan B overrides (zero edits to copied tokens.css) */
 :root {
+  --ds-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --ds-font-prose: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --ds-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace;
   --ds-status-danger-text: #dc2626;
   --ds-status-danger-border: #fecaca;
+
+  /* Plan B airy aurora canvas & floating shell tokens */
+  --yuond-canvas-bg: #f6f8fb;
+  --yuond-shell-border: rgba(212, 220, 232, 0.85);
+  --yuond-shell-shadow: 0 14px 36px -14px rgba(30, 58, 95, 0.12), 0 2px 8px -2px rgba(15, 23, 42, 0.05);
+  --yuond-shell-shadow-hover: 0 18px 42px -12px rgba(30, 58, 95, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.07);
+  --yuond-card-border: #e8ecf1;
+  --yuond-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 12px -8px rgba(15, 23, 42, 0.05);
+  --yuond-scroll-thumb: rgba(148, 163, 184, 0.36);
+  --yuond-scroll-thumb-hover: rgba(100, 116, 139, 0.56);
 }
 
 .dark {
   --ds-status-danger-text: #fca5a5;
   --ds-status-danger-border: rgba(239, 68, 68, 0.35);
+
+  --yuond-canvas-bg: #07090d;
+  --yuond-shell-border: var(--ds-border-default);
+  --yuond-shell-shadow: var(--ds-shadow-card-hover);
+  --yuond-shell-shadow-hover: var(--ds-shadow-popover);
+  --yuond-card-border: var(--ds-border-default);
+  --yuond-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --yuond-scroll-thumb: rgba(161, 161, 170, 0.28);
+  --yuond-scroll-thumb-hover: rgba(161, 161, 170, 0.46);
 }
 
 @layer base {
@@ -18,7 +40,7 @@
   #root {
     min-height: 100%;
     height: 100%;
-    background-color: var(--ds-surface-page);
+    background-color: var(--yuond-canvas-bg);
     color: var(--ds-text-primary);
     font-family: var(--ds-font-sans);
     -webkit-font-smoothing: antialiased;
@@ -34,6 +56,70 @@
   button:disabled,
   [role="button"][aria-disabled="true"] {
     cursor: not-allowed;
+  }
+}
+
+/* Plan B: Airy Aurora Canvas (Light & Dark dual theme) */
+.yuond-aurora-canvas {
+  background-color: #f6f8fb;
+  background-image:
+    radial-gradient(62% 72% at 14% 12%, rgba(195, 232, 255, 0.52) 0%, transparent 65%),
+    radial-gradient(58% 68% at 88% 85%, rgba(206, 247, 224, 0.48) 0%, transparent 65%),
+    radial-gradient(45% 55% at 78% 14%, rgba(226, 228, 255, 0.36) 0%, transparent 60%);
+}
+
+.dark .yuond-aurora-canvas {
+  background-color: #07090d;
+  background-image:
+    radial-gradient(62% 72% at 14% 12%, rgba(56, 139, 196, 0.14) 0%, transparent 65%),
+    radial-gradient(58% 68% at 88% 85%, rgba(44, 165, 157, 0.13) 0%, transparent 65%),
+    radial-gradient(45% 55% at 78% 14%, rgba(99, 102, 241, 0.09) 0%, transparent 60%);
+}
+
+/* Plan B: Right static workspace floating shell & refined scrollbar on desktop (lg+) */
+@media (min-width: 1024px) {
+  .yuond-workspace-shell {
+    background-color: var(--ds-surface-card);
+    border: 1px solid var(--yuond-shell-border);
+    border-radius: var(--ds-radius-shell);
+    box-shadow: var(--yuond-shell-shadow);
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar-track,
+  .yuond-workspace-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar-track:vertical {
+    margin-block: 10px;
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--yuond-scroll-thumb) padding-box;
+  }
+
+  .yuond-workspace-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--yuond-scroll-thumb-hover);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .yuond-workspace-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--yuond-scroll-thumb) transparent;
+    }
   }
 }
 
@@ -53,12 +139,41 @@
   backdrop-filter: none !important;
 }
 
-/* DESIGN.md §3.1: Static flat cards with 12px radius */
+/* Harmonize desktop FloatingSidebar resting border & shadow with the right floating shell without altering hover lift */
+[data-layout-scope="yuond-admin-sidebar"] {
+  border-color: var(--yuond-shell-border) !important;
+  box-shadow: var(--yuond-shell-shadow);
+}
+
+[data-layout-scope="yuond-admin-sidebar"]:hover {
+  box-shadow: var(--yuond-shell-shadow-hover);
+}
+
+/* Ensure CursorFeedbackToast also uses the overridden sans-serif font stack */
+[aria-live="polite"] > div[style*="Maple Medium"] {
+  font-family: var(--ds-font-sans) !important;
+}
+
+/* Plan B: Crisp pure-white cards with subtle border & elevation inside the white workspace shell */
 [data-slot="card"] {
   border-radius: var(--ds-radius-card);
   background-color: var(--ds-surface-card);
-  border-color: var(--ds-border-default);
-  box-shadow: none;
+  border-color: var(--yuond-card-border);
+  box-shadow: var(--yuond-card-shadow);
+}
+
+[data-slot="card"][class*="hover:border-"]:hover {
+  border-color: var(--ds-border-hover);
+}
+
+[data-slot="card"][class*="hover:shadow-"]:hover {
+  box-shadow: var(--ds-shadow-card-hover);
+}
+
+/* Login card sits directly on the aurora canvas and shares floating-shell elevation */
+[data-slot="card"].yuond-login-card {
+  border-color: var(--yuond-shell-border);
+  box-shadow: var(--yuond-shell-shadow);
 }
 
 /* DESIGN.md §2.1: Enforce tabular-nums inside data tables */
@@ -83,6 +198,13 @@
 /* Scope the compact layout to the overview's original StatKpiCard slots. */
 .overview-stats > * {
   container-type: inline-size;
+  border-color: var(--yuond-card-border) !important;
+  box-shadow: var(--yuond-card-shadow);
+}
+
+.overview-stats > *:hover {
+  border-color: var(--ds-border-hover) !important;
+  box-shadow: var(--ds-shadow-card-hover);
 }
 
 .overview-stats button {

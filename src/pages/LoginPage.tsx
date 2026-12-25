@@ -40,10 +40,7 @@ export function LoginPage() {
   };
 
   return (
-    <div
-      className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10"
-      style={{ backgroundColor: 'var(--ds-surface-page)' }}
-    >
+    <div className="yuond-aurora-canvas relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10">
       <div className="fixed top-3 right-3 z-10 sm:top-4 sm:right-4">
         {reducedMotion ? (
           <Tooltip>
@@ -70,7 +67,7 @@ export function LoginPage() {
             onThemeChange={(next) => setTheme(next)}
             aria-label="切换明暗主题"
             title="切换明暗主题"
-            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--ds-border-default)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)]"
+            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-[var(--yuond-shell-border)] bg-[var(--ds-surface-card)] text-[var(--ds-text-subtle)] shadow-xs transition-colors hover:bg-[var(--ds-surface-hover)]"
           />
         )}
       </div>
@@ -94,7 +91,7 @@ export function LoginPage() {
           </span>
         </div>
 
-        <Card className="relative gap-4 overflow-hidden py-5 sm:py-6">
+        <Card className="yuond-login-card relative gap-4 overflow-hidden py-5 sm:py-6">
           {!reducedMotion ? (
             <BorderBeam
               size={96}

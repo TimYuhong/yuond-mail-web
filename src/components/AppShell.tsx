@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import {
@@ -36,7 +36,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
+  const mainRef = useRef<HTMLElement | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -214,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : 'lg:pl-[calc(var(--ds-layout-sidebar-width)+var(--ds-space-10))] lg:pr-[var(--ds-space-5)]';
 
   return (
-    <div className="min-h-dvh" style={{ backgroundColor: 'var(--ds-surface-page)' }}>
+    <div className="yuond-aurora-canvas min-h-dvh lg:h-dvh lg:overflow-hidden">
       {/* Desktop FloatingSidebar (original my-design-system pattern) */}
       <div className="hidden lg:block">
         <FloatingSidebar
@@ -258,102 +266,104 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      {/* Main Content Area: aligned top/left/right with FloatingSidebar on lg+ */}
-      <div className={`transition-[padding] duration-[var(--ds-duration-normal)] ease-out ${contentOffsetClass}`}>
-        <div
-          className="sticky top-0 z-[var(--ds-z-sticky)] lg:pt-[var(--ds-space-5)]"
-          style={{ backgroundColor: 'var(--ds-surface-page)' }}
-        >
+      {/* Main Content Area: symmetric static floating workspace shell on lg+, edge-to-edge sticky header on < lg */}
+      <div
+        className={`min-h-dvh transition-[padding] duration-[var(--ds-duration-normal)] ease-out lg:h-full lg:min-h-0 lg:overflow-hidden lg:py-[var(--ds-space-5)] ${contentOffsetClass}`}
+      >
+        <div className="yuond-workspace-shell flex min-h-dvh flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
           <header
-            className="flex h-[var(--ds-layout-sidebar-header-height)] items-center justify-between gap-3 border-b px-3 sm:px-6 lg:rounded-[var(--ds-radius-card)] lg:border lg:px-5"
+            className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[var(--ds-layout-sidebar-header-height)] shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-6 lg:static lg:z-auto lg:px-7"
             style={{
               backgroundColor: 'var(--ds-surface-card)',
               borderColor: 'var(--ds-border-default)',
             }}
           >
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="lg:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="打开导航"
-            >
-              <Menu className="size-4" strokeWidth={1.7} />
-            </Button>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="lg:hidden"
+                onClick={() => setMobileOpen(true)}
+                aria-label="打开导航"
+              >
+                <Menu className="size-4" strokeWidth={1.7} />
+              </Button>
 
-            <div className="w-full max-w-xs">
-              <CommandCombobox
-                groups={commandGroups}
-                placeholder="跳转页面或功能…"
-                shortcutHint="Ctrl K"
-                enableShortcut
-                ariaLabel="全局快捷导航"
-                onSelect={(item) => {
-                  const target = item.id.replace(/^nav:/, '');
-                  navigate(target === '/overview' ? '/' : target);
-                }}
-              />
+              <div className="w-full max-w-xs">
+                <CommandCombobox
+                  groups={commandGroups}
+                  placeholder="跳转页面或功能…"
+                  shortcutHint="Ctrl K"
+                  enableShortcut
+                  ariaLabel="全局快捷导航"
+                  onSelect={(item) => {
+                    const target = item.id.replace(/^nav:/, '');
+                    navigate(target === '/overview' ? '/' : target);
+                  }}
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <StatusPill tone="neutral" bordered className="max-sm:hidden">
-              <span
-                className="size-1.5 rounded-[var(--ds-radius-pill)]"
-                style={{
-                  backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
+            <div className="flex shrink-0 items-center gap-1.5">
+              <StatusPill tone="neutral" bordered className="max-sm:hidden">
+                <span
+                  className="size-1.5 rounded-[var(--ds-radius-pill)]"
+                  style={{
+                    backgroundColor: sseConnected ? 'var(--ds-accent-green)' : 'var(--ds-icon-muted)',
+                  }}
+                />
+                {sseConnected ? 'SSE 实时' : '连接中'}
+              </StatusPill>
+
+              <NotificationPopover
+                items={notifications}
+                heading="实时新信推送"
+                triggerLabel="查看实时新信通知"
+                useAnimatedList={false}
+                onItemSelect={(item) => {
+                  if (item.address) openInbox(item.address, false);
                 }}
               />
-              {sseConnected ? 'SSE 实时' : '连接中'}
-            </StatusPill>
 
-            <NotificationPopover
-              items={notifications}
-              heading="实时新信推送"
-              triggerLabel="查看实时新信通知"
-              useAnimatedList={false}
-              onItemSelect={(item) => {
-                if (item.address) openInbox(item.address, false);
-              }}
-            />
-
-            {reducedMotion ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                    aria-label="切换明暗主题"
-                  >
-                    {resolvedTheme === 'dark' ? (
-                      <Sun className="size-4" strokeWidth={1.7} />
-                    ) : (
-                      <Moon className="size-4" strokeWidth={1.7} />
-                    )}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>切换明暗主题</TooltipContent>
-              </Tooltip>
-            ) : (
-              <AnimatedThemeToggler
-                theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                onThemeChange={(next) => setTheme(next)}
-                aria-label="切换明暗主题"
-                title="切换明暗主题"
-                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
-              />
-            )}
-          </div>
+              {reducedMotion ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                      aria-label="切换明暗主题"
+                    >
+                      {resolvedTheme === 'dark' ? (
+                        <Sun className="size-4" strokeWidth={1.7} />
+                      ) : (
+                        <Moon className="size-4" strokeWidth={1.7} />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>切换明暗主题</TooltipContent>
+                </Tooltip>
+              ) : (
+                <AnimatedThemeToggler
+                  theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                  onThemeChange={(next) => setTheme(next)}
+                  aria-label="切换明暗主题"
+                  title="切换明暗主题"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ds-radius-control)] border border-transparent text-[var(--ds-text-subtle)] transition-colors hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text-primary)]"
+                />
+              )}
+            </div>
           </header>
-        </div>
 
-        <main className="w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-0 lg:pt-4 lg:pb-[var(--ds-space-5)]">
-          {children}
-        </main>
+          <main
+            ref={mainRef}
+            className="yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-7 lg:py-6"
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </div>
   );

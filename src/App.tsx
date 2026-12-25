@@ -203,10 +203,7 @@ export default function App() {
 
   if (booting) {
     return (
-      <div
-        className="flex min-h-dvh items-center justify-center"
-        style={{ backgroundColor: 'var(--ds-surface-page)' }}
-      >
+      <div className="yuond-aurora-canvas flex min-h-dvh items-center justify-center">
         <Loader2
           className="size-6 animate-spin"
           strokeWidth={1.7}

@@ -62,6 +62,9 @@ function useIsDark(): boolean {
   return isDark;
 }
 
+const CHART_FONT_FAMILY =
+  'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
+
 const RATIO_COLOR_MAP: Record<PerformanceRatioItem['tone'], string> = {
   teal: 'var(--ds-accent-teal)',
   blue: 'var(--ds-chart-ring-blue)',
@@ -98,6 +101,9 @@ export default function PerformanceCharts({
     const p99 = latencyRows.map((m) => roundMs(m.stats.p99));
 
     return {
+      textStyle: {
+        fontFamily: CHART_FONT_FAMILY,
+      },
       legend: {
         top: 0,
         right: 0,
@@ -120,6 +126,9 @@ export default function PerformanceCharts({
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
+        textStyle: {
+          fontFamily: CHART_FONT_FAMILY,
+        },
         formatter: (params: unknown) => {
           const list = Array.isArray(params) ? params : [];
           const first = list[0] as { dataIndex?: number } | undefined;
@@ -206,6 +215,9 @@ export default function PerformanceCharts({
 
   const distributionOption = useMemo<Record<string, unknown>>(() => {
     return {
+      textStyle: {
+        fontFamily: CHART_FONT_FAMILY,
+      },
       title: {
         text: totalSamples.toLocaleString('en-US'),
         subtext: '总样本',
@@ -224,6 +236,9 @@ export default function PerformanceCharts({
       },
       tooltip: {
         trigger: 'item',
+        textStyle: {
+          fontFamily: CHART_FONT_FAMILY,
+        },
         formatter: (params: unknown) => {
           const p = params as { name?: string; value?: number; percent?: number };
           return `<div style="font-weight:600;margin-bottom:2px;">${escapeHtml(String(p.name || ''))}</div><div>${Number(p.value || 0).toLocaleString('en-US')} 样本（${p.percent ?? 0}%）</div>`;

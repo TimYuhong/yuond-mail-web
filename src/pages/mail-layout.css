@@ -281,7 +281,7 @@
   }
 }
 
-@media (min-width: 1560px) {
+@media (min-width: 1620px) {
   .mail-page .mail-table .mail-col-created,
   .mail-page .mail-table .mail-col-accessed {
     display: table-cell;
