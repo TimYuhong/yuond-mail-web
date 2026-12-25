@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Globe, Layers, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
+import { BorderBeam } from '@/components/ui/border-beam';
 import { Button } from '@/components/ui/button';
 import { MagicCard } from '@/components/ui/magic-card';
 import { Skeleton } from '@/components/ui/skeleton';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './mail-layout.css';
 import { AccountModal } from '../components/AccountModal';
@@ -29,6 +31,7 @@ function getAccountStatus(acct: Account): { tone: StatusDotTone; label: string }
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const reducedMotion = usePrefersReducedMotion();
   const { unreadMap, sseConnected } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[]>([]);
@@ -247,15 +250,25 @@ export function OverviewPage() {
       <BlurFade duration={0.28} offset={4} blur="3px" className="ov-page">
         {/* Top 12-Col Asymmetric 7:5 Focal Deck */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          {/* Left 7 Cols: Aurora MagicCard Hero Asset Card */}
+          {/* Left 7 Cols: Pure Porcelain MagicCard + BorderBeam Hero Asset Card */}
           <div className="xl:col-span-7">
             <MagicCard
               className="op-hero-aurora h-full rounded-[12px]"
-              gradientSize={280}
-              gradientColor="rgba(44, 165, 157, 0.14)"
-              gradientFrom="var(--ds-accent-teal)"
-              gradientTo="var(--ds-accent-blue)"
+              gradientSize={260}
+              gradientColor="var(--op-recessed)"
+              gradientOpacity={0.65}
+              gradientFrom="var(--op-border-strong)"
+              gradientTo="var(--ds-accent-teal)"
             >
+              {!reducedMotion ? (
+                <BorderBeam
+                  size={120}
+                  duration={11}
+                  borderWidth={1.3}
+                  colorFrom="var(--ds-accent-teal)"
+                  colorTo="var(--ds-border-hover)"
+                />
+              ) : null}
               {loading ? (
                 <div className="ov-hero">
                   <div className="flex items-center justify-between gap-2">

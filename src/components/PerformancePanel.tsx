@@ -21,9 +21,11 @@ import {
   Radio,
   RefreshCw,
 } from 'lucide-react';
+import { BorderBeam } from '@/components/ui/border-beam';
 import { Button } from '@/components/ui/button';
 import { MagicCard } from '@/components/ui/magic-card';
 import { Skeleton } from '@/components/ui/skeleton';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import {
   Table,
   TableBody,
@@ -502,6 +504,7 @@ const PRIORITY_METRIC_KEYS = [
 ] as const;
 
 export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
+  const reducedMotion = usePrefersReducedMotion();
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -854,16 +857,26 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Asymmetric Top Telemetry Deck: 7fr Aurora MagicCard Core Latency + 5fr Recessed Health Cabin */}
+          {/* Asymmetric Top Telemetry Deck: 7fr Porcelain BorderBeam Core Latency + 5fr Recessed Health Cabin */}
           <div className="console-perf-hero-grid">
-            {/* Primary Anchor: Aurora MagicCard */}
+            {/* Primary Anchor: Pure Porcelain MagicCard + BorderBeam */}
             <MagicCard
               className="op-hero-aurora h-full rounded-[12px]"
-              gradientSize={280}
-              gradientColor="rgba(44, 165, 157, 0.14)"
-              gradientFrom="var(--ds-accent-teal)"
-              gradientTo="var(--ds-accent-blue)"
+              gradientSize={260}
+              gradientColor="var(--op-recessed)"
+              gradientOpacity={0.65}
+              gradientFrom="var(--op-border-strong)"
+              gradientTo="var(--ds-accent-teal)"
             >
+              {!reducedMotion ? (
+                <BorderBeam
+                  size={120}
+                  duration={11}
+                  borderWidth={1.3}
+                  colorFrom="var(--ds-accent-teal)"
+                  colorTo="var(--ds-border-hover)"
+                />
+              ) : null}
               <section
                 aria-label="核心延迟指标"
                 className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5"
