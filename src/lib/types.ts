@@ -305,3 +305,27 @@ export interface NewMailEvent {
   exact?: boolean;
   message?: MailListItem;
 }
+
+export interface MaddyRelayProvisionResponse {
+  address: string;
+  imap_host: string;
+  imap_port: number;
+  status: string;
+  version?: string;
+}
+
+export interface MaddyRelayVerificationCodeResponse {
+  address: string;
+  found: boolean;
+  code: string;
+  subject: string;
+  received_at: string;
+}
+
+export interface MaddyRelayBindResponse {
+  bound: boolean;
+  account_id: number;
+  address: string;
+  imap_host: string;
+  imap_port: number;
+}

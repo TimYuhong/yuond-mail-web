@@ -14,6 +14,9 @@ import type {
   DomainsResponse,
   LogEntry,
   LogsResponse,
+  MaddyRelayBindResponse,
+  MaddyRelayProvisionResponse,
+  MaddyRelayVerificationCodeResponse,
   MailDetail,
   MailListResponse,
   Pagination,
@@ -588,6 +591,20 @@ class MailWebApi {
     return normalizeAutoCreation(data.auto_creation ?? data.autoCreation ?? data);
   }
 
+  async createAliasNow(accountId: number): Promise<AliasItem> {
+    const raw = await this.requestJson<unknown>(
+      `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/aliases/create-now`,
+      {
+        method: 'POST',
+        isWrite: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }
+    );
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return normalizeAliasItem(data.alias ?? data);
+  }
+
   async clearAppleAuth(accountId: number): Promise<void> {
     await this.requestJson(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/apple-auth`,
@@ -752,9 +769,14 @@ class MailWebApi {
 
   async listMessages(
     address: string,
-    options?: AbortSignal | { limit?: number; cursor?: string | null; signal?: AbortSignal }
+    options?: AbortSignal | number | { limit?: number; cursor?: string | null; signal?: AbortSignal }
   ): Promise<MailListResponse> {
-    const opts = options instanceof AbortSignal ? { signal: options } : options || {};
+    const opts =
+      options instanceof AbortSignal
+        ? { signal: options }
+        : typeof options === 'number'
+          ? { limit: options }
+          : options || {};
     const qs = new URLSearchParams();
     qs.set('address', address);
     if (typeof opts.limit === 'number' && opts.limit > 0) {
@@ -767,6 +789,81 @@ class MailWebApi {
       `${getMailBoxBase()}/messages?${qs.toString()}`,
       { signal: opts.signal }
     );
+  }
+
+  async provisionMaddyRelay(
+    accountId: number,
+    domain: string,
+    localPart?: string
+  ): Promise<MaddyRelayProvisionResponse> {
+    const payload: Record<string, string> = { domain: domain.trim() };
+    if (localPart?.trim()) payload.local_part = localPart.trim();
+    const raw = await this.requestJson<unknown>(
+      `${getMailBoxBase()}/accounts/${encodeURIComponent(String(accountId))}/maddy-relay/provision`,
+      {
+        method: 'POST',
+        isWrite: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    const address = pickString(data, 'address') ?? '';
+    if (!address) {
+      throw new ApiError('创建独立收件箱失败：服务未返回收件箱地址', 502, 'INVALID_RESPONSE');
+    }
+    const version = pickString(data, 'version');
+    return {
+      address,
+      imap_host: pickString(data, 'imap_host', 'imapHost') ?? '',
+      imap_port: pickNumber(data, 'imap_port', 'imapPort') ?? 0,
+      status: pickString(data, 'status') ?? '',
+      ...(version ? { version } : {}),
+    };
+  }
+
+  async getMaddyRelayVerificationCode(
+    accountId: number,
+    opts?: { address?: string; version?: string }
+  ): Promise<MaddyRelayVerificationCodeResponse> {
+    const qs = new URLSearchParams();
+    if (opts?.address?.trim()) qs.set('address', opts.address.trim());
+    if (opts?.version?.trim()) qs.set('version', opts.version.trim());
+    const q = qs.toString();
+    const raw = await this.requestJson<unknown>(
+      `${getMailBoxBase()}/accounts/${encodeURIComponent(String(accountId))}/maddy-relay/verification-code${q ? `?${q}` : ''}`
+    );
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return {
+      address: pickString(data, 'address') ?? '',
+      found: pickBoolean(data, false, 'found'),
+      code: pickString(data, 'code') ?? '',
+      subject: pickString(data, 'subject') ?? '',
+      received_at: pickString(data, 'received_at', 'receivedAt') ?? '',
+    };
+  }
+
+  async bindMaddyRelay(
+    accountId: number,
+    payload?: { address?: string; version?: string }
+  ): Promise<MaddyRelayBindResponse> {
+    const raw = await this.requestJson<unknown>(
+      `${getMailBoxBase()}/accounts/${encodeURIComponent(String(accountId))}/maddy-relay/bind`,
+      {
+        method: 'POST',
+        isWrite: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      }
+    );
+    const data = asRecord(this.unwrapData<unknown>(raw));
+    return {
+      bound: pickBoolean(data, false, 'bound'),
+      account_id: pickNumber(data, 'account_id', 'accountId') ?? accountId,
+      address: pickString(data, 'address') ?? '',
+      imap_host: pickString(data, 'imap_host', 'imapHost') ?? '',
+      imap_port: pickNumber(data, 'imap_port', 'imapPort') ?? 0,
+    };
   }
 
   async getMessageDetail(

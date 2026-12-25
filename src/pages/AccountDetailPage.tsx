@@ -15,9 +15,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Server,
   Star,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -59,6 +61,7 @@ import { SectionCardHeading } from '@/design-system/patterns';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { MaddyRelayModal } from '../components/MaddyRelayModal';
 import {
   EmailAddressCell,
   StatusPill,
@@ -67,7 +70,7 @@ import {
 } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import {
   downloadTextFile,
   formatAccountDisplay,
@@ -144,6 +147,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [randomBusy, setRandomBusy] = useState(false);
   const [autoTargetCount, setAutoTargetCount] = useState('10');
   const [autoBusy, setAutoBusy] = useState(false);
+  const [createNowBusy, setCreateNowBusy] = useState(false);
+  const [createNowCooldown, setCreateNowCooldown] = useState(0);
+  const [mailHost, setMailHost] = useState('');
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -160,6 +166,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [appleLogoutOpen, setAppleLogoutOpen] = useState(false);
+  const [maddyOpen, setMaddyOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
   const [deleteAliasTarget, setDeleteAliasTarget] = useState<AliasItem | null>(null);
@@ -185,6 +192,27 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listDomains()
+      .then((res) => {
+        if (active) setMailHost(res.mail_host || '');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (createNowCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCreateNowCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [createNowCooldown > 0]);
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -282,6 +310,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const custom = isCustomAccount(account);
   const singleAccountList = useMemo(() => (account ? [account] : []), [account]);
+  const maddyConnected = Boolean(
+    account?.imap_host &&
+      mailHost &&
+      account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase()
+  );
 
   const handleSync = async () => {
     if (!account) return;
@@ -421,6 +454,25 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       toast.error(err instanceof Error ? err.message : '生成失败');
     } finally {
       setRandomBusy(false);
+    }
+  };
+
+  const handleCreateAliasNow = async () => {
+    if (!account || createNowBusy || createNowCooldown > 0) return;
+    setCreateNowBusy(true);
+    try {
+      const alias = await api.createAliasNow(account.id);
+      toast.success(`已立即创建 ${alias.address}`);
+      setCreateNowCooldown(15);
+      loadDetail(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        toast.error(err.message || '创建过于频繁，请稍后再试');
+      } else {
+        toast.error(err instanceof Error ? err.message : '立即创建失败');
+      }
+    } finally {
+      setCreateNowBusy(false);
     }
   };
 
@@ -1038,6 +1090,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <KeyRound className="size-3.5" strokeWidth={1.7} />
                 Apple 登录 / 2FA
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setMaddyOpen(true)}
+              >
+                <Server className="size-3.5" strokeWidth={1.7} />
+                {maddyConnected ? '切换 Maddy 转发' : '接入本机 Maddy'}
+              </Button>
               {appleAuthenticated ? (
                 <Button
                   type="button"
@@ -1165,6 +1226,26 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <Plus className="size-3.5" strokeWidth={1.7} />
               )}
               提交生成任务
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="tabular-nums"
+              onClick={handleCreateAliasNow}
+              disabled={
+                !account.enabled ||
+                !appleAuthenticated ||
+                createNowBusy ||
+                createNowCooldown > 0
+              }
+            >
+              {createNowBusy ? (
+                <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+              ) : (
+                <Zap className="size-3.5" strokeWidth={1.7} />
+              )}
+              {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
             </Button>
             <Button
               type="button"
@@ -1580,6 +1661,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         confirmLabel="退出登录"
         destructive
         onConfirm={handleAppleLogout}
+      />
+
+      <MaddyRelayModal
+        open={maddyOpen}
+        accountId={account.id}
+        accountEmail={account.email}
+        onOpenChange={setMaddyOpen}
+        onBound={() => loadDetail(true)}
       />
 
       <Dialog

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, Globe, Loader2, LogOut, RefreshCw } from 'lucide-react';
+import { BellRing, ExternalLink, Globe, Loader2, LogOut, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
+import { StatusPill } from '../components/MailBadges';
 import { PerformancePanel } from '../components/PerformancePanel';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -18,7 +20,16 @@ import './console-layout.css';
 type SettingsTab = 'status' | 'perf' | 'security';
 
 export function SettingsPage() {
-  const { session, sseConnected, logout, refreshSession } = useAuth();
+  const {
+    session,
+    sseConnected,
+    desktopNotifyEnabled,
+    desktopNotifyPermission,
+    setDesktopNotifyEnabled,
+    sendTestDesktopNotification,
+    logout,
+    refreshSession,
+  } = useAuth();
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,6 +64,19 @@ export function SettingsPage() {
   const activeDomains = domains.filter(
     (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || Boolean(d.idle?.connected)
   );
+
+  const desktopNotifyStatus = (() => {
+    if (desktopNotifyPermission === 'unsupported') {
+      return { tone: 'neutral' as const, label: '浏览器不支持' };
+    }
+    if (desktopNotifyPermission === 'denied') {
+      return { tone: 'danger' as const, label: '浏览器已拦截' };
+    }
+    if (desktopNotifyEnabled && desktopNotifyPermission === 'granted') {
+      return { tone: 'success' as const, label: '已开启' };
+    }
+    return { tone: 'neutral' as const, label: '已关闭' };
+  })();
 
   const handleCheckConn = async () => {
     try {
@@ -178,6 +202,59 @@ export function SettingsPage() {
                     value={mailHost}
                   />
                 ) : null}
+              </div>
+
+              <div
+                className="border-t pt-3.5"
+                style={{ borderColor: 'var(--ds-border-default)' }}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <BellRing
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.7}
+                        style={{ color: 'var(--ds-text-subtle)' }}
+                      />
+                      <span
+                        className="text-sm font-semibold"
+                        style={{ color: 'var(--ds-text-primary)' }}
+                      >
+                        桌面新邮件提醒
+                      </span>
+                    </div>
+                    <p
+                      className="mt-1 text-xs leading-relaxed"
+                      style={{ color: 'var(--ds-text-muted)' }}
+                    >
+                      新邮件或验证码到达时通过浏览器桌面通知提醒，仅在本页授权后生效。
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <StatusPill tone={desktopNotifyStatus.tone} bordered>
+                      {desktopNotifyStatus.label}
+                    </StatusPill>
+                    <Switch
+                      checked={desktopNotifyEnabled && desktopNotifyPermission === 'granted'}
+                      onCheckedChange={(checked) => {
+                        void setDesktopNotifyEnabled(checked);
+                      }}
+                      disabled={desktopNotifyPermission === 'unsupported'}
+                      aria-label="桌面新邮件提醒"
+                    />
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void sendTestDesktopNotification()}
+                    disabled={desktopNotifyPermission !== 'granted'}
+                  >
+                    测试通知
+                  </Button>
+                </div>
               </div>
 
               <div className="mt-auto flex flex-wrap gap-2 border-t pt-3.5" style={{ borderColor: 'var(--ds-border-default)' }}>
