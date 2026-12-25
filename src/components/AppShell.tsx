@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import { motion } from 'motion/react';
@@ -76,6 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mobileSearchRef = useRef<HTMLInputElement | null>(null);
   const pendingDesktopSearchFocusRef = useRef(false);
   const pendingMobileSearchFocusRef = useRef(false);
+  const themeTransitioningRef = useRef(false);
+  const themeAnimRef = useRef<Animation | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -256,16 +259,123 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [navigate]
   );
 
+  useEffect(() => {
+    return () => {
+      themeAnimRef.current?.cancel();
+      themeAnimRef.current = null;
+      const root = document.documentElement;
+      if (root.dataset.magicuiThemeVt === 'active') {
+        delete root.dataset.magicuiThemeVt;
+        root.style.removeProperty('--magicui-theme-toggle-vt-duration');
+        root.style.removeProperty('--magicui-theme-vt-clip-from');
+      }
+    };
+  }, []);
+
   const username = session?.admin?.username || 'admin';
   const avatarInitial = username.slice(0, 1).toUpperCase();
   const currentThemeMode: 'system' | 'light' | 'dark' =
     theme === 'system' || theme === 'dark' || theme === 'light' ? theme : 'light';
 
-  const cycleThemeMode = useCallback(() => {
-    const order: Array<'system' | 'light' | 'dark'> = ['system', 'light', 'dark'];
-    const idx = order.indexOf(currentThemeMode);
-    setTheme(order[(idx + 1) % order.length]);
-  }, [currentThemeMode, setTheme]);
+  const switchThemeWithTransition = useCallback(
+    (nextMode: 'system' | 'light' | 'dark', triggerEl: HTMLElement | null) => {
+      const root = document.documentElement;
+      const nextIsDark =
+        nextMode === 'dark'
+          ? true
+          : nextMode === 'light'
+            ? false
+            : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const currentIsDark = root.classList.contains('dark');
+
+      const apply = () => {
+        root.classList.toggle('dark', nextIsDark);
+        setTheme(nextMode);
+      };
+
+      const docWithVt = document as Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready?: Promise<void>;
+          finished?: Promise<void>;
+        };
+      };
+
+      if (
+        reducedMotion ||
+        nextIsDark === currentIsDark ||
+        !triggerEl ||
+        themeTransitioningRef.current ||
+        root.dataset.magicuiThemeVt === 'active' ||
+        typeof docWithVt.startViewTransition !== 'function'
+      ) {
+        apply();
+        return;
+      }
+
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const rect = triggerEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxRadius = Math.hypot(
+        Math.max(cx, viewportWidth - cx),
+        Math.max(cy, viewportHeight - cy)
+      );
+      const xPct = `${(cx / viewportWidth) * 100}%`;
+      const yPct = `${(cy / viewportHeight) * 100}%`;
+      const rPct = `${(maxRadius / (Math.hypot(viewportWidth, viewportHeight) / Math.SQRT2)) * 100}%`;
+      const clipPath = [`circle(0% at ${xPct} ${yPct})`, `circle(${rPct} at ${xPct} ${yPct})`];
+      const duration = 400;
+
+      root.dataset.magicuiThemeVt = 'active';
+      root.style.setProperty('--magicui-theme-toggle-vt-duration', `${duration}ms`);
+      root.style.setProperty('--magicui-theme-vt-clip-from', clipPath[0]);
+
+      const cleanup = () => {
+        themeTransitioningRef.current = false;
+        delete root.dataset.magicuiThemeVt;
+        root.style.removeProperty('--magicui-theme-toggle-vt-duration');
+        root.style.removeProperty('--magicui-theme-vt-clip-from');
+        themeAnimRef.current?.cancel();
+        themeAnimRef.current = null;
+      };
+
+      themeTransitioningRef.current = true;
+      const transition = docWithVt.startViewTransition(() => {
+        flushSync(apply);
+      });
+      if (typeof transition?.finished?.finally === 'function') {
+        transition.finished.finally(cleanup).catch(() => {});
+      } else {
+        cleanup();
+      }
+      if (transition?.ready && typeof transition.ready.then === 'function') {
+        transition.ready
+          .then(() => {
+            themeAnimRef.current = root.animate(
+              { clipPath },
+              {
+                duration,
+                easing: 'ease-in-out',
+                fill: 'forwards',
+                pseudoElement: '::view-transition-new(root)',
+              }
+            );
+          })
+          .catch(() => {});
+      }
+    },
+    [reducedMotion, setTheme]
+  );
+
+  const cycleThemeMode = useCallback(
+    (triggerEl: HTMLElement | null) => {
+      const order: Array<'system' | 'light' | 'dark'> = ['system', 'light', 'dark'];
+      const idx = order.indexOf(currentThemeMode);
+      switchThemeWithTransition(order[(idx + 1) % order.length], triggerEl);
+    },
+    [currentThemeMode, switchThemeWithTransition]
+  );
 
   const renderQuietSidebarContent = (opts: { isCollapsed: boolean; isMobile?: boolean }) => {
     const { isCollapsed, isMobile = false } = opts;
@@ -519,7 +629,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={cycleThemeMode}
+                  onClick={(e) => cycleThemeMode(e.currentTarget)}
                   aria-label={`切换外观（当前：${THEME_OPTIONS.find((o) => o.id === currentThemeMode)?.label}）`}
                   className="inline-flex size-8 items-center justify-center rounded-full border transition-colors hover:border-[var(--op-border-strong)] hover:text-[var(--op-text-1)]"
                   style={{
@@ -568,7 +678,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           role="radio"
                           aria-checked={active}
                           aria-label={opt.label}
-                          onClick={() => setTheme(opt.id)}
+                          onClick={(e) => switchThemeWithTransition(opt.id, e.currentTarget)}
                           className={`relative grid size-[26px] place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
                             active
                               ? 'text-[var(--op-text-1)]'
