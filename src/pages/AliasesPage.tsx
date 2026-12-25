@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Copy,
+  Download,
   KeyRound,
   Link2,
   MailOpen,
@@ -16,7 +17,6 @@ import {
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card, CardFooter } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
@@ -38,18 +38,14 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SearchableSelect, SectionCardHeading } from '@/design-system/patterns';
+import { SearchableSelect } from '@/design-system/patterns';
 import './mail-layout.css';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import {
-  EmailAddressCell,
-  StatusPill,
-  SyncStatusBadge,
-  UnreadBadge,
-} from '../components/MailBadges';
+import { SyncStatusBadge } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth } from '../context/AuthContext';
+import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import {
   downloadTextFile,
@@ -59,12 +55,15 @@ import {
   formatShortTime,
   hasImapCredentials,
   hasLegacyDirectLink,
+  isCustomAccount,
   resolveAbsoluteUrl,
 } from '../lib/format';
 import type { Account, AliasItem } from '../lib/types';
 
 const PAGE_SIZE = 30;
 const ALIASES_TABLE_ID = 'aliases-table-panel';
+
+type QuickFilter = 'all' | 'unread' | 'custom' | 'icloud';
 
 interface BatchProgress {
   label: string;
@@ -82,6 +81,7 @@ export function AliasesPage() {
   const [hasMore, setHasMore] = useState(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
   const [queryInput, setQueryInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -130,14 +130,6 @@ export function AliasesPage() {
         setTotal(aliasRes.pagination.total);
         setHasMore(aliasRes.pagination.has_more);
         if (acctList) setAccounts(acctList);
-        const valid = new Set(aliasRes.items.map((x) => x.id));
-        setSelectedIds((prev) => {
-          const next = new Set<number>();
-          prev.forEach((id) => {
-            if (valid.has(id)) next.add(id);
-          });
-          return next;
-        });
       } catch (err) {
         if (!silent && seq === reqSeq.current) {
           toast.error(err instanceof Error ? err.message : '加载邮箱列表失败');
@@ -193,15 +185,57 @@ export function AliasesPage() {
     return m;
   }, [accounts]);
 
-  const selectedImapEligible = useMemo(
-    () => items.filter((x) => selectedIds.has(x.id) && hasImapCredentials(x)),
-    [items, selectedIds]
+  const isAliasCustom = useCallback(
+    (item: AliasItem) => {
+      const acct = accountMap.get(item.account_id);
+      if (acct) return isCustomAccount(acct);
+      return Boolean(item.account_email?.startsWith('custom@'));
+    },
+    [accountMap]
   );
 
-  const allSelected = items.length > 0 && selectedIds.size === items.length;
-  const someSelected = selectedIds.size > 0 && selectedIds.size < items.length;
+  const unreadPageCount = useMemo(
+    () =>
+      items.reduce(
+        (count, item) => count + ((unreadMap[item.address.toLowerCase()]?.unread || 0) > 0 ? 1 : 0),
+        0
+      ),
+    [items, unreadMap]
+  );
+
+  const visibleItems = useMemo(() => {
+    if (quickFilter === 'all') return items;
+    if (quickFilter === 'unread') {
+      return items.filter((item) => (unreadMap[item.address.toLowerCase()]?.unread || 0) > 0);
+    }
+    if (quickFilter === 'custom') {
+      return items.filter((item) => isAliasCustom(item));
+    }
+    return items.filter((item) => !isAliasCustom(item));
+  }, [items, quickFilter, unreadMap, isAliasCustom]);
+
+  useEffect(() => {
+    const valid = new Set(visibleItems.map((x) => x.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<number>();
+      prev.forEach((id) => {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [visibleItems]);
+
+  const selectedImapEligible = useMemo(
+    () => visibleItems.filter((x) => selectedIds.has(x.id) && hasImapCredentials(x)),
+    [visibleItems, selectedIds]
+  );
+
+  const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
   const toggleAll = (checked: boolean) => {
-    setSelectedIds(checked ? new Set(items.map((x) => x.id)) : new Set());
+    setSelectedIds(checked ? new Set(visibleItems.map((x) => x.id)) : new Set());
   };
   const toggleOne = (id: number, checked: boolean) => {
     setSelectedIds((prev) => {
@@ -246,10 +280,11 @@ export function AliasesPage() {
     scope: 'selected' | 'all',
     exportFile = false
   ) => {
-    const picked = scope === 'selected' ? items.filter((x) => selectedIds.has(x.id)) : null;
+    const picked = scope === 'selected' ? visibleItems.filter((x) => selectedIds.has(x.id)) : null;
     setBusyBatch(true);
     try {
-      const targets = picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
+      const targets =
+        picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
       if (targets.length === 0) {
         toast.info('当前没有可导出的邮箱');
         return;
@@ -324,7 +359,7 @@ export function AliasesPage() {
     try {
       const targets =
         scope === 'selected'
-          ? items.filter((x) => selectedIds.has(x.id))
+          ? visibleItems.filter((x) => selectedIds.has(x.id))
           : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
@@ -423,7 +458,7 @@ export function AliasesPage() {
 
   const filterItems = useMemo(
     () => [
-      { value: 'all', label: '全部主号' },
+      { value: 'all', label: accounts.length > 0 ? `全部主号 (${accounts.length})` : '全部主号' },
       ...accounts.map((a) => ({ value: String(a.id), label: formatAccountDisplay(a) })),
     ],
     [accounts]
@@ -434,127 +469,188 @@ export function AliasesPage() {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
+  const rangeStart = total === 0 ? 0 : page * PAGE_SIZE + 1;
+  const rangeEnd = total === 0 ? 0 : Math.min(page * PAGE_SIZE + items.length, total);
+
   return (
     <>
-      <BlurFade
-        duration={0.3}
-        offset={4}
-        blur="3px"
-        className="mail-page aliases-page"
-      >
-        <Card className="mail-header-card">
-          <SectionCardHeading
-            className="ds-tabular-badge ds-heading-safe"
-            title="全部隐私邮箱"
-            subtitle="与自用收藏隔离 · 未读实时刷新"
-            badge={`${total} 个`}
-            menuLabel="批量操作"
-            actions={[
-              {
-                id: 'copy-all-otp',
-                label: '全部取码',
-                onSelect: () => handleBatchCopy('otp', 'all', false),
-              },
-              {
-                id: 'copy-all-imap',
-                label: '全部 IMAP',
-                onSelect: () => handleBatchImap('all'),
-              },
-              {
-                id: 'copy-all-view',
-                label: '全部 view',
-                onSelect: () => handleBatchCopy('view', 'all', false),
-              },
-              {
-                id: 'export-txt',
-                label: '导出 TXT',
-                onSelect: () => handleBatchCopy('otp', 'all', true),
-                separatorBefore: true,
-              },
-            ]}
-            rightSlot={
-              <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="size-3.5" strokeWidth={1.7} />
-                新建
-              </Button>
-            }
-          />
+      <PageTopbar
+        title="全部隐私邮箱"
+        badge={<span className="op-count-badge">{total}</span>}
+        flush
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="op-topbar-btn"
+              onClick={() => loadData(false)}
+              aria-label="刷新列表"
+            >
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+              <span className="hidden sm:inline">刷新</span>
+            </Button>
 
-          <div className="mail-stack mt-3">
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              <form
-                className="mail-search min-w-0 flex-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  applyQueryNow();
+            <Button
+              type="button"
+              size="sm"
+              className="op-topbar-btn"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="size-3.5" strokeWidth={1.7} />
+              <span className="hidden sm:inline">新建邮箱</span>
+              <span className="sm:hidden">新建</span>
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="op-topbar-btn w-[30px]"
+                  aria-label="批量导出与更多操作"
+                  disabled={busyBatch}
+                >
+                  <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  全部取码
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleBatchImap('all')}>
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  全部 IMAP
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  全部 view
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
+                  <Download className="size-3.5" strokeWidth={1.7} />
+                  导出 TXT
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+
+      <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page aliases-page aliases-flush-page">
+        {/* Seamless Full-Bleed Toolbar Strip */}
+        <div className="op-toolbar-strip space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <form
+              className="mail-search min-w-[200px] flex-1 sm:max-w-[340px]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                applyQueryNow();
+              }}
+            >
+              <Search className="mail-search-icon" strokeWidth={1.7} />
+              <Input
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+                placeholder="搜索邮箱地址、备注标签或主号…"
+                aria-label="搜索邮箱地址或备注标签"
+                className="mail-search-input"
+              />
+              {queryInput ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="mail-search-clear"
+                  onClick={clearQuery}
+                  aria-label="清空搜索"
+                >
+                  <X className="size-3.5" strokeWidth={1.7} />
+                </Button>
+              ) : null}
+            </form>
+
+            {accounts.length > 0 ? (
+              <SearchableSelect
+                className="mail-filter-select aliases-toolbar-select"
+                options={filterItems}
+                value={selectedAccountId}
+                onValueChange={(val: string) => {
+                  setSelectedAccountId(val);
+                  setPage(0);
                 }}
-              >
-                <Search className="mail-search-icon" strokeWidth={1.7} />
-                <Input
-                  value={queryInput}
-                  onChange={(e) => setQueryInput(e.target.value)}
-                  placeholder="搜索邮箱地址或备注标签…"
-                  aria-label="搜索邮箱地址或备注标签"
-                  className="mail-search-input"
-                />
-                {queryInput ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="mail-search-clear"
-                    onClick={clearQuery}
-                    aria-label="清空搜索"
-                  >
-                    <X className="size-3.5" strokeWidth={1.7} />
-                  </Button>
-                ) : null}
-              </form>
+                placeholder="筛选主号…"
+              />
+            ) : null}
 
-              <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
-                {accounts.length > 0 ? (
-                  <SearchableSelect
-                    className="mail-filter-select aliases-toolbar-select"
-                    options={filterItems}
-                    value={selectedAccountId}
-                    onValueChange={(val: string) => {
-                      setSelectedAccountId(val);
-                      setPage(0);
-                    }}
-                    placeholder="筛选主号…"
-                  />
-                ) : null}
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      className="shrink-0"
-                      onClick={() => loadData(false)}
-                      aria-label="刷新列表"
-                    >
-                      <RefreshCw className="size-4" strokeWidth={1.7} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>刷新列表</TooltipContent>
-                </Tooltip>
-              </div>
+            <div
+              className="op-seg-tabs max-w-full overflow-x-auto"
+              role="tablist"
+              aria-label="当前页快速筛选"
+              title="对当前页数据快速筛选"
+            >
+              {(
+                [
+                  { id: 'all', label: '全部' },
+                  {
+                    id: 'unread',
+                    label: unreadPageCount > 0 ? `有未读 ${unreadPageCount}` : '有未读',
+                  },
+                  { id: 'custom', label: '自建域名' },
+                  { id: 'icloud', label: 'iCloud' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={quickFilter === tab.id}
+                  data-active={quickFilter === tab.id ? 'true' : undefined}
+                  className="op-seg-tab tabular-nums"
+                  onClick={() => setQuickFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            {batchProgress ? (
-              <div className="space-y-1.5">
-                <p className="text-xs tabular-nums" style={{ color: 'var(--ds-text-subtle)' }}>
-                  {batchProgress.label} {batchProgress.completed} / {batchProgress.total} ({batchPct}%)
-                </p>
-                <Progress value={batchPct} aria-label={batchProgress.label} />
-              </div>
-            ) : null}
+            <div className="ml-auto hidden items-center gap-2 text-[11.5px] text-[var(--op-text-3)] xl:flex">
+              {quickFilter !== 'all' ? (
+                <>
+                  <span className="tabular-nums">
+                    当前页筛选：{visibleItems.length} / {items.length} 条
+                  </span>
+                  <button
+                    type="button"
+                    className="font-medium text-[var(--op-text-1)] hover:underline"
+                    onClick={() => setQuickFilter('all')}
+                  >
+                    重置
+                  </button>
+                </>
+              ) : (
+                <span>与自用收藏自动隔离 · 实时刷新</span>
+              )}
+            </div>
           </div>
-        </Card>
 
-      <Card id={ALIASES_TABLE_ID} className="mail-table-card overflow-hidden">
+          {batchProgress ? (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                <span className="text-[var(--op-text-2)]">
+                  {batchProgress.label} {batchProgress.completed} / {batchProgress.total}
+                </span>
+                <span className="font-semibold text-[var(--op-text-1)]">{batchPct}%</span>
+              </div>
+              <Progress className="h-[5px]" value={batchPct} aria-label={batchProgress.label} />
+            </div>
+          ) : null}
+        </div>
+
+        {/* Inline Batch Action Bar Seamlessly Attached Below Filter Strip */}
         {selectedIds.size > 0 ? (
           <div className="mail-batch-bar" role="region" aria-label="批量操作">
             <div className="mail-batch-bar__left">
@@ -619,332 +715,393 @@ export function AliasesPage() {
             </div>
           </div>
         ) : null}
-        <div className="mail-mobile-select">
-          <Checkbox
-            checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-            onCheckedChange={(v) => toggleAll(v === true)}
-            aria-label="全选当前页"
-          />
-          <span>全选当前页</span>
-          <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
-        </div>
-        <Table className="mail-table aliases-table">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="mail-col-check w-11 py-2.5 pl-4">
-                <Checkbox
-                  checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                  onCheckedChange={(v) => toggleAll(v === true)}
-                  aria-label="全选当前页"
-                />
-              </TableHead>
-              <TableHead className="mail-col-address py-2.5">隐私邮箱</TableHead>
-              <TableHead className="mail-col-account py-2.5">所属主号</TableHead>
-              <TableHead className="mail-col-created py-2.5">创建时间</TableHead>
-              <TableHead className="mail-col-accessed py-2.5">最近调用</TableHead>
-              <TableHead className="mail-col-latest py-2.5">最新邮件</TableHead>
-              <TableHead className="mail-col-status py-2.5">状态</TableHead>
-              <TableHead className="mail-col-actions py-2.5 pr-4 text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading && items.length === 0 ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <TableRow key={i} className="mail-empty-row">
-                  <TableCell colSpan={8} className="py-3.5">
-                    <Skeleton className="h-5 w-full" />
+
+        {/* Full-Bleed Table Panel */}
+        <div id={ALIASES_TABLE_ID} className="flex flex-1 flex-col">
+          <div className="mail-mobile-select">
+            <Checkbox
+              checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+              onCheckedChange={(v) => toggleAll(v === true)}
+              aria-label="全选当前页"
+            />
+            <span>全选当前页</span>
+            <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
+          </div>
+
+          <Table className="mail-table aliases-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
+                  <Checkbox
+                    checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                    onCheckedChange={(v) => toggleAll(v === true)}
+                    aria-label="全选当前页"
+                  />
+                </TableHead>
+                <TableHead className="mail-col-address">隐私邮箱 / 备注</TableHead>
+                <TableHead className="mail-col-account">所属主号</TableHead>
+                <TableHead className="mail-col-created">创建时间</TableHead>
+                <TableHead className="mail-col-accessed">最近调用</TableHead>
+                <TableHead className="mail-col-latest">最新来信</TableHead>
+                <TableHead className="mail-col-status">同步状态</TableHead>
+                <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">快捷操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading && items.length === 0 ? (
+                Array.from({ length: 8 }).map((_, i) => (
+                  <TableRow key={i} className="mail-empty-row">
+                    <TableCell colSpan={8} className="px-5 py-3.5">
+                      <Skeleton className="h-5 w-full" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : visibleItems.length === 0 ? (
+                <TableRow className="mail-empty-row">
+                  <TableCell colSpan={8} className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <span>
+                        {quickFilter !== 'all' && items.length > 0
+                          ? '当前页没有符合该快捷筛选条件的隐私邮箱'
+                          : activeQuery
+                            ? '没有匹配的隐私邮箱'
+                            : '暂无外部隐私邮箱'}
+                      </span>
+                      {quickFilter !== 'all' && items.length > 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setQuickFilter('all')}
+                        >
+                          查看当前页全部 ({items.length})
+                        </Button>
+                      ) : null}
+                    </div>
                   </TableCell>
                 </TableRow>
-              ))
-            ) : items.length === 0 ? (
-              <TableRow className="mail-empty-row">
-                <TableCell
-                  colSpan={8}
-                  className="py-16 text-center text-sm"
-                  style={{ color: 'var(--ds-text-muted)' }}
-                >
-                  {activeQuery ? '没有匹配的隐私邮箱' : '暂无外部隐私邮箱'}
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((item) => {
-                const checked = selectedIds.has(item.id);
-                const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
-                const acctLabel = formatAccountDisplay(
-                  accountMap.get(item.account_id),
-                  item.account_email
-                );
-                const imapReady = hasImapCredentials(item);
-                const legacyReady = hasLegacyDirectLink(item);
-                return (
-                  <TableRow key={item.id} data-state={checked ? 'selected' : undefined}>
-                    <TableCell className="mail-col-check py-2.5 pl-4">
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                        aria-label={`选择 ${item.address}`}
-                      />
-                    </TableCell>
-                    <TableCell className="mail-col-address py-2.5">
-                      <EmailAddressCell
-                        className="mail-address-cell"
-                        address={item.address}
-                        label={item.label}
-                        onCopy={(address) => copyWithFeedback(address, '邮箱地址已复制')}
-                      />
-                    </TableCell>
-                    <TableCell className="mail-col-account py-2.5">
-                      <StatusPill tone="blue">{acctLabel}</StatusPill>
-                    </TableCell>
-                    <TableCell className="mail-col-created mail-col-time py-2.5 text-xs">
-                      {formatShortTime(item.created_at)}
-                    </TableCell>
-                    <TableCell className="mail-col-accessed mail-col-time py-2.5 text-xs">
-                      {formatShortTime(item.last_accessed_at)}
-                    </TableCell>
-                    <TableCell className="mail-col-latest mail-col-time py-2.5 text-xs">
-                      {formatShortTime(item.latest_received_at)}
-                    </TableCell>
-                    <TableCell className="mail-col-status py-2.5">
-                      <SyncStatusBadge
-                        enabled={item.enabled}
-                        status={item.last_sync_status}
-                        error={item.last_sync_error}
-                      />
-                    </TableCell>
-                    <TableCell className="mail-col-actions py-2.5 pr-4">
-                      <div className="mail-actions">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size={unread > 0 ? 'xs' : 'icon-xs'}
-                              className={unread > 0 ? 'px-1.5' : undefined}
-                              onClick={() => openInbox(item.address, false)}
-                              aria-label={unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
-                            >
-                              <MailOpen className="size-3.5" strokeWidth={1.7} />
-                              <UnreadBadge count={unread} />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
-                          </TooltipContent>
-                        </Tooltip>
+              ) : (
+                visibleItems.map((item) => {
+                  const checked = selectedIds.has(item.id);
+                  const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
+                  const acctLabel = formatAccountDisplay(
+                    accountMap.get(item.account_id),
+                    item.account_email
+                  );
+                  const imapReady = hasImapCredentials(item);
+                  const legacyReady = hasLegacyDirectLink(item);
+                  return (
+                    <TableRow
+                      key={item.id}
+                      data-state={checked ? 'selected' : undefined}
+                      data-unread={unread > 0 ? 'true' : undefined}
+                    >
+                      <TableCell className="mail-col-check pl-4 sm:pl-5">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(v) => toggleOne(item.id, v === true)}
+                          aria-label={`选择 ${item.address}`}
+                        />
+                      </TableCell>
+                      <TableCell className="mail-col-address">
+                        <div className="mail-address-cell flex min-w-0 flex-col">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  size="xs"
+                                  className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
+                                  style={{ fontFamily: 'var(--ds-font-mono)' }}
+                                  onClick={() => copyWithFeedback(item.address, '邮箱地址已复制')}
+                                >
+                                  {item.address}
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-[320px] break-all">
+                                <span className="block">{item.address}</span>
+                                <span className="block text-[length:var(--ds-font-xs)] opacity-70">
+                                  点击复制
+                                </span>
+                              </TooltipContent>
+                            </Tooltip>
+                            {unread > 0 ? (
+                              <span className="op-unread-pill">
+                                {unread > 99 ? '99+' : unread} 封未读
+                              </span>
+                            ) : null}
+                          </div>
+                          {item.label ? (
+                            <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)]">
+                              {item.label}
+                            </span>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="mail-col-account">
+                        <span className="op-account-chip" title={acctLabel}>
+                          {acctLabel}
+                        </span>
+                      </TableCell>
+                      <TableCell className="mail-col-created mail-col-time">
+                        {formatShortTime(item.created_at)}
+                      </TableCell>
+                      <TableCell className="mail-col-accessed mail-col-time">
+                        {formatShortTime(item.last_accessed_at)}
+                      </TableCell>
+                      <TableCell className="mail-col-latest mail-col-time">
+                        {formatShortTime(item.latest_received_at)}
+                      </TableCell>
+                      <TableCell className="mail-col-status">
+                        <SyncStatusBadge
+                          enabled={item.enabled}
+                          status={item.last_sync_status}
+                          error={item.last_sync_error}
+                        />
+                      </TableCell>
+                      <TableCell className="mail-col-actions pr-4 sm:pr-5">
+                        <div className="mail-actions">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant={unread > 0 ? 'default' : 'outline'}
+                                size="xs"
+                                className="h-[26px] gap-1 px-2 text-[11.5px]"
+                                onClick={() => openInbox(item.address, false)}
+                                aria-label={
+                                  unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
+                                }
+                              >
+                                <MailOpen className="size-3" strokeWidth={1.75} />
+                                <span>读信</span>
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
+                            </TooltipContent>
+                          </Tooltip>
 
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          className="mail-action-wide"
-                          onClick={() => handleCopyOtp(item)}
-                        >
-                          取码
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          className="mail-action-wide"
-                          onClick={() => handleCopyView(item)}
-                        >
-                          view
-                        </Button>
-
-                        {imapReady ? (
                           <Button
                             type="button"
                             variant="outline"
                             size="xs"
-                            className="mail-action-wide"
-                            onClick={() => handleCopyImap(item)}
+                            className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                            onClick={() => handleCopyOtp(item)}
                           >
-                            IMAP
+                            取码
                           </Button>
-                        ) : null}
 
-                        <Tooltip>
-                          <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                            onClick={() => handleCopyView(item)}
+                          >
+                            view
+                          </Button>
+
+                          {imapReady ? (
                             <Button
                               type="button"
                               variant="outline"
-                              size="icon-xs"
-                              className="mail-action-wide"
-                              onClick={() => setVaultTarget(item)}
-                              aria-label="收藏为自用"
-                              style={{
-                                backgroundColor: 'var(--ds-accent-gold-soft)',
-                                borderColor: 'var(--ds-status-warning-border)',
-                                color: 'var(--ds-accent-gold)',
-                              }}
+                              size="xs"
+                              className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                              onClick={() => handleCopyImap(item)}
                             >
-                              <Star className="size-3.5" strokeWidth={1.7} />
+                              IMAP
                             </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>移入自用收藏</TooltipContent>
-                        </Tooltip>
+                          ) : null}
 
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button type="button" variant="ghost" size="icon-xs" aria-label="更多操作">
-                              <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
-                              <Copy className="size-3.5" strokeWidth={1.7} />
-                              复制取码
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleCopyView(item)}>
-                              <Link2 className="size-3.5" strokeWidth={1.7} />
-                              复制 view
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => setVaultTarget(item)}>
-                              <Star className="size-3.5" strokeWidth={1.7} />
-                              移入自用收藏
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {imapReady ? (
-                              <DropdownMenuItem onClick={() => handleCopyImap(item)}>
-                                <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                复制 IMAP 格式
-                              </DropdownMenuItem>
-                            ) : null}
-                            {legacyReady ? (
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  copyWithFeedback(
-                                    formatLegacyDirectLink(item),
-                                    '已复制旧直达链接'
-                                  )
-                                }
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-xs"
+                                className="mail-action-wide size-[26px]"
+                                onClick={() => setVaultTarget(item)}
+                                aria-label="收藏为自用"
                               >
-                                <Link2 className="size-3.5" strokeWidth={1.7} />
-                                复制旧直达链接
+                                <Star
+                                  className="size-3.5 text-[var(--op-status-warn)]"
+                                  strokeWidth={1.7}
+                                />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>移入自用收藏</TooltipContent>
+                          </Tooltip>
+
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="size-[26px]"
+                                aria-label="更多操作"
+                              >
+                                <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
+                                <Copy className="size-3.5" strokeWidth={1.7} />
+                                复制取码
                               </DropdownMenuItem>
-                            ) : null}
-                            <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                              编辑备注标签
-                            </DropdownMenuItem>
-                            <DropdownMenuCheckboxItem
-                              checked={item.enabled}
-                              onCheckedChange={() => handleToggleEnabled(item)}
-                            >
-                              启用邮箱
-                            </DropdownMenuCheckboxItem>
-                            <DropdownMenuItem
-                              onClick={() => navigate(`/accounts/${item.account_id}`)}
-                            >
-                              管理所属主号
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => handleRotate(item, 'key')}>
-                              <KeyRound className="size-3.5" strokeWidth={1.7} />
-                              轮换 API Key
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleRotate(item, 'credentials')}>
-                              轮换整套凭证
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => setDeleteTarget(item)}
-                            >
-                              <Trash2 className="size-3.5" strokeWidth={1.7} />
-                              删除邮箱
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+                              <DropdownMenuItem onClick={() => handleCopyView(item)}>
+                                <Link2 className="size-3.5" strokeWidth={1.7} />
+                                复制 view
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => setVaultTarget(item)}>
+                                <Star className="size-3.5" strokeWidth={1.7} />
+                                移入自用收藏
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              {imapReady ? (
+                                <DropdownMenuItem onClick={() => handleCopyImap(item)}>
+                                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                  复制 IMAP 格式
+                                </DropdownMenuItem>
+                              ) : null}
+                              {legacyReady ? (
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    copyWithFeedback(
+                                      formatLegacyDirectLink(item),
+                                      '已复制旧直达链接'
+                                    )
+                                  }
+                                >
+                                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                                  复制旧直达链接
+                                </DropdownMenuItem>
+                              ) : null}
+                              <DropdownMenuItem onClick={() => setLabelTarget(item)}>
+                                编辑备注标签
+                              </DropdownMenuItem>
+                              <DropdownMenuCheckboxItem
+                                checked={item.enabled}
+                                onCheckedChange={() => handleToggleEnabled(item)}
+                              >
+                                启用邮箱
+                              </DropdownMenuCheckboxItem>
+                              <DropdownMenuItem
+                                onClick={() => navigate(`/accounts/${item.account_id}`)}
+                              >
+                                管理所属主号
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => handleRotate(item, 'key')}>
+                                <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                轮换 API Key
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => handleRotate(item, 'credentials')}>
+                                轮换整套凭证
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setDeleteTarget(item)}
+                              >
+                                <Trash2 className="size-3.5" strokeWidth={1.7} />
+                                删除邮箱
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
 
-        <CardFooter
-          className="flex items-center justify-between border-t px-4 py-3 text-xs"
-          style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
-        >
-          <span className="tabular-nums">
-            共 {total} 个 · 第 {page + 1} 页
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={page === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-            >
-              上一页
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={!hasMore}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </Button>
-          </div>
-        </CardFooter>
-      </Card>
+          {/* Sticky Bottom Table Footer */}
+          <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
+            <span className="tabular-nums">
+              {total === 0
+                ? '共 0 条'
+                : `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`}
+              {quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-7 px-2.5 text-[12px]"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                上一页
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-7 px-2.5 text-[12px]"
+                disabled={!hasMore}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                下一页
+              </Button>
+            </div>
+          </footer>
+        </div>
 
-      <AliasCreateModal
-        open={createOpen}
-        accounts={accounts}
-        defaultAccountId={acctIdNum}
-        onOpenChange={setCreateOpen}
-        onSuccess={() => reloadLatest()}
-      />
+        <AliasCreateModal
+          open={createOpen}
+          accounts={accounts}
+          defaultAccountId={acctIdNum}
+          onOpenChange={setCreateOpen}
+          onSuccess={() => reloadLatest()}
+        />
 
-      <NoteModal
-        open={Boolean(vaultTarget)}
-        onOpenChange={(o) => !o && setVaultTarget(null)}
-        title="移入自用收藏"
-        address={vaultTarget?.address || ''}
-        description="移入后将从外部列表隔离，并受防误删保护。"
-        confirmLabel="确认移入"
-        onSubmit={handleVaultAdd}
-      />
+        <NoteModal
+          open={Boolean(vaultTarget)}
+          onOpenChange={(o) => !o && setVaultTarget(null)}
+          title="移入自用收藏"
+          address={vaultTarget?.address || ''}
+          description="移入后将从外部列表隔离，并受防误删保护。"
+          confirmLabel="确认移入"
+          onSubmit={handleVaultAdd}
+        />
 
-      <NoteModal
-        open={Boolean(labelTarget)}
-        onOpenChange={(o) => !o && setLabelTarget(null)}
-        title="编辑备注标签"
-        address={labelTarget?.address || ''}
-        initialNote={labelTarget?.label || ''}
-        description="修改当前外部邮箱的标签备注。"
-        confirmLabel="保存"
-        onSubmit={handleLabelSave}
-      />
+        <NoteModal
+          open={Boolean(labelTarget)}
+          onOpenChange={(o) => !o && setLabelTarget(null)}
+          title="编辑备注标签"
+          address={labelTarget?.address || ''}
+          initialNote={labelTarget?.label || ''}
+          description="修改当前外部邮箱的标签备注。"
+          confirmLabel="保存"
+          onSubmit={handleLabelSave}
+        />
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(o) => !o && setDeleteTarget(null)}
-        title="删除隐私邮箱"
-        description={`确定永久删除 ${deleteTarget?.address || ''} 吗？\n相关凭证和邮件记录将被清除，不可恢复。`}
-        confirmLabel="删除"
-        destructive
-        onConfirm={handleDeleteOne}
-      />
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          onOpenChange={(o) => !o && setDeleteTarget(null)}
+          title="删除隐私邮箱"
+          description={`确定永久删除 ${deleteTarget?.address || ''} 吗？\n相关凭证和邮件记录将被清除，不可恢复。`}
+          confirmLabel="删除"
+          destructive
+          onConfirm={handleDeleteOne}
+        />
 
-      <ConfirmDialog
-        open={batchDeleteOpen}
-        onOpenChange={setBatchDeleteOpen}
-        title={`批量删除 ${selectedIds.size} 个邮箱`}
-        description="此操作将永久删除所选的外部隐私邮箱及其邮件记录，不可恢复。"
-        confirmLabel="确认删除"
-        destructive
-        loading={busyBatch}
-        onConfirm={handleBatchDelete}
-      />
+        <ConfirmDialog
+          open={batchDeleteOpen}
+          onOpenChange={setBatchDeleteOpen}
+          title={`批量删除 ${selectedIds.size} 个邮箱`}
+          description="此操作将永久删除所选的外部隐私邮箱及其邮件记录，不可恢复。"
+          confirmLabel="确认删除"
+          destructive
+          loading={busyBatch}
+          onConfirm={handleBatchDelete}
+        />
       </BlurFade>
     </>
   );

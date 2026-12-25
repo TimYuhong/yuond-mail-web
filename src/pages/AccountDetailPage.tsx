@@ -6,7 +6,10 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
+  Globe,
   KeyRound,
+  Layers,
   Link2,
   LogOut,
   MailOpen,
@@ -24,7 +27,6 @@ import {
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -57,19 +59,18 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
-import { SectionCardHeading } from '@/design-system/patterns';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { MaddyRelayModal } from '../components/MaddyRelayModal';
 import {
-  EmailAddressCell,
-  StatusPill,
+  StatusDot,
   SyncStatusBadge,
-  UnreadBadge,
+  type StatusDotTone,
 } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth } from '../context/AuthContext';
+import { PageTopbar } from '../context/TopbarContext';
 import { api, ApiError } from '../lib/api';
 import {
   downloadTextFile,
@@ -107,32 +108,51 @@ function isAutoCreationActive(info: AutoCreationInfo | null): boolean {
   return Boolean(info.enabled);
 }
 
-function autoCreationBadge(info: AutoCreationInfo): {
+function autoCreationStatus(info: AutoCreationInfo): {
   label: string;
-  tone: 'success' | 'warning' | 'neutral' | 'blue';
+  tone: StatusDotTone;
 } {
   const state = (info.task_state || info.status || '').toLowerCase();
+  const completed = Number(info.completed_count || 0);
+  const target = Number(info.target_count || 0);
   if (!isAutoCreationActive(info)) {
-    return { label: '无进行中任务', tone: 'neutral' };
+    return { label: '无进行中任务', tone: 'muted' };
   }
-  if (state.includes('paus')) return { label: '已暂停', tone: 'warning' };
-  return { label: '进行中', tone: 'success' };
+  const progressText = target > 0 ? ` · ${completed} / ${target}` : '';
+  if (state.includes('paus')) return { label: `已暂停${progressText}`, tone: 'warn' };
+  return { label: `进行中${progressText}`, tone: 'ok' };
 }
 
 export function AccountDetailPage() {
+  const navigate = useNavigate();
   const { id } = useParams();
   const rawId = (id || '').trim();
   const validId = /^\d+$/.test(rawId) ? Number(rawId) : 0;
   if (!Number.isSafeInteger(validId) || validId <= 0) {
     return (
-      <Card className="space-y-3 p-4 text-center sm:p-5">
-        <p className="text-sm" style={{ color: 'var(--ds-text-muted)' }}>
-          未找到该主号
-        </p>
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/accounts">返回主号列表</Link>
-        </Button>
-      </Card>
+      <>
+        <PageTopbar
+          leading={
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-7 gap-1 px-2 text-[12px]"
+              onClick={() => navigate('/accounts')}
+            >
+              <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+              <span>主号管理</span>
+            </Button>
+          }
+          title="主号详情"
+        />
+        <div className="op-card space-y-3 p-6 text-center">
+          <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/accounts">返回主号列表</Link>
+          </Button>
+        </div>
+      </>
     );
   }
   return <AccountDetailContent key={validId} accountId={validId} />;
@@ -280,7 +300,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, [aliases, query]);
 
   const groups = useMemo(() => groupAliasesByDate(filtered), [filtered]);
-
   const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
 
   useEffect(() => {
@@ -403,7 +422,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           region: appleRegion,
         });
         setAppleFlow(res.flow || '');
-        if (res.challenge_id || res.status === 'verification_required' || res.status === '2fa_required') {
+        if (
+          res.challenge_id ||
+          res.status === 'verification_required' ||
+          res.status === '2fa_required'
+        ) {
           setChallengeId(res.challenge_id || '');
           setAppleStep('verify');
           toast.info('请输入 Apple 双重认证验证码');
@@ -738,66 +761,61 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     });
   };
 
+  const backButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      className="h-7 gap-1 px-2 text-[12px]"
+      onClick={() => navigate('/accounts')}
+    >
+      <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+      <span className="hidden sm:inline">主号管理</span>
+    </Button>
+  );
+
   if (loading && !account) {
     return (
-      <Card className="space-y-3 p-4 sm:p-5">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-24 w-full" />
-      </Card>
+      <>
+        <PageTopbar leading={backButton} title="主号详情" />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="op-card-recessed space-y-3 p-5 xl:col-span-5">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+            <div className="op-card space-y-3 p-5 xl:col-span-7">
+              <Skeleton className="h-6 w-44" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          </div>
+          <div className="op-card space-y-3 p-5">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-44 w-full" />
+          </div>
+        </div>
+      </>
     );
   }
 
   if (!account) {
     return (
-      <Card className="space-y-3 p-4 text-center sm:p-5">
-        <p className="text-sm" style={{ color: 'var(--ds-text-muted)' }}>
-          未找到该主号
-        </p>
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/accounts">返回主号列表</Link>
-        </Button>
-      </Card>
+      <>
+        <PageTopbar leading={backButton} title="主号详情" />
+        <div className="op-card space-y-3 p-6 text-center">
+          <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/accounts">返回主号列表</Link>
+          </Button>
+        </div>
+      </>
     );
   }
-
-  const headerActions = [
-    { id: 'edit', label: '编辑主号', onSelect: () => setEditOpen(true) },
-    ...(!custom
-      ? [
-          {
-            id: 'apple-auth',
-            label: 'Apple 登录 / 2FA',
-            onSelect: openAppleDialog,
-            separatorBefore: true,
-          },
-          {
-            id: 'apple-sync',
-            label: syncingApple ? '同步中…' : '拉取隐藏邮箱',
-            onSelect: handleSyncAppleAliases,
-          },
-          ...(appleAuthenticated
-            ? [
-                {
-                  id: 'apple-logout',
-                  label: '退出 Apple 登录',
-                  onSelect: () => setAppleLogoutOpen(true),
-                },
-              ]
-            : []),
-        ]
-      : []),
-    {
-      id: 'delete',
-      label: '删除主号',
-      onSelect: () => setDeleteAccountOpen(true),
-      separatorBefore: true,
-    },
-  ];
 
   const suffix =
     (account.email_suffix || account.email?.replace(/^custom@/, '') || '').replace(/^@/, '') ||
     '<suffix>';
-  const autoBadge = autoCreation ? autoCreationBadge(autoCreation) : null;
+  const autoStatus = autoCreation ? autoCreationStatus(autoCreation) : null;
   const autoActive = isAutoCreationActive(autoCreation);
   const autoCompleted = Number(autoCreation?.completed_count || 0);
   const autoTarget = Number(autoCreation?.target_count || 0);
@@ -821,482 +839,656 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
-  const showAutoCard = Boolean(!custom && autoCreation && autoBadge);
+  const topbarBadge =
+    !custom && maddyConnected ? (
+      <StatusDot pill tone="ok" label="Maddy 转发已绑定" className="max-md:hidden" />
+    ) : !account.enabled ? (
+      <StatusDot pill tone="muted" label="已停用" className="max-md:hidden" />
+    ) : account.last_sync_status === 'ok' ? (
+      <StatusDot pill tone="ok" label="同步正常" className="max-md:hidden" />
+    ) : account.last_sync_status === 'error' ? (
+      <StatusDot pill tone="err" label="同步异常" className="max-md:hidden" />
+    ) : (
+      <StatusDot pill tone="warn" label="待同步" className="max-md:hidden" />
+    );
 
   return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card
-          className={`flex flex-col justify-between p-4 sm:p-5 ${
-            custom
-              ? 'xl:col-span-7'
-              : showAutoCard
-                ? 'xl:col-span-5'
-                : 'xl:col-span-12'
-          }`}
-        >
-          <div>
-            <SectionCardHeading
-              className="ds-tabular-badge ds-heading-safe"
-              title={formatAccountDisplay(account)}
-              subtitle={`${custom ? '自建域名' : 'iCloud'} · 外部 ${account.alias_count} 个 · 上次同步 ${formatShortTime(account.last_synced_at)}`}
-              menuLabel="主号操作"
-              actions={headerActions}
-              rightSlot={
-                <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="size-3.5" strokeWidth={1.7} />
-                  新建邮箱
-                </Button>
-              }
-            />
-
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => navigate('/accounts')}
-              >
-                <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                返回主号列表
-              </Button>
-              <Button type="button" variant="outline" size="xs" asChild>
-                <Link to={`/vault?account=${account.id}`}>
-                  <Star className="size-3.5" strokeWidth={1.7} />
-                  本主号自用{vaultCount > 0 ? ` (${vaultCount})` : ''}
-                </Link>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={handleSync}
-                disabled={syncing}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${syncing ? 'animate-spin' : ''}`}
-                  strokeWidth={1.7}
-                />
-                立即同步
-              </Button>
-              <SyncStatusBadge
-                enabled={account.enabled}
-                status={account.last_sync_status}
-                error={account.last_sync_error}
-              />
-            </div>
-
-            {account.last_sync_error ? (
-              <p
-                className="mt-3 rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-normal"
-                style={{
-                  backgroundColor: 'var(--ds-status-danger-soft)',
-                  borderColor: 'var(--ds-status-danger-border)',
-                  color: 'var(--ds-status-danger-text)',
-                }}
-              >
-                {account.last_sync_error}
-              </p>
-            ) : null}
-          </div>
-
-          {!custom ? (
-            <div
-              className="mt-4 space-y-2.5 border-t pt-3.5"
-              style={{ borderColor: 'var(--ds-border-default)' }}
+    <>
+      <PageTopbar
+        leading={backButton}
+        title={formatAccountDisplay(account)}
+        badge={topbarBadge}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="op-topbar-btn"
+              onClick={handleSync}
+              disabled={syncing}
+              aria-label="立即同步"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <StatusPill tone={appleAuthenticated ? 'success' : 'neutral'} bordered>
-                    {appleAuthenticated
-                      ? `Apple 已登录 (${appleRegionLabel})`
-                      : 'Apple 未登录'}
-                  </StatusPill>
-                  {appleAuthenticated && appleSession?.apple_id ? (
-                    <span
-                      className="truncate text-xs"
-                      style={{
-                        color: 'var(--ds-text-muted)',
-                        fontFamily: 'var(--ds-font-prose)',
-                      }}
-                    >
-                      {appleSession.apple_id}
-                    </span>
-                  ) : null}
-                </div>
-                {appleAuthenticated && appleSession?.expires_at ? (
-                  <span
-                    className="shrink-0 text-xs tabular-nums"
-                    style={{ color: 'var(--ds-text-muted)' }}
-                  >
-                    到期 {formatShortTime(appleSession.expires_at)}
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={handleSyncAppleAliases}
-                  disabled={syncingApple}
-                >
-                  <RefreshCw
-                    className={`size-3.5 ${syncingApple ? 'animate-spin' : ''}`}
-                    strokeWidth={1.7}
-                  />
-                  同步隐私邮箱
-                </Button>
-                <Button type="button" variant="outline" size="xs" onClick={openAppleDialog}>
-                  <KeyRound className="size-3.5" strokeWidth={1.7} />
-                  Apple 登录 / 2FA
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setMaddyOpen(true)}
-                >
-                  <Server className="size-3.5" strokeWidth={1.7} />
-                  {maddyConnected ? '切换 Maddy 转发' : '接入本机 Maddy'}
-                </Button>
-                {appleAuthenticated ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setAppleLogoutOpen(true)}
-                  >
-                    <LogOut className="size-3.5" strokeWidth={1.7} />
-                    退出 Apple 登录
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-        </Card>
+              <RefreshCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+              <span className="hidden sm:inline">同步</span>
+            </Button>
 
-        {custom ? (
-          <Card className="flex flex-col justify-between p-4 sm:p-5 xl:col-span-5">
-            <SectionCardHeading
-              className="ds-heading-safe"
-              title="自动生成随机邮箱"
-              subtitle={`按 8–12 位随机英文数字 + @${suffix} 生成，不调用 iCloud 规则，单次最多 1000 个。`}
-              badge="自定义规则"
-            />
-            <div className="mt-4 flex flex-wrap items-end gap-2">
-              <div className="w-32 space-y-1.5">
-                <label
-                  htmlFor="random-alias-count"
-                  className="text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
-                >
-                  生成数量
-                </label>
-                <Input
-                  id="random-alias-count"
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={randomCount}
-                  onChange={(e) => setRandomCount(e.target.value)}
-                  className="tabular-nums"
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleRandomGenerate}
-                disabled={!account.enabled || randomBusy}
-              >
-                {randomBusy ? (
-                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-                ) : (
-                  <Plus className="size-3.5" strokeWidth={1.7} />
-                )}
-                生成邮箱
-              </Button>
-            </div>
-          </Card>
-        ) : null}
-
-        {showAutoCard && autoCreation && autoBadge ? (
-          <Card className="flex flex-col justify-between p-4 sm:p-5 xl:col-span-7">
-            <div>
-              <SectionCardHeading
-                className="ds-heading-safe"
-                title="自动创建隐私邮箱"
-                subtitle={autoLastSummary}
-                rightSlot={
-                  <StatusPill tone={autoBadge.tone} bordered>
-                    {autoBadge.label}
-                  </StatusPill>
-                }
-              />
-
-              {autoActive ? (
-                <>
-                  <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <div
-                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                    >
-                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                        已完成 / 目标
-                      </div>
-                      <div
-                        className="mt-0.5 text-sm font-semibold tabular-nums"
-                        style={{ color: 'var(--ds-text-primary)' }}
-                      >
-                        {autoCompleted} / {autoTarget}
-                      </div>
-                    </div>
-                    <div
-                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                    >
-                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                        下次执行
-                      </div>
-                      <div
-                        className="mt-0.5 text-sm font-semibold tabular-nums"
-                        style={{ color: 'var(--ds-text-primary)' }}
-                      >
-                        {formatShortTime(autoCreation.next_run_at || autoCreation.planned_at)}
-                      </div>
-                    </div>
-                    <div
-                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                    >
-                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                        最近尝试
-                      </div>
-                      <div
-                        className="mt-0.5 text-sm font-semibold tabular-nums"
-                        style={{ color: 'var(--ds-text-primary)' }}
-                      >
-                        {formatShortTime(autoCreation.last_attempted_at)}
-                      </div>
-                    </div>
-                    <div
-                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                    >
-                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                        最近创建
-                      </div>
-                      <div
-                        className="mt-0.5 text-sm font-semibold tabular-nums"
-                        style={{ color: 'var(--ds-text-primary)' }}
-                      >
-                        {formatShortTime(autoCreation.last_created_at)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {autoTarget > 0 ? (
-                    <div className="mt-3.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span
-                          className="truncate tabular-nums"
-                          style={{ color: 'var(--ds-text-muted)' }}
-                        >
-                          {autoCreation.planned_times?.length
-                            ? `计划时间：${autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}`
-                            : '任务进度'}
-                        </span>
-                        <span
-                          className="shrink-0 font-semibold tabular-nums"
-                          style={{ color: 'var(--ds-text-primary)' }}
-                        >
-                          {autoPct}%
-                        </span>
-                      </div>
-                      <Progress
-                        className="h-[5px]"
-                        value={autoPct}
-                        aria-label="自动创建隐私邮箱进度"
-                      />
-                    </div>
-                  ) : autoCreation.planned_times?.length ? (
-                    <p
-                      className="mt-2.5 text-xs tabular-nums"
-                      style={{ color: 'var(--ds-text-muted)' }}
-                    >
-                      计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
-                    </p>
-                  ) : null}
-
-                  {autoCreation.last_error ? (
-                    <p
-                      className="mt-2.5 rounded-[var(--ds-radius-control)] border px-3 py-1.5 text-xs leading-normal"
-                      style={{
-                        backgroundColor: 'var(--ds-status-danger-soft)',
-                        borderColor: 'var(--ds-status-danger-border)',
-                        color: 'var(--ds-status-danger-text)',
-                      }}
-                    >
-                      最近错误：{autoCreation.last_error}
-                    </p>
-                  ) : null}
-                </>
-              ) : (
-                <p
-                  className="mt-3.5 rounded-[var(--ds-radius-control)] px-3 py-2.5 text-xs leading-relaxed"
-                  style={{
-                    backgroundColor: 'var(--ds-surface-soft)',
-                    color: 'var(--ds-text-muted)',
-                  }}
-                >
-                  当前没有运行中的自动创建任务。填写目标数量提交新任务，或直接点击「立即创建 1 个」。
-                </p>
-              )}
-            </div>
-
-            <div
-              className="mt-4 flex flex-wrap items-end gap-2 border-t pt-3.5"
-              style={{ borderColor: 'var(--ds-border-default)' }}
-            >
-              <div className="w-36 space-y-1">
-                <label
-                  htmlFor="auto-target-count"
-                  className="whitespace-nowrap text-[11px] font-medium"
-                  style={{ color: 'var(--ds-text-muted)' }}
-                >
-                  目标数量（1–1000）
-                </label>
-                <Input
-                  id="auto-target-count"
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={autoTargetCount}
-                  onChange={(e) => setAutoTargetCount(e.target.value)}
-                  className="h-8 tabular-nums"
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleAutoCreation(true)}
-                disabled={autoBusy || !account.enabled}
-              >
-                {autoBusy ? (
-                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-                ) : (
-                  <Plus className="size-3.5" strokeWidth={1.7} />
-                )}
-                提交生成任务
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="tabular-nums"
-                onClick={handleCreateAliasNow}
-                disabled={
-                  !account.enabled ||
-                  !appleAuthenticated ||
-                  createNowBusy ||
-                  createNowCooldown > 0
-                }
-              >
-                {createNowBusy ? (
-                  <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
-                ) : (
-                  <Zap className="size-3.5" strokeWidth={1.7} />
-                )}
-                {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
-              </Button>
-              {autoActive ? (
+            {!custom ? (
+              <>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleAutoCreation(false)}
-                  disabled={autoBusy}
+                  className="op-topbar-btn tabular-nums"
+                  onClick={handleCreateAliasNow}
+                  disabled={
+                    !account.enabled ||
+                    !appleAuthenticated ||
+                    createNowBusy ||
+                    createNowCooldown > 0
+                  }
+                  aria-label="立即创建 1 个隐藏邮箱"
                 >
-                  停止任务
+                  {createNowBusy ? (
+                    <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Zap className="size-3.5" strokeWidth={1.7} />
+                  )}
+                  <span className="hidden md:inline">
+                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
+                  </span>
+                  <span className="hidden sm:inline md:hidden">
+                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '创建'}
+                  </span>
+                  {createNowCooldown > 0 ? (
+                    <span className="sm:hidden">{createNowCooldown}s</span>
+                  ) : null}
                 </Button>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
-      </div>
 
-      <Card className="p-3.5 sm:p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex min-w-[220px] flex-1 items-center">
-            <Search
-              className="pointer-events-none absolute left-3 size-4"
-              strokeWidth={1.7}
-              style={{ color: 'var(--ds-icon-muted)' }}
-            />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="筛选当前主号下的隐私邮箱…"
-              aria-label="筛选当前主号下的隐私邮箱"
-              className="pl-9 pr-9"
-            />
-            {query ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="op-topbar-btn hidden lg:inline-flex"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <Plus className="size-3.5" strokeWidth={1.7} />
+                  <span>新建</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  className="op-topbar-btn"
+                  onClick={() => setMaddyOpen(true)}
+                >
+                  <Server className="size-3.5" strokeWidth={1.7} />
+                  <span className="hidden sm:inline">
+                    {maddyConnected ? 'Maddy 转发' : '接入 Maddy'}
+                  </span>
+                </Button>
+              </>
+            ) : (
               <Button
                 type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="absolute right-1.5"
-                onClick={() => setQuery('')}
-                aria-label="清空搜索"
+                size="sm"
+                className="op-topbar-btn"
+                onClick={() => setCreateOpen(true)}
               >
-                <X className="size-3.5" strokeWidth={1.7} />
+                <Plus className="size-3.5" strokeWidth={1.7} />
+                <span className="hidden sm:inline">新建邮箱</span>
+                <span className="sm:hidden">新建</span>
               </Button>
-            ) : null}
-          </div>
-          {hasQuery ? (
-            <span
-              className="shrink-0 text-xs tabular-nums"
-              style={{ color: 'var(--ds-text-muted)' }}
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="op-topbar-btn w-[30px]"
+                  aria-label="主号更多操作"
+                >
+                  <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {!custom ? (
+                  <DropdownMenuItem className="lg:hidden" onClick={() => setCreateOpen(true)}>
+                    <Plus className="size-3.5" strokeWidth={1.7} />
+                    手动新建邮箱
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onClick={() => setEditOpen(true)}>
+                  <Pencil className="size-3.5" strokeWidth={1.7} />
+                  编辑主号
+                </DropdownMenuItem>
+                {!custom ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={openAppleDialog}>
+                      <KeyRound className="size-3.5" strokeWidth={1.7} />
+                      Apple 登录 / 2FA
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={handleSyncAppleAliases} disabled={syncingApple}>
+                      <RefreshCw
+                        className={`size-3.5 ${syncingApple ? 'animate-spin' : ''}`}
+                        strokeWidth={1.7}
+                      />
+                      {syncingApple ? '拉取中…' : '拉取隐藏邮箱'}
+                    </DropdownMenuItem>
+                    {appleAuthenticated ? (
+                      <DropdownMenuItem onClick={() => setAppleLogoutOpen(true)}>
+                        <LogOut className="size-3.5" strokeWidth={1.7} />
+                        退出 Apple 登录
+                      </DropdownMenuItem>
+                    ) : null}
+                  </>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setDeleteAccountOpen(true)}
+                >
+                  <Trash2 className="size-3.5" strokeWidth={1.7} />
+                  删除主号
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+
+      <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page account-page">
+        {/* Top 5:7 Asymmetric Command Deck */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+          {/* Left 5 Cols: Quiet Recessed Identity & Key Metrics Card */}
+          <section className="op-card-recessed acct-identity-card xl:col-span-5">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="ov-icon-box size-9 bg-[var(--op-sheet)]" aria-hidden="true">
+                    {custom ? (
+                      <Globe className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Layers className="size-4" strokeWidth={1.75} />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="truncate font-mono text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                      {formatAccountDisplay(account)}
+                    </h2>
+                    <p className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">
+                      {custom
+                        ? `自建域名主号 #${account.id} · @${suffix}`
+                        : `iCloud 主号 #${account.id} · ${
+                            maddyConnected
+                              ? '独立中转箱已接通'
+                              : appleAuthenticated
+                                ? `Apple 已连接 (${appleRegionLabel})`
+                                : 'Apple 未登录'
+                          }`}
+                    </p>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="h-7 shrink-0 gap-1 bg-[var(--op-sheet)] px-2 text-[11.5px]"
+                  asChild
+                >
+                  <Link to={`/vault?account=${account.id}`}>
+                    <Star className="size-3 text-[var(--op-status-warn)]" strokeWidth={1.7} />
+                    <span className="tabular-nums">
+                      自用{vaultCount > 0 ? ` (${vaultCount})` : ''}
+                    </span>
+                  </Link>
+                </Button>
+              </div>
+
+              {account.last_sync_error ? (
+                <p className="mail-error-box">{account.last_sync_error}</p>
+              ) : null}
+            </div>
+
+            <div
+              className="grid grid-cols-3 gap-3 border-t pt-3.5"
+              style={{ borderColor: 'var(--op-border-subtle)' }}
             >
-              找到 {filtered.length} 个
-            </span>
-          ) : null}
-          {groups.length > 1 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="shrink-0"
-              onClick={() =>
-                setOpenGroupKeys(
-                  allGroupsOpen ? new Set() : new Set(groups.map((g) => g.key))
-                )
-              }
-            >
-              {allGroupsOpen ? '全部折叠' : '全部展开'}
-            </Button>
-          ) : null}
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[var(--op-text-3)]">隐私邮箱数</div>
+                <div className="mt-1 text-[16px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums">
+                  {account.alias_count}{' '}
+                  <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">个</span>
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[var(--op-text-3)]">最近同步</div>
+                <div className="mt-1 truncate text-[13.5px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums">
+                  {formatShortTime(account.last_synced_at)}
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[var(--op-text-3)]">
+                  {custom ? '收信通道' : 'Apple 会话'}
+                </div>
+                <div className="mt-1 truncate text-[13px] leading-tight font-semibold text-[var(--op-text-1)]">
+                  {custom ? (
+                    <span className="font-mono text-[12px]">
+                      {account.imap_host || mailHost || 'Maddy IDLE'}
+                    </span>
+                  ) : appleAuthenticated ? (
+                    <StatusDot tone="ok" label={`已登录 · ${appleRegionLabel}`} />
+                  ) : (
+                    <StatusDot tone="muted" label="未登录" />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {!custom ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                style={{ borderColor: 'var(--op-border-subtle)' }}
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="h-7 bg-[var(--op-sheet)] text-[11.5px]"
+                    onClick={openAppleDialog}
+                  >
+                    <KeyRound className="size-3" strokeWidth={1.7} />
+                    Apple 登录 / 2FA
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="h-7 bg-[var(--op-sheet)] text-[11.5px]"
+                    onClick={handleSyncAppleAliases}
+                    disabled={syncingApple}
+                  >
+                    <RefreshCw
+                      className={`size-3 ${syncingApple ? 'animate-spin' : ''}`}
+                      strokeWidth={1.7}
+                    />
+                    同步隐私邮箱
+                  </Button>
+                  {appleAuthenticated ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="h-7 text-[11.5px] text-[var(--op-text-3)]"
+                      onClick={() => setAppleLogoutOpen(true)}
+                    >
+                      <LogOut className="size-3" strokeWidth={1.7} />
+                      退出
+                    </Button>
+                  ) : null}
+                </div>
+                {appleAuthenticated && appleSession?.expires_at ? (
+                  <span className="text-[11px] text-[var(--op-text-3)] tabular-nums">
+                    到期 {formatShortTime(appleSession.expires_at)}
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                style={{ borderColor: 'var(--op-border-subtle)' }}
+              >
+                <SyncStatusBadge
+                  enabled={account.enabled}
+                  status={account.last_sync_status}
+                  error={account.last_sync_error}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="h-7 bg-[var(--op-sheet)] text-[11.5px]"
+                  onClick={() => setEditOpen(true)}
+                >
+                  <Pencil className="size-3" strokeWidth={1.7} />
+                  编辑主号配置
+                </Button>
+              </div>
+            )}
+          </section>
+
+          {/* Right 7 Cols: Elevated Engine Cabin */}
+          <section className="op-card acct-engine-card xl:col-span-7">
+            {!custom ? (
+              <>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                        自动批量创建引擎
+                      </h2>
+                      <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                        {autoActive && autoCreation
+                          ? `后台防限流队列 · 下次执行 ${formatShortTime(
+                              autoCreation.next_run_at || autoCreation.planned_at
+                            )}`
+                          : autoLastSummary}
+                      </p>
+                    </div>
+                    {autoStatus ? (
+                      <StatusDot pill tone={autoStatus.tone} label={autoStatus.label} />
+                    ) : null}
+                  </div>
+
+                  {autoActive && autoCreation ? (
+                    <div className="space-y-2.5">
+                      {autoTarget > 0 ? (
+                        <div className="flex items-center gap-3">
+                          <Progress
+                            className="h-[5px] flex-1"
+                            value={autoPct}
+                            aria-label="自动创建隐私邮箱进度"
+                          />
+                          <span className="shrink-0 font-mono text-[12px] font-semibold text-[var(--op-text-1)] tabular-nums">
+                            {autoPct}%
+                          </span>
+                        </div>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                        <span>
+                          已完成{' '}
+                          <strong className="font-semibold text-[var(--op-text-1)]">
+                            {autoCompleted} / {autoTarget}
+                          </strong>
+                        </span>
+                        {autoCreation.last_attempted_at ? (
+                          <span>最近尝试 {formatShortTime(autoCreation.last_attempted_at)}</span>
+                        ) : null}
+                        {autoCreation.last_created_at ? (
+                          <span>最近创建 {formatShortTime(autoCreation.last_created_at)}</span>
+                        ) : null}
+                        {autoCreation.planned_times?.length ? (
+                          <span className="truncate">
+                            计划：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {autoCreation.last_error ? (
+                        <p className="mail-error-box">最近错误：{autoCreation.last_error}</p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p
+                        className="rounded-[8px] px-3 py-2 text-[12px] leading-relaxed text-[var(--op-text-3)]"
+                        style={{ backgroundColor: 'var(--op-recessed)' }}
+                      >
+                        当前没有运行中的自动创建任务。填写目标数量启动后台队列，或使用顶栏「立即创建 1 个」。
+                      </p>
+                      {autoCreation?.last_error ? (
+                        <p className="mail-error-box">最近错误：{autoCreation.last_error}</p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2.5 border-t pt-3"
+                  style={{ borderColor: 'var(--op-border-subtle)' }}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="auto-target-count"
+                      className="whitespace-nowrap text-[12px] font-medium text-[var(--op-text-2)]"
+                    >
+                      目标数量
+                    </label>
+                    <Input
+                      id="auto-target-count"
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={autoTargetCount}
+                      onChange={(e) => setAutoTargetCount(e.target.value)}
+                      className="h-8 w-20 text-[12.5px] tabular-nums"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 px-3 text-[12.5px]"
+                      onClick={() => handleAutoCreation(true)}
+                      disabled={autoBusy || !account.enabled}
+                    >
+                      {autoBusy ? (
+                        <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                      ) : (
+                        <Plus className="size-3.5" strokeWidth={1.7} />
+                      )}
+                      {autoActive ? '更新任务' : '启动任务'}
+                    </Button>
+                    {autoActive ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-3 text-[12.5px]"
+                        onClick={() => handleAutoCreation(false)}
+                        disabled={autoBusy}
+                      >
+                        停止任务
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                    {autoCreation?.last_created_at && autoTarget > 0 && autoCompleted >= autoTarget
+                      ? `上次完成：${autoCompleted} / ${autoTarget}`
+                      : autoCreation?.last_created_at
+                        ? `最近创建：${formatShortTime(autoCreation.last_created_at)}`
+                        : '范围 1–1000'}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                        批量随机生成引擎
+                      </h2>
+                      <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)]">
+                        按 8–12 位随机英文数字 + <span className="font-mono">@{suffix}</span> 生成，不调用 iCloud 规则，单次最多 1000 个
+                      </p>
+                    </div>
+                    <StatusDot
+                      pill
+                      tone={account.enabled ? 'ok' : 'muted'}
+                      label={account.enabled ? '自建规则就绪' : '主号已停用'}
+                    />
+                  </div>
+
+                  <div
+                    className="grid grid-cols-2 gap-3 rounded-[9px] px-3.5 py-2.5 sm:grid-cols-3"
+                    style={{ backgroundColor: 'var(--op-recessed)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--op-text-3)]">域名后缀</div>
+                      <div className="mt-0.5 truncate font-mono text-[12.5px] font-semibold text-[var(--op-text-1)]">
+                        @{suffix}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--op-text-3)]">中转收信</div>
+                      <div className="mt-0.5 truncate font-mono text-[12.5px] font-semibold text-[var(--op-text-1)]">
+                        {account.imap_host || mailHost || 'Maddy IDLE'}
+                      </div>
+                    </div>
+                    <div className="min-w-0 max-sm:col-span-2">
+                      <div className="text-[11px] text-[var(--op-text-3)]">名下自用隔离</div>
+                      <div className="mt-0.5 text-[12.5px] font-semibold text-[var(--op-text-1)] tabular-nums">
+                        {vaultCount} 个
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2.5 border-t pt-3"
+                  style={{ borderColor: 'var(--op-border-subtle)' }}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="random-alias-count"
+                      className="whitespace-nowrap text-[12px] font-medium text-[var(--op-text-2)]"
+                    >
+                      生成数量
+                    </label>
+                    <Input
+                      id="random-alias-count"
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={randomCount}
+                      onChange={(e) => setRandomCount(e.target.value)}
+                      className="h-8 w-24 text-[12.5px] tabular-nums"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 px-3 text-[12.5px]"
+                      onClick={handleRandomGenerate}
+                      disabled={!account.enabled || randomBusy}
+                    >
+                      {randomBusy ? (
+                        <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                      ) : (
+                        <Plus className="size-3.5" strokeWidth={1.7} />
+                      )}
+                      生成邮箱
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-3 text-[12.5px]"
+                      onClick={() => setCreateOpen(true)}
+                    >
+                      自定义前缀
+                    </Button>
+                  </div>
+                  <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                    单次 1–1000 个
+                  </span>
+                </div>
+              </>
+            )}
+          </section>
         </div>
 
-        {filtered.length > 0 ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
-              <Checkbox
-                checked={allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false}
-                onCheckedChange={(v) =>
-                  setSelectedIds(v === true ? new Set(filtered.map((x) => x.id)) : new Set())
-                }
-                aria-label={hasQuery ? '全选搜索结果' : '全选可操作邮箱'}
-              />
-              <span style={{ color: 'var(--ds-text-subtle)' }}>
-                {hasQuery ? '全选搜索结果' : '全选可操作邮箱'}
-              </span>
-              <span className="tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
-                已选择 {selectedIds.size} 个
-              </span>
+        {/* Bottom Single Clean .op-card Bearing the Account's Aliases Worksheet */}
+        <section className="op-card overflow-hidden">
+          <div className="op-toolbar-strip space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+                  名下隐私邮箱
+                </h2>
+                <span className="op-count-badge">{aliases.length}</span>
+                {hasQuery ? (
+                  <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
+                    找到 {filtered.length} 个
+                  </span>
+                ) : null}
+                {groups.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 px-2 text-[11.5px] text-[var(--op-text-2)]"
+                    onClick={() =>
+                      setOpenGroupKeys(
+                        allGroupsOpen ? new Set() : new Set(groups.map((g) => g.key))
+                      )
+                    }
+                  >
+                    {allGroupsOpen ? '全部折叠' : '全部展开'}
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
+                  <Search className="mail-search-icon" strokeWidth={1.7} />
+                  <Input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="筛选本主号下的邮箱或备注…"
+                    aria-label="筛选当前主号下的隐私邮箱"
+                    className="mail-search-input"
+                  />
+                  {query ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="mail-search-clear"
+                      onClick={() => setQuery('')}
+                      aria-label="清空搜索"
+                    >
+                      <X className="size-3.5" strokeWidth={1.7} />
+                    </Button>
+                  ) : null}
+                </div>
+
+                {filtered.length > 0 ? (
+                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 py-1.5 text-[12px] text-[var(--op-text-2)] select-none">
+                    <Checkbox
+                      checked={
+                        allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false
+                      }
+                      onCheckedChange={(v) =>
+                        setSelectedIds(
+                          v === true ? new Set(filtered.map((x) => x.id)) : new Set()
+                        )
+                      }
+                      aria-label={hasQuery ? '全选搜索结果' : '全选可操作邮箱'}
+                    />
+                    <span className="whitespace-nowrap">
+                      {hasQuery ? '全选匹配' : '全选'}
+                    </span>
+                  </label>
+                ) : null}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedIds.size > 0 ? (
+
+            {batchProgress ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                  <span className="text-[var(--op-text-2)]">
+                    {batchProgress.label} {batchProgress.completed} / {batchProgress.total}
+                  </span>
+                  <span className="font-semibold text-[var(--op-text-1)]">{batchPct}%</span>
+                </div>
+                <Progress className="h-[5px]" value={batchPct} aria-label={batchProgress.label} />
+              </div>
+            ) : null}
+          </div>
+
+          {/* Seamless Inline Batch Action Bar */}
+          {selectedIds.size > 0 ? (
+            <div className="mail-batch-bar" role="region" aria-label="批量操作">
+              <div className="mail-batch-bar__left">
+                <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1306,333 +1498,289 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 >
                   取消选择
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                className="tabular-nums"
-                onClick={() => handleBatchCopy('otp')}
-                disabled={batchBusy || selectedIds.size === 0}
-              >
-                <Copy className="size-3.5" strokeWidth={1.7} />
-                复制选中取码 ({selectedIds.size})
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                className="tabular-nums"
-                onClick={() => handleBatchCopy('otp', true)}
-                disabled={batchBusy || selectedIds.size === 0}
-              >
-                导出 TXT
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                className="tabular-nums"
-                onClick={() => handleBatchCopy('view')}
-                disabled={batchBusy || selectedIds.size === 0}
-              >
-                <Link2 className="size-3.5" strokeWidth={1.7} />
-                复制选中 view ({selectedIds.size})
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                className="tabular-nums"
-                onClick={handleBatchCopyImap}
-                disabled={batchBusy || imapEligible.length === 0}
-              >
-                <KeyRound className="size-3.5" strokeWidth={1.7} />
-                复制选中 IMAP ({imapEligible.length})
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="xs"
-                className="tabular-nums"
-                onClick={() => setBatchDeleteOpen(true)}
-                disabled={batchBusy || selectedIds.size === 0}
-              >
-                <Trash2 className="size-3.5" strokeWidth={1.7} />
-                删除选中 ({selectedIds.size})
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {batchProgress ? (
-          <div className="mt-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-              <span style={{ color: 'var(--ds-text-subtle)' }}>
-                {batchProgress.label} {batchProgress.completed} / {batchProgress.total}
-              </span>
-              <span className="font-semibold" style={{ color: 'var(--ds-text-primary)' }}>
-                {batchPct}%
-              </span>
-            </div>
-            <Progress className="h-[5px]" value={batchPct} aria-label={batchProgress.label} />
-          </div>
-        ) : null}
-      </Card>
-
-      <div id="alias-date-directories" className="space-y-3">
-        {filtered.length === 0 ? (
-          <Card className="py-14 text-center text-sm" style={{ color: 'var(--ds-text-muted)' }}>
-            {hasQuery ? '没有匹配的隐私邮箱' : '当前主号暂无外部隐私邮箱'}
-          </Card>
-        ) : (
-          groups.map((group) => {
-            const open = openGroupKeys.has(group.key);
-            const groupChecked = groupSelectionState(group.items);
-            return (
-              <Card key={group.key} className="overflow-hidden py-0">
-                <div className="flex flex-col gap-2 px-4 py-2.5 transition-colors hover:bg-[var(--ds-surface-row-hover)] sm:flex-row sm:items-center sm:justify-between">
+              </div>
+              <div className="mail-batch-bar__actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="tabular-nums"
+                  onClick={() => handleBatchCopy('otp')}
+                  disabled={batchBusy}
+                >
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  复制取码 ({selectedIds.size})
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="tabular-nums"
+                  onClick={() => handleBatchCopy('otp', true)}
+                  disabled={batchBusy}
+                >
+                  <Download className="size-3.5" strokeWidth={1.7} />
+                  导出 TXT
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="tabular-nums"
+                  onClick={() => handleBatchCopy('view')}
+                  disabled={batchBusy}
+                >
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  复制 view ({selectedIds.size})
+                </Button>
+                {imapEligible.length > 0 ? (
                   <Button
                     type="button"
-                    variant="ghost"
-                    aria-expanded={open}
-                    aria-controls={`alias-date-group-${group.key}`}
-                    onClick={() => toggleGroup(group.key)}
-                    className="h-auto min-w-0 flex-1 justify-start gap-2.5 px-1 py-0.5 text-left hover:bg-transparent"
+                    variant="outline"
+                    size="xs"
+                    className="tabular-nums"
+                    onClick={handleBatchCopyImap}
+                    disabled={batchBusy}
                   >
-                    {open ? (
-                      <ChevronDown
-                        className="size-4 shrink-0"
-                        strokeWidth={1.7}
-                        style={{ color: 'var(--ds-text-muted)' }}
-                      />
-                    ) : (
-                      <ChevronRight
-                        className="size-4 shrink-0"
-                        strokeWidth={1.7}
-                        style={{ color: 'var(--ds-text-muted)' }}
-                      />
-                    )}
-                    <Calendar
-                      className="size-4 shrink-0"
-                      strokeWidth={1.7}
-                      style={{ color: 'var(--ds-text-subtle)' }}
-                    />
-                    <span
-                      className="truncate text-sm font-semibold"
-                      style={{ color: 'var(--ds-text-primary)' }}
-                    >
-                      {group.label}
-                    </span>
-                    <span
-                      className="inline-flex shrink-0 items-center rounded-[var(--ds-radius-pill)] px-2 py-0.5 text-[length:var(--ds-font-xs)] tabular-nums"
-                      style={{
-                        backgroundColor: 'var(--ds-surface-pill)',
-                        color: 'var(--ds-text-subtle)',
-                      }}
-                    >
-                      {group.items.length} 个
-                    </span>
+                    <KeyRound className="size-3.5" strokeWidth={1.7} />
+                    复制 IMAP ({imapEligible.length})
                   </Button>
-                  <label className="flex shrink-0 cursor-pointer items-center gap-2 select-none">
-                    <Checkbox
-                      checked={groupChecked}
-                      onCheckedChange={(v) => toggleGroupSelection(group.items, v === true)}
-                      aria-label={`全选 ${group.label}`}
-                    />
-                    <span className="text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-                      全选此日期目录
-                    </span>
-                  </label>
-                </div>
-                <div
-                  id={`alias-date-group-${group.key}`}
-                  hidden={!open}
-                  className="border-t"
-                  style={{ borderColor: 'var(--ds-border-default)' }}
+                ) : null}
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="xs"
+                  className="tabular-nums"
+                  onClick={() => setBatchDeleteOpen(true)}
+                  disabled={batchBusy}
                 >
-                  {open ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-10 py-2.5 pl-4">
-                            <span className="sr-only">选择</span>
-                          </TableHead>
-                          <TableHead className="py-2.5">隐私邮箱</TableHead>
-                          <TableHead className="hidden py-2.5 whitespace-nowrap sm:table-cell">
-                            最新邮件
-                          </TableHead>
-                          <TableHead className="hidden py-2.5 whitespace-nowrap lg:table-cell">
-                            同步状态
-                          </TableHead>
-                          <TableHead className="hidden py-2.5 whitespace-nowrap md:table-cell">
-                            启用
-                          </TableHead>
-                          <TableHead className="py-2.5 pr-4 text-right">复制 / 操作</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {group.items.map((item) => {
-                          const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
-                          const checked = selectedIds.has(item.id);
-                          const imapReady = hasImapCredentials(item);
-                          const legacyReady = hasLegacyDirectLink(item);
-                          return (
-                            <TableRow
-                              key={item.id}
-                              data-state={checked ? 'selected' : undefined}
-                            >
-                              <TableCell className="py-2.5 pl-4">
-                                <Checkbox
-                                  checked={checked}
-                                  onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                                  aria-label={`选择 ${item.address}`}
-                                />
-                              </TableCell>
-                              <TableCell className="py-2.5">
-                                <EmailAddressCell
-                                  address={item.address}
-                                  label={item.label}
-                                  onCopy={(address) =>
-                                    copyWithFeedback(address, '邮箱地址已复制')
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell
-                                className="hidden py-2.5 text-xs tabular-nums whitespace-nowrap sm:table-cell"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
-                                {formatShortTime(item.latest_received_at)}
-                              </TableCell>
-                              <TableCell className="hidden py-2.5 whitespace-nowrap lg:table-cell">
-                                <SyncStatusBadge
-                                  enabled={item.enabled}
-                                  status={item.last_sync_status}
-                                  error={item.last_sync_error}
-                                />
-                              </TableCell>
-                              <TableCell className="hidden py-2.5 md:table-cell">
-                                <Switch
-                                  checked={item.enabled}
-                                  onCheckedChange={() => handleToggleEnabled(item)}
-                                  aria-label={`${item.enabled ? '停用' : '启用'} ${item.address}`}
-                                />
-                              </TableCell>
-                              <TableCell className="py-2.5 pr-4 whitespace-nowrap">
-                                <div className="flex items-center justify-end gap-1">
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size={unread > 0 ? 'xs' : 'icon-xs'}
-                                        className={unread > 0 ? 'px-1.5' : undefined}
-                                        onClick={() => openInbox(item.address, false)}
-                                        aria-label={
-                                          unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
-                                        }
-                                      >
-                                        <MailOpen className="size-3.5" strokeWidth={1.7} />
-                                        <UnreadBadge count={unread} />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                      {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
-                                    </TooltipContent>
-                                  </Tooltip>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    className="hidden sm:inline-flex"
-                                    onClick={() => handleCopyOtp(item)}
-                                  >
-                                    取码
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    className="hidden sm:inline-flex"
-                                    onClick={() => handleCopyView(item)}
-                                  >
-                                    view
-                                  </Button>
-                                  {imapReady ? (
-                                    <Button
+                  <Trash2 className="size-3.5" strokeWidth={1.7} />
+                  删除选中 ({selectedIds.size})
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Date-Grouped Collapsible Table Directories Inside Single Card */}
+          <div id="alias-date-directories">
+            {filtered.length === 0 ? (
+              <p className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
+                {hasQuery ? '没有匹配的隐私邮箱' : '当前主号暂无外部隐私邮箱'}
+              </p>
+            ) : (
+              groups.map((group, groupIdx) => {
+                const open = openGroupKeys.has(group.key);
+                const groupChecked = groupSelectionState(group.items);
+                return (
+                  <div
+                    key={group.key}
+                    className={groupIdx > 0 ? 'border-t' : undefined}
+                    style={groupIdx > 0 ? { borderColor: 'var(--op-border-subtle)' } : undefined}
+                  >
+                    <div className="acct-group-head">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-expanded={open}
+                        aria-controls={`alias-date-group-${group.key}`}
+                        onClick={() => toggleGroup(group.key)}
+                        className="h-auto min-w-0 flex-1 justify-start gap-2 px-0.5 py-0.5 text-left hover:bg-transparent"
+                      >
+                        {open ? (
+                          <ChevronDown
+                            className="size-4 shrink-0 text-[var(--op-text-3)]"
+                            strokeWidth={1.7}
+                          />
+                        ) : (
+                          <ChevronRight
+                            className="size-4 shrink-0 text-[var(--op-text-3)]"
+                            strokeWidth={1.7}
+                          />
+                        )}
+                        <Calendar
+                          className="size-3.5 shrink-0 text-[var(--op-text-3)]"
+                          strokeWidth={1.7}
+                        />
+                        <span className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
+                          {group.label}
+                        </span>
+                        <span className="op-count-badge">{group.items.length} 个</span>
+                      </Button>
+
+                      <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[12px] text-[var(--op-text-3)] select-none">
+                        <Checkbox
+                          checked={groupChecked}
+                          onCheckedChange={(v) => toggleGroupSelection(group.items, v === true)}
+                          aria-label={`全选 ${group.label}`}
+                        />
+                        <span>全选此日期</span>
+                      </label>
+                    </div>
+
+                    <div
+                      id={`alias-date-group-${group.key}`}
+                      hidden={!open}
+                      className="border-t"
+                      style={{ borderColor: 'var(--op-border-subtle)' }}
+                    >
+                      {open ? (
+                        <Table className="mail-table">
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
+                                <span className="sr-only">选择</span>
+                              </TableHead>
+                              <TableHead className="mail-col-address">隐私邮箱</TableHead>
+                              <TableHead className="mail-col-note">备注</TableHead>
+                              <TableHead className="mail-col-latest">最新来信</TableHead>
+                              <TableHead className="mail-col-status">同步状态</TableHead>
+                              <TableHead className="mail-col-enabled w-16">启用</TableHead>
+                              <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">
+                                操作
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {group.items.map((item) => {
+                              const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
+                              const checked = selectedIds.has(item.id);
+                              const imapReady = hasImapCredentials(item);
+                              const legacyReady = hasLegacyDirectLink(item);
+                              return (
+                                <TableRow
+                                  key={item.id}
+                                  data-state={checked ? 'selected' : undefined}
+                                  data-unread={unread > 0 ? 'true' : undefined}
+                                >
+                                  <TableCell className="mail-col-check pl-4 sm:pl-5">
+                                    <Checkbox
+                                      checked={checked}
+                                      onCheckedChange={(v) => toggleOne(item.id, v === true)}
+                                      aria-label={`选择 ${item.address}`}
+                                    />
+                                  </TableCell>
+                                  <TableCell className="mail-col-address">
+                                    <div className="mail-address-cell flex min-w-0 flex-col">
+                                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button
+                                              type="button"
+                                              variant="link"
+                                              size="xs"
+                                              className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
+                                              style={{ fontFamily: 'var(--ds-font-mono)' }}
+                                              onClick={() =>
+                                                copyWithFeedback(item.address, '邮箱地址已复制')
+                                              }
+                                            >
+                                              {item.address}
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent className="max-w-[320px] break-all">
+                                            <span className="block">{item.address}</span>
+                                            <span className="block text-[length:var(--ds-font-xs)] opacity-70">
+                                              点击复制
+                                            </span>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                        {unread > 0 ? (
+                                          <span className="op-unread-pill">
+                                            {unread > 99 ? '99+' : unread} 未读
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      {item.label ? (
+                                        <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)] lg:hidden">
+                                          {item.label}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="mail-col-note max-w-[200px]">
+                                    <button
                                       type="button"
-                                      variant="outline"
-                                      size="xs"
-                                      className="hidden xl:inline-flex"
-                                      onClick={() =>
-                                        copyWithFeedback(
-                                          formatImapExportLine(item),
-                                          '已复制 IMAP 格式'
-                                        )
-                                      }
+                                      onClick={() => setLabelTarget(item)}
+                                      className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
                                     >
-                                      IMAP
-                                    </Button>
-                                  ) : null}
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
+                                      <span className="truncate">
+                                        {item.label || (
+                                          <span className="text-[var(--op-text-3)]">添加备注</span>
+                                        )}
+                                      </span>
+                                      <Pencil
+                                        className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70"
+                                        strokeWidth={1.7}
+                                      />
+                                    </button>
+                                  </TableCell>
+                                  <TableCell className="mail-col-latest mail-col-time">
+                                    {formatShortTime(item.latest_received_at)}
+                                  </TableCell>
+                                  <TableCell className="mail-col-status">
+                                    <SyncStatusBadge
+                                      enabled={item.enabled}
+                                      status={item.last_sync_status}
+                                      error={item.last_sync_error}
+                                    />
+                                  </TableCell>
+                                  <TableCell className="mail-col-enabled">
+                                    <Switch
+                                      checked={item.enabled}
+                                      onCheckedChange={() => handleToggleEnabled(item)}
+                                      aria-label={`${item.enabled ? '停用' : '启用'} ${item.address}`}
+                                    />
+                                  </TableCell>
+                                  <TableCell className="mail-col-actions pr-4 sm:pr-5">
+                                    <div className="mail-actions">
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <Button
+                                            type="button"
+                                            variant={unread > 0 ? 'default' : 'outline'}
+                                            size="xs"
+                                            className="h-[26px] gap-1 px-2 text-[11.5px]"
+                                            onClick={() => openInbox(item.address, false)}
+                                            aria-label={
+                                              unread > 0
+                                                ? `查看邮件（${unread} 封未读）`
+                                                : '查看邮件'
+                                            }
+                                          >
+                                            <MailOpen className="size-3" strokeWidth={1.75} />
+                                            <span>读信</span>
+                                          </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent>
+                                          {unread > 0
+                                            ? `查看邮件（${unread} 封未读）`
+                                            : '查看邮件'}
+                                        </TooltipContent>
+                                      </Tooltip>
                                       <Button
                                         type="button"
                                         variant="outline"
-                                        size="icon-xs"
-                                        className="hidden sm:inline-flex"
-                                        onClick={() => setVaultTarget(item)}
-                                        aria-label="移入自用"
-                                        style={{
-                                          backgroundColor: 'var(--ds-accent-gold-soft)',
-                                          borderColor: 'var(--ds-status-warning-border)',
-                                          color: 'var(--ds-accent-gold)',
-                                        }}
-                                      >
-                                        <Star className="size-3.5" strokeWidth={1.7} />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>移入自用收藏</TooltipContent>
-                                  </Tooltip>
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label="更多"
-                                      >
-                                        <MoreHorizontal
-                                          className="size-3.5"
-                                          strokeWidth={1.7}
-                                        />
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" className="w-48">
-                                      <DropdownMenuItem
-                                        className="sm:hidden"
+                                        size="xs"
+                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
                                         onClick={() => handleCopyOtp(item)}
                                       >
-                                        <Copy className="size-3.5" strokeWidth={1.7} />
-                                        复制取码
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        className="sm:hidden"
+                                        取码
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
                                         onClick={() => handleCopyView(item)}
                                       >
-                                        <Link2 className="size-3.5" strokeWidth={1.7} />
-                                        复制 view
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        className="sm:hidden"
-                                        onClick={() => setVaultTarget(item)}
-                                      >
-                                        <Star className="size-3.5" strokeWidth={1.7} />
-                                        移入自用收藏
-                                      </DropdownMenuItem>
-                                      <DropdownMenuSeparator className="sm:hidden" />
+                                        view
+                                      </Button>
                                       {imapReady ? (
-                                        <DropdownMenuItem
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="xs"
+                                          className="hidden h-[26px] px-2 text-[11.5px] min-[1440px]:inline-flex"
                                           onClick={() =>
                                             copyWithFeedback(
                                               formatImapExportLine(item),
@@ -1640,282 +1788,325 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             )
                                           }
                                         >
-                                          <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                          复制 IMAP 格式
-                                        </DropdownMenuItem>
+                                          IMAP
+                                        </Button>
                                       ) : null}
-                                      {legacyReady ? (
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            copyWithFeedback(
-                                              formatLegacyDirectLink(item),
-                                              '已复制旧直达链接'
-                                            )
-                                          }
-                                        >
-                                          <Link2
-                                            className="size-3.5"
-                                            strokeWidth={1.7}
-                                          />
-                                          复制旧直达链接
-                                        </DropdownMenuItem>
-                                      ) : null}
-                                      <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                                        <Pencil className="size-3.5" strokeWidth={1.7} />
-                                        编辑备注
-                                      </DropdownMenuItem>
-                                      <DropdownMenuCheckboxItem
-                                        checked={item.enabled}
-                                        onCheckedChange={() => handleToggleEnabled(item)}
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                                        onClick={() => setVaultTarget(item)}
                                       >
-                                        启用邮箱
-                                      </DropdownMenuCheckboxItem>
-                                      <DropdownMenuSeparator />
-                                      <DropdownMenuItem
-                                        onClick={() => handleRotate(item, 'key')}
-                                      >
-                                        <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                        轮换 API Key
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        onClick={() => handleRotate(item, 'credentials')}
-                                      >
-                                        轮换整套凭证
-                                      </DropdownMenuItem>
-                                      <DropdownMenuSeparator />
-                                      <DropdownMenuItem
-                                        variant="destructive"
-                                        onClick={() => setDeleteAliasTarget(item)}
-                                      >
-                                        <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                        永久删除
-                                      </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  ) : null}
-                </div>
-              </Card>
-            );
-          })
-        )}
-      </div>
+                                        转自用
+                                      </Button>
+                                      <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className="size-[26px]"
+                                            aria-label="更多"
+                                          >
+                                            <MoreHorizontal
+                                              className="size-3.5"
+                                              strokeWidth={1.7}
+                                            />
+                                          </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end" className="w-48">
+                                          <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
+                                            <Copy className="size-3.5" strokeWidth={1.7} />
+                                            复制取码
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem onClick={() => handleCopyView(item)}>
+                                            <Link2 className="size-3.5" strokeWidth={1.7} />
+                                            复制 view
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem onClick={() => setVaultTarget(item)}>
+                                            <Star className="size-3.5" strokeWidth={1.7} />
+                                            移入自用收藏
+                                          </DropdownMenuItem>
+                                          <DropdownMenuSeparator />
+                                          {imapReady ? (
+                                            <DropdownMenuItem
+                                              onClick={() =>
+                                                copyWithFeedback(
+                                                  formatImapExportLine(item),
+                                                  '已复制 IMAP 格式'
+                                                )
+                                              }
+                                            >
+                                              <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                              复制 IMAP 格式
+                                            </DropdownMenuItem>
+                                          ) : null}
+                                          {legacyReady ? (
+                                            <DropdownMenuItem
+                                              onClick={() =>
+                                                copyWithFeedback(
+                                                  formatLegacyDirectLink(item),
+                                                  '已复制旧直达链接'
+                                                )
+                                              }
+                                            >
+                                              <Link2 className="size-3.5" strokeWidth={1.7} />
+                                              复制旧直达链接
+                                            </DropdownMenuItem>
+                                          ) : null}
+                                          <DropdownMenuItem onClick={() => setLabelTarget(item)}>
+                                            <Pencil className="size-3.5" strokeWidth={1.7} />
+                                            编辑备注
+                                          </DropdownMenuItem>
+                                          <DropdownMenuCheckboxItem
+                                            checked={item.enabled}
+                                            onCheckedChange={() => handleToggleEnabled(item)}
+                                          >
+                                            启用邮箱
+                                          </DropdownMenuCheckboxItem>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem
+                                            onClick={() => handleRotate(item, 'key')}
+                                          >
+                                            <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                            轮换 API Key
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            onClick={() => handleRotate(item, 'credentials')}
+                                          >
+                                            轮换整套凭证
+                                          </DropdownMenuItem>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem
+                                            variant="destructive"
+                                            onClick={() => setDeleteAliasTarget(item)}
+                                          >
+                                            <Trash2 className="size-3.5" strokeWidth={1.7} />
+                                            永久删除
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
 
-      <AccountModal
-        open={editOpen}
-        editing={account}
-        onOpenChange={setEditOpen}
-        onSuccess={() => loadDetail(true)}
-      />
+        <AccountModal
+          open={editOpen}
+          editing={account}
+          onOpenChange={setEditOpen}
+          onSuccess={() => loadDetail(true)}
+        />
 
-      <AliasCreateModal
-        open={createOpen}
-        accounts={singleAccountList}
-        defaultAccountId={account.id}
-        onOpenChange={setCreateOpen}
-        onSuccess={() => loadDetail(true)}
-      />
+        <AliasCreateModal
+          open={createOpen}
+          accounts={singleAccountList}
+          defaultAccountId={account.id}
+          onOpenChange={setCreateOpen}
+          onSuccess={() => loadDetail(true)}
+        />
 
-      <NoteModal
-        open={Boolean(vaultTarget)}
-        onOpenChange={(o) => !o && setVaultTarget(null)}
-        title="移入自用收藏"
-        address={vaultTarget?.address || ''}
-        confirmLabel="确认移入"
-        onSubmit={handleVaultAdd}
-      />
+        <NoteModal
+          open={Boolean(vaultTarget)}
+          onOpenChange={(o) => !o && setVaultTarget(null)}
+          title="移入自用收藏"
+          address={vaultTarget?.address || ''}
+          confirmLabel="确认移入"
+          onSubmit={handleVaultAdd}
+        />
 
-      <NoteModal
-        open={Boolean(labelTarget)}
-        onOpenChange={(o) => !o && setLabelTarget(null)}
-        title="编辑备注"
-        address={labelTarget?.address || ''}
-        initialNote={labelTarget?.label || ''}
-        description="修改当前隐私邮箱的备注标签。"
-        confirmLabel="保存"
-        onSubmit={handleLabelSave}
-      />
+        <NoteModal
+          open={Boolean(labelTarget)}
+          onOpenChange={(o) => !o && setLabelTarget(null)}
+          title="编辑备注"
+          address={labelTarget?.address || ''}
+          initialNote={labelTarget?.label || ''}
+          description="修改当前隐私邮箱的备注标签。"
+          confirmLabel="保存"
+          onSubmit={handleLabelSave}
+        />
 
-      <ConfirmDialog
-        open={deleteAccountOpen}
-        onOpenChange={setDeleteAccountOpen}
-        title="删除主号"
-        description={`确定删除 ${formatAccountDisplay(account)} 及其全部外部数据吗？\n若该主号下有「自用收藏」邮箱，系统会自动拦截。`}
-        confirmLabel="删除主号"
-        destructive
-        onConfirm={handleDeleteAccount}
-      />
+        <ConfirmDialog
+          open={deleteAccountOpen}
+          onOpenChange={setDeleteAccountOpen}
+          title="删除主号"
+          description={`确定删除 ${formatAccountDisplay(account)} 及其全部外部数据吗？\n若该主号下有「自用收藏」邮箱，系统会自动拦截。`}
+          confirmLabel="删除主号"
+          destructive
+          onConfirm={handleDeleteAccount}
+        />
 
-      <ConfirmDialog
-        open={Boolean(deleteAliasTarget)}
-        onOpenChange={(o) => !o && setDeleteAliasTarget(null)}
-        title="删除隐私邮箱"
-        description={`确定永久删除 ${deleteAliasTarget?.address || ''} 吗？`}
-        confirmLabel="删除"
-        destructive
-        onConfirm={handleDeleteAlias}
-      />
+        <ConfirmDialog
+          open={Boolean(deleteAliasTarget)}
+          onOpenChange={(o) => !o && setDeleteAliasTarget(null)}
+          title="删除隐私邮箱"
+          description={`确定永久删除 ${deleteAliasTarget?.address || ''} 吗？`}
+          confirmLabel="删除"
+          destructive
+          onConfirm={handleDeleteAlias}
+        />
 
-      <ConfirmDialog
-        open={batchDeleteOpen}
-        onOpenChange={setBatchDeleteOpen}
-        title={`批量删除 ${selectedIds.size} 个邮箱`}
-        description="此操作将永久删除所选的隐私邮箱及其邮件记录，不可恢复。"
-        confirmLabel="确认删除"
-        destructive
-        loading={batchBusy}
-        onConfirm={handleBatchDelete}
-      />
+        <ConfirmDialog
+          open={batchDeleteOpen}
+          onOpenChange={setBatchDeleteOpen}
+          title={`批量删除 ${selectedIds.size} 个邮箱`}
+          description="此操作将永久删除所选的隐私邮箱及其邮件记录，不可恢复。"
+          confirmLabel="确认删除"
+          destructive
+          loading={batchBusy}
+          onConfirm={handleBatchDelete}
+        />
 
-      <ConfirmDialog
-        open={appleLogoutOpen}
-        onOpenChange={setAppleLogoutOpen}
-        title="退出 Apple 登录"
-        description={`确定退出当前 Apple 隐藏邮箱管理会话吗？\n${appleSession?.apple_id || account.email}`}
-        confirmLabel="退出登录"
-        destructive
-        onConfirm={handleAppleLogout}
-      />
+        <ConfirmDialog
+          open={appleLogoutOpen}
+          onOpenChange={setAppleLogoutOpen}
+          title="退出 Apple 登录"
+          description={`确定退出当前 Apple 隐藏邮箱管理会话吗？\n${appleSession?.apple_id || account.email}`}
+          confirmLabel="退出登录"
+          destructive
+          onConfirm={handleAppleLogout}
+        />
 
-      <MaddyRelayModal
-        open={maddyOpen}
-        accountId={account.id}
-        accountEmail={account.email}
-        onOpenChange={setMaddyOpen}
-        onBound={() => loadDetail(true)}
-      />
+        <MaddyRelayModal
+          open={maddyOpen}
+          accountId={account.id}
+          accountEmail={account.email}
+          onOpenChange={setMaddyOpen}
+          onBound={() => loadDetail(true)}
+        />
 
-      <Dialog
-        open={appleOpen}
-        onOpenChange={(open) => {
-          setAppleOpen(open);
-          if (!open) {
-            setApplePassword('');
-            setAppleCode('');
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-[440px]">
-          <DialogHeader>
-            <DialogTitle>
-              {appleStep === 'password' ? '登录 Apple 账户' : '输入双重认证验证码'}
-            </DialogTitle>
-            <DialogDescription>
-              {appleStep === 'password'
-                ? `为 ${account.email} 建立 Apple 隐藏邮箱管理会话。`
-                : `请输入发送到受信任设备的 6 位验证码（${appleId || appleSession?.apple_id || account.email}）。`}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAppleSubmit} className="space-y-3">
-            {appleStep === 'password' ? (
-              <>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="apple-id"
-                    className="text-xs font-medium"
-                    style={{ color: 'var(--ds-text-subtle)' }}
-                  >
-                    Apple ID
-                  </label>
-                  <Input
-                    id="apple-id"
-                    value={appleId}
-                    onChange={(e) => setAppleId(e.target.value)}
-                    placeholder="name@example.com"
-                    autoComplete="username"
-                    style={{ fontFamily: 'var(--ds-font-prose)' }}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <span
-                    className="text-xs font-medium"
-                    style={{ color: 'var(--ds-text-subtle)' }}
-                  >
-                    Apple 服务区域
-                  </span>
-                  <div>
-                    <JellyRadio
-                      compact
-                      ariaLabel="Apple 服务区域"
-                      value={appleRegion}
-                      onChange={(v: string | number) =>
-                        setAppleRegion(v === 'cn' ? 'cn' : 'global')
-                      }
-                      items={[
-                        { value: 'global', label: '全球' },
-                        { value: 'cn', label: '中国大陆' },
-                      ]}
+        <Dialog
+          open={appleOpen}
+          onOpenChange={(open) => {
+            setAppleOpen(open);
+            if (!open) {
+              setApplePassword('');
+              setAppleCode('');
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-[440px]">
+            <DialogHeader>
+              <DialogTitle>
+                {appleStep === 'password' ? '登录 Apple 账户' : '输入双重认证验证码'}
+              </DialogTitle>
+              <DialogDescription>
+                {appleStep === 'password'
+                  ? `为 ${account.email} 建立 Apple 隐藏邮箱管理会话。`
+                  : `请输入发送到受信任设备的 6 位验证码（${appleId || appleSession?.apple_id || account.email}）。`}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleAppleSubmit} className="space-y-3">
+              {appleStep === 'password' ? (
+                <>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="apple-id"
+                      className="text-xs font-medium text-[var(--op-text-2)]"
+                    >
+                      Apple ID
+                    </label>
+                    <Input
+                      id="apple-id"
+                      value={appleId}
+                      onChange={(e) => setAppleId(e.target.value)}
+                      placeholder="name@example.com"
+                      autoComplete="username"
+                      style={{ fontFamily: 'var(--ds-font-prose)' }}
                     />
                   </div>
-                </div>
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-medium text-[var(--op-text-2)]">
+                      Apple 服务区域
+                    </span>
+                    <div>
+                      <JellyRadio
+                        compact
+                        ariaLabel="Apple 服务区域"
+                        value={appleRegion}
+                        onChange={(v: string | number) =>
+                          setAppleRegion(v === 'cn' ? 'cn' : 'global')
+                        }
+                        items={[
+                          { value: 'global', label: '全球' },
+                          { value: 'cn', label: '中国大陆' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="apple-id-password"
+                      className="text-xs font-medium text-[var(--op-text-2)]"
+                    >
+                      Apple 账户密码
+                    </label>
+                    <Input
+                      id="apple-id-password"
+                      type="password"
+                      value={applePassword}
+                      onChange={(e) => setApplePassword(e.target.value)}
+                      placeholder="请输入 Apple ID 密码"
+                      autoComplete="current-password"
+                    />
+                  </div>
+                </>
+              ) : (
                 <div className="space-y-1.5">
                   <label
-                    htmlFor="apple-id-password"
-                    className="text-xs font-medium"
-                    style={{ color: 'var(--ds-text-subtle)' }}
+                    htmlFor="apple-2fa-code"
+                    className="text-xs font-medium text-[var(--op-text-2)]"
                   >
-                    Apple 账户密码
+                    6 位双重认证验证码
                   </label>
                   <Input
-                    id="apple-id-password"
-                    type="password"
-                    value={applePassword}
-                    onChange={(e) => setApplePassword(e.target.value)}
-                    placeholder="请输入 Apple ID 密码"
-                    autoComplete="current-password"
+                    id="apple-2fa-code"
+                    value={appleCode}
+                    onChange={(e) => setAppleCode(e.target.value)}
+                    placeholder="6 位验证码"
+                    maxLength={8}
+                    className="tabular-nums"
+                    autoFocus
                   />
                 </div>
-              </>
-            ) : (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="apple-2fa-code"
-                  className="text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
-                >
-                  6 位双重认证验证码
-                </label>
-                <Input
-                  id="apple-2fa-code"
-                  value={appleCode}
-                  onChange={(e) => setAppleCode(e.target.value)}
-                  placeholder="6 位验证码"
-                  maxLength={8}
-                  className="tabular-nums"
-                  autoFocus
-                />
-              </div>
-            )}
-            <DialogFooter>
-              {appleStep === 'verify' ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    setAppleStep('password');
-                    setAppleCode('');
-                  }}
-                  disabled={appleBusy}
-                >
-                  返回上一步
+              )}
+              <DialogFooter>
+                {appleStep === 'verify' ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setAppleStep('password');
+                      setAppleCode('');
+                    }}
+                    disabled={appleBusy}
+                  >
+                    返回上一步
+                  </Button>
+                ) : null}
+                <Button type="button" variant="outline" onClick={closeAppleDialog}>
+                  取消
                 </Button>
-              ) : null}
-              <Button type="button" variant="outline" onClick={closeAppleDialog}>
-                取消
-              </Button>
-              <Button type="submit" disabled={appleBusy}>
-                {appleStep === 'password' ? '下一步' : '提交验证'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </BlurFade>
+                <Button type="submit" disabled={appleBusy}>
+                  {appleStep === 'password' ? '下一步' : '提交验证'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </BlurFade>
+    </>
   );
 }
