@@ -1188,18 +1188,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
           </div>
           {autoCreation.planned_times?.length ? (
-            <p className="mt-2 text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-              计划时间：{autoCreation.planned_times.join('、')}
+            <p className="mt-2 text-xs tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
+              计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
             </p>
           ) : null}
           {autoTarget > 0 ? (
             <Progress className="mt-3" value={autoPct} aria-label="自动创建隐私邮箱进度" />
           ) : null}
           <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div className="w-32 space-y-1.5">
+            <div className="w-36 space-y-1.5">
               <label
                 htmlFor="auto-target-count"
-                className="text-xs font-medium"
+                className="whitespace-nowrap text-xs font-medium"
                 style={{ color: 'var(--ds-text-subtle)' }}
               >
                 目标数量（1–1000）
