@@ -101,6 +101,7 @@ export function SyncStatusBadge({
   } else {
     tone = 'warning';
     label = '待同步';
+    tooltip = '等待首次同步，收到新邮件或同步成功后将自动更新状态';
   }
 
   const pill = (

@@ -4,7 +4,13 @@ import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
 import { dsFeedbackToast } from '@/design-system/patterns';
-import type { MailListResponse, NewMailEvent, SessionInfo, UnreadEntry } from '../lib/types';
+import type {
+  MailListItem,
+  MailListResponse,
+  NewMailEvent,
+  SessionInfo,
+  UnreadEntry,
+} from '../lib/types';
 
 export const INBOX_PAGE_SIZE = 20;
 
@@ -31,6 +37,39 @@ export interface MailNotification {
 
 type MailListener = (addresses: string[]) => void;
 
+type DesktopNotifyPermission = NotificationPermission | 'unsupported';
+
+const DESKTOP_NOTIFY_STORAGE_KEY = 'yuond_desktop_notify_enabled';
+
+function readDesktopNotifyPermission(): DesktopNotifyPermission {
+  if (typeof Notification === 'undefined') return 'unsupported';
+  return Notification.permission;
+}
+
+function readDesktopNotifyEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(DESKTOP_NOTIFY_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function persistDesktopNotifyEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(DESKTOP_NOTIFY_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseServerTimestampMs(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return NaN;
+  const iso = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+  const hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(iso);
+  return new Date(hasTz ? iso : `${iso}+08:00`).getTime();
+}
+
 interface AuthContextValue {
   booting: boolean;
   authenticated: boolean;
@@ -39,6 +78,10 @@ interface AuthContextValue {
   sseConnected: boolean;
   unreadMap: Record<string, UnreadEntry>;
   notifications: MailNotification[];
+  desktopNotifyEnabled: boolean;
+  desktopNotifyPermission: DesktopNotifyPermission;
+  setDesktopNotifyEnabled: (enabled: boolean) => Promise<void>;
+  sendTestDesktopNotification: () => Promise<void>;
   subscribeMail: (listener: MailListener) => () => void;
   inboxTarget: InboxTarget | null;
   openInbox: (address: string, isVaulted?: boolean) => void;
@@ -60,6 +103,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sseConnected, setSseConnected] = useState(false);
   const [unreadMap, setUnreadMap] = useState<Record<string, UnreadEntry>>({});
   const [notifications, setNotifications] = useState<MailNotification[]>([]);
+  const [desktopNotifyEnabled, setDesktopNotifyEnabledState] = useState(readDesktopNotifyEnabled);
+  const [desktopNotifyPermission, setDesktopNotifyPermission] =
+    useState<DesktopNotifyPermission>(readDesktopNotifyPermission);
+  const desktopNotifyEnabledRef = useRef(desktopNotifyEnabled);
+  const desktopNotifySeenRef = useRef<Set<number>>(new Set());
+  const latestMessageIdRef = useRef<Map<string, number>>(new Map());
+  const activeNotificationsRef = useRef<Set<Notification>>(new Set());
+  const activeToastIdsRef = useRef<Set<string>>(new Set());
+  const copyWithFeedbackRef = useRef<(text: string, label?: string) => Promise<void>>(async () => {});
+  const openInboxRef = useRef<(address: string, isVaulted?: boolean) => void>(() => {});
   const mailListeners = useRef(new Set<MailListener>());
   const subscribeMail = useCallback((listener: MailListener) => {
     mailListeners.current.add(listener);
@@ -78,21 +131,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authenticatedRef = useRef(false);
   const sessionIdentityRef = useRef('');
 
-  const applySession = useCallback((sess: SessionInfo) => {
-    const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
-    if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
-      mailCache.clearAll();
-      inboxPrefetchRef.current?.abort();
-      inboxPrefetchRef.current = null;
-      setInboxTarget(null);
-      authGenRef.current += 1;
-      setSessionGen(authGenRef.current);
-    }
-    sessionIdentityRef.current = nextIdentity;
-    authenticatedRef.current = true;
-    setSession(sess);
-    setAuthenticated(true);
+  const closeActiveNotifications = useCallback(() => {
+    activeNotificationsRef.current.forEach((notification) => {
+      try {
+        notification.close();
+      } catch {
+        // ignore close errors
+      }
+    });
+    activeNotificationsRef.current.clear();
+    activeToastIdsRef.current.forEach((toastId) => {
+      toast.dismiss(toastId);
+    });
+    activeToastIdsRef.current.clear();
   }, []);
+
+  const applySession = useCallback(
+    (sess: SessionInfo) => {
+      const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
+      if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
+        mailCache.clearAll();
+        inboxPrefetchRef.current?.abort();
+        inboxPrefetchRef.current = null;
+        setInboxTarget(null);
+        setNotifications([]);
+        closeActiveNotifications();
+        latestMessageIdRef.current.clear();
+        desktopNotifySeenRef.current.clear();
+        authGenRef.current += 1;
+        setSessionGen(authGenRef.current);
+      }
+      sessionIdentityRef.current = nextIdentity;
+      authenticatedRef.current = true;
+      setSession(sess);
+      setAuthenticated(true);
+    },
+    [closeActiveNotifications]
+  );
 
   const resetSessionState = useCallback(() => {
     authGenRef.current += 1;
@@ -117,13 +192,110 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setInboxTarget(null);
     setUnreadMap({});
     setNotifications([]);
-  }, []);
+    closeActiveNotifications();
+    latestMessageIdRef.current.clear();
+    desktopNotifySeenRef.current.clear();
+  }, [closeActiveNotifications]);
 
   useEffect(() => {
     return () => {
       inboxPrefetchRef.current?.abort();
       inboxPrefetchRef.current = null;
+      closeActiveNotifications();
     };
+  }, [closeActiveNotifications]);
+
+  useEffect(() => {
+    desktopNotifyEnabledRef.current = desktopNotifyEnabled;
+  }, [desktopNotifyEnabled]);
+
+  useEffect(() => {
+    const syncPermission = () => {
+      const permission = readDesktopNotifyPermission();
+      setDesktopNotifyPermission(permission);
+      if (permission !== 'granted' && desktopNotifyEnabledRef.current) {
+        desktopNotifyEnabledRef.current = false;
+        setDesktopNotifyEnabledState(false);
+        persistDesktopNotifyEnabled(false);
+        closeActiveNotifications();
+      }
+    };
+    syncPermission();
+    window.addEventListener('focus', syncPermission);
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      window.removeEventListener('focus', syncPermission);
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, [closeActiveNotifications]);
+
+  const applyDesktopNotifyEnabled = useCallback(
+    (enabled: boolean) => {
+      if (!enabled) closeActiveNotifications();
+      desktopNotifyEnabledRef.current = enabled;
+      setDesktopNotifyEnabledState(enabled);
+      persistDesktopNotifyEnabled(enabled);
+    },
+    [closeActiveNotifications]
+  );
+
+  const setDesktopNotifyEnabled = useCallback(
+    async (enabled: boolean) => {
+      if (!enabled) {
+        applyDesktopNotifyEnabled(false);
+        return;
+      }
+      if (typeof Notification === 'undefined') {
+        setDesktopNotifyPermission('unsupported');
+        applyDesktopNotifyEnabled(false);
+        toast.error('当前浏览器不支持桌面通知');
+        return;
+      }
+      let permission = Notification.permission;
+      if (permission === 'default') {
+        try {
+          permission = await Notification.requestPermission();
+        } catch {
+          permission = Notification.permission;
+        }
+      }
+      setDesktopNotifyPermission(permission);
+      if (permission === 'granted') {
+        applyDesktopNotifyEnabled(true);
+      } else {
+        applyDesktopNotifyEnabled(false);
+        toast.error(
+          permission === 'denied'
+            ? '浏览器已拦截通知权限，请在地址栏的网站权限设置中允许通知后再试'
+            : '未获得通知权限，请在浏览器地址栏的权限设置中开启通知'
+        );
+      }
+    },
+    [applyDesktopNotifyEnabled]
+  );
+
+  const sendTestDesktopNotification = useCallback(async () => {
+    const permission = readDesktopNotifyPermission();
+    setDesktopNotifyPermission(permission);
+    if (permission === 'unsupported') {
+      toast.error('当前浏览器不支持桌面通知');
+      return;
+    }
+    if (permission !== 'granted') {
+      toast.error('请先开启桌面新邮件提醒并允许浏览器通知权限');
+      return;
+    }
+    try {
+      const notification = new Notification('Yuond Mail 通知测试', {
+        body: '收到新验证码或登录链接时会在这里实时提醒',
+      });
+      activeNotificationsRef.current.add(notification);
+      notification.onclose = () => {
+        activeNotificationsRef.current.delete(notification);
+      };
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '发送测试通知失败');
+    }
   }, []);
 
   const handleSessionRevoked = useCallback(() => {
@@ -199,6 +371,130 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toast.error('复制失败，请手动复制');
     }
   }, []);
+  copyWithFeedbackRef.current = copyWithFeedback;
+
+  const notifyDesktopNewMail = useCallback(async (addresses: string[]) => {
+    if (!desktopNotifyEnabledRef.current) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+      setDesktopNotifyPermission(readDesktopNotifyPermission());
+      return;
+    }
+    const gen = authGenRef.current;
+    const targets = Array.from(
+      new Set(addresses.map((addr) => addr.trim()).filter(Boolean))
+    ).slice(0, 5);
+    if (targets.length === 0) return;
+
+    for (const addr of targets) {
+      let msg: MailListItem | null = null;
+      try {
+        const res = await api.listMessages(addr, 1);
+        msg = res?.messages?.[0] || null;
+      } catch {
+        msg = null;
+      }
+      if (!authenticatedRef.current || authGenRef.current !== gen || !desktopNotifyEnabledRef.current) {
+        return;
+      }
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+        setDesktopNotifyPermission(readDesktopNotifyPermission());
+        return;
+      }
+      if (!msg || !msg.id) continue;
+
+      const addrKey = addr.toLowerCase();
+      const prevLatestId = latestMessageIdRef.current.get(addrKey) ?? 0;
+      if (msg.id > prevLatestId) {
+        latestMessageIdRef.current.set(addrKey, msg.id);
+        if (latestMessageIdRef.current.size > 500) {
+          const oldestKey = latestMessageIdRef.current.keys().next().value;
+          if (oldestKey !== undefined) latestMessageIdRef.current.delete(oldestKey);
+        }
+      }
+
+      const rawReceivedAt = (msg.received_at || '').trim();
+      const receivedAtMs = rawReceivedAt ? parseServerTimestampMs(rawReceivedAt) : NaN;
+      const isRecent =
+        Number.isFinite(receivedAtMs) &&
+        Math.abs(Date.now() - receivedAtMs) <= 5 * 60 * 1000;
+      if (msg.id <= prevLatestId || !isRecent) {
+        scheduleUnreadRefresh();
+        continue;
+      }
+
+      const seen = desktopNotifySeenRef.current;
+      if (seen.has(msg.id)) continue;
+      seen.add(msg.id);
+      if (seen.size > 200) {
+        const oldest = seen.values().next().value;
+        if (oldest !== undefined) seen.delete(oldest);
+      }
+
+      const otp = (msg.otp || '').trim();
+      const subject = (msg.subject || '(无主题)').trim();
+      const from = (msg.from || '').trim();
+      const title = otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`;
+      const body = [subject, from].filter(Boolean).join('\n') || '收到一封新邮件';
+
+      try {
+        const notification = new Notification(title, { body, tag: `mail-${msg.id}` });
+        activeNotificationsRef.current.add(notification);
+        notification.onclose = () => {
+          activeNotificationsRef.current.delete(notification);
+        };
+        notification.onclick = () => {
+          activeNotificationsRef.current.delete(notification);
+          notification.close();
+          if (
+            !authenticatedRef.current ||
+            authGenRef.current !== gen ||
+            !desktopNotifyEnabledRef.current ||
+            typeof Notification === 'undefined' ||
+            Notification.permission !== 'granted'
+          ) {
+            return;
+          }
+          window.focus();
+          if (otp) void copyWithFeedbackRef.current(otp, '已复制验证码');
+          openInboxRef.current(addr);
+        };
+      } catch {
+        // ignore notification construction errors
+      }
+
+      if (document.visibilityState === 'visible') {
+        const toastId = `mail-toast-${msg.id}`;
+        activeToastIdsRef.current.add(toastId);
+        toast(otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`, {
+          id: toastId,
+          description: body,
+          onDismiss: () => {
+            activeToastIdsRef.current.delete(toastId);
+          },
+          onAutoClose: () => {
+            activeToastIdsRef.current.delete(toastId);
+          },
+          action: {
+            label: otp ? '复制验证码' : '查看',
+            onClick: () => {
+              activeToastIdsRef.current.delete(toastId);
+              if (
+                !authenticatedRef.current ||
+                authGenRef.current !== gen ||
+                !desktopNotifyEnabledRef.current ||
+                typeof Notification === 'undefined' ||
+                Notification.permission !== 'granted'
+              ) {
+                return;
+              }
+              if (otp) void copyWithFeedbackRef.current(otp, '已复制验证码');
+              openInboxRef.current(addr);
+            },
+          },
+        });
+      }
+    }
+  }, [scheduleUnreadRefresh]);
 
   const refreshSession = useCallback(async () => {
     const gen = authGenRef.current;
@@ -284,6 +580,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       setNotifications((prev) => [item, ...prev].slice(0, 20));
       scheduleUnreadRefresh();
+      if (addresses.length > 0) {
+        void notifyDesktopNewMail(addresses);
+      }
     };
 
     const onVaultChanged = () => {
@@ -328,7 +627,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, handleSessionRevoked, scheduleUnreadRefresh]);
+  }, [authenticated, handleSessionRevoked, notifyDesktopNewMail, scheduleUnreadRefresh]);
 
   useEffect(() => {
     if (!authenticated || sseConnected) return;
@@ -387,6 +686,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     inboxPrefetchRef.current = controller;
     setInboxTarget({ address, isVaulted, takeFirstPage });
   }, []);
+  openInboxRef.current = openInbox;
 
   const closeInbox = useCallback(() => {
     inboxPrefetchRef.current?.abort();
@@ -405,6 +705,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sseConnected,
         unreadMap,
         notifications,
+        desktopNotifyEnabled,
+        desktopNotifyPermission,
+        setDesktopNotifyEnabled,
+        sendTestDesktopNotification,
         subscribeMail,
         inboxTarget,
         openInbox,
