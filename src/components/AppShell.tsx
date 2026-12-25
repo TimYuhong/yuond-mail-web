@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
+import { motion } from 'motion/react';
 import {
   FileText,
   Layers,
@@ -8,6 +9,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Monitor,
   Moon,
   PanelLeft,
   Search,
@@ -27,6 +29,15 @@ import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
+const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
+const NAV_ACTIVE_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.45 };
+const THEME_THUMB_SPRING = { type: 'spring' as const, stiffness: 480, damping: 34, mass: 0.45 };
+
+const THEME_OPTIONS = [
+  { id: 'system', label: '跟随系统', icon: Monitor },
+  { id: 'light', label: '浅色模式', icon: Sun },
+  { id: 'dark', label: '深色模式', icon: Moon },
+] as const;
 
 interface NavItemDef {
   id: string;
@@ -54,8 +65,9 @@ function getFallbackRouteTitle(pathname: string): string {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
+  const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
   const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
@@ -246,9 +258,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const username = session?.admin?.username || 'admin';
   const avatarInitial = username.slice(0, 1).toUpperCase();
+  const currentThemeMode: 'system' | 'light' | 'dark' =
+    theme === 'system' || theme === 'dark' || theme === 'light' ? theme : 'light';
+
+  const cycleThemeMode = useCallback(() => {
+    const order: Array<'system' | 'light' | 'dark'> = ['system', 'light', 'dark'];
+    const idx = order.indexOf(currentThemeMode);
+    setTheme(order[(idx + 1) % order.length]);
+  }, [currentThemeMode, setTheme]);
 
   const renderQuietSidebarContent = (opts: { isCollapsed: boolean; isMobile?: boolean }) => {
     const { isCollapsed, isMobile = false } = opts;
+    const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
 
     return (
       <div className="flex h-full min-h-0 flex-col select-none">
@@ -336,12 +357,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {/* Grouped Navigation */}
+        {/* Grouped Navigation (with smooth spring hover & active sliding pills, zero panel jelly) */}
         <nav
           aria-label={isMobile ? '移动端导航' : '后台主导航'}
           className={`flex-1 min-h-0 overflow-y-auto ${
             isCollapsed ? 'space-y-2 px-2 py-1' : 'space-y-3.5 px-2.5 py-1'
           }`}
+          onPointerLeave={() => setHoveredNavId(null)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              setHoveredNavId(null);
+            }
+          }}
         >
           {navGroups.map((group, groupIndex) => (
             <div key={group.label} className="space-y-0.5">
@@ -363,6 +390,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeId === item.id;
+                const isHovered = !isMobile && hoveredNavId === item.id;
 
                 const button = (
                   <button
@@ -370,36 +398,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     aria-label={isCollapsed ? item.label : undefined}
+                    onPointerEnter={(event) => {
+                      if (!isMobile && event.pointerType === 'mouse') {
+                        setHoveredNavId(item.id);
+                      }
+                    }}
+                    onFocus={() => {
+                      if (!isMobile) setHoveredNavId(item.id);
+                    }}
                     onClick={() => handleNavSelect(item.id)}
-                    className={`group relative flex items-center rounded-[8px] border text-left transition-[background-color,color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
+                    className={`group relative flex items-center rounded-[8px] text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
                       isCollapsed
                         ? 'mx-auto size-9 justify-center'
                         : 'h-[33px] w-full gap-2.5 px-2.5 text-[13px]'
                     } ${
                       isActive
                         ? 'font-semibold text-[var(--op-text-1)]'
-                        : 'border-transparent font-medium text-[var(--op-text-2)] hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]'
+                        : isHovered
+                          ? 'font-medium text-[var(--op-text-1)]'
+                          : 'font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]'
                     }`}
-                    style={
-                      isActive
-                        ? {
-                            backgroundColor: 'var(--op-nav-active-bg)',
-                            borderColor: 'var(--op-nav-active-border)',
-                            boxShadow: 'var(--op-nav-active-shadow)',
-                          }
-                        : undefined
-                    }
                   >
-                    {isActive && !isCollapsed ? (
-                      <span
-                        className="pointer-events-none absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
-                        style={{ backgroundColor: 'var(--op-text-1)' }}
+                    {/* Smooth spring hover glide pill */}
+                    {isHovered && !isActive ? (
+                      <motion.span
                         aria-hidden="true"
+                        layoutId={`${navScope}-hover-pill`}
+                        transition={reducedMotion ? { duration: 0 } : NAV_HOVER_SPRING}
+                        className="pointer-events-none absolute inset-0 rounded-[8px]"
+                        style={{
+                          backgroundColor: 'var(--op-nav-hover-bg)',
+                        }}
                       />
                     ) : null}
+
+                    {/* Smooth spring active pill with subtle left hairline marker */}
+                    {isActive ? (
+                      <motion.span
+                        aria-hidden="true"
+                        layoutId={`${navScope}-active-pill`}
+                        transition={reducedMotion ? { duration: 0 } : NAV_ACTIVE_SPRING}
+                        className="pointer-events-none absolute inset-0 rounded-[8px] border"
+                        style={{
+                          backgroundColor: 'var(--op-nav-active-bg)',
+                          borderColor: 'var(--op-nav-active-border)',
+                          boxShadow: 'var(--op-nav-active-shadow)',
+                        }}
+                      >
+                        {!isCollapsed ? (
+                          <span
+                            className="absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
+                            style={{ backgroundColor: 'var(--op-text-1)' }}
+                          />
+                        ) : null}
+                      </motion.span>
+                    ) : null}
+
                     <Icon
-                      className={`size-[15px] shrink-0 transition-colors ${
-                        isActive
+                      className={`relative z-10 size-[15px] shrink-0 transition-colors ${
+                        isActive || isHovered
                           ? 'text-[var(--op-text-1)]'
                           : 'text-[var(--op-text-3)] group-hover:text-[var(--op-text-1)]'
                       }`}
@@ -407,10 +464,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     />
                     {!isCollapsed ? (
                       <>
-                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <span className="relative z-10 min-w-0 flex-1 truncate">{item.label}</span>
                         {item.badge ? (
                           <span
-                            className="inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
+                            className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
                             style={{
                               backgroundColor: 'var(--op-text-1)',
                               color: 'var(--op-sheet)',
@@ -422,10 +479,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </>
                     ) : item.badge ? (
                       <span
-                        className="absolute top-1.5 right-1.5 size-[7px] rounded-full border"
+                        className="absolute top-1.5 right-1.5 z-10 size-[7px] rounded-full border"
                         style={{
                           backgroundColor: 'var(--op-text-1)',
-                          borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-canvas)',
+                          borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
                         }}
                         aria-hidden="true"
                       />
@@ -449,6 +506,99 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ))}
         </nav>
+
+        {/* Appearance 3-State Theme Switcher (System / Light / Dark) */}
+        <div
+          className={`shrink-0 border-t ${
+            isCollapsed ? 'flex justify-center px-2 py-2' : 'flex items-center justify-between gap-2 px-3.5 py-2.5'
+          }`}
+          style={{ borderColor: 'var(--op-border-subtle)' }}
+        >
+          {isCollapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={cycleThemeMode}
+                  aria-label={`切换外观（当前：${THEME_OPTIONS.find((o) => o.id === currentThemeMode)?.label}）`}
+                  className="inline-flex size-8 items-center justify-center rounded-full border transition-colors hover:border-[var(--op-border-strong)] hover:text-[var(--op-text-1)]"
+                  style={{
+                    backgroundColor: 'var(--op-recessed)',
+                    borderColor: 'var(--op-border)',
+                    color: 'var(--op-text-2)',
+                  }}
+                >
+                  {currentThemeMode === 'system' ? (
+                    <Monitor className="size-3.5" strokeWidth={1.75} />
+                  ) : currentThemeMode === 'dark' ? (
+                    <Moon className="size-3.5" strokeWidth={1.75} />
+                  ) : (
+                    <Sun className="size-3.5" strokeWidth={1.75} />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                外观：{THEME_OPTIONS.find((o) => o.id === currentThemeMode)?.label}（点击切换）
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[var(--op-text-2)]">
+                <Sun className="size-[15px] text-[var(--op-text-3)]" strokeWidth={1.7} />
+                <span>外观</span>
+              </span>
+
+              <div
+                role="radiogroup"
+                aria-label="外观模式"
+                className="inline-flex items-center rounded-full border p-[3px]"
+                style={{
+                  backgroundColor: 'var(--op-recessed)',
+                  borderColor: 'var(--op-border)',
+                }}
+              >
+                {THEME_OPTIONS.map((opt) => {
+                  const OptIcon = opt.icon;
+                  const active = currentThemeMode === opt.id;
+                  return (
+                    <Tooltip key={opt.id}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          aria-label={opt.label}
+                          onClick={() => setTheme(opt.id)}
+                          className={`relative grid size-[26px] place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
+                            active
+                              ? 'text-[var(--op-text-1)]'
+                              : 'text-[var(--op-text-3)] hover:text-[var(--op-text-1)]'
+                          }`}
+                        >
+                          {active ? (
+                            <motion.span
+                              aria-hidden="true"
+                              layoutId={`${navScope}-theme-thumb`}
+                              transition={reducedMotion ? { duration: 0 } : THEME_THUMB_SPRING}
+                              className="pointer-events-none absolute inset-0 rounded-full border"
+                              style={{
+                                backgroundColor: 'var(--op-sheet)',
+                                borderColor: 'var(--op-border)',
+                                boxShadow: '0 1px 3px rgba(15, 17, 21, 0.1)',
+                              }}
+                            />
+                          ) : null}
+                          <OptIcon className="relative z-10 size-[13.5px]" strokeWidth={1.75} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">{opt.label}</TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
 
         {/* User & SSE Status Footer */}
         <div
@@ -676,34 +826,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
               />
 
-              {reducedMotion ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                      aria-label="切换明暗主题"
-                    >
-                      {resolvedTheme === 'dark' ? (
-                        <Sun className="size-4" strokeWidth={1.7} />
-                      ) : (
-                        <Moon className="size-4" strokeWidth={1.7} />
-                      )}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>切换明暗主题</TooltipContent>
-                </Tooltip>
-              ) : (
-                <AnimatedThemeToggler
-                  theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                  onThemeChange={(next) => setTheme(next)}
-                  aria-label="切换明暗主题"
-                  title="切换明暗主题"
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[7px] border border-transparent text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
-                />
-              )}
+              <div className="lg:hidden">
+                {reducedMotion ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                        aria-label="切换明暗主题"
+                      >
+                        {resolvedTheme === 'dark' ? (
+                          <Sun className="size-4" strokeWidth={1.7} />
+                        ) : (
+                          <Moon className="size-4" strokeWidth={1.7} />
+                        )}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>切换明暗主题</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <AnimatedThemeToggler
+                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+                    onThemeChange={(next) => setTheme(next)}
+                    aria-label="切换明暗主题"
+                    title="切换明暗主题"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[7px] border border-transparent text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
+                  />
+                )}
+              </div>
             </div>
           </div>
         </header>
