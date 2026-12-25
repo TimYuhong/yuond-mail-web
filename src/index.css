@@ -36,11 +36,11 @@
   --op-shadow-card: 0 1px 2px rgba(15, 17, 21, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --op-shadow-obsidian: 0 14px 32px -14px rgba(15, 17, 21, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  /* Quiet inset sidebar & high-contrast scrollbar (>= 3:1 against sheet/recessed) */
-  --op-nav-active-bg: #ffffff;
+  /* Floating static sidebar & high-contrast scrollbar (>= 3:1 against sheet/recessed) */
+  --op-nav-active-bg: #f1f3f6;
   --op-nav-active-border: rgba(17, 19, 24, 0.08);
-  --op-nav-active-shadow: 0 1px 2px rgba(15, 17, 21, 0.05);
-  --op-nav-hover-bg: rgba(17, 19, 24, 0.045);
+  --op-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(15, 17, 21, 0.04);
+  --op-nav-hover-bg: rgba(17, 19, 24, 0.04);
   --op-scroll-thumb: rgba(75, 82, 98, 0.72);
   --op-scroll-thumb-hover: rgba(55, 62, 77, 0.86);
 
@@ -111,8 +111,8 @@
   --op-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --op-shadow-obsidian: 0 14px 34px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  --op-nav-active-bg: #1c1e26;
-  --op-nav-active-border: rgba(255, 255, 255, 0.09);
+  --op-nav-active-bg: #1d212b;
+  --op-nav-active-border: rgba(255, 255, 255, 0.1);
   --op-nav-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
   --op-nav-hover-bg: rgba(255, 255, 255, 0.05);
   --op-scroll-thumb: rgba(161, 168, 184, 0.62);
@@ -207,16 +207,19 @@
     height: 100dvh;
     overflow: hidden;
     display: flex;
-    padding: 8px 8px 8px 0;
+    padding: 8px;
+    gap: 8px;
     background-color: var(--op-canvas);
   }
 
+  .op-sidebar-sheet,
   .op-sheet {
     height: 100%;
     min-height: 0;
     overflow: hidden;
     border-radius: 12px;
     border: 1px solid var(--op-border);
+    background-color: var(--op-sheet);
     box-shadow: var(--op-shadow-sheet);
   }
 
@@ -410,19 +413,23 @@
   padding-right: 52px;
   border-radius: 8px;
   border: 1px solid var(--op-border);
-  background-color: var(--op-sheet);
+  background-color: var(--op-recessed);
   color: var(--op-text-1);
   font-size: 12.5px;
-  box-shadow: 0 1px 1.5px rgba(15, 17, 21, 0.03);
+  box-shadow: none;
 }
 
 .dark .op-sidebar-search input[role="combobox"] {
-  background-color: rgba(255, 255, 255, 0.035);
+  background-color: rgba(255, 255, 255, 0.04);
   box-shadow: none;
 }
 
 .op-sidebar-search input[role="combobox"]:hover {
   border-color: var(--op-border-strong);
+}
+
+.op-sidebar-search input[role="combobox"]:focus {
+  background-color: var(--op-sheet);
 }
 
 .op-sidebar-search input[role="combobox"]::placeholder {

@@ -252,11 +252,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     return (
       <div className="flex h-full min-h-0 flex-col select-none">
-        {/* Brand Row */}
+        {/* Brand Row (aligned 52px hairline with right topbar) */}
         <div
-          className={`flex h-[52px] shrink-0 items-center ${
+          className={`flex h-[52px] shrink-0 items-center border-b ${
             isCollapsed ? 'justify-center px-2' : 'justify-between gap-2 px-3.5'
           }`}
+          style={{ borderColor: 'var(--op-border-subtle)' }}
         >
           <button
             type="button"
@@ -294,7 +295,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Search Trigger / CommandCombobox */}
-        <div className={isCollapsed ? 'flex shrink-0 justify-center px-2 pb-2.5' : 'shrink-0 px-3 pb-2.5'}>
+        <div
+          className={
+            isCollapsed ? 'flex shrink-0 justify-center px-2 pt-3 pb-2' : 'shrink-0 px-3 pt-3 pb-2'
+          }
+        >
           {isCollapsed ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -305,12 +310,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     pendingDesktopSearchFocusRef.current = true;
                     handleCollapsedChange(false);
                   }}
-                  className="inline-flex size-9 items-center justify-center rounded-[8px] border transition-colors"
+                  className="inline-flex size-9 items-center justify-center rounded-[8px] border transition-colors hover:border-[var(--op-border-strong)]"
                   style={{
                     borderColor: 'var(--op-border)',
-                    backgroundColor: 'var(--op-sheet)',
+                    backgroundColor: 'var(--op-recessed)',
                     color: 'var(--op-text-2)',
-                    boxShadow: 'var(--op-nav-active-shadow)',
                   }}
                 >
                   <Search className="size-4" strokeWidth={1.75} />
@@ -386,6 +390,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         : undefined
                     }
                   >
+                    {isActive && !isCollapsed ? (
+                      <span
+                        className="pointer-events-none absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
+                        style={{ backgroundColor: 'var(--op-text-1)' }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
                     <Icon
                       className={`size-[15px] shrink-0 transition-colors ${
                         isActive
@@ -455,9 +466,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div
                     className="relative grid size-8 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
                     style={{
-                      backgroundColor: 'var(--op-sheet)',
+                      backgroundColor: 'var(--op-recessed)',
                       borderColor: 'var(--op-border)',
-                      boxShadow: 'var(--op-nav-active-shadow)',
                     }}
                   >
                     {avatarInitial}
@@ -494,9 +504,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span
                   className="grid size-7 shrink-0 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
                   style={{
-                    backgroundColor: 'var(--op-sheet)',
+                    backgroundColor: 'var(--op-recessed)',
                     borderColor: 'var(--op-border)',
-                    boxShadow: 'var(--op-nav-active-shadow)',
                   }}
                 >
                   {avatarInitial}
@@ -539,9 +548,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="op-app-frame">
-      {/* Desktop Level 0 Quiet Inset Sidebar */}
+      {/* Desktop Static Floating Sidebar Sheet (symmetric with right .op-sheet, zero jelly motion) */}
       <aside
-        className={`hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
+        className={`op-sidebar-sheet hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
           collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
@@ -560,7 +569,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
           className="w-[264px] max-w-[85vw] p-0"
           style={{
-            backgroundColor: 'var(--op-canvas)',
+            backgroundColor: 'var(--op-sheet)',
             borderColor: 'var(--op-border)',
           }}
         >
