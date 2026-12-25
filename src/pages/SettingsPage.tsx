@@ -1,16 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { BellRing, ExternalLink, Globe, Loader2, LogOut, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { BellRing, ExternalLink, Globe, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
-import { StatusPill } from '../components/MailBadges';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { StatusDot, type StatusDotTone } from '../components/MailBadges';
 import { PerformancePanel } from '../components/PerformancePanel';
 import { useAuth } from '../context/AuthContext';
+import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import { detectAdminBase, maskAdminPrefix } from '../lib/runtime';
@@ -19,7 +19,19 @@ import './console-layout.css';
 
 type SettingsTab = 'status' | 'perf' | 'security';
 
+const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+  { id: 'status', label: '系统状态' },
+  { id: 'perf', label: '性能监控' },
+  { id: 'security', label: '安全设置' },
+];
+
+function parseTabParam(raw: string | null): SettingsTab {
+  if (raw === 'perf' || raw === 'security') return raw;
+  return 'status';
+}
+
 export function SettingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     session,
     sseConnected,
@@ -30,19 +42,34 @@ export function SettingsPage() {
     logout,
     refreshSession,
   } = useAuth();
+
+  const initialTab = parseTabParam(searchParams.get('tab'));
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [perfMounted, setPerfMounted] = useState<boolean>(initialTab === 'perf');
+  const [perfRefreshNonce, setPerfRefreshNonce] = useState(0);
+
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('status');
-  const [perfMounted, setPerfMounted] = useState(false);
 
   const [currPwd, setCurrPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
-  const newPwdBytes = new TextEncoder().encode(newPwd).length;
+
+  const desktopTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const mobileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const newPwdBytes = useMemo(() => new TextEncoder().encode(newPwd).length, [newPwd]);
   const newPwdBytesValid = newPwdBytes >= 12 && newPwdBytes <= 72;
   const pwdMatched = Boolean(newPwd) && newPwd === confirmPwd;
+
+  // Keep local state in sync with URL ?tab= changes (e.g. browser back/forward)
+  useEffect(() => {
+    const fromUrl = parseTabParam(searchParams.get('tab'));
+    setActiveTab(fromUrl);
+    if (fromUrl === 'perf') setPerfMounted(true);
+  }, [searchParams]);
 
   const loadDomains = useCallback(async () => {
     setLoading(true);
@@ -58,25 +85,68 @@ export function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    loadDomains();
+    void loadDomains();
   }, [loadDomains]);
 
-  const activeDomains = domains.filter(
-    (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || Boolean(d.idle?.connected)
+  const activeDomains = useMemo(
+    () =>
+      domains.filter(
+        (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || Boolean(d.idle?.connected)
+      ),
+    [domains]
   );
 
-  const desktopNotifyStatus = (() => {
+  const connectedDomainsCount = useMemo(
+    () => activeDomains.filter((d) => Boolean(d.idle?.connected)).length,
+    [activeDomains]
+  );
+
+  const desktopNotifyStatus: { tone: StatusDotTone; label: string } = (() => {
     if (desktopNotifyPermission === 'unsupported') {
-      return { tone: 'neutral' as const, label: '浏览器不支持' };
+      return { tone: 'muted', label: '浏览器不支持' };
     }
     if (desktopNotifyPermission === 'denied') {
-      return { tone: 'danger' as const, label: '浏览器已拦截' };
+      return { tone: 'err', label: '浏览器已拦截' };
     }
     if (desktopNotifyEnabled && desktopNotifyPermission === 'granted') {
-      return { tone: 'success' as const, label: '已开启' };
+      return { tone: 'ok', label: '已开启' };
     }
-    return { tone: 'neutral' as const, label: '已关闭' };
+    return { tone: 'muted', label: '已关闭' };
   })();
+
+  const handleSelectTab = useCallback(
+    (next: SettingsTab) => {
+      setActiveTab(next);
+      if (next === 'perf') setPerfMounted(true);
+      const nextParams = new URLSearchParams(searchParams);
+      if (next === 'status') nextParams.delete('tab');
+      else nextParams.set('tab', next);
+      setSearchParams(nextParams, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const handleTabKeyDown = (
+    e: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    refs: React.MutableRefObject<Array<HTMLButtonElement | null>>
+  ) => {
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIndex = (index + 1) % SETTINGS_TABS.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = SETTINGS_TABS.length - 1;
+    }
+    if (nextIndex < 0) return;
+    e.preventDefault();
+    const target = SETTINGS_TABS[nextIndex];
+    handleSelectTab(target.id);
+    refs.current[nextIndex]?.focus();
+  };
 
   const handleCheckConn = async () => {
     try {
@@ -86,6 +156,20 @@ export function SettingsPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '连接失败');
     }
+  };
+
+  const handleTopbarRefresh = () => {
+    if (activeTab === 'perf') {
+      setPerfRefreshNonce((n) => n + 1);
+      return;
+    }
+    if (activeTab === 'security') {
+      void refreshSession()
+        .then(() => toast.success('会话状态已刷新'))
+        .catch((err) => toast.error(err instanceof Error ? err.message : '刷新会话失败'));
+      return;
+    }
+    void handleCheckConn();
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -117,303 +201,562 @@ export function SettingsPage() {
     }
   };
 
-  const handleTabChange = (val: string) => {
-    const next: SettingsTab = val === 'perf' || val === 'security' ? val : 'status';
-    setActiveTab(next);
-    if (next === 'perf') setPerfMounted(true);
-  };
-
   return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="console-settings-scope">
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold leading-tight" style={{ color: 'var(--ds-text-primary)' }}>
-              设置与状态
-            </h1>
-            <p className="mt-0.5 text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-              运行连接、性能监控与管理员安全
-            </p>
-          </div>
-          <TabsList className="h-9 w-full sm:w-fit" aria-label="设置与状态页签">
-            <TabsTrigger value="status" className="px-3 text-xs sm:text-sm">
-              运行状态
-            </TabsTrigger>
-            <TabsTrigger value="perf" className="px-3 text-xs sm:text-sm">
-              性能监控
-            </TabsTrigger>
-            <TabsTrigger value="security" className="px-3 text-xs sm:text-sm">
-              账户安全
-            </TabsTrigger>
-          </TabsList>
-        </div>
+    <BlurFade duration={0.28} offset={4} blur="3px" className="console-settings-scope space-y-4">
+      <PageTopbar
+        title="设置与状态"
+        badge={
+          <StatusDot
+            pill
+            tone={sseConnected ? 'ok' : 'warn'}
+            label={sseConnected ? '在线' : '重连中'}
+            className="max-[420px]:hidden"
+          />
+        }
+        actions={
+          <>
+            {/* Desktop/tablet integrated segmented tabs inside 52px topbar */}
+            <div
+              role="tablist"
+              aria-label="设置与状态页签"
+              className="op-seg-tabs hidden sm:inline-flex"
+            >
+              {SETTINGS_TABS.map((tab, idx) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    ref={(el) => {
+                      desktopTabRefs.current[idx] = el;
+                    }}
+                    id={`settings-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`settings-panel-${tab.id}`}
+                    tabIndex={selected ? 0 : -1}
+                    data-active={selected ? 'true' : 'false'}
+                    className="op-seg-tab"
+                    onClick={() => handleSelectTab(tab.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs)}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <TabsContent
-          value="status"
-          className="mt-0 data-[state=inactive]:hidden"
-        >
-          <div className="console-settings-grid">
-            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
-              <SectionCardHeading
-                className="ds-heading-safe"
-                title="当前连接与会话"
-                subtitle="自动从当前 URL 识别后台前缀"
-                rightSlot={
-                  <Button type="button" variant="outline" size="xs" onClick={handleCheckConn}>
-                    <RefreshCw
-                      className={`size-3 ${loading ? 'animate-spin' : ''}`}
-                      strokeWidth={1.7}
-                    />
-                    检测连接
-                  </Button>
-                }
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={handleTopbarRefresh}
+              aria-label="刷新当前页签状态"
+            >
+              <RefreshCw
+                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
+                strokeWidth={1.7}
               />
+              <span className="hidden md:inline">刷新</span>
+            </Button>
+          </>
+        }
+      />
 
-              <div className="ds-metric-list space-y-0.5">
-                <MetricListRow
-                  tone="neutral"
-                  title="当前站点"
-                  value={window.location.origin}
+      {/* Mobile compact tab strip (keeps 52px mobile topbar uncrowded) */}
+      <div className="sm:hidden">
+        <div
+          role="tablist"
+          aria-label="设置与状态页签"
+          className="op-seg-tabs grid w-full grid-cols-3"
+        >
+          {SETTINGS_TABS.map((tab, idx) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  mobileTabRefs.current[idx] = el;
+                }}
+                id={`settings-tab-mobile-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`settings-panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
+                data-active={selected ? 'true' : 'false'}
+                className="op-seg-tab w-full"
+                onClick={() => handleSelectTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx, mobileTabRefs)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Tab 1: System Status (Asymmetric 7:5 Layout) */}
+      <section
+        id="settings-panel-status"
+        role="tabpanel"
+        aria-labelledby="settings-tab-status"
+        hidden={activeTab !== 'status'}
+      >
+        <div className="console-settings-status-grid">
+          {/* Left 7fr: Connection, Session, Notifications & API Docs */}
+          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2
+                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
+                >
+                  当前连接与会话
+                </h2>
+                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  自动从当前 URL 识别后台前缀与实时推送通道
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                onClick={() => void handleCheckConn()}
+              >
+                <RefreshCw
+                  className={`size-3 ${loading ? 'animate-spin' : ''}`}
+                  strokeWidth={1.7}
                 />
-                <MetricListRow
-                  tone="neutral"
-                  title="后台前缀"
-                  value={maskAdminPrefix(detectAdminBase())}
+                检测连接
+              </Button>
+            </div>
+
+            <div className="op-card-recessed console-kv-list overflow-hidden">
+              <div className="console-kv-row">
+                <span className="console-kv-key">当前站点</span>
+                <span className="console-kv-val console-mono">{window.location.origin}</span>
+              </div>
+              <div className="console-kv-row">
+                <span className="console-kv-key">后台前缀</span>
+                <span className="console-kv-val console-mono">
+                  {maskAdminPrefix(detectAdminBase())}
+                </span>
+              </div>
+              <div className="console-kv-row">
+                <span className="console-kv-key">管理员</span>
+                <span className="console-kv-val">{session?.admin?.username || 'admin'}</span>
+              </div>
+              <div className="console-kv-row">
+                <span className="console-kv-key">会话到期</span>
+                <span className="console-kv-val console-mono">
+                  {formatShortTime(session?.expires_at)}
+                </span>
+              </div>
+              <div className="console-kv-row items-center">
+                <span className="console-kv-key">SSE 推送</span>
+                <StatusDot
+                  tone={sseConnected ? 'ok' : 'warn'}
+                  label={sseConnected ? '实时在线' : '等待重连'}
+                  className="text-[12px]"
                 />
-                <MetricListRow
-                  tone="neutral"
-                  title="管理员"
-                  value={session?.admin?.username || 'admin'}
-                />
-                <MetricListRow
-                  tone="neutral"
-                  title="会话到期"
-                  value={formatShortTime(session?.expires_at)}
-                />
-                <MetricListRow
-                  tone={sseConnected ? 'teal' : 'neutral'}
-                  title="SSE 推送"
-                  badge={sseConnected ? '实时在线' : '等待重连'}
-                />
-                {mailHost ? (
-                  <MetricListRow
-                    tone="blue"
-                    title="MX 主机"
-                    value={mailHost}
+              </div>
+              {mailHost ? (
+                <div className="console-kv-row">
+                  <span className="console-kv-key">MX 主机</span>
+                  <span className="console-kv-val console-mono">{mailHost}</span>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Desktop Notification Sub-cabin */}
+            <div className="op-card-recessed space-y-2.5 p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <BellRing
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.75}
+                      style={{ color: 'var(--op-text-2)' }}
+                    />
+                    <span
+                      className="text-[13px] font-semibold"
+                      style={{ color: 'var(--op-text-1)' }}
+                    >
+                      桌面新邮件提醒
+                    </span>
+                  </div>
+                  <p
+                    className="mt-1 text-[12px] leading-relaxed"
+                    style={{ color: 'var(--op-text-3)' }}
+                  >
+                    新邮件或验证码到达时通过浏览器桌面通知提醒，仅在本页授权后生效。
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <StatusDot
+                    tone={desktopNotifyStatus.tone}
+                    label={desktopNotifyStatus.label}
+                    className="text-[11.5px]"
                   />
+                  <Switch
+                    checked={desktopNotifyEnabled && desktopNotifyPermission === 'granted'}
+                    onCheckedChange={(checked) => {
+                      void setDesktopNotifyEnabled(checked);
+                    }}
+                    disabled={desktopNotifyPermission === 'unsupported'}
+                    aria-label="桌面新邮件提醒"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                  onClick={() => void sendTestDesktopNotification()}
+                  disabled={desktopNotifyPermission !== 'granted'}
+                >
+                  测试通知
+                </Button>
+              </div>
+            </div>
+
+            {/* OpenAPI / Swagger Docs Entry */}
+            <div
+              className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3.5"
+              style={{ borderColor: 'var(--op-border-subtle)' }}
+            >
+              <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
+                {api.getDocsUrl()}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                asChild
+              >
+                <a href={api.getDocsUrl()} target="_blank" rel="noreferrer">
+                  <ExternalLink className="size-3.5" strokeWidth={1.7} />
+                  OpenAPI / Swagger 文档
+                </a>
+              </Button>
+            </div>
+          </div>
+
+          {/* Right 5fr: Active Domain IDLE Listeners */}
+          <div className="op-card flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2
+                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
+                >
+                  活跃域名 IDLE 状态
+                </h2>
+                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  已关联主号或正在监听的 Maddy 中转域名
+                </p>
+              </div>
+              <span className="console-topbar-count shrink-0">
+                {connectedDomainsCount} / {activeDomains.length} 在线
+              </span>
+            </div>
+
+            {activeDomains.length === 0 ? (
+              <div className="op-card-recessed flex flex-1 flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
+                <Globe
+                  className="size-4"
+                  strokeWidth={1.7}
+                  style={{ color: 'var(--op-text-3)' }}
+                />
+                <p className="text-[12.5px]" style={{ color: 'var(--op-text-3)' }}>
+                  暂无活跃域名监听数据
+                </p>
+              </div>
+            ) : (
+              <div className="console-domain-list flex-1">
+                {activeDomains.map((d) => {
+                  const connected = Boolean(d.idle?.connected);
+                  const aliasCount = d.accounts?.reduce(
+                    (sum, acc) => sum + (acc.alias_count || 0),
+                    0
+                  );
+                  const dotNode = (
+                    <StatusDot
+                      tone={connected ? 'ok' : 'err'}
+                      label={connected ? '实时监听中' : '未连接'}
+                      className="text-[11.5px]"
+                    />
+                  );
+                  return (
+                    <div key={d.domain} className="console-domain-row">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="console-account-icon size-8 rounded-[8px]">
+                          <Globe className="size-3.5" strokeWidth={1.7} />
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className="truncate text-[13px] leading-snug font-semibold"
+                            style={{ color: 'var(--op-text-1)' }}
+                            title={d.domain}
+                          >
+                            {d.domain}
+                          </p>
+                          <p
+                            className="console-mono truncate text-[11.5px]"
+                            style={{ color: 'var(--op-text-3)' }}
+                            title={d.idle?.mailbox || `inbox@${d.domain}`}
+                          >
+                            {d.idle?.mailbox || `inbox@${d.domain}`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        {aliasCount > 0 ? (
+                          <span
+                            className="console-mono hidden text-[11.5px] sm:inline"
+                            style={{ color: 'var(--op-text-3)' }}
+                          >
+                            {aliasCount} 邮箱
+                          </span>
+                        ) : null}
+                        {!connected && d.idle?.last_error ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex cursor-help">{dotNode}</span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[300px] break-all">
+                              {d.idle.last_error}
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          dotNode
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Tab 2: Performance Monitoring */}
+      <section
+        id="settings-panel-perf"
+        role="tabpanel"
+        aria-labelledby="settings-tab-perf"
+        hidden={activeTab !== 'perf'}
+      >
+        {perfMounted ? <PerformancePanel refreshSignal={perfRefreshNonce} /> : null}
+      </section>
+
+      {/* Tab 3: Security Settings (Centered Restrained Layout) */}
+      <section
+        id="settings-panel-security"
+        role="tabpanel"
+        aria-labelledby="settings-tab-security"
+        hidden={activeTab !== 'security'}
+      >
+        <div className="console-settings-security-grid">
+          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              <span className="console-account-icon size-8 rounded-[8px]">
+                <KeyRound className="size-3.5" strokeWidth={1.7} />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
+                >
+                  修改管理员密码
+                </h2>
+                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  更新后所有现有管理员会话将立即失效，请使用新密码重新登录
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleChangePassword} className="space-y-3.5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="curr-pwd"
+                  className="text-[12px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
+                >
+                  当前密码
+                </label>
+                <Input
+                  id="curr-pwd"
+                  type="password"
+                  value={currPwd}
+                  onChange={(e) => setCurrPwd(e.target.value)}
+                  autoComplete="current-password"
+                  className="h-9 text-[13px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="new-pwd"
+                    className="text-[12px] font-medium"
+                    style={{ color: 'var(--op-text-2)' }}
+                  >
+                    新密码（12–72 字节）
+                  </label>
+                  <span
+                    className="console-mono text-[11px]"
+                    style={{
+                      color: !newPwd
+                        ? 'var(--op-text-3)'
+                        : newPwdBytesValid
+                          ? 'var(--op-status-ok)'
+                          : 'var(--ds-status-danger-text)',
+                    }}
+                  >
+                    {newPwdBytes} / 72 字节
+                  </span>
+                </div>
+                <Input
+                  id="new-pwd"
+                  type="password"
+                  value={newPwd}
+                  onChange={(e) => setNewPwd(e.target.value)}
+                  autoComplete="new-password"
+                  className="h-9 text-[13px]"
+                />
+                <p
+                  className="text-[11.5px] tabular-nums"
+                  style={{
+                    color: !newPwd
+                      ? 'var(--op-text-3)'
+                      : newPwdBytesValid
+                        ? 'var(--op-text-3)'
+                        : 'var(--ds-status-danger-text)',
+                  }}
+                >
+                  当前 {newPwdBytes} 字节（UTF-8，需 12–72 字节）
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="confirm-pwd"
+                  className="text-[12px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
+                >
+                  确认新密码
+                </label>
+                <Input
+                  id="confirm-pwd"
+                  type="password"
+                  value={confirmPwd}
+                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  autoComplete="new-password"
+                  className="h-9 text-[13px]"
+                />
+                {confirmPwd && !pwdMatched ? (
+                  <p
+                    className="text-[11.5px]"
+                    style={{ color: 'var(--ds-status-danger-text)' }}
+                  >
+                    两次输入的新密码不一致
+                  </p>
                 ) : null}
               </div>
 
               <div
-                className="border-t pt-3.5"
-                style={{ borderColor: 'var(--ds-border-default)' }}
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-3.5"
+                style={{ borderColor: 'var(--op-border-subtle)' }}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <BellRing
-                        className="size-3.5 shrink-0"
-                        strokeWidth={1.7}
-                        style={{ color: 'var(--ds-text-subtle)' }}
-                      />
-                      <span
-                        className="text-sm font-semibold"
-                        style={{ color: 'var(--ds-text-primary)' }}
-                      >
-                        桌面新邮件提醒
-                      </span>
-                    </div>
-                    <p
-                      className="mt-1 text-xs leading-relaxed"
-                      style={{ color: 'var(--ds-text-muted)' }}
-                    >
-                      新邮件或验证码到达时通过浏览器桌面通知提醒，仅在本页授权后生效。
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <StatusPill tone={desktopNotifyStatus.tone} bordered>
-                      {desktopNotifyStatus.label}
-                    </StatusPill>
-                    <Switch
-                      checked={desktopNotifyEnabled && desktopNotifyPermission === 'granted'}
-                      onCheckedChange={(checked) => {
-                        void setDesktopNotifyEnabled(checked);
-                      }}
-                      disabled={desktopNotifyPermission === 'unsupported'}
-                      aria-label="桌面新邮件提醒"
-                    />
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => void sendTestDesktopNotification()}
-                    disabled={desktopNotifyPermission !== 'granted'}
-                  >
-                    测试通知
-                  </Button>
-                </div>
-              </div>
-
-              <div className="mt-auto flex flex-wrap gap-2 border-t pt-3.5" style={{ borderColor: 'var(--ds-border-default)' }}>
-                <Button type="button" variant="outline" size="sm" asChild>
-                  <a href={api.getDocsUrl()} target="_blank" rel="noreferrer">
-                    <ExternalLink className="size-3.5" strokeWidth={1.7} />
-                    OpenAPI / Swagger 文档
-                  </a>
-                </Button>
-              </div>
-            </Card>
-
-            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
-              <SectionCardHeading
-                className="ds-tabular-badge ds-heading-safe"
-                title="活跃域名 IDLE 状态"
-                subtitle="已关联主号或正在监听的域名"
-                badge={`${activeDomains.length} 个`}
-              />
-              <div className="console-settings-domain-list space-y-0.5">
-                {activeDomains.length === 0 ? (
-                  <p className="py-8 text-center text-xs" style={{ color: 'var(--ds-text-muted)' }}>
-                    暂无活跃域名数据
-                  </p>
-                ) : (
-                  activeDomains.map((d) => (
-                    <MetricListRow
-                      key={d.domain}
-                      icon={<Globe className="size-4" strokeWidth={1.7} />}
-                      tone={d.idle?.connected ? 'teal' : 'coral'}
-                      title={d.domain}
-                      subtitle={d.idle?.mailbox || `inbox@${d.domain}`}
-                      badge={d.idle?.connected ? '实时监听中' : '未连接'}
-                    />
-                  ))
-                )}
-              </div>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent
-          value="perf"
-          className="mt-0 data-[state=inactive]:hidden"
-        >
-          {perfMounted ? <PerformancePanel /> : null}
-        </TabsContent>
-
-        <TabsContent
-          value="security"
-          className="mt-0 data-[state=inactive]:hidden"
-        >
-          <div className="console-settings-grid">
-            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
-              <SectionCardHeading
-                className="ds-heading-safe"
-                title="修改管理员密码"
-                subtitle="更新后请妥善保存新密码"
-              />
-              <form onSubmit={handleChangePassword} className="space-y-3">
-                <div className="space-y-1">
-                  <label htmlFor="curr-pwd" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                    当前密码
-                  </label>
-                  <Input
-                    id="curr-pwd"
-                    type="password"
-                    value={currPwd}
-                    onChange={(e) => setCurrPwd(e.target.value)}
-                    autoComplete="current-password"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="new-pwd" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                    新密码（12–72 字节）
-                  </label>
-                  <Input
-                    id="new-pwd"
-                    type="password"
-                    value={newPwd}
-                    onChange={(e) => setNewPwd(e.target.value)}
-                    autoComplete="new-password"
-                  />
-                  <p
-                    className="text-xs tabular-nums"
-                    style={{
-                      color: !newPwd
-                        ? 'var(--ds-text-muted)'
-                        : newPwdBytesValid
-                          ? 'var(--ds-text-muted)'
-                          : 'var(--ds-status-danger-text)',
-                    }}
-                  >
-                    当前 {newPwdBytes} 字节（UTF-8，12–72 字节）
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="confirm-pwd" className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
-                    确认新密码
-                  </label>
-                  <Input
-                    id="confirm-pwd"
-                    type="password"
-                    value={confirmPwd}
-                    onChange={(e) => setConfirmPwd(e.target.value)}
-                    autoComplete="new-password"
-                  />
-                  {confirmPwd && !pwdMatched ? (
-                    <p className="text-xs" style={{ color: 'var(--ds-status-danger-text)' }}>
-                      两次输入的新密码不一致
-                    </p>
-                  ) : null}
-                </div>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--ds-text-muted)' }}>
-                  修改密码后，所有现有管理员会话将立即失效，需要重新登录。
+                <p className="text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
+                  修改后需立即重新登录
                 </p>
                 <Button type="submit" size="sm" disabled={savingPwd}>
-                  {savingPwd ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
+                  {savingPwd ? (
+                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : null}
                   保存新密码
                 </Button>
-              </form>
-            </Card>
-
-            <Card className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-5">
-              <SectionCardHeading
-                className="ds-heading-safe"
-                title="会话与退出"
-                subtitle="当前管理员登录态管理"
-              />
-              <div className="ds-metric-list space-y-0.5">
-                <MetricListRow
-                  tone="neutral"
-                  title="管理员"
-                  value={session?.admin?.username || 'admin'}
-                />
-                <MetricListRow
-                  tone="neutral"
-                  title="会话到期"
-                  value={formatShortTime(session?.expires_at)}
-                />
-                <MetricListRow
-                  tone="neutral"
-                  title="后台前缀"
-                  value={maskAdminPrefix(detectAdminBase())}
-                />
               </div>
-              <p className="text-xs leading-relaxed" style={{ color: 'var(--ds-text-muted)' }}>
-                在公共或临时设备操作完成后，请退出当前会话。
-              </p>
-              <div className="mt-auto flex flex-wrap gap-2 border-t pt-3.5" style={{ borderColor: 'var(--ds-border-default)' }}>
-                <Button type="button" variant="destructive" size="sm" onClick={() => logout()}>
-                  <LogOut className="size-3.5" strokeWidth={1.7} />
-                  退出登录
-                </Button>
-              </div>
-            </Card>
+            </form>
           </div>
-        </TabsContent>
-      </Tabs>
+
+          <div className="op-card-recessed flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              <span
+                className="grid size-8 shrink-0 place-items-center rounded-[8px] border"
+                style={{
+                  backgroundColor: 'var(--op-sheet)',
+                  borderColor: 'var(--op-border)',
+                  color: 'var(--op-text-2)',
+                }}
+              >
+                <ShieldCheck className="size-3.5" strokeWidth={1.7} />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
+                >
+                  会话与安全退出
+                </h2>
+                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  当前管理员登录态概览
+                </p>
+              </div>
+            </div>
+
+            <div
+              className="console-kv-list overflow-hidden rounded-[9px] border"
+              style={{
+                backgroundColor: 'var(--op-sheet)',
+                borderColor: 'var(--op-border-subtle)',
+              }}
+            >
+              <div className="console-kv-row">
+                <span className="console-kv-key">管理员</span>
+                <span className="console-kv-val">{session?.admin?.username || 'admin'}</span>
+              </div>
+              <div className="console-kv-row">
+                <span className="console-kv-key">会话到期</span>
+                <span className="console-kv-val console-mono">
+                  {formatShortTime(session?.expires_at)}
+                </span>
+              </div>
+              <div className="console-kv-row">
+                <span className="console-kv-key">后台前缀</span>
+                <span className="console-kv-val console-mono">
+                  {maskAdminPrefix(detectAdminBase())}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-[12px] leading-relaxed" style={{ color: 'var(--op-text-3)' }}>
+              在公共或临时设备操作完成后，建议立即退出当前会话以撤销本地 Cookie 与凭证。
+            </p>
+
+            <div
+              className="mt-auto flex flex-wrap gap-2 border-t pt-3.5"
+              style={{ borderColor: 'var(--op-border-subtle)' }}
+            >
+              <Button type="button" variant="destructive" size="sm" onClick={() => logout()}>
+                <LogOut className="size-3.5" strokeWidth={1.7} />
+                退出登录
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
     </BlurFade>
   );
 }

@@ -1,4 +1,14 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   Activity,
   AlertCircle,
@@ -12,7 +22,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -22,9 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MetricListRow, SectionCardHeading } from '@/design-system/patterns';
-import { StatusPill } from './MailBadges';
+import { StatusDot } from './MailBadges';
 import { formatShortTime } from '../lib/format';
 import {
   fetchPerformance,
@@ -35,6 +42,11 @@ import {
 import type { PerformanceChartMetric, PerformanceRatioItem } from './PerformanceCharts';
 
 const PerformanceCharts = lazy(() => import('./PerformanceCharts'));
+
+interface PerformancePanelProps {
+  /** Optional counter incremented by parent topbar refresh button */
+  refreshSignal?: number;
+}
 
 interface WindowOption {
   value: PerfWindowSeconds;
@@ -195,7 +207,6 @@ const METRIC_PREFIX_LABELS: Record<string, string> = {
 };
 
 const RESOURCE_LABELS: Record<string, string> = {
-  // Process & runtime (perf.py: collect_resources)
   uptime_s: '运行时长',
   uptime_seconds: '运行时长',
   uptime_sec: '运行时长',
@@ -219,7 +230,6 @@ const RESOURCE_LABELS: Record<string, string> = {
   asyncio_tasks: '异步任务',
   goroutines: '协程数',
 
-  // Disk & storage
   disk_free_bytes: '磁盘可用空间',
   disk_used_bytes: '磁盘已用空间',
   disk_total_bytes: '磁盘总空间',
@@ -230,7 +240,6 @@ const RESOURCE_LABELS: Record<string, string> = {
   wal_size_bytes: 'WAL 日志体积',
   wal_bytes: 'WAL 日志体积',
 
-  // SSE & mail events
   sse_clients: 'SSE 连接',
   sse_connections: 'SSE 连接',
   active_sse: 'SSE 连接',
@@ -240,7 +249,6 @@ const RESOURCE_LABELS: Record<string, string> = {
   mail_events_enabled: '邮件事件流',
   pending_events: '待处理事件',
 
-  // IMAP IDLE (perf.py: _IDLE_NUMERIC_FIELDS)
   idle_connected: 'IDLE 连接状态',
   idle_connected_mailboxes: 'IDLE 已连邮箱',
   idle_total_mailboxes: 'IDLE 监听总数',
@@ -255,13 +263,11 @@ const RESOURCE_LABELS: Record<string, string> = {
   imap_connections: 'IMAP 连接',
   idle_workers: 'IDLE 工作协程',
 
-  // PostgreSQL pool (perf.py: _PG_POOL_NUMERIC_FIELDS)
   pg_pool_size: '数据库连接池',
   pg_pool_available: '可用数据库连接',
   pg_requests_waiting: '等待连接请求',
   db_connections: '数据库连接',
 
-  // Cache & queue
   cache_entries: '缓存条目',
   cache_items: '缓存条目',
   cache_hit_ratio: '缓存命中率',
@@ -269,6 +275,21 @@ const RESOURCE_LABELS: Record<string, string> = {
   queue_size: '队列积压',
   pending_tasks: '待处理任务',
 };
+
+const QUICK_RESOURCE_KEYS = [
+  'rss_mb',
+  'rss_bytes',
+  'memory_mb',
+  'uptime_s',
+  'uptime_seconds',
+  'live_sse_clients',
+  'sse_clients',
+  'idle_push_count',
+  'idle_sync_failures',
+  'cpu_percent',
+  'process_cpu_s',
+  'asyncio_tasks',
+] as const;
 
 type BooleanStatusKind = 'enabled' | 'connected' | 'active' | 'ready' | 'healthy';
 
@@ -296,12 +317,6 @@ function formatBooleanStatus(kind: BooleanStatusKind, value: number): string {
     case 'healthy':
       return on ? '正常' : '异常';
   }
-}
-
-function parseWindowSeconds(raw: string): PerfWindowSeconds {
-  if (raw === '3600') return 3600;
-  if (raw === '86400') return 86400;
-  return 300;
 }
 
 function formatCompactNumber(value: number): string {
@@ -394,33 +409,21 @@ function getResourceMeta(
   value: number
 ): {
   label: string;
-  tone: 'coral' | 'teal' | 'blue' | 'gold' | 'neutral';
+  isBoolean: boolean;
+  isOk: boolean;
   icon: ReactNode;
 } {
   const k = key.trim().toLowerCase();
   const label = RESOURCE_LABELS[k] || key;
   const statusKind = getBooleanStatusKind(k);
+  const isBoolean = Boolean(statusKind && (value === 0 || value === 1));
+  const isOk = value > 0;
 
-  if (statusKind && (value === 0 || value === 1)) {
-    return {
-      label,
-      tone: value > 0 ? 'teal' : 'coral',
-      icon: <Radio className="size-4" strokeWidth={1.7} />,
-    };
-  }
   if (k.includes('pg_') || k.includes('db') || k.includes('sqlite') || k.includes('wal')) {
-    return {
-      label,
-      tone: 'blue',
-      icon: <Database className="size-4" strokeWidth={1.7} />,
-    };
+    return { label, isBoolean, isOk, icon: <Database className="size-3.5" strokeWidth={1.7} /> };
   }
   if (k.includes('cpu')) {
-    return {
-      label,
-      tone: 'gold',
-      icon: <Cpu className="size-4" strokeWidth={1.7} />,
-    };
+    return { label, isBoolean, isOk, icon: <Cpu className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('mem') ||
@@ -429,11 +432,7 @@ function getResourceMeta(
     k.includes('disk') ||
     k.includes('bytes')
   ) {
-    return {
-      label,
-      tone: 'teal',
-      icon: <HardDrive className="size-4" strokeWidth={1.7} />,
-    };
+    return { label, isBoolean, isOk, icon: <HardDrive className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('sse') ||
@@ -442,11 +441,7 @@ function getResourceMeta(
     k.includes('conn') ||
     k.includes('event')
   ) {
-    return {
-      label,
-      tone: 'teal',
-      icon: <Radio className="size-4" strokeWidth={1.7} />,
-    };
+    return { label, isBoolean, isOk, icon: <Radio className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('uptime') ||
@@ -455,18 +450,10 @@ function getResourceMeta(
     k.endsWith('_sec') ||
     k.endsWith('_seconds')
   ) {
-    return {
-      label,
-      tone: 'neutral',
-      icon: <Clock className="size-4" strokeWidth={1.7} />,
-    };
+    return { label, isBoolean, isOk, icon: <Clock className="size-3.5" strokeWidth={1.7} /> };
   }
 
-  return {
-    label,
-    tone: 'neutral',
-    icon: <Gauge className="size-4" strokeWidth={1.7} />,
-  };
+  return { label, isBoolean, isOk, icon: <Gauge className="size-3.5" strokeWidth={1.7} /> };
 }
 
 function getMetricLabel(key: string): string {
@@ -513,7 +500,7 @@ const PRIORITY_METRIC_KEYS = [
   'server.event_pipeline_ms',
 ] as const;
 
-export function PerformancePanel() {
+export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -524,6 +511,8 @@ export function PerformancePanel() {
 
   const requestRef = useRef<AbortController | null>(null);
   const deferredWindowRef = useRef<PerfWindowSeconds | null>(null);
+  const windowTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const prevSignalRef = useRef(refreshSignal);
 
   const loadSnapshot = useCallback(async (targetWindow: PerfWindowSeconds, force = false) => {
     if (!force && typeof document !== 'undefined' && document.hidden) {
@@ -570,6 +559,13 @@ export function PerformancePanel() {
       requestRef.current?.abort();
     };
   }, [windowSec, loadSnapshot]);
+
+  // Respond to parent topbar refresh clicks
+  useEffect(() => {
+    if (refreshSignal === prevSignalRef.current) return;
+    prevSignalRef.current = refreshSignal;
+    void loadSnapshot(windowSec, true);
+  }, [refreshSignal, windowSec, loadSnapshot]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -681,6 +677,7 @@ export function PerformancePanel() {
     () => metricEntries.some(([key]) => isCrossMachineMetric(key)),
     [metricEntries]
   );
+
   const keyHighlights = useMemo<Array<[string, PerfMetricStats]>>(() => {
     const withSamples = metricEntries.filter(([, stats]) => stats.count > 0);
     const chosen: Array<[string, PerfMetricStats]> = [];
@@ -704,99 +701,144 @@ export function PerformancePanel() {
     }
     return chosen;
   }, [metricEntries]);
+
+  const quickResources = useMemo<Array<[string, number]>>(() => {
+    if (resourceEntries.length === 0) return [];
+    const byKey = new Map(resourceEntries);
+    const picked: Array<[string, number]> = [];
+    const seen = new Set<string>();
+    for (const k of QUICK_RESOURCE_KEYS) {
+      const val = byKey.get(k);
+      if (val !== undefined && !seen.has(k)) {
+        picked.push([k, val]);
+        seen.add(k);
+      }
+      if (picked.length >= 6) break;
+    }
+    if (picked.length < 6) {
+      for (const entry of resourceEntries) {
+        if (!seen.has(entry[0])) {
+          picked.push(entry);
+          seen.add(entry[0]);
+        }
+        if (picked.length >= 6) break;
+      }
+    }
+    return picked;
+  }, [resourceEntries]);
+
+  const primaryHighlight = keyHighlights[0] ?? null;
+  const secondaryHighlights = keyHighlights.slice(1, 4);
+
   const activeWindowLabel =
     WINDOW_OPTIONS.find((opt) => opt.value === windowSec)?.label ?? '5分钟';
 
+  const handleWindowKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % WINDOW_OPTIONS.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + WINDOW_OPTIONS.length) % WINDOW_OPTIONS.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = WINDOW_OPTIONS.length - 1;
+    }
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    setWindowSec(WINDOW_OPTIONS[nextIdx].value);
+    windowTabRefs.current[nextIdx]?.focus();
+  };
+
   return (
-    <Card className="gap-3 p-3.5 sm:p-5">
-      <SectionCardHeading
-        className="ds-tabular-badge ds-heading-safe"
-        title="性能监控"
-        subtitle="读信与推送延迟、服务资源 · 分位数按窗口估算"
-        badge={!unsupported && snapshot ? `${totalSamples} 样本` : undefined}
-        rightSlot={
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={loading}
-            onClick={() => void loadSnapshot(windowSec, true)}
+    <div className="console-perf-scope space-y-4">
+      {/* Control Strip: Time Window Segmented Switch + Updated Meta + Refresh */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="radiogroup"
+            aria-label="性能统计时间窗口"
+            className="op-seg-tabs"
           >
-            <RefreshCw
-              className={`size-3 ${loading ? 'animate-spin' : ''}`}
-              strokeWidth={1.7}
-            />
-            刷新
-          </Button>
-        }
-      />
+            {WINDOW_OPTIONS.map((opt, idx) => {
+              const active = windowSec === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  ref={(el) => {
+                    windowTabRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  tabIndex={active ? 0 : -1}
+                  data-active={active ? 'true' : 'false'}
+                  className="op-seg-tab tabular-nums"
+                  onClick={() => setWindowSec(opt.value)}
+                  onKeyDown={(e) => handleWindowKeyDown(e, idx)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          value={String(windowSec)}
-          onValueChange={(val) => setWindowSec(parseWindowSeconds(val))}
-          className="w-full sm:w-auto"
+          {!unsupported && updatedAt ? (
+            <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
+              窗口 {activeWindowLabel} · 更新于 {formatShortTime(updatedAt)}
+            </span>
+          ) : null}
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-7 rounded-[7px] px-2.5 text-[12px]"
+          disabled={loading}
+          onClick={() => void loadSnapshot(windowSec, true)}
         >
-          <TabsList className="h-8 w-full sm:w-fit" aria-label="性能统计时间窗口">
-            {WINDOW_OPTIONS.map((opt) => (
-              <TabsTrigger
-                key={opt.value}
-                value={String(opt.value)}
-                className="px-3 text-xs tabular-nums"
-              >
-                {opt.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-
-        {!unsupported && updatedAt ? (
-          <span
-            className="text-xs tabular-nums"
-            style={{ color: 'var(--ds-text-muted)' }}
-          >
-            窗口 {activeWindowLabel} · 更新于 {formatShortTime(updatedAt)}
-          </span>
-        ) : null}
+          <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+          刷新采样
+        </Button>
       </div>
 
       {loading && !snapshot && !unsupported ? (
-        <div className="flex flex-col gap-2 py-1">
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
+        <div className="space-y-4">
+          <div className="console-perf-hero-grid">
+            <Skeleton className="h-[190px] w-full rounded-[12px]" />
+            <Skeleton className="h-[190px] w-full rounded-[12px]" />
+          </div>
+          <div className="console-perf-charts-grid">
+            <Skeleton className="h-[280px] w-full rounded-[12px]" />
+            <Skeleton className="h-[280px] w-full rounded-[12px]" />
+          </div>
         </div>
       ) : unsupported ? (
-        <div
-          className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--ds-radius-inner)] border px-4 py-6 text-center"
-          style={{
-            backgroundColor: 'var(--ds-surface-soft)',
-            borderColor: 'var(--ds-border-default)',
-          }}
-        >
+        <div className="op-card-recessed flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
           <Activity
             className="size-5"
             strokeWidth={1.7}
-            style={{ color: 'var(--ds-icon-muted)' }}
+            style={{ color: 'var(--op-text-3)' }}
           />
-          <p className="text-sm font-medium" style={{ color: 'var(--ds-text-primary)' }}>
+          <p className="text-[13.5px] font-semibold" style={{ color: 'var(--op-text-1)' }}>
             当前服务端暂不支持性能监控接口
           </p>
-          <p className="text-xs" style={{ color: 'var(--ds-text-muted)' }}>
+          <p className="text-[12px]" style={{ color: 'var(--op-text-3)' }}>
             已自动兼容回退，不影响正常收发与管理功能。
           </p>
         </div>
       ) : error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ds-radius-inner)] border px-3.5 py-2.5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border px-4 py-3"
           style={{
-            backgroundColor: 'var(--ds-status-danger-soft)',
-            borderColor: 'var(--ds-status-danger-border)',
+            backgroundColor: 'color-mix(in srgb, var(--op-status-err) 6%, var(--op-sheet))',
+            borderColor: 'color-mix(in srgb, var(--op-status-err) 28%, var(--op-border))',
             color: 'var(--ds-status-danger-text)',
           }}
         >
-          <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
+          <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium">
             <AlertCircle className="size-4 shrink-0" strokeWidth={1.7} />
             <span className="break-words">{error}</span>
           </div>
@@ -810,50 +852,168 @@ export function PerformancePanel() {
           </Button>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {keyHighlights.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {keyHighlights.map(([name, stats]) => (
-                <div
-                  key={name}
-                  className="min-w-0 rounded-[var(--ds-radius-inner)] border px-3 py-2"
-                  style={{
-                    backgroundColor: 'var(--ds-surface-soft)',
-                    borderColor: 'var(--ds-border-default)',
-                  }}
-                >
-                  <p
-                    className="truncate text-[length:var(--ds-font-xs)] leading-snug"
-                    style={{ color: 'var(--ds-text-muted)' }}
-                    title={getMetricLabel(name)}
-                  >
-                    {getMetricLabel(name)}
-                  </p>
-                  <div className="mt-1 flex items-baseline justify-between gap-1.5">
-                    <span
-                      className="text-sm font-semibold tabular-nums"
-                      style={{ color: 'var(--ds-text-primary)' }}
-                    >
-                      P95 {formatLatencyMs(stats.p95)}
-                    </span>
-                    <span
-                      className="shrink-0 text-[length:var(--ds-font-xs)] tabular-nums"
-                      style={{ color: 'var(--ds-text-muted)' }}
-                    >
-                      {stats.count}
-                    </span>
-                  </div>
+        <div className="space-y-4">
+          {/* Asymmetric Top Telemetry Deck: 7fr Obsidian Core Latency + 5fr Recessed Health Cabin */}
+          <div className="console-perf-hero-grid">
+            {/* Primary Anchor: Obsidian Hero Card */}
+            <section
+              aria-label="核心延迟指标"
+              className="op-hero-obsidian flex flex-col justify-between gap-4 p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] font-medium text-white/70">
+                    核心延迟遥测
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-white/85 tabular-nums">
+                    <span className="op-status-dot is-ok" aria-hidden="true" />
+                    {totalSamples.toLocaleString('en-US')} 样本
+                  </span>
                 </div>
-              ))}
-            </div>
-          ) : null}
+                <span className="console-mono text-[11px] text-white/55">
+                  窗口 {activeWindowLabel} · 分位数估算
+                </span>
+              </div>
 
+              {primaryHighlight ? (
+                <div className="space-y-3.5">
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="truncate text-[12px] text-white/65">
+                        {getMetricLabel(primaryHighlight[0])}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-[11px] font-medium tracking-[0.04em] text-[#2dd4bf]">
+                            P50
+                          </span>
+                          <span className="console-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-white sm:text-[34px]">
+                            {formatLatencyMs(primaryHighlight[1].p50)}
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-[11px] font-medium tracking-[0.04em] text-white/55">
+                            P95
+                          </span>
+                          <span className="console-mono text-[22px] leading-none font-semibold text-white/90 sm:text-[24px]">
+                            {formatLatencyMs(primaryHighlight[1].p95)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="block text-[11px] text-white/50">P99 尾延迟</span>
+                      <span className="console-mono text-[14px] font-semibold text-white/85">
+                        {formatLatencyMs(primaryHighlight[1].p99)}
+                      </span>
+                      <span className="console-mono mt-0.5 block text-[11px] text-white/45">
+                        {primaryHighlight[1].count.toLocaleString('en-US')} 样本
+                      </span>
+                    </div>
+                  </div>
+
+                  {secondaryHighlights.length > 0 ? (
+                    <div className="console-perf-hero-subgrid">
+                      {secondaryHighlights.map(([name, stats]) => (
+                        <div key={name} className="console-perf-obsidian-tile">
+                          <p
+                            className="truncate text-[11px] text-white/60"
+                            title={getMetricLabel(name)}
+                          >
+                            {getMetricLabel(name)}
+                          </p>
+                          <div className="mt-1 flex items-baseline justify-between gap-2">
+                            <span className="console-mono text-[13px] font-semibold text-white">
+                              P95 {formatLatencyMs(stats.p95)}
+                            </span>
+                            <span className="console-mono shrink-0 text-[10.5px] text-white/50">
+                              P50 {formatLatencyMs(stats.p50)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="py-5 text-[12.5px] text-white/60">
+                  当前 {activeWindowLabel} 窗口内暂无延迟采样，触发读信或推送后自动汇总。
+                </div>
+              )}
+            </section>
+
+            {/* Secondary Cabin: Recessed Runtime Resources Snapshot */}
+            <section
+              aria-label="运行资源概览"
+              className="op-card-recessed flex min-w-0 flex-col justify-between gap-3 p-4 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3
+                  className="text-[13px] font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
+                >
+                  运行资源静默舱
+                </h3>
+                <span className="console-topbar-count">{resourceEntries.length} 项指标</span>
+              </div>
+
+              {quickResources.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {quickResources.map(([key, value]) => {
+                    const meta = getResourceMeta(key, value);
+                    const formattedVal = formatResourceValue(key, value);
+                    return (
+                      <div
+                        key={key}
+                        className="min-w-0 rounded-[9px] border px-2.5 py-2"
+                        style={{
+                          backgroundColor: 'var(--op-sheet)',
+                          borderColor: 'var(--op-border-subtle)',
+                        }}
+                      >
+                        <span
+                          className="block truncate text-[11px]"
+                          style={{ color: 'var(--op-text-3)' }}
+                          title={meta.label}
+                        >
+                          {meta.label}
+                        </span>
+                        <div className="mt-1">
+                          {meta.isBoolean ? (
+                            <StatusDot
+                              tone={meta.isOk ? 'ok' : 'err'}
+                              label={formattedVal}
+                              className="text-[12px]"
+                            />
+                          ) : (
+                            <span
+                              className="console-mono block truncate text-[13px] font-semibold"
+                              style={{ color: 'var(--op-text-1)' }}
+                            >
+                              {formattedVal}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="py-6 text-center text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  暂无资源遥测数据
+                </p>
+              )}
+            </section>
+          </div>
+
+          {/* ECharts Latency & Sample Distribution + Circular Progress Ratio Cards */}
           {chartMetrics.length > 0 || ratioItems.length > 0 ? (
             <Suspense
               fallback={
                 <div className="console-perf-charts-grid">
-                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-card)]" />
-                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-card)]" />
+                  <Skeleton className="h-[280px] w-full rounded-[12px]" />
+                  <Skeleton className="h-[280px] w-full rounded-[12px]" />
                 </div>
               }
             >
@@ -866,63 +1026,51 @@ export function PerformancePanel() {
             </Suspense>
           ) : null}
 
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Latency Percentiles Detail Table */}
+          <div className="op-card overflow-hidden">
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5"
+              style={{ borderColor: 'var(--op-border-subtle)' }}
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <h4
-                  className="text-xs font-semibold"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="text-[13.5px] font-semibold tracking-[-0.01em]"
+                  style={{ color: 'var(--op-text-1)' }}
                 >
-                  延迟分位数
+                  延迟分位数明细
                 </h4>
                 {clientCacheHit ? (
-                  <StatusPill
-                    tone={clientCacheHit.ratioPct >= 50 ? 'success' : 'neutral'}
-                    bordered
-                    className="tabular-nums"
-                  >
+                  <span className="console-topbar-count">
                     缓存命中 {formatCompactNumber(clientCacheHit.ratioPct)}%（
                     {clientCacheHit.cachedCount}/{clientCacheHit.total}）
-                  </StatusPill>
+                  </span>
                 ) : null}
                 {hasCrossMachineMetric ? (
-                  <StatusPill tone="neutral" bordered>
-                    跨机估算含时钟误差
-                  </StatusPill>
+                  <span className="console-topbar-count">跨机估算含时钟误差</span>
                 ) : null}
               </div>
-              <span
-                className="text-xs"
-                style={{ color: 'var(--ds-text-muted)' }}
-              >
-                单位：毫秒 (ms)
+              <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
+                单位：ms
               </span>
             </div>
 
             {!hasMetricSamples ? (
               <div
-                className="rounded-[var(--ds-radius-inner)] border py-5 text-center text-xs"
-                style={{
-                  backgroundColor: 'var(--ds-surface-soft)',
-                  borderColor: 'var(--ds-border-default)',
-                  color: 'var(--ds-text-muted)',
-                }}
+                className="py-10 text-center text-[12.5px]"
+                style={{ color: 'var(--op-text-3)' }}
               >
-                暂无样本
+                当前窗口暂无延迟样本
               </div>
             ) : (
-              <div
-                className="console-perf-table overflow-hidden rounded-[var(--ds-radius-inner)] border"
-                style={{ borderColor: 'var(--ds-border-default)' }}
-              >
+              <div className="console-perf-table console-flush-table">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="perf-col-name h-8 pl-3 text-xs">指标</TableHead>
-                      <TableHead className="perf-col-count h-8 text-right text-xs">样本数</TableHead>
-                      <TableHead className="perf-col-num h-8 text-right text-xs">P50</TableHead>
-                      <TableHead className="perf-col-num h-8 text-right text-xs">P95</TableHead>
-                      <TableHead className="perf-col-num h-8 pr-3 text-right text-xs">P99</TableHead>
+                      <TableHead className="perf-col-name pl-4 sm:pl-5">指标</TableHead>
+                      <TableHead className="perf-col-count text-right">样本数</TableHead>
+                      <TableHead className="perf-col-num text-right">P50</TableHead>
+                      <TableHead className="perf-col-num text-right">P95</TableHead>
+                      <TableHead className="perf-col-num pr-4 text-right sm:pr-5">P99</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -933,41 +1081,53 @@ export function PerformancePanel() {
                       return (
                         <TableRow key={name} className={emptyRow ? 'perf-row-empty' : undefined}>
                           <TableCell
-                            className="perf-col-name py-2 pl-3 text-xs font-medium whitespace-normal"
-                            style={{ color: 'var(--ds-text-primary)' }}
+                            className="perf-col-name py-2.5 pl-4 font-medium whitespace-normal sm:pl-5"
+                            style={{ color: 'var(--op-text-1)' }}
                           >
-                            <div>{label}</div>
+                            <div className="text-[12.5px]">{label}</div>
                             {note ? (
                               <p
-                                className="mt-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
-                                style={{ color: 'var(--ds-text-muted)' }}
+                                className="mt-0.5 text-[11px] leading-snug font-normal"
+                                style={{ color: 'var(--op-text-3)' }}
                               >
                                 {note}
                               </p>
                             ) : null}
                           </TableCell>
-                          <TableCell className="perf-col-count py-2 text-right text-xs tabular-nums">
+                          <TableCell
+                            className="perf-col-count console-mono py-2.5 text-right text-[12px]"
+                            style={{ color: 'var(--op-text-2)' }}
+                          >
                             {stats.count.toLocaleString('en-US')}
                           </TableCell>
                           {emptyRow ? (
                             <TableCell
                               colSpan={3}
-                              className="perf-col-empty py-2 pr-3 text-right text-xs"
-                              style={{ color: 'var(--ds-text-muted)' }}
+                              className="perf-col-empty py-2.5 pr-4 text-right text-[12px] sm:pr-5"
+                              style={{ color: 'var(--op-text-3)' }}
                             >
                               暂无样本
                             </TableCell>
                           ) : (
                             <>
-                              <TableCell className="perf-col-p50 perf-col-num py-2 text-right text-xs font-medium tabular-nums">
+                              <TableCell
+                                className="perf-col-p50 perf-col-num console-mono py-2.5 text-right text-[12px] font-medium"
+                                style={{ color: 'var(--op-accent)' }}
+                              >
                                 <span className="perf-stat-label">P50</span>
                                 <span>{formatLatencyMs(stats.p50)}</span>
                               </TableCell>
-                              <TableCell className="perf-col-p95 perf-col-num py-2 text-right text-xs font-medium tabular-nums">
+                              <TableCell
+                                className="perf-col-p95 perf-col-num console-mono py-2.5 text-right text-[12px] font-medium"
+                                style={{ color: 'var(--op-text-1)' }}
+                              >
                                 <span className="perf-stat-label">P95</span>
                                 <span>{formatLatencyMs(stats.p95)}</span>
                               </TableCell>
-                              <TableCell className="perf-col-p99 perf-col-num py-2 pr-3 text-right text-xs font-semibold tabular-nums">
+                              <TableCell
+                                className="perf-col-p99 perf-col-num console-mono py-2.5 pr-4 text-right text-[12px] font-semibold sm:pr-5"
+                                style={{ color: 'var(--op-text-1)' }}
+                              >
                                 <span className="perf-stat-label">P99</span>
                                 <span>{formatLatencyMs(stats.p99)}</span>
                               </TableCell>
@@ -982,66 +1142,96 @@ export function PerformancePanel() {
             )}
           </div>
 
-          <div
-            className="rounded-[var(--ds-radius-inner)] border"
-            style={{ borderColor: 'var(--ds-border-default)' }}
-          >
-            <Button
+          {/* Collapsible Full Runtime Resources Cabin */}
+          <div className="op-card-recessed overflow-hidden">
+            <button
               type="button"
-              variant="ghost"
               aria-expanded={resourcesOpen}
               aria-controls="perf-resources-panel"
               onClick={() => setResourcesOpen((prev) => !prev)}
-              className="flex h-auto w-full items-center justify-between gap-2 rounded-[var(--ds-radius-inner)] px-3 py-2 text-left hover:bg-[var(--ds-surface-row-hover)]"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-[var(--op-recessed-hover)] sm:px-5"
             >
               <span className="flex items-center gap-2">
                 <span
-                  className="text-xs font-semibold"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="text-[12.5px] font-semibold"
+                  style={{ color: 'var(--op-text-1)' }}
                 >
-                  运行资源
+                  全部运行资源明细
                 </span>
-                <StatusPill tone="neutral" className="tabular-nums">
-                  {resourceEntries.length} 项
-                </StatusPill>
+                <span className="console-topbar-count">{resourceEntries.length} 项</span>
               </span>
               <span
-                className="inline-flex items-center gap-1 text-xs font-normal"
-                style={{ color: 'var(--ds-text-muted)' }}
+                className="inline-flex items-center gap-1 text-[12px]"
+                style={{ color: 'var(--op-text-3)' }}
               >
                 {resourcesOpen ? '收起' : '展开'}
                 <ChevronDown
-                  className={`size-3.5 transition-transform duration-150 ${resourcesOpen ? 'rotate-180' : ''}`}
+                  className={`size-3.5 transition-transform duration-150 ${
+                    resourcesOpen ? 'rotate-180' : ''
+                  }`}
                   strokeWidth={1.7}
                 />
               </span>
-            </Button>
+            </button>
 
             <div
               id="perf-resources-panel"
               hidden={!resourcesOpen}
-              className="border-t px-2.5 py-2"
-              style={{ borderColor: 'var(--ds-border-default)' }}
+              className="border-t px-4 py-3 sm:px-5"
+              style={{
+                borderColor: 'var(--op-border-subtle)',
+                backgroundColor: 'var(--op-sheet)',
+              }}
             >
               {resourceEntries.length === 0 ? (
-                <p
-                  className="py-4 text-center text-xs"
-                  style={{ color: 'var(--ds-text-muted)' }}
-                >
-                  暂无样本
+                <p className="py-4 text-center text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+                  暂无运行资源数据
                 </p>
               ) : (
                 <div className="console-perf-resources">
                   {resourceEntries.map(([key, value]) => {
                     const meta = getResourceMeta(key, value);
+                    const formattedVal = formatResourceValue(key, value);
                     return (
-                      <MetricListRow
+                      <div
                         key={key}
-                        icon={meta.icon}
-                        tone={meta.tone}
-                        title={meta.label}
-                        value={formatResourceValue(key, value)}
-                      />
+                        className="flex min-w-0 items-center justify-between gap-2 border-b py-2 last:border-b-0"
+                        style={{ borderColor: 'var(--op-border-subtle)' }}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="grid size-6 shrink-0 place-items-center rounded-[6px] border"
+                            style={{
+                              backgroundColor: 'var(--op-recessed)',
+                              borderColor: 'var(--op-border-subtle)',
+                              color: 'var(--op-text-2)',
+                            }}
+                          >
+                            {meta.icon}
+                          </span>
+                          <span
+                            className="truncate text-[12.5px]"
+                            style={{ color: 'var(--op-text-2)' }}
+                            title={meta.label}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        {meta.isBoolean ? (
+                          <StatusDot
+                            tone={meta.isOk ? 'ok' : 'err'}
+                            label={formattedVal}
+                            className="text-[12px]"
+                          />
+                        ) : (
+                          <span
+                            className="console-mono shrink-0 text-[12.5px] font-medium"
+                            style={{ color: 'var(--op-text-1)' }}
+                          >
+                            {formattedVal}
+                          </span>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1050,6 +1240,6 @@ export function PerformancePanel() {
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

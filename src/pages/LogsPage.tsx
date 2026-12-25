@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, RefreshCw, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Copy, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card, CardFooter } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -22,10 +21,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import JellyRadio from '@/components/JellyRadio';
 import { SearchableSelect } from '@/design-system/patterns';
-import { StatusPill } from '../components/MailBadges';
 import { useAuth } from '../context/AuthContext';
+import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime } from '../lib/format';
 import type { Account, LogEntry } from '../lib/types';
@@ -40,27 +38,50 @@ const LEVEL_OPTIONS = [
   { value: 'warn', label: '警告' },
   { value: 'info', label: '信息' },
   { value: 'debug', label: '调试' },
-];
+] as const;
+
+type LogDotKind = 'err' | 'warn' | 'info' | 'debug';
 
 function levelInfo(level?: string): {
   label: string;
-  tone: 'danger' | 'warning' | 'blue' | 'neutral';
+  dotKind: LogDotKind;
+  textColor: string;
 } {
   const raw = (level || '').trim();
   const key = raw.toLowerCase();
   if (['error', 'err', 'fatal', 'panic', 'critical', 'crit'].includes(key)) {
-    return { label: raw ? raw.toUpperCase() : 'ERROR', tone: 'danger' };
+    return {
+      label: raw ? raw.toUpperCase() : 'ERROR',
+      dotKind: 'err',
+      textColor: 'var(--ds-status-danger-text)',
+    };
   }
   if (['warn', 'warning'].includes(key)) {
-    return { label: raw ? raw.toUpperCase() : 'WARN', tone: 'warning' };
+    return {
+      label: raw ? raw.toUpperCase() : 'WARN',
+      dotKind: 'warn',
+      textColor: 'var(--ds-status-warning-text)',
+    };
   }
   if (['info', 'information', 'notice'].includes(key)) {
-    return { label: raw ? raw.toUpperCase() : 'INFO', tone: 'blue' };
+    return {
+      label: raw ? raw.toUpperCase() : 'INFO',
+      dotKind: 'info',
+      textColor: 'var(--op-text-1)',
+    };
   }
   if (['debug', 'trace', 'verbose'].includes(key)) {
-    return { label: raw ? raw.toUpperCase() : 'DEBUG', tone: 'neutral' };
+    return {
+      label: raw ? raw.toUpperCase() : 'DEBUG',
+      dotKind: 'debug',
+      textColor: 'var(--op-text-3)',
+    };
   }
-  return { label: raw ? raw.toUpperCase() : '—', tone: 'neutral' };
+  return {
+    label: raw ? raw.toUpperCase() : '—',
+    dotKind: 'debug',
+    textColor: 'var(--op-text-3)',
+  };
 }
 
 function formatLogSummary(attrs?: Record<string, unknown> | null): string {
@@ -121,8 +142,14 @@ export function LogsPage() {
   const [loading, setLoading] = useState(true);
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
   const reqSeq = useRef(0);
+  const levelTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const acctIdNum = accountId === 'all' ? null : Number(accountId);
+  const hasActiveFilters =
+    level !== 'all' ||
+    accountId !== 'all' ||
+    Boolean(queryInput.trim()) ||
+    Boolean(activeQuery);
 
   useEffect(() => {
     api
@@ -169,7 +196,7 @@ export function LogsPage() {
   );
 
   useEffect(() => {
-    loadLogs(false);
+    void loadLogs(false);
   }, [loadLogs]);
 
   useEffect(() => {
@@ -213,6 +240,33 @@ export function LogsPage() {
     setPage(0);
   };
 
+  const clearAllFilters = () => {
+    setLevel('all');
+    setAccountId('all');
+    setQueryInput('');
+    setActiveQuery('');
+    setPage(0);
+  };
+
+  const handleLevelKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIndex = (index + 1) % LEVEL_OPTIONS.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIndex = (index - 1 + LEVEL_OPTIONS.length) % LEVEL_OPTIONS.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = LEVEL_OPTIONS.length - 1;
+    }
+    if (nextIndex < 0) return;
+    e.preventDefault();
+    const nextOption = LEVEL_OPTIONS[nextIndex];
+    setLevel(nextOption.value);
+    setPage(0);
+    levelTabRefs.current[nextIndex]?.focus();
+  };
+
   const detailAccountLabel = detailTarget
     ? detailTarget.account_id
       ? accountMap.has(Number(detailTarget.account_id))
@@ -223,9 +277,9 @@ export function LogsPage() {
 
   const detailMeta = detailTarget
     ? [
-        { label: '时间', value: detailTarget.created_at || '—', mono: false },
-        { label: '级别', value: levelInfo(detailTarget.level).label, mono: false },
-        { label: '来源', value: detailTarget.source || '—', mono: false },
+        { label: '时间', value: detailTarget.created_at || '—', mono: true },
+        { label: '级别', value: levelInfo(detailTarget.level).label, mono: true },
+        { label: '来源', value: detailTarget.source || '—', mono: true },
         { label: '主号', value: detailAccountLabel, mono: false },
         {
           label: '邮箱',
@@ -241,49 +295,46 @@ export function LogsPage() {
       ? JSON.stringify(detailTarget.attributes, null, 2)
       : '';
 
-  return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="console-logs-scope space-y-2.5 sm:space-y-3">
-      <Card className="gap-3 p-4 sm:p-5">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h1
-              className="shrink-0 text-base font-semibold leading-tight"
-              style={{ color: 'var(--ds-text-primary)' }}
-            >
-              全部日志
-            </h1>
-            <StatusPill tone="neutral" className="tabular-nums">
-              {total} 条
-            </StatusPill>
-            <span
-              className="hidden truncate text-xs sm:inline"
-              style={{ color: 'var(--ds-text-muted)' }}
-            >
-              后台运行日志与错误信息
-            </span>
-          </div>
+  const rangeStart = items.length > 0 ? page * PAGE_SIZE + 1 : 0;
+  const rangeEnd = items.length > 0 ? page * PAGE_SIZE + items.length : 0;
 
-          <div className="flex shrink-0 items-center gap-2">
-            <label
-              className="flex cursor-pointer items-center gap-1.5 text-xs"
-              style={{ color: 'var(--ds-text-subtle)' }}
-              title="自动刷新 (5s)"
-            >
+  return (
+    <BlurFade duration={0.25} offset={3} blur="2px" className="console-logs-scope console-flush-page">
+      <PageTopbar
+        flush
+        title="全部日志"
+        badge={<span className="console-topbar-count">{total} 条</span>}
+        actions={
+          <>
+            <label className="console-topbar-switch" title="自动刷新 (5s)">
               <Switch
                 checked={autoRefresh}
                 onCheckedChange={setAutoRefresh}
                 aria-label="自动刷新日志"
               />
-              <span className="whitespace-nowrap sm:hidden">自动(5s)</span>
-              <span className="hidden whitespace-nowrap sm:inline">自动刷新 (5s)</span>
+              <span className="hidden sm:inline">自动 5s</span>
             </label>
+
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-[30px] rounded-[7px] px-2 text-[12px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
+                onClick={clearAllFilters}
+                aria-label="清空筛选"
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.7} />
+                <span className="hidden md:inline">清空筛选</span>
+              </Button>
+            ) : null}
 
             <Button
               type="button"
               variant="outline"
               size="xs"
-              className="h-7 px-2"
-              onClick={() => loadLogs(false)}
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={() => void loadLogs(false)}
               aria-label="刷新日志"
             >
               <RefreshCw
@@ -292,11 +343,14 @@ export function LogsPage() {
               />
               <span className="hidden sm:inline">刷新</span>
             </Button>
-          </div>
-        </div>
+          </>
+        }
+      />
 
-        <div className="console-logs-filter-row space-y-1.5 sm:space-y-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+      {/* Flush Level-2 Toolbar Strip */}
+      <div className="op-toolbar-strip">
+        <div className="console-logs-filter-row">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <form
               className="relative flex min-w-0 flex-1 items-center"
               onSubmit={(e) => {
@@ -307,14 +361,14 @@ export function LogsPage() {
               <Search
                 className="pointer-events-none absolute left-2.5 size-3.5"
                 strokeWidth={1.7}
-                style={{ color: 'var(--ds-icon-muted)' }}
+                style={{ color: 'var(--op-text-3)' }}
               />
               <Input
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="搜索消息或来源…"
+                placeholder="搜索日志消息、来源或关键字…"
                 aria-label="搜索日志消息或来源"
-                className="h-8 pl-8 pr-8 text-xs sm:text-sm"
+                className="console-toolbar-input pl-8 pr-8"
               />
               {queryInput ? (
                 <Button
@@ -330,7 +384,7 @@ export function LogsPage() {
               ) : null}
             </form>
 
-            <div className="console-logs-toolbar-select w-[118px] shrink-0 sm:w-[168px]">
+            <div className="console-logs-toolbar-select w-[132px] shrink-0 sm:w-[176px]">
               <SearchableSelect
                 options={accountOptions}
                 value={accountId}
@@ -343,222 +397,271 @@ export function LogsPage() {
             </div>
           </div>
 
-          <div className="console-logs-levels flex flex-wrap items-center">
-            <JellyRadio
-              compact
-              ariaLabel="按日志级别筛选"
-              value={level}
-              onChange={(val: string | number) => {
-                setLevel(String(val));
-                setPage(0);
-              }}
-              items={LEVEL_OPTIONS.map((opt) => ({ ...opt, ariaControls: LOGS_TABLE_ID }))}
-            />
+          <div className="console-logs-levels flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="radiogroup"
+              aria-label="按日志级别筛选"
+              className="op-seg-tabs overflow-x-auto"
+            >
+              {LEVEL_OPTIONS.map((opt, idx) => {
+                const active = level === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    ref={(el) => {
+                      levelTabRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-controls={LOGS_TABLE_ID}
+                    tabIndex={active ? 0 : -1}
+                    data-active={active ? 'true' : 'false'}
+                    className="op-seg-tab"
+                    onClick={() => {
+                      setLevel(opt.value);
+                      setPage(0);
+                    }}
+                    onKeyDown={(e) => handleLevelKeyDown(e, idx)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span
+              className="hidden shrink-0 text-[11.5px] xl:inline"
+              style={{ color: 'var(--op-text-3)' }}
+            >
+              {autoRefresh ? '每 5 秒自动刷新' : '后台运行日志与错误追踪'}
+            </span>
           </div>
         </div>
-      </Card>
+      </div>
 
-      <div id={LOGS_TABLE_ID}>
-        <Card className="console-logs-table gap-0 overflow-hidden py-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="logs-col-time h-9 pl-4 whitespace-nowrap">时间</TableHead>
-                <TableHead className="logs-col-level h-9 whitespace-nowrap">级别</TableHead>
-                <TableHead className="logs-col-source h-9 whitespace-nowrap">来源</TableHead>
-                <TableHead className="logs-col-target h-9 whitespace-nowrap">主号 / 邮箱</TableHead>
-                <TableHead className="logs-col-msg h-9">消息</TableHead>
-                <TableHead className="logs-col-reqid h-9 whitespace-nowrap">请求编号</TableHead>
-                <TableHead className="logs-col-action h-9 pr-4 text-right whitespace-nowrap">
-                  操作
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading && items.length === 0 ? (
-                Array.from({ length: 8 }).map((_, i) => (
-                  <TableRow key={i} className="logs-row-state">
-                    <TableCell colSpan={7} className="py-3">
-                      <Skeleton className="h-4 w-full" />
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : items.length === 0 ? (
-                <TableRow className="logs-row-state">
-                  <TableCell
-                    colSpan={7}
-                    className="py-12 text-center text-sm"
-                    style={{ color: 'var(--ds-text-muted)' }}
-                  >
-                    暂无日志记录
+      {/* Full-Bleed High-Density Log Table */}
+      <div id={LOGS_TABLE_ID} className="console-logs-table console-flush-table">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="logs-col-time whitespace-nowrap">时间</TableHead>
+              <TableHead className="logs-col-level whitespace-nowrap">级别</TableHead>
+              <TableHead className="logs-col-source whitespace-nowrap">来源</TableHead>
+              <TableHead className="logs-col-target whitespace-nowrap">主号 / 邮箱</TableHead>
+              <TableHead className="logs-col-msg">消息</TableHead>
+              <TableHead className="logs-col-reqid whitespace-nowrap">请求编号</TableHead>
+              <TableHead className="logs-col-action text-right whitespace-nowrap">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && items.length === 0 ? (
+              Array.from({ length: 10 }).map((_, i) => (
+                <TableRow key={i} className="logs-row-state">
+                  <TableCell colSpan={7} className="px-5 py-3">
+                    <Skeleton className="h-4 w-full" />
                   </TableCell>
                 </TableRow>
-              ) : (
-                items.map((row, idx) => {
-                  const info = levelInfo(row.level);
-                  const targetLabel =
-                    row.address ||
-                    (row.account_id
-                      ? accountMap.has(Number(row.account_id))
-                        ? formatAccountDisplay(accountMap.get(Number(row.account_id)))
-                        : row.account_name || row.account_email || `#${row.account_id}`
-                      : row.account_name || row.account_email || '');
-                  const attrSummary = formatLogSummary(row.attributes);
-                  return (
-                    <TableRow key={`${row.id}-${idx}`}>
-                      <TableCell
-                        className="logs-col-time py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
-                        style={{ color: 'var(--ds-text-muted)' }}
+              ))
+            ) : items.length === 0 ? (
+              <TableRow className="logs-row-state">
+                <TableCell
+                  colSpan={7}
+                  className="py-16 text-center text-[13px]"
+                  style={{ color: 'var(--op-text-3)' }}
+                >
+                  {hasActiveFilters ? '当前筛选条件下暂无日志记录' : '暂无日志记录'}
+                </TableCell>
+              </TableRow>
+            ) : (
+              items.map((row, idx) => {
+                const info = levelInfo(row.level);
+                const targetLabel =
+                  row.address ||
+                  (row.account_id
+                    ? accountMap.has(Number(row.account_id))
+                      ? formatAccountDisplay(accountMap.get(Number(row.account_id)))
+                      : row.account_name || row.account_email || `#${row.account_id}`
+                    : row.account_name || row.account_email || '');
+                const attrSummary = formatLogSummary(row.attributes);
+
+                return (
+                  <TableRow key={`${row.id}-${idx}`}>
+                    <TableCell
+                      className="logs-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
+                      style={{ color: 'var(--op-text-3)' }}
+                    >
+                      {formatShortTime(row.created_at)}
+                    </TableCell>
+
+                    <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
+                      <span
+                        className="console-mono inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.02em]"
+                        style={{ color: info.textColor }}
                       >
-                        {formatShortTime(row.created_at)}
-                      </TableCell>
-                      <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
-                        <StatusPill tone={info.tone} bordered>
-                          {info.label}
-                        </StatusPill>
-                      </TableCell>
-                      <TableCell
-                        className="logs-col-source truncate py-2.5 text-xs whitespace-nowrap"
-                        style={{ color: 'var(--ds-text-subtle)' }}
-                        title={row.source || undefined}
+                        <span
+                          className={`console-log-dot is-${info.dotKind}`}
+                          aria-hidden="true"
+                        />
+                        <span>{info.label}</span>
+                      </span>
+                    </TableCell>
+
+                    <TableCell
+                      className="logs-col-source console-mono truncate py-2.5 text-[12px] whitespace-nowrap"
+                      style={{ color: 'var(--op-text-2)' }}
+                      title={row.source || undefined}
+                    >
+                      {row.source || '—'}
+                    </TableCell>
+
+                    <TableCell
+                      className="logs-col-target truncate py-2.5 text-[12px] whitespace-nowrap"
+                      style={{
+                        color: targetLabel ? 'var(--op-text-2)' : 'var(--op-text-3)',
+                        fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
+                      }}
+                      title={targetLabel || undefined}
+                    >
+                      {targetLabel ? (
+                        <span
+                          className="inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
+                          style={{
+                            backgroundColor: 'var(--op-recessed)',
+                            color: 'var(--op-text-2)',
+                          }}
+                        >
+                          {targetLabel}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+
+                    <TableCell className="logs-col-msg py-2.5 whitespace-normal">
+                      <button
+                        type="button"
+                        className="block w-full min-w-0 max-w-full cursor-pointer text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)]"
+                        onClick={() => setDetailTarget(row)}
                       >
-                        {row.source || '—'}
-                      </TableCell>
-                      <TableCell
-                        className="logs-col-target truncate py-2.5 text-xs whitespace-nowrap"
-                        style={{
-                          color: targetLabel ? 'var(--ds-text-subtle)' : 'var(--ds-text-muted)',
-                          fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
-                        }}
-                        title={targetLabel || undefined}
-                      >
-                        {targetLabel || '—'}
-                      </TableCell>
-                      <TableCell className="logs-col-msg py-2.5 whitespace-normal">
+                        <span
+                          className="line-clamp-2 break-words"
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
+                          {row.message || '—'}
+                        </span>
+                      </button>
+                      {attrSummary ? (
+                        <span
+                          className="console-mono mt-0.5 block truncate text-[11px]"
+                          style={{ color: 'var(--op-text-3)' }}
+                          title={attrSummary}
+                        >
+                          {attrSummary}
+                        </span>
+                      ) : null}
+                      {row.source ? (
+                        <span className="logs-source-inline console-mono" title={row.source}>
+                          {row.source}
+                        </span>
+                      ) : null}
+                    </TableCell>
+
+                    <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
+                      {row.request_id ? (
                         <Button
                           type="button"
                           variant="link"
                           size="xs"
-                          className="block h-auto w-full min-w-0 max-w-full justify-start whitespace-normal p-0 text-left text-[length:var(--ds-font-menu)] font-normal leading-snug"
-                          style={{
-                            fontFamily: 'var(--ds-font-prose)',
-                            color: 'var(--ds-text-primary)',
-                          }}
-                          onClick={() => setDetailTarget(row)}
+                          className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
+                          title={`${row.request_id} · 点击复制`}
+                          onClick={() =>
+                            copyWithFeedback(row.request_id || '', '已复制请求编号')
+                          }
                         >
-                          <span className="line-clamp-2 break-words" style={{ overflowWrap: 'anywhere' }}>
-                            {row.message || '—'}
-                          </span>
+                          <span className="min-w-0 truncate">{row.request_id}</span>
+                          <Copy className="size-3 shrink-0 opacity-65" strokeWidth={1.7} />
                         </Button>
-                        {attrSummary ? (
-                          <span
-                            className="mt-0.5 block truncate text-[length:var(--ds-font-xs)]"
-                            style={{ color: 'var(--ds-text-muted)', fontFamily: 'var(--ds-font-mono)' }}
-                            title={attrSummary}
-                          >
-                            {attrSummary}
-                          </span>
-                        ) : null}
-                        {row.source ? (
-                          <span className="logs-source-inline" title={row.source}>
-                            {row.source}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="logs-col-reqid py-2.5 text-xs whitespace-nowrap">
-                        {row.request_id ? (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="xs"
-                            className="inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[length:var(--ds-font-xs)] font-normal"
-                            style={{ fontFamily: 'var(--ds-font-mono)' }}
-                            title={`${row.request_id} · 点击复制`}
-                            onClick={() =>
-                              copyWithFeedback(row.request_id || '', '已复制请求编号')
-                            }
-                          >
-                            <span className="min-w-0 truncate">{row.request_id}</span>
-                            <Copy className="size-3 shrink-0 opacity-70" strokeWidth={1.7} />
-                          </Button>
-                        ) : (
-                          <span style={{ color: 'var(--ds-text-muted)' }}>—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="logs-col-action py-2.5 pr-4 text-right whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => setDetailTarget(row)}
-                        >
-                          详情
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+                      ) : (
+                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
+                      )}
+                    </TableCell>
 
-          <CardFooter
-            className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs sm:px-4 [.border-t]:pt-2.5"
-            style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
-          >
-            <span className="tabular-nums">
-              共 {total} 条 · 第 {page + 1} 页
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                disabled={page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-              >
-                上一页
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                disabled={!hasMore}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </CardFooter>
-        </Card>
+                    <TableCell className="logs-col-action py-2.5 text-right whitespace-nowrap">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        className="h-6 rounded-[6px] px-2 text-[11.5px]"
+                        onClick={() => setDetailTarget(row)}
+                      >
+                        详情
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
       </div>
+
+      {/* Flush Sticky Bottom Pagination Footer */}
+      <footer
+        className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px]"
+        style={{ color: 'var(--op-text-3)' }}
+      >
+        <span className="tabular-nums">
+          {items.length > 0
+            ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
+            : `共 ${total} 条 · 第 ${page + 1} 页`}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            disabled={page === 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            上一页
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            disabled={!hasMore}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            下一页
+          </Button>
+        </div>
+      </footer>
 
       <Dialog open={Boolean(detailTarget)} onOpenChange={(open) => !open && setDetailTarget(null)}>
         <DialogContent className="max-h-[88dvh] gap-3 overflow-y-auto p-4 sm:max-w-[620px] sm:p-5">
           <DialogHeader className="gap-1 pr-7 text-left">
-            <DialogTitle className="text-base leading-snug">日志详情</DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
+            <DialogTitle className="text-[15px] leading-snug font-semibold">日志详情</DialogTitle>
+            <DialogDescription className="text-[12px] leading-relaxed">
               完整的日志元数据与结构化属性。
             </DialogDescription>
           </DialogHeader>
           {detailTarget ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
                 {detailMeta.map((meta) => (
                   <div
                     key={meta.label}
-                    className="flex items-start justify-between gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2"
-                    style={{
-                      borderColor: 'var(--ds-border-default)',
-                      backgroundColor: 'var(--ds-surface-soft)',
-                    }}
+                    className="op-card-recessed flex items-start justify-between gap-2 px-3 py-2"
                   >
-                    <span className="shrink-0" style={{ color: 'var(--ds-text-muted)' }}>
+                    <span className="shrink-0" style={{ color: 'var(--op-text-3)' }}>
                       {meta.label}
                     </span>
                     <span
-                      className="min-w-0 break-all text-right"
-                      style={meta.mono ? { fontFamily: 'var(--ds-font-mono)' } : undefined}
+                      className={`min-w-0 break-all text-right ${meta.mono ? 'console-mono' : ''}`}
+                      style={{ color: 'var(--op-text-1)' }}
                     >
                       {meta.value}
                     </span>
@@ -568,17 +671,15 @@ export function LogsPage() {
 
               <div>
                 <p
-                  className="mb-1 text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="mb-1 text-[11.5px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
                 >
                   消息
                 </p>
                 <p
-                  className="whitespace-pre-wrap break-words rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-relaxed"
+                  className="op-card-recessed whitespace-pre-wrap break-words px-3 py-2 text-[12.5px] leading-relaxed"
                   style={{
-                    borderColor: 'var(--ds-border-default)',
-                    backgroundColor: 'var(--ds-surface-soft)',
-                    fontFamily: 'var(--ds-font-prose)',
+                    color: 'var(--op-text-1)',
                     overflowWrap: 'anywhere',
                   }}
                 >
@@ -588,24 +689,20 @@ export function LogsPage() {
 
               <div>
                 <p
-                  className="mb-1 text-xs font-medium"
-                  style={{ color: 'var(--ds-text-subtle)' }}
+                  className="mb-1 text-[11.5px] font-medium"
+                  style={{ color: 'var(--op-text-2)' }}
                 >
                   JSON 属性
                 </p>
                 <pre
-                  className="max-h-[240px] overflow-auto rounded-[var(--ds-radius-control)] border px-3 py-2 text-[length:var(--ds-font-xs)] leading-relaxed whitespace-pre-wrap break-all"
-                  style={{
-                    borderColor: 'var(--ds-border-default)',
-                    backgroundColor: 'var(--ds-surface-soft)',
-                    fontFamily: 'var(--ds-font-mono)',
-                  }}
+                  className="op-card-recessed console-mono max-h-[240px] overflow-auto px-3 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap break-all"
+                  style={{ color: 'var(--op-text-1)' }}
                 >
                   {attributesJson || '—'}
                 </pre>
               </div>
 
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <Button
                   type="button"
                   variant="outline"
@@ -615,6 +712,7 @@ export function LogsPage() {
                     copyWithFeedback(JSON.stringify(detailTarget, null, 2), '已复制日志')
                   }
                 >
+                  <Copy className="size-3.5" strokeWidth={1.7} />
                   复制日志
                 </Button>
                 <Button type="button" size="sm" onClick={() => setDetailTarget(null)}>
