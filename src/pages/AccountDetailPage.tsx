@@ -181,6 +181,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [createNowCooldown, setCreateNowCooldown] = useState(0);
   const [mailHost, setMailHost] = useState('');
   const [mailHostState, setMailHostState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const mailHostReqSeqRef = useRef(0);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -225,16 +226,19 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, []);
 
   const refreshMailHost = useCallback(() => {
+    const seq = ++mailHostReqSeqRef.current;
+    setMailHostState('loading');
     api
       .listDomains()
       .then((res) => {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== mailHostReqSeqRef.current) return;
         setMailHost(res.mail_host || '');
         setMailHostState('ready');
       })
       .catch(() => {
-        if (!mountedRef.current) return;
-        setMailHostState((prev) => (prev === 'ready' ? prev : 'error'));
+        if (!mountedRef.current || seq !== mailHostReqSeqRef.current) return;
+        setMailHost('');
+        setMailHostState('error');
       });
   }, []);
 
@@ -354,20 +358,22 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const custom = isCustomAccount(account);
   const singleAccountList = useMemo(() => (account ? [account] : []), [account]);
-  const maddyConnected = Boolean(
-    account?.imap_host &&
-      mailHost &&
-      account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase()
-  );
+  const maddyConnected =
+    mailHostState === 'ready' &&
+    Boolean(
+      account?.imap_host &&
+        mailHost &&
+        account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase()
+    );
   const relayStatus = useMemo(() => {
-    if (maddyConnected) return { tone: 'ok' as const, label: 'Maddy 转发已绑定' };
-    if (mailHostState === 'ready' && Boolean(mailHost)) {
-      return { tone: 'muted' as const, label: 'iCloud 直连' };
+    if (mailHostState === 'loading') {
+      return { tone: 'muted' as const, label: '转发状态检测中' };
     }
-    return {
-      tone: 'muted' as const,
-      label: mailHostState === 'loading' ? '转发状态检测中' : '转发状态未知',
-    };
+    if (mailHostState === 'error' || !mailHost) {
+      return { tone: 'muted' as const, label: '转发状态未知' };
+    }
+    if (maddyConnected) return { tone: 'ok' as const, label: 'Maddy 转发已绑定' };
+    return { tone: 'muted' as const, label: 'iCloud 直连' };
   }, [maddyConnected, mailHostState, mailHost]);
 
   const handleSync = async () => {

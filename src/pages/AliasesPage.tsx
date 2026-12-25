@@ -526,11 +526,10 @@ export function AliasesPage() {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
-  const hasPageItems = total > 0 && items.length > 0;
-  const rangeStart = hasPageItems ? Math.min(page * PAGE_SIZE + 1, total) : 0;
-  const rangeEnd = hasPageItems
-    ? Math.max(rangeStart, Math.min(page * PAGE_SIZE + items.length, total))
-    : 0;
+  const hasPageItems = items.length > 0;
+  const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
+  const rangeEnd = hasPageItems ? page * PAGE_SIZE + items.length : 0;
+  const hasExactTotal = total >= rangeEnd && (!hasMore || total > rangeEnd);
 
   return (
     <>
@@ -612,7 +611,9 @@ export function AliasesPage() {
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className="tabular-nums">
-                      跨页全量（共 {total} 条 · 不含快捷筛选）
+                      {hasExactTotal
+                        ? `跨页全量（共 ${total} 条 · 不含快捷筛选）`
+                        : '跨页全量（不含快捷筛选）'}
                     </DropdownMenuLabel>
                     <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
                       <Copy className="size-3.5" strokeWidth={1.7} />
@@ -1143,7 +1144,9 @@ export function AliasesPage() {
             <span className="tabular-nums">
               {!hasPageItems
                 ? `共 ${total} 条`
-                : `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`}
+                : hasExactTotal
+                  ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`
+                  : `显示第 ${rangeStart} - ${rangeEnd} 条`}
               {quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
             </span>
             <div className="flex items-center gap-1.5">
