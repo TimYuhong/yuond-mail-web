@@ -92,22 +92,31 @@ interface BatchProgress {
   total: number;
 }
 
+function isAutoCreationActive(info: AutoCreationInfo | null): boolean {
+  if (!info) return false;
+  const state = (info.task_state || info.status || '').toLowerCase();
+  const target = Number(info.target_count || 0);
+  const completed = Number(info.completed_count || 0);
+  if (
+    ['completed', 'done', 'finished', 'succeeded', 'success'].includes(state) ||
+    (target > 0 && completed >= target && !info.enabled)
+  ) {
+    return false;
+  }
+  if (state.includes('paus')) return true;
+  return Boolean(info.enabled);
+}
+
 function autoCreationBadge(info: AutoCreationInfo): {
   label: string;
   tone: 'success' | 'warning' | 'neutral' | 'blue';
 } {
   const state = (info.task_state || info.status || '').toLowerCase();
-  const target = Number(info.target_count || 0);
-  const completed = Number(info.completed_count || 0);
-  if (state.includes('paus')) return { label: '已暂停', tone: 'warning' };
-  if (
-    ['completed', 'done', 'finished', 'succeeded', 'success'].includes(state) ||
-    (target > 0 && completed >= target)
-  ) {
-    return { label: '目标已完成', tone: 'success' };
+  if (!isAutoCreationActive(info)) {
+    return { label: '无进行中任务', tone: 'neutral' };
   }
-  if (info.enabled) return { label: '已开启', tone: 'success' };
-  return { label: '已停止', tone: 'neutral' };
+  if (state.includes('paus')) return { label: '已暂停', tone: 'warning' };
+  return { label: '进行中', tone: 'success' };
 }
 
 export function AccountDetailPage() {
@@ -229,8 +238,17 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         setAliases(res.aliases);
         setAppleSession(res.apple_session || null);
         setAutoCreation(res.auto_creation || null);
-        if (res.auto_creation?.target_count && res.auto_creation.target_count > 0) {
+        if (
+          isAutoCreationActive(res.auto_creation || null) &&
+          res.auto_creation?.target_count &&
+          res.auto_creation.target_count > 0
+        ) {
           setAutoTargetCount(String(res.auto_creation.target_count));
+        } else {
+          setAutoTargetCount((prev) => {
+            const parsed = parseStrictPositiveInt(prev, 1, 1000);
+            return parsed ? prev : '10';
+          });
         }
         if (vaultRes) {
           setVaultCount(
@@ -780,9 +798,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     (account.email_suffix || account.email?.replace(/^custom@/, '') || '').replace(/^@/, '') ||
     '<suffix>';
   const autoBadge = autoCreation ? autoCreationBadge(autoCreation) : null;
+  const autoActive = isAutoCreationActive(autoCreation);
   const autoCompleted = Number(autoCreation?.completed_count || 0);
   const autoTarget = Number(autoCreation?.target_count || 0);
   const autoPct = autoTarget > 0 ? Math.min(100, Math.round((autoCompleted / autoTarget) * 100)) : 0;
+  const autoLastSummary =
+    !autoActive && autoCreation?.last_created_at
+      ? `上次自动创建 ${formatShortTime(autoCreation.last_created_at)}${
+          autoTarget > 0 && autoCompleted >= autoTarget
+            ? `（已完成 ${autoCompleted}/${autoTarget}）`
+            : ''
+        }`
+      : '按计划自动补充 iCloud 隐藏邮箱';
   const appleRegionLabel = appleSession?.region === 'cn' ? '中国大陆' : '全球';
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((x) => selectedIds.has(x.id));
@@ -999,7 +1026,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               <SectionCardHeading
                 className="ds-heading-safe"
                 title="自动创建隐私邮箱"
-                subtitle="按计划自动补充 iCloud 隐藏邮箱"
+                subtitle={autoLastSummary}
                 rightSlot={
                   <StatusPill tone={autoBadge.tone} bordered>
                     {autoBadge.label}
@@ -1007,104 +1034,124 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 }
               />
 
-              <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div
-                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                >
-                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                    已完成 / 目标
-                  </div>
-                  <div
-                    className="mt-0.5 text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--ds-text-primary)' }}
-                  >
-                    {autoCompleted} / {autoTarget}
-                  </div>
-                </div>
-                <div
-                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                >
-                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                    下次执行
-                  </div>
-                  <div
-                    className="mt-0.5 text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--ds-text-primary)' }}
-                  >
-                    {formatShortTime(autoCreation.next_run_at || autoCreation.planned_at)}
-                  </div>
-                </div>
-                <div
-                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                >
-                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                    最近尝试
-                  </div>
-                  <div
-                    className="mt-0.5 text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--ds-text-primary)' }}
-                  >
-                    {formatShortTime(autoCreation.last_attempted_at)}
-                  </div>
-                </div>
-                <div
-                  className="rounded-[var(--ds-radius-control)] px-3 py-2"
-                  style={{ backgroundColor: 'var(--ds-surface-soft)' }}
-                >
-                  <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
-                    最近创建
-                  </div>
-                  <div
-                    className="mt-0.5 text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--ds-text-primary)' }}
-                  >
-                    {formatShortTime(autoCreation.last_created_at)}
-                  </div>
-                </div>
-              </div>
-
-              {autoTarget > 0 ? (
-                <div className="mt-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
-                      {autoCreation.planned_times?.length
-                        ? `计划时间：${autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}`
-                        : '任务进度'}
-                    </span>
-                    <span
-                      className="shrink-0 font-semibold tabular-nums"
-                      style={{ color: 'var(--ds-text-primary)' }}
+              {autoActive ? (
+                <>
+                  <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div
+                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
                     >
-                      {autoPct}%
-                    </span>
+                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                        已完成 / 目标
+                      </div>
+                      <div
+                        className="mt-0.5 text-sm font-semibold tabular-nums"
+                        style={{ color: 'var(--ds-text-primary)' }}
+                      >
+                        {autoCompleted} / {autoTarget}
+                      </div>
+                    </div>
+                    <div
+                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                    >
+                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                        下次执行
+                      </div>
+                      <div
+                        className="mt-0.5 text-sm font-semibold tabular-nums"
+                        style={{ color: 'var(--ds-text-primary)' }}
+                      >
+                        {formatShortTime(autoCreation.next_run_at || autoCreation.planned_at)}
+                      </div>
+                    </div>
+                    <div
+                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                    >
+                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                        最近尝试
+                      </div>
+                      <div
+                        className="mt-0.5 text-sm font-semibold tabular-nums"
+                        style={{ color: 'var(--ds-text-primary)' }}
+                      >
+                        {formatShortTime(autoCreation.last_attempted_at)}
+                      </div>
+                    </div>
+                    <div
+                      className="rounded-[var(--ds-radius-control)] px-3 py-2"
+                      style={{ backgroundColor: 'var(--ds-surface-soft)' }}
+                    >
+                      <div className="text-[11px]" style={{ color: 'var(--ds-text-muted)' }}>
+                        最近创建
+                      </div>
+                      <div
+                        className="mt-0.5 text-sm font-semibold tabular-nums"
+                        style={{ color: 'var(--ds-text-primary)' }}
+                      >
+                        {formatShortTime(autoCreation.last_created_at)}
+                      </div>
+                    </div>
                   </div>
-                  <Progress
-                    className="h-[5px]"
-                    value={autoPct}
-                    aria-label="自动创建隐私邮箱进度"
-                  />
-                </div>
-              ) : autoCreation.planned_times?.length ? (
-                <p className="mt-2.5 text-xs tabular-nums" style={{ color: 'var(--ds-text-muted)' }}>
-                  计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
-                </p>
-              ) : null}
 
-              {autoCreation.last_error ? (
+                  {autoTarget > 0 ? (
+                    <div className="mt-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span
+                          className="truncate tabular-nums"
+                          style={{ color: 'var(--ds-text-muted)' }}
+                        >
+                          {autoCreation.planned_times?.length
+                            ? `计划时间：${autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}`
+                            : '任务进度'}
+                        </span>
+                        <span
+                          className="shrink-0 font-semibold tabular-nums"
+                          style={{ color: 'var(--ds-text-primary)' }}
+                        >
+                          {autoPct}%
+                        </span>
+                      </div>
+                      <Progress
+                        className="h-[5px]"
+                        value={autoPct}
+                        aria-label="自动创建隐私邮箱进度"
+                      />
+                    </div>
+                  ) : autoCreation.planned_times?.length ? (
+                    <p
+                      className="mt-2.5 text-xs tabular-nums"
+                      style={{ color: 'var(--ds-text-muted)' }}
+                    >
+                      计划时间：{autoCreation.planned_times.map((t) => formatShortTime(t)).join('、')}
+                    </p>
+                  ) : null}
+
+                  {autoCreation.last_error ? (
+                    <p
+                      className="mt-2.5 rounded-[var(--ds-radius-control)] border px-3 py-1.5 text-xs leading-normal"
+                      style={{
+                        backgroundColor: 'var(--ds-status-danger-soft)',
+                        borderColor: 'var(--ds-status-danger-border)',
+                        color: 'var(--ds-status-danger-text)',
+                      }}
+                    >
+                      最近错误：{autoCreation.last_error}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
                 <p
-                  className="mt-2.5 rounded-[var(--ds-radius-control)] border px-3 py-1.5 text-xs leading-normal"
+                  className="mt-3.5 rounded-[var(--ds-radius-control)] px-3 py-2.5 text-xs leading-relaxed"
                   style={{
-                    backgroundColor: 'var(--ds-status-danger-soft)',
-                    borderColor: 'var(--ds-status-danger-border)',
-                    color: 'var(--ds-status-danger-text)',
+                    backgroundColor: 'var(--ds-surface-soft)',
+                    color: 'var(--ds-text-muted)',
                   }}
                 >
-                  最近错误：{autoCreation.last_error}
+                  当前没有运行中的自动创建任务。填写目标数量提交新任务，或直接点击「立即创建 1 个」。
                 </p>
-              ) : null}
+              )}
             </div>
 
             <div
@@ -1162,15 +1209,17 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 )}
                 {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleAutoCreation(false)}
-                disabled={autoBusy}
-              >
-                停止任务
-              </Button>
+              {autoActive ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleAutoCreation(false)}
+                  disabled={autoBusy}
+                >
+                  停止任务
+                </Button>
+              ) : null}
             </div>
           </Card>
         ) : null}
