@@ -1,32 +1,55 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Cloud, Globe, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Cloud,
+  Globe,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Server,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card, CardFooter } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SectionCardHeading } from '@/design-system/patterns';
 import { AccountModal } from '../components/AccountModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DomainOnboardModal } from '../components/DomainOnboardModal';
-import { SyncStatusBadge } from '../components/MailBadges';
+import { MaddyRelayModal } from '../components/MaddyRelayModal';
+import { StatusDot, SyncStatusBadge } from '../components/MailBadges';
+import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
-import type { Account } from '../lib/types';
+import type { Account, DomainEntry } from '../lib/types';
 import './console-layout.css';
 
 export function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
   const [loading, setLoading] = useState(true);
   const [syncingId, setSyncingId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [maddyTarget, setMaddyTarget] = useState<Account | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+
+  const syncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadAccounts = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -36,7 +59,10 @@ export function AccountsPage() {
         api.listDomains().catch(() => null),
       ]);
       setAccounts(list);
-      if (domRes?.mail_host) setMailHost(domRes.mail_host);
+      if (domRes) {
+        setDomains(Array.isArray(domRes.domains) ? domRes.domains : []);
+        setMailHost(domRes.mail_host || '');
+      }
     } catch (err) {
       if (!silent) toast.error(err instanceof Error ? err.message : '加载主号失败');
     } finally {
@@ -45,7 +71,7 @@ export function AccountsPage() {
   }, []);
 
   useEffect(() => {
-    loadAccounts(false);
+    void loadAccounts(false);
   }, [loadAccounts]);
 
   const handleSync = async (acct: Account) => {
@@ -53,7 +79,13 @@ export function AccountsPage() {
     try {
       await api.syncAccount(acct.id);
       toast.success(`已触发 ${formatAccountDisplay(acct)} 同步`);
-      setTimeout(() => loadAccounts(true), 600);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = null;
+        void loadAccounts(true);
+      }, 600);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '同步失败');
     } finally {
@@ -62,174 +94,481 @@ export function AccountsPage() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await api.deleteAccount(deleteTarget.id);
       toast.success('主号已删除');
       setDeleteTarget(null);
-      loadAccounts(true);
+      void loadAccounts(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
+  const domainMaps = useMemo(() => {
+    const byAccountId = new Map<number, DomainEntry>();
+    const byName = new Map<string, DomainEntry>();
+    for (const d of domains) {
+      if (d.domain) byName.set(d.domain.trim().toLowerCase(), d);
+      if (Array.isArray(d.accounts)) {
+        for (const acc of d.accounts) {
+          byAccountId.set(acc.account_id, d);
+        }
+      }
+    }
+    return { byAccountId, byName };
+  }, [domains]);
+
+  const summary = useMemo(() => {
+    let customCount = 0;
+    let icloudCount = 0;
+    let errorCount = 0;
+    let enabledCount = 0;
+    let totalAliases = 0;
+    let peakAliases = 1;
+
+    for (const acct of accounts) {
+      if (isCustomAccount(acct)) customCount += 1;
+      else icloudCount += 1;
+      if (acct.enabled) enabledCount += 1;
+      if (acct.enabled && acct.last_sync_status === 'error') errorCount += 1;
+      const count = Math.max(0, acct.alias_count || 0);
+      totalAliases += count;
+      if (count > peakAliases) peakAliases = count;
+    }
+
+    return {
+      total: accounts.length,
+      customCount,
+      icloudCount,
+      errorCount,
+      enabledCount,
+      totalAliases,
+      peakAliases,
+    };
+  }, [accounts]);
+
+  const normalizedMailHost = mailHost.trim().toLowerCase();
+
   return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="console-accounts-scope space-y-4">
-      <Card className="p-4 sm:p-5">
-        <SectionCardHeading
-          className="ds-tabular-badge ds-heading-safe"
-          title="主号管理"
-          subtitle="统一管理自定义域名中转箱与 iCloud 主号"
-          badge={`${accounts.length} 个`}
-          menuLabel="更多接入"
-          actions={[
-            {
-              id: 'add-manual',
-              label: '添加 iCloud / 手动主号',
-              onSelect: () => {
+    <BlurFade duration={0.28} offset={4} blur="3px" className="console-accounts-scope space-y-4">
+      <PageTopbar
+        title="主号管理"
+        badge={<span className="console-topbar-count">{accounts.length} 个主号</span>}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={() => void loadAccounts(false)}
+              aria-label="刷新主号列表"
+            >
+              <RefreshCw
+                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
+                strokeWidth={1.7}
+              />
+              <span className="hidden sm:inline">刷新</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={() => {
                 setEditingAccount(null);
                 setAccountModalOpen(true);
-              },
-            },
-            {
-              id: 'refresh',
-              label: '刷新列表',
-              onSelect: () => loadAccounts(false),
-              separatorBefore: true,
-            },
-          ]}
-          rightSlot={
-            <Button type="button" size="sm" onClick={() => setOnboardOpen(true)}>
-              <Globe className="size-3.5" strokeWidth={1.7} />
-              接入域名
+              }}
+              aria-label="添加主号"
+            >
+              <Plus className="size-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">添加主号</span>
             </Button>
-          }
-        />
-      </Card>
+            <Button
+              type="button"
+              size="xs"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={() => setOnboardOpen(true)}
+            >
+              <Globe className="size-3.5" strokeWidth={1.7} />
+              <span className="hidden sm:inline">一键接入域名</span>
+              <span className="sm:hidden">接入域名</span>
+            </Button>
+          </>
+        }
+      />
 
+      {/* Compact Recessed Summary Strip */}
+      <section aria-label="主号概览统计" className="op-card-recessed console-accounts-summary">
+        <div className="console-accounts-summary-cell">
+          <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
+            总主号数
+          </span>
+          <div className="flex items-baseline gap-2">
+            <span
+              className="console-mono text-[20px] leading-tight font-semibold"
+              style={{ color: 'var(--op-text-1)' }}
+            >
+              {summary.total}
+            </span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--op-text-3)' }}>
+              已启用 {summary.enabledCount} · 外部 {summary.totalAliases} 邮箱
+            </span>
+          </div>
+        </div>
+
+        <div className="console-accounts-summary-cell">
+          <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
+            自建域名主号
+          </span>
+          <div className="flex items-baseline gap-2">
+            <span
+              className="console-mono text-[20px] leading-tight font-semibold"
+              style={{ color: 'var(--op-text-1)' }}
+            >
+              {summary.customCount}
+            </span>
+            <span className="text-[11px]" style={{ color: 'var(--op-text-3)' }}>
+              Maddy 中转箱
+            </span>
+          </div>
+        </div>
+
+        <div className="console-accounts-summary-cell">
+          <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
+            iCloud 主号
+          </span>
+          <div className="flex items-baseline gap-2">
+            <span
+              className="console-mono text-[20px] leading-tight font-semibold"
+              style={{ color: 'var(--op-text-1)' }}
+            >
+              {summary.icloudCount}
+            </span>
+            <span className="text-[11px]" style={{ color: 'var(--op-text-3)' }}>
+              隐藏邮件地址
+            </span>
+          </div>
+        </div>
+
+        <div className="console-accounts-summary-cell">
+          <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
+            同步异常数
+          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className="console-mono text-[20px] leading-tight font-semibold"
+              style={{
+                color: summary.errorCount > 0 ? 'var(--op-status-err)' : 'var(--op-text-1)',
+              }}
+            >
+              {summary.errorCount}
+            </span>
+            <StatusDot
+              tone={summary.errorCount > 0 ? 'err' : 'ok'}
+              label={summary.errorCount > 0 ? '需排查' : '全部正常'}
+              className="text-[11px]"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Account Command Cards */}
       {loading && accounts.length === 0 ? (
         <div className="console-accounts-grid">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="gap-4 p-4 sm:p-5">
-              <div className="flex items-center gap-3.5">
-                <Skeleton className="size-10 shrink-0 rounded-[var(--ds-radius-control)]" />
+            <div key={i} className="op-card console-account-card">
+              <div className="flex items-center gap-3">
+                <Skeleton className="size-9 shrink-0 rounded-[9px]" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <Skeleton className="h-4 w-3/5" />
-                  <Skeleton className="h-3.5 w-4/5" />
+                  <Skeleton className="h-3 w-2/5" />
                 </div>
               </div>
-              <Skeleton className="h-8 w-full" />
-            </Card>
+              <Skeleton className="h-14 w-full rounded-[9px]" />
+              <Skeleton className="h-7 w-full" />
+            </div>
           ))}
         </div>
       ) : accounts.length === 0 ? (
-        <Card className="py-16 text-center text-sm" style={{ color: 'var(--ds-text-muted)' }}>
-          暂无主号，点击右上角接入自定义域名或添加 iCloud 主号
-        </Card>
+        <div className="op-card flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <span className="console-account-icon size-10">
+            <Globe className="size-4" strokeWidth={1.7} />
+          </span>
+          <div className="space-y-1">
+            <p className="text-[13.5px] font-medium" style={{ color: 'var(--op-text-1)' }}>
+              暂未配置主号
+            </p>
+            <p className="text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+              点击顶栏「一键接入域名」或「添加主号」开始统一管理收件通道
+            </p>
+          </div>
+        </div>
       ) : (
         <div className="console-accounts-grid">
           {accounts.map((acct) => {
             const custom = isCustomAccount(acct);
             const displayName = formatAccountDisplay(acct);
+            const hasError = acct.enabled && acct.last_sync_status === 'error';
+            const isPending = acct.enabled && acct.last_sync_status !== 'ok' && !hasError;
+
+            const domainKey = (acct.email_suffix || acct.email?.replace(/^custom@/, '') || '')
+              .trim()
+              .replace(/^@/, '')
+              .toLowerCase();
+            const domainEntry =
+              domainMaps.byAccountId.get(acct.id) ||
+              (domainKey ? domainMaps.byName.get(domainKey) : undefined);
+
+            const maddyBound = Boolean(
+              !custom &&
+                acct.imap_host &&
+                normalizedMailHost &&
+                acct.imap_host.trim().toLowerCase() === normalizedMailHost
+            );
+
+            const channelState: { tone: 'ok' | 'warn' | 'err' | 'muted'; label: string } = custom
+              ? domainEntry?.idle?.connected
+                ? { tone: 'ok', label: 'IDLE 在线' }
+                : domainEntry?.in_maddy
+                  ? { tone: 'warn', label: 'IDLE 未连' }
+                  : { tone: 'muted', label: 'IMAP 中转' }
+              : maddyBound
+                ? { tone: 'ok', label: 'Maddy 转发' }
+                : { tone: 'muted', label: 'iCloud 直连' };
+
+            const sharePct =
+              summary.totalAliases > 0
+                ? Math.round((Math.max(0, acct.alias_count) / summary.totalAliases) * 100)
+                : 0;
+            const barWidthPct =
+              acct.alias_count > 0
+                ? Math.max(4, Math.round((acct.alias_count / summary.peakAliases) * 100))
+                : 0;
+
+            const secondaryIdentity = (() => {
+              const parts: string[] = [];
+              if (!custom && acct.email && acct.email !== displayName) {
+                parts.push(acct.email);
+              }
+              if (acct.imap_host) {
+                parts.push(acct.imap_host);
+              }
+              return parts.join(' · ') || `#${acct.id}`;
+            })();
+
+            const cardStateClass = hasError
+              ? 'is-error'
+              : !acct.enabled
+                ? 'is-disabled'
+                : isPending
+                  ? 'is-warn'
+                  : '';
+
             return (
-              <Card
+              <article
                 key={acct.id}
-                className="flex min-w-0 flex-col justify-between gap-4 p-4 transition-[border-color,box-shadow] duration-150 hover:border-[var(--ds-border-hover)] hover:shadow-[var(--ds-shadow-card-hover)] sm:p-5"
+                className={`op-card console-account-card ${cardStateClass}`.trim()}
               >
-                <div className="space-y-3">
-                  <div className="flex min-w-0 items-start gap-3.5">
-                    <span
-                      className="grid size-10 shrink-0 place-items-center rounded-[var(--ds-radius-control)]"
-                      style={{
-                        backgroundColor: custom
-                          ? 'var(--ds-accent-teal-soft)'
-                          : 'var(--ds-accent-blue-soft)',
-                        color: custom ? 'var(--ds-accent-teal)' : 'var(--ds-accent-blue)',
-                      }}
-                    >
+                <div className="space-y-3.5">
+                  {/* Card Header: Neutral Icon + Identity + Micro Tag + 6px Status Dot */}
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="console-account-icon">
                       {custom ? (
-                        <Globe className="size-5" strokeWidth={1.7} />
+                        <Globe className="size-4" strokeWidth={1.7} />
                       ) : (
-                        <Cloud className="size-5" strokeWidth={1.7} />
+                        <Cloud className="size-4" strokeWidth={1.7} />
                       )}
                     </span>
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex min-w-0 items-start justify-between gap-2.5">
-                        <Button
-                          variant="link"
-                          className="block h-auto min-w-0 flex-1 justify-start whitespace-normal p-0 text-left text-[length:var(--ds-font-growth)] font-medium leading-snug"
-                          style={{ fontFamily: 'var(--ds-font-prose)', overflowWrap: 'anywhere' }}
-                          asChild
-                        >
-                          <Link to={`/accounts/${acct.id}`} title={displayName}>
-                            <span className="line-clamp-2 break-all">{displayName}</span>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/accounts/${acct.id}`}
+                            title={displayName}
+                            className="min-w-0 break-all text-[14px] leading-snug font-semibold tracking-[-0.01em] text-[var(--op-text-1)] hover:underline"
+                          >
+                            {displayName}
                           </Link>
-                        </Button>
-                        <SyncStatusBadge
-                          enabled={acct.enabled}
-                          status={acct.last_sync_status}
-                          error={acct.last_sync_error}
-                        />
+                          <span
+                            className="inline-flex h-[18px] shrink-0 items-center rounded-[5px] border px-1.5 text-[10.5px] leading-none font-medium"
+                            style={{
+                              backgroundColor: 'var(--op-recessed)',
+                              borderColor: 'var(--op-border-subtle)',
+                              color: 'var(--op-text-2)',
+                            }}
+                          >
+                            {custom ? '自建域名' : 'iCloud'}
+                          </span>
+                        </div>
+
+                        <div className="shrink-0 pt-0.5">
+                          <SyncStatusBadge
+                            enabled={acct.enabled}
+                            status={acct.last_sync_status}
+                            error={acct.last_sync_error}
+                          />
+                        </div>
                       </div>
-                      <div
-                        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums leading-relaxed"
-                        style={{ color: 'var(--ds-text-muted)' }}
+
+                      <p
+                        className="console-mono truncate text-[11.5px]"
+                        style={{ color: 'var(--op-text-3)' }}
+                        title={secondaryIdentity}
                       >
-                        <span className="whitespace-nowrap">{custom ? '自建域名' : 'iCloud'}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="whitespace-nowrap">外部 {acct.alias_count} 个</span>
-                        <span className="inline-flex items-center gap-x-2 whitespace-nowrap">
-                          <span aria-hidden="true">·</span>
-                          <span>同步 {formatShortTime(acct.last_synced_at)}</span>
+                        {secondaryIdentity}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 3-Column Compact Key Metrics Strip */}
+                  <div className="console-account-metrics">
+                    <div className="min-w-0">
+                      <span
+                        className="block text-[11px] leading-tight"
+                        style={{ color: 'var(--op-text-3)' }}
+                      >
+                        隐私邮箱
+                      </span>
+                      <div className="mt-1 flex items-baseline gap-1">
+                        <span
+                          className="console-mono text-[14px] leading-none font-semibold"
+                          style={{ color: 'var(--op-text-1)' }}
+                        >
+                          {acct.alias_count}
                         </span>
+                        <span className="text-[11px]" style={{ color: 'var(--op-text-3)' }}>
+                          个
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span
+                        className="block text-[11px] leading-tight"
+                        style={{ color: 'var(--op-text-3)' }}
+                      >
+                        最近同步
+                      </span>
+                      <span
+                        className="console-mono mt-1 block truncate text-[12px] leading-snug font-medium"
+                        style={{ color: 'var(--op-text-1)' }}
+                        title={acct.last_synced_at || undefined}
+                      >
+                        {formatShortTime(acct.last_synced_at)}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span
+                        className="block text-[11px] leading-tight"
+                        style={{ color: 'var(--op-text-3)' }}
+                      >
+                        通道状态
+                      </span>
+                      <div className="mt-1">
+                        <StatusDot
+                          tone={channelState.tone}
+                          label={channelState.label}
+                          className="text-[11.5px]"
+                        />
                       </div>
                     </div>
                   </div>
 
+                  {/* Proportional Share Bar */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                      <span style={{ color: 'var(--op-text-3)' }}>外部邮箱占比</span>
+                      <span className="console-mono" style={{ color: 'var(--op-text-2)' }}>
+                        {sharePct}%
+                      </span>
+                    </div>
+                    <div className="console-account-share-track" aria-hidden="true">
+                      <div
+                        className="console-account-share-fill"
+                        style={{ width: `${barWidthPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Restrained Error Notice */}
                   {acct.last_sync_error ? (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <div
-                          className="cursor-help rounded-[var(--ds-radius-control)] border px-3 py-2"
+                          className="cursor-help rounded-[8px] border px-2.5 py-1.5"
                           style={{
-                            backgroundColor: 'var(--ds-status-danger-soft)',
-                            borderColor: 'var(--ds-status-danger-border)',
+                            backgroundColor:
+                              'color-mix(in srgb, var(--op-status-err) 6%, var(--op-sheet))',
+                            borderColor:
+                              'color-mix(in srgb, var(--op-status-err) 26%, var(--op-border))',
                             color: 'var(--ds-status-danger-text)',
                           }}
                         >
-                          <p className="line-clamp-2 break-all text-xs leading-relaxed">
+                          <p className="line-clamp-2 break-all text-[11.5px] leading-relaxed">
                             {acct.last_sync_error}
                           </p>
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent className="max-w-[320px] break-all">
+                      <TooltipContent className="max-w-[340px] break-all">
                         {acct.last_sync_error}
                       </TooltipContent>
                     </Tooltip>
                   ) : null}
                 </div>
 
-                <CardFooter
-                  className="flex items-center justify-between gap-2 border-t px-0 pt-3.5 pb-0 [.border-t]:pt-3.5"
-                  style={{ borderColor: 'var(--ds-border-default)' }}
+                {/* Refined Footer Action Bar */}
+                <footer
+                  className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                  style={{ borderColor: 'var(--op-border-subtle)' }}
                 >
-                  <Button variant="secondary" size="sm" asChild>
-                    <Link to={`/accounts/${acct.id}`}>进入管理</Link>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                      asChild
+                    >
+                      <Link to={`/accounts/${acct.id}`}>
+                        进入详情
+                        <ArrowUpRight className="size-3" strokeWidth={1.8} />
+                      </Link>
+                    </Button>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!custom ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                        onClick={() => setMaddyTarget(acct)}
+                      >
+                        <Server className="size-3" strokeWidth={1.7} />
+                        Maddy 转发
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
                           type="button"
-                          variant="outline"
-                          size="icon-sm"
-                          onClick={() => handleSync(acct)}
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-7 rounded-[7px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
+                          onClick={() => void handleSync(acct)}
                           disabled={syncingId === acct.id}
                           aria-label="立即同步"
                         >
                           <RefreshCw
-                            className={`size-4 ${syncingId === acct.id ? 'animate-spin' : ''}`}
+                            className={`size-3.5 ${syncingId === acct.id ? 'animate-spin' : ''}`}
                             strokeWidth={1.7}
                           />
                         </Button>
@@ -241,15 +580,16 @@ export function AccountsPage() {
                       <TooltipTrigger asChild>
                         <Button
                           type="button"
-                          variant="outline"
-                          size="icon-sm"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-7 rounded-[7px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
                           onClick={() => {
                             setEditingAccount(acct);
                             setAccountModalOpen(true);
                           }}
                           aria-label="编辑主号"
                         >
-                          <Pencil className="size-4" strokeWidth={1.7} />
+                          <Pencil className="size-3.5" strokeWidth={1.7} />
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>编辑主号</TooltipContent>
@@ -259,22 +599,21 @@ export function AccountsPage() {
                       <TooltipTrigger asChild>
                         <Button
                           type="button"
-                          variant="outline"
-                          size="icon-sm"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-7 rounded-[7px]"
                           onClick={() => setDeleteTarget(acct)}
                           aria-label="删除主号"
-                          style={{
-                            color: 'var(--ds-status-danger-text)',
-                          }}
+                          style={{ color: 'var(--ds-status-danger-text)' }}
                         >
-                          <Trash2 className="size-4" strokeWidth={1.7} />
+                          <Trash2 className="size-3.5" strokeWidth={1.7} />
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>删除主号</TooltipContent>
                     </Tooltip>
                   </div>
-                </CardFooter>
-              </Card>
+                </footer>
+              </article>
             );
           })}
         </div>
@@ -284,7 +623,7 @@ export function AccountsPage() {
         open={onboardOpen}
         mailHost={mailHost}
         onOpenChange={setOnboardOpen}
-        onSuccess={() => loadAccounts(true)}
+        onSuccess={() => void loadAccounts(true)}
       />
 
       <AccountModal
@@ -292,15 +631,23 @@ export function AccountsPage() {
         editing={editingAccount}
         defaultMailHost={mailHost}
         onOpenChange={setAccountModalOpen}
-        onSuccess={() => loadAccounts(true)}
+        onSuccess={() => void loadAccounts(true)}
+      />
+
+      <MaddyRelayModal
+        open={Boolean(maddyTarget)}
+        accountId={maddyTarget?.id ?? 0}
+        accountEmail={maddyTarget ? maddyTarget.email || formatAccountDisplay(maddyTarget) : ''}
+        onOpenChange={(open) => !open && setMaddyTarget(null)}
+        onBound={() => void loadAccounts(true)}
       />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        onOpenChange={(o) => !o && !deleting && setDeleteTarget(null)}
         title="删除主号"
         description={`确定删除主号 ${deleteTarget ? formatAccountDisplay(deleteTarget) : ''} 及其全部外部数据吗？\n若该主号下有「自用收藏」邮箱，系统会自动拦截。`}
-        confirmLabel="删除主号"
+        confirmLabel={deleting ? '删除中…' : '删除主号'}
         destructive
         onConfirm={handleDelete}
       />

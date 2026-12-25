@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Copy, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Copy, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { Card, CardFooter } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -14,13 +14,24 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SectionCardHeading } from '@/design-system/patterns';
-import { StatusPill } from '../components/MailBadges';
+import { StatusDot, type StatusDotTone } from '../components/MailBadges';
 import { useAuth } from '../context/AuthContext';
+import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { AuditEntry } from '../lib/types';
 import './console-layout.css';
+
+const PAGE_LIMIT = 40;
+const AUDIT_TABLE_ID = 'audit-table-panel';
+
+const RESULT_FILTERS = [
+  { value: 'all', label: '全部' },
+  { value: 'success', label: '成功' },
+  { value: 'failure', label: '失败' },
+] as const;
+
+type ResultFilter = (typeof RESULT_FILTERS)[number]['value'];
 
 const ACTION_LABELS: Record<string, string> = {
   login: '管理员登录',
@@ -147,16 +158,17 @@ function formatResource(row: AuditEntry): string {
 
 function resultInfo(result?: string): {
   label: string;
-  tone: 'success' | 'danger' | 'neutral';
+  tone: StatusDotTone;
+  bucket: 'success' | 'failure' | 'other';
 } {
   const key = normalizeKey(result);
   if (['success', 'ok', 'succeeded', 'true', 'allow', 'allowed'].includes(key)) {
-    return { label: '成功', tone: 'success' };
+    return { label: '成功', tone: 'ok', bucket: 'success' };
   }
   if (['failure', 'failed', 'error', 'denied', 'forbidden', 'false'].includes(key)) {
-    return { label: '失败', tone: 'danger' };
+    return { label: '失败', tone: 'err', bucket: 'failure' };
   }
-  return { label: result?.trim() || '—', tone: 'neutral' };
+  return { label: result?.trim() || '—', tone: 'muted', bucket: 'other' };
 }
 
 export function AuditPage() {
@@ -166,108 +178,278 @@ export function AuditPage() {
   const [hasMore, setHasMore] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const limit = 40;
+  const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
+  const [filterText, setFilterText] = useState('');
+
+  const reqSeqRef = useRef(0);
+  const filterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const loadAudit = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
-      const res = await api.listAudit(limit, page * limit);
+      const res = await api.listAudit(PAGE_LIMIT, page * PAGE_LIMIT);
+      if (seq !== reqSeqRef.current) return;
       setItems(res.items);
       setTotal(res.pagination.total || res.items.length);
       setHasMore(Boolean(res.pagination.has_more));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '加载审计日志失败');
+      if (seq === reqSeqRef.current) {
+        toast.error(err instanceof Error ? err.message : '加载审计日志失败');
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [page]);
 
   useEffect(() => {
-    loadAudit();
+    void loadAudit();
   }, [loadAudit]);
 
-  return (
-    <BlurFade duration={0.3} offset={4} blur="3px" className="console-audit-scope space-y-3 sm:space-y-4">
-      <Card className="gap-0 p-4 sm:p-5">
-        <SectionCardHeading
-          className="ds-tabular-badge ds-heading-safe items-center"
-          title="操作审计"
-          subtitle="关键变更记录"
-          badge={`${total} 条`}
-          rightSlot={
-            <Button type="button" variant="outline" size="xs" className="h-7 px-2.5" onClick={loadAudit}>
-              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              刷新
-            </Button>
-          }
-        />
-      </Card>
+  const hasLocalFilter = resultFilter !== 'all' || Boolean(filterText.trim());
 
-      <Card className="console-audit-table gap-0 overflow-hidden py-0">
+  const visibleItems = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    return items.filter((row) => {
+      if (resultFilter !== 'all') {
+        const bucket = resultInfo(row.result).bucket;
+        if (bucket !== resultFilter) return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        row.username,
+        row.action,
+        actionLabel(row.action),
+        formatResource(row),
+        row.request_id,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [items, resultFilter, filterText]);
+
+  const clearLocalFilters = () => {
+    setResultFilter('all');
+    setFilterText('');
+  };
+
+  const handleFilterKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIndex = (index + 1) % RESULT_FILTERS.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIndex = (index - 1 + RESULT_FILTERS.length) % RESULT_FILTERS.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = RESULT_FILTERS.length - 1;
+    }
+    if (nextIndex < 0) return;
+    e.preventDefault();
+    setResultFilter(RESULT_FILTERS[nextIndex].value);
+    filterTabRefs.current[nextIndex]?.focus();
+  };
+
+  const rangeStart = items.length > 0 ? page * PAGE_LIMIT + 1 : 0;
+  const rangeEnd = items.length > 0 ? page * PAGE_LIMIT + items.length : 0;
+
+  return (
+    <BlurFade duration={0.25} offset={3} blur="2px" className="console-audit-scope console-flush-page">
+      <PageTopbar
+        flush
+        title="操作审计"
+        badge={<span className="console-topbar-count">{total} 条</span>}
+        actions={
+          <>
+            {hasLocalFilter ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-[30px] rounded-[7px] px-2 text-[12px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
+                onClick={clearLocalFilters}
+                aria-label="清空本页筛选"
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.7} />
+                <span className="hidden md:inline">清空筛选</span>
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              onClick={() => void loadAudit()}
+              aria-label="刷新审计记录"
+            >
+              <RefreshCw
+                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
+                strokeWidth={1.7}
+              />
+              <span className="hidden sm:inline">刷新</span>
+            </Button>
+          </>
+        }
+      />
+
+      {/* Flush Level-2 Toolbar Strip */}
+      <div className="op-toolbar-strip">
+        <div className="console-audit-filter-row">
+          <div className="relative flex min-w-0 flex-1 items-center sm:max-w-[360px]">
+            <Search
+              className="pointer-events-none absolute left-2.5 size-3.5"
+              strokeWidth={1.7}
+              style={{ color: 'var(--op-text-3)' }}
+            />
+            <Input
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="筛选本页操作、管理员、对象或请求编号…"
+              aria-label="筛选本页审计记录"
+              className="console-toolbar-input pl-8 pr-8"
+            />
+            {filterText ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="absolute right-1"
+                onClick={() => setFilterText('')}
+                aria-label="清空本页筛选"
+              >
+                <X className="size-3.5" strokeWidth={1.7} />
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+            <div
+              role="radiogroup"
+              aria-label="按本页执行结果筛选"
+              className="op-seg-tabs"
+            >
+              {RESULT_FILTERS.map((opt, idx) => {
+                const active = resultFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    ref={(el) => {
+                      filterTabRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-controls={AUDIT_TABLE_ID}
+                    tabIndex={active ? 0 : -1}
+                    data-active={active ? 'true' : 'false'}
+                    className="op-seg-tab"
+                    onClick={() => setResultFilter(opt.value)}
+                    onKeyDown={(e) => handleFilterKeyDown(e, idx)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span
+              className="hidden text-[11.5px] tabular-nums lg:inline"
+              style={{ color: 'var(--op-text-3)' }}
+            >
+              {hasLocalFilter
+                ? `本页匹配 ${visibleItems.length} / ${items.length} 条`
+                : '关键管理员变更与安全审计记录'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Full-Bleed High-Density Audit Table */}
+      <div id={AUDIT_TABLE_ID} className="console-audit-table console-flush-table">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="audit-col-time h-9 pl-4 whitespace-nowrap">时间</TableHead>
-              <TableHead className="audit-col-user h-9 whitespace-nowrap">管理员</TableHead>
-              <TableHead className="audit-col-action h-9">操作</TableHead>
-              <TableHead className="audit-col-resource h-9 whitespace-nowrap">对象</TableHead>
-              <TableHead className="audit-col-result h-9 whitespace-nowrap">结果</TableHead>
-              <TableHead className="audit-col-reqid h-9 pr-4 whitespace-nowrap">请求编号</TableHead>
+              <TableHead className="audit-col-time whitespace-nowrap">时间</TableHead>
+              <TableHead className="audit-col-user whitespace-nowrap">管理员</TableHead>
+              <TableHead className="audit-col-action">操作</TableHead>
+              <TableHead className="audit-col-resource whitespace-nowrap">对象</TableHead>
+              <TableHead className="audit-col-result whitespace-nowrap">结果</TableHead>
+              <TableHead className="audit-col-reqid whitespace-nowrap">请求编号</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading && items.length === 0 ? (
-              Array.from({ length: 6 }).map((_, i) => (
+              Array.from({ length: 8 }).map((_, i) => (
                 <TableRow key={i} className="audit-row-state">
-                  <TableCell colSpan={6} className="py-3">
+                  <TableCell colSpan={6} className="px-5 py-3">
                     <Skeleton className="h-4 w-full" />
                   </TableCell>
                 </TableRow>
               ))
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
               <TableRow className="audit-row-state">
                 <TableCell
                   colSpan={6}
-                  className="py-12 text-center text-sm"
-                  style={{ color: 'var(--ds-text-muted)' }}
+                  className="py-16 text-center text-[13px]"
+                  style={{ color: 'var(--op-text-3)' }}
                 >
-                  暂无审计记录
+                  {hasLocalFilter ? '当前页暂无匹配的审计记录' : '暂无审计记录'}
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((row, idx) => {
+              visibleItems.map((row, idx) => {
                 const result = resultInfo(row.result);
+                const formattedResource = formatResource(row);
                 return (
                   <TableRow key={`${row.id}-${idx}`}>
                     <TableCell
-                      className="audit-col-time py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap"
-                      style={{ color: 'var(--ds-text-muted)' }}
+                      className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
+                      style={{ color: 'var(--op-text-3)' }}
                     >
                       {formatShortTime(row.created_at)}
                     </TableCell>
+
                     <TableCell
-                      className="audit-col-user py-2.5 text-xs whitespace-nowrap"
-                      style={{ fontFamily: 'var(--ds-font-prose)' }}
+                      className="audit-col-user py-2.5 text-[12.5px] whitespace-nowrap"
+                      style={{ color: 'var(--op-text-1)' }}
                     >
                       <span className="audit-field-label">管理员</span>
-                      <span>{row.username || '—'}</span>
+                      <span className="font-medium">{row.username || '—'}</span>
                     </TableCell>
-                    <TableCell className="audit-col-action py-2.5 text-xs font-medium whitespace-normal">
+
+                    <TableCell
+                      className="audit-col-action py-2.5 text-[12.5px] font-medium whitespace-normal"
+                      style={{ color: 'var(--op-text-1)' }}
+                      title={row.action || undefined}
+                    >
                       {actionLabel(row.action)}
                     </TableCell>
-                    <TableCell
-                      className="audit-col-resource py-2.5 text-xs whitespace-nowrap"
-                      style={{ color: 'var(--ds-text-subtle)' }}
-                    >
+
+                    <TableCell className="audit-col-resource py-2.5 text-[12px] whitespace-nowrap">
                       <span className="audit-field-label">对象</span>
-                      <span>{formatResource(row)}</span>
+                      {formattedResource !== '—' ? (
+                        <span
+                          className="console-mono inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
+                          style={{
+                            backgroundColor: 'var(--op-recessed)',
+                            color: 'var(--op-text-2)',
+                          }}
+                        >
+                          {formattedResource}
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
+                      )}
                     </TableCell>
+
                     <TableCell className="audit-col-result py-2.5 whitespace-nowrap">
-                      <StatusPill tone={result.tone} bordered>
-                        {result.label}
-                      </StatusPill>
+                      <StatusDot tone={result.tone} label={result.label} className="text-[12px]" />
                     </TableCell>
-                    <TableCell className="audit-col-reqid py-2.5 pr-4 text-xs whitespace-normal">
+
+                    <TableCell className="audit-col-reqid py-2.5 text-[11.5px] whitespace-normal">
                       <span className="audit-field-label shrink-0">编号</span>
                       {row.request_id ? (
                         <Tooltip>
@@ -276,14 +458,13 @@ export function AuditPage() {
                               type="button"
                               variant="link"
                               size="xs"
-                              className="inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[length:var(--ds-font-xs)] font-normal leading-snug"
-                              style={{ fontFamily: 'var(--ds-font-mono)' }}
+                              className="console-mono inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
                               onClick={() =>
                                 copyWithFeedback(row.request_id || '', '已复制请求编号')
                               }
                             >
                               <span className="min-w-0 break-all">{row.request_id}</span>
-                              <Copy className="mt-0.5 size-3 shrink-0 opacity-70" strokeWidth={1.7} />
+                              <Copy className="mt-0.5 size-3 shrink-0 opacity-65" strokeWidth={1.7} />
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[320px] break-all">
@@ -291,7 +472,7 @@ export function AuditPage() {
                           </TooltipContent>
                         </Tooltip>
                       ) : (
-                        <span style={{ color: 'var(--ds-text-muted)' }}>—</span>
+                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -300,34 +481,42 @@ export function AuditPage() {
             )}
           </TableBody>
         </Table>
+      </div>
 
-        <CardFooter
-          className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs sm:px-4 [.border-t]:pt-2.5"
-          style={{ borderColor: 'var(--ds-border-default)', color: 'var(--ds-text-muted)' }}
-        >
-          <span className="tabular-nums">共 {total} 条 · 第 {page + 1} 页</span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={page === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-            >
-              上一页
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={!hasMore}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </Button>
-          </div>
-        </CardFooter>
-      </Card>
+      {/* Flush Sticky Bottom Pagination Footer */}
+      <footer
+        className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px]"
+        style={{ color: 'var(--op-text-3)' }}
+      >
+        <span className="tabular-nums">
+          {items.length > 0
+            ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
+            : `共 ${total} 条 · 第 ${page + 1} 页`}
+          {hasLocalFilter ? `（本页筛选 ${visibleItems.length} 条）` : ''}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            disabled={page === 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            上一页
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            disabled={!hasMore}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            下一页
+          </Button>
+        </div>
+      </footer>
     </BlurFade>
   );
 }

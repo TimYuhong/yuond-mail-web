@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import EChartCard from '@/design-system/patterns/EChartCard.jsx';
 import { AnimatedCircularProgressBar } from '@/components/ui/animated-circular-progress-bar';
-import { CHART_TOKENS } from '@/design-system/tokens/chart.js';
 import type { PerfMetricStats } from '../lib/perf';
 
 export interface PerformanceChartMetric {
@@ -65,11 +64,33 @@ function useIsDark(): boolean {
 const CHART_FONT_FAMILY =
   'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
 
+const CHART_MONO_FAMILY =
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace';
+
+// Obsidian & Porcelain unified neutral ramp + single teal semantic accent
 const RATIO_COLOR_MAP: Record<PerformanceRatioItem['tone'], string> = {
-  teal: 'var(--ds-accent-teal)',
-  blue: 'var(--ds-chart-ring-blue)',
-  gold: 'var(--ds-accent-gold)',
+  teal: 'var(--op-accent)',
+  blue: 'var(--op-text-1)',
+  gold: 'var(--op-text-2)',
 };
+
+const LIGHT_DONUT_PALETTE = [
+  '#0f766e',
+  '#111318',
+  '#4b5262',
+  '#788091',
+  '#9aa2b2',
+  '#c8ceda',
+];
+
+const DARK_DONUT_PALETTE = [
+  '#2dd4bf',
+  '#e2e8f0',
+  '#94a3b8',
+  '#64748b',
+  '#475569',
+  '#334155',
+];
 
 export default function PerformanceCharts({
   metrics,
@@ -100,45 +121,66 @@ export default function PerformanceCharts({
     const p95 = latencyRows.map((m) => roundMs(m.stats.p95));
     const p99 = latencyRows.map((m) => roundMs(m.stats.p99));
 
+    const axisLabelColor = isDark ? '#a1a8b8' : '#646b7a';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 19, 24, 0.07)';
+    const legendColor = isDark ? '#a1a8b8' : '#4b5262';
+    const p50Color = isDark ? '#2dd4bf' : '#0f766e';
+    const p95Color = isDark ? '#94a3b8' : '#525a6c';
+    const p99Color = isDark ? '#f1f5f9' : '#111318';
+
     return {
+      color: [p50Color, p95Color, p99Color],
       textStyle: {
         fontFamily: CHART_FONT_FAMILY,
       },
       legend: {
         top: 0,
         right: 0,
-        itemWidth: 10,
-        itemHeight: 10,
+        itemWidth: 9,
+        itemHeight: 9,
         itemGap: 14,
+        icon: 'roundRect',
         textStyle: {
           fontSize: 11,
-          color: isDark ? '#a1a1aa' : '#68686f',
+          fontFamily: CHART_MONO_FAMILY,
+          color: legendColor,
         },
         data: ['P50', 'P95', 'P99'],
       },
       grid: {
-        left: 16,
-        right: 24,
+        left: 14,
+        right: 22,
         top: 32,
-        bottom: 12,
+        bottom: 10,
         containLabel: true,
       },
       tooltip: {
         trigger: 'axis',
-        axisPointer: { type: 'shadow' },
+        axisPointer: {
+          type: 'shadow',
+          shadowStyle: {
+            color: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(17, 19, 24, 0.035)',
+          },
+        },
+        backgroundColor: isDark ? '#1c202a' : '#111318',
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+        borderWidth: 1,
         textStyle: {
+          color: '#f8fafc',
+          fontSize: 12,
           fontFamily: CHART_FONT_FAMILY,
         },
         formatter: (params: unknown) => {
           const list = Array.isArray(params) ? params : [];
           const first = list[0] as { dataIndex?: number } | undefined;
-          const row = typeof first?.dataIndex === 'number' ? latencyRows[first.dataIndex] : undefined;
+          const row =
+            typeof first?.dataIndex === 'number' ? latencyRows[first.dataIndex] : undefined;
           if (!row) return '';
           return [
-            `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(row.label)} <span style="opacity:.7;font-weight:400;">(${row.stats.count} 样本)</span></div>`,
-            `<div>P50：<strong>${formatMs(row.stats.p50)}</strong></div>`,
-            `<div>P95：<strong>${formatMs(row.stats.p95)}</strong></div>`,
-            `<div>P99：<strong>${formatMs(row.stats.p99)}</strong></div>`,
+            `<div style="font-weight:600;margin-bottom:5px;color:#f8fafc;">${escapeHtml(row.label)} <span style="opacity:.62;font-weight:400;font-family:${CHART_MONO_FAMILY};">(${row.stats.count})</span></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#2dd4bf;">P50</span><strong>${formatMs(row.stats.p50)}</strong></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#cbd5e1;">P95</span><strong>${formatMs(row.stats.p95)}</strong></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#f8fafc;">P99</span><strong>${formatMs(row.stats.p99)}</strong></div>`,
           ].join('');
         },
       },
@@ -147,15 +189,16 @@ export default function PerformanceCharts({
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: '#68686f',
+          color: axisLabelColor,
           fontSize: 11,
+          fontFamily: CHART_MONO_FAMILY,
           formatter: (val: number) => (val === 0 ? '0' : `${val}ms`),
         },
         splitLine: {
           lineStyle: {
-            color: CHART_TOKENS.axis.gridlineColor,
-            type: CHART_TOKENS.axis.gridlineDash,
-            width: CHART_TOKENS.axis.gridlineWidth,
+            color: gridColor,
+            type: [3, 4],
+            width: 1,
           },
         },
       },
@@ -166,10 +209,11 @@ export default function PerformanceCharts({
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: '#68686f',
-          fontSize: 11,
-          width: 124,
-          padding: [0, 4, 0, 2],
+          color: axisLabelColor,
+          fontSize: 11.5,
+          fontFamily: CHART_FONT_FAMILY,
+          width: 128,
+          padding: [0, 6, 0, 2],
           overflow: 'truncate',
         },
       },
@@ -178,23 +222,23 @@ export default function PerformanceCharts({
           name: 'P50',
           type: 'bar',
           data: p50,
-          barMaxWidth: 8,
-          barGap: '20%',
-          itemStyle: { color: '#3baea0', borderRadius: [0, 4, 4, 0] },
+          barMaxWidth: 7,
+          barGap: '24%',
+          itemStyle: { color: p50Color, borderRadius: [0, 3, 3, 0] },
         },
         {
           name: 'P95',
           type: 'bar',
           data: p95,
-          barMaxWidth: 8,
-          itemStyle: { color: '#f5a623', borderRadius: [0, 4, 4, 0] },
+          barMaxWidth: 7,
+          itemStyle: { color: p95Color, borderRadius: [0, 3, 3, 0] },
         },
         {
           name: 'P99',
           type: 'bar',
           data: p99,
-          barMaxWidth: 8,
-          itemStyle: { color: '#f26b3a', borderRadius: [0, 4, 4, 0] },
+          barMaxWidth: 7,
+          itemStyle: { color: p99Color, borderRadius: [0, 3, 3, 0] },
         },
       ],
     };
@@ -214,7 +258,13 @@ export default function PerformanceCharts({
   }, [activeMetrics]);
 
   const distributionOption = useMemo<Record<string, unknown>>(() => {
+    const sliceBorder = isDark ? '#111318' : '#ffffff';
+    const titleColor = isDark ? '#f8fafc' : '#0f1115';
+    const subtextColor = isDark ? '#a1a8b8' : '#646b7a';
+    const legendColor = isDark ? '#a1a8b8' : '#4b5262';
+
     return {
+      color: isDark ? DARK_DONUT_PALETTE : LIGHT_DONUT_PALETTE,
       textStyle: {
         fontFamily: CHART_FONT_FAMILY,
       },
@@ -222,26 +272,36 @@ export default function PerformanceCharts({
         text: totalSamples.toLocaleString('en-US'),
         subtext: '总样本',
         left: 'center',
-        top: '33%',
-        itemGap: 2,
+        top: '32%',
+        itemGap: 3,
         textStyle: {
           fontSize: 22,
           fontWeight: 600,
-          color: isDark ? '#fafafa' : '#18181b',
+          fontFamily: CHART_MONO_FAMILY,
+          color: titleColor,
         },
         subtextStyle: {
           fontSize: 11,
-          color: isDark ? '#a1a1aa' : '#68686f',
+          fontFamily: CHART_FONT_FAMILY,
+          color: subtextColor,
         },
       },
       tooltip: {
         trigger: 'item',
+        backgroundColor: isDark ? '#1c202a' : '#111318',
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+        borderWidth: 1,
         textStyle: {
+          color: '#f8fafc',
+          fontSize: 12,
           fontFamily: CHART_FONT_FAMILY,
         },
         formatter: (params: unknown) => {
           const p = params as { name?: string; value?: number; percent?: number };
-          return `<div style="font-weight:600;margin-bottom:2px;">${escapeHtml(String(p.name || ''))}</div><div>${Number(p.value || 0).toLocaleString('en-US')} 样本（${p.percent ?? 0}%）</div>`;
+          return [
+            `<div style="font-weight:600;margin-bottom:3px;color:#f8fafc;">${escapeHtml(String(p.name || ''))}</div>`,
+            `<div style="font-family:${CHART_MONO_FAMILY};color:#e2e8f0;">${Number(p.value || 0).toLocaleString('en-US')} 样本（${p.percent ?? 0}%）</div>`,
+          ].join('');
         },
       },
       legend: {
@@ -250,27 +310,28 @@ export default function PerformanceCharts({
         bottom: 4,
         left: 'center',
         width: '92%',
-        itemWidth: 10,
-        itemHeight: 10,
+        itemWidth: 8,
+        itemHeight: 8,
         itemGap: 12,
         icon: 'circle',
         textStyle: {
           fontSize: 11,
-          color: isDark ? '#a1a1aa' : '#68686f',
+          fontFamily: CHART_FONT_FAMILY,
+          color: legendColor,
         },
       },
       series: [
         {
           name: '样本分布',
           type: 'pie',
-          radius: ['46%', '68%'],
+          radius: ['48%', '68%'],
           center: ['50%', '39%'],
           padAngle: 1.5,
           avoidLabelOverlap: true,
           label: { show: false },
           labelLine: { show: false },
           itemStyle: {
-            borderColor: '#ffffff',
+            borderColor: sliceBorder,
             borderWidth: 2,
             borderRadius: 4,
           },
@@ -283,44 +344,43 @@ export default function PerformanceCharts({
   if (activeMetrics.length === 0 && ratios.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3.5">
       {ratios.length > 0 ? (
         <div className="console-perf-ratios-grid">
-          {ratios.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-3 rounded-[var(--ds-radius-inner)] border px-3.5 py-2.5"
-              style={{
-                backgroundColor: 'var(--ds-surface-soft)',
-                borderColor: 'var(--ds-border-default)',
-              }}
-            >
-              <AnimatedCircularProgressBar
-                max={100}
-                min={0}
-                value={Math.max(0, Math.min(100, Math.round(item.percent)))}
-                strokeWidth={9}
-                gapPercent={4}
-                gaugePrimaryColor={RATIO_COLOR_MAP[item.tone]}
-                gaugeSecondaryColor="var(--ds-border-default)"
-                className="size-12 shrink-0 text-xs font-semibold tabular-nums"
-              />
-              <div className="min-w-0">
-                <p
-                  className="truncate text-xs font-semibold leading-snug"
-                  style={{ color: 'var(--ds-text-primary)' }}
-                >
-                  {item.label}
-                </p>
-                <p
-                  className="mt-0.5 truncate text-[length:var(--ds-font-xs)] tabular-nums"
-                  style={{ color: 'var(--ds-text-muted)' }}
-                >
-                  {item.detail}（{Math.round(item.percent)}%）
-                </p>
+          {ratios.map((item) => {
+            const pct = Math.max(0, Math.min(100, Math.round(item.percent)));
+            return (
+              <div
+                key={item.id}
+                className="op-card-recessed flex items-center gap-3 px-3.5 py-2.5"
+              >
+                <AnimatedCircularProgressBar
+                  max={100}
+                  min={0}
+                  value={pct}
+                  strokeWidth={8}
+                  gapPercent={4}
+                  gaugePrimaryColor={RATIO_COLOR_MAP[item.tone]}
+                  gaugeSecondaryColor="var(--op-border-strong)"
+                  className="console-mono size-12 shrink-0 text-[12px] font-semibold text-[var(--op-text-1)]"
+                />
+                <div className="min-w-0">
+                  <p
+                    className="truncate text-[12.5px] leading-snug font-semibold"
+                    style={{ color: 'var(--op-text-1)' }}
+                  >
+                    {item.label}
+                  </p>
+                  <p
+                    className="console-mono mt-0.5 truncate text-[11.5px]"
+                    style={{ color: 'var(--op-text-3)' }}
+                  >
+                    {item.detail}（{pct}%）
+                  </p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
 
@@ -336,7 +396,7 @@ export default function PerformanceCharts({
             option={latencyOption}
             height={latencyHeight}
             footerNote="单位：毫秒 (ms) · 悬停查看精确样本数与分位数"
-            className="min-w-0 p-4 shadow-none sm:p-5"
+            className="op-card min-w-0 p-4 sm:p-5"
           />
 
           <EChartCard
@@ -345,7 +405,7 @@ export default function PerformanceCharts({
             option={distributionOption}
             height={latencyHeight}
             footerNote="低样本指标易受单次抖动影响，建议结合时间窗口判断"
-            className="min-w-0 p-4 shadow-none sm:p-5"
+            className="op-card min-w-0 p-4 sm:p-5"
           />
         </div>
       ) : null}
