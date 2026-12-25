@@ -47,8 +47,8 @@ const DOT_TONE_CLASS: Record<StatusDotTone, string> = {
 
 const DOT_LABEL_COLOR: Record<StatusDotTone, string> = {
   ok: 'var(--op-text-2)',
-  warn: 'var(--ds-status-warning-text)',
-  err: 'var(--ds-status-danger-text)',
+  warn: 'var(--op-status-warn-text)',
+  err: 'var(--op-status-err-text)',
   muted: 'var(--op-text-3)',
 };
 

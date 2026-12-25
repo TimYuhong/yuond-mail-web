@@ -97,6 +97,7 @@ export function VaultPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const accountParam = searchParams.get('account');
   const prevAccountParamRef = useRef<string | null>(accountParam);
+  const suppressNextResetRef = useRef(false);
   const [items, setItems] = useState<VaultItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [groupMode, setGroupMode] = useState<GroupMode>(() => (accountParam ? 'account' : 'note'));
@@ -144,18 +145,26 @@ export function VaultPage() {
   useEffect(() => {
     const prevAccountParam = prevAccountParamRef.current;
     if (accountParam) {
-      const match = items.find((it) => String(it.account_id) === accountParam);
-      const title = match
-        ? match.account_name || match.account_email || `主号 #${accountParam}`
-        : `主号 #${accountParam}`;
-      setGroupMode('account');
-      setSelectedCategory((prev) => {
-        if (prev.mode === 'account' && prev.key === accountParam && prev.title === title) return prev;
-        return { mode: 'account', key: accountParam, title };
-      });
+      if (!suppressNextResetRef.current) {
+        const match = items.find((it) => String(it.account_id) === accountParam);
+        const title = match
+          ? match.account_name || match.account_email || `主号 #${accountParam}`
+          : `主号 #${accountParam}`;
+        setGroupMode('account');
+        setSelectedCategory((prev) => {
+          if (prev.mode === 'account' && prev.key === accountParam && prev.title === title) return prev;
+          return { mode: 'account', key: accountParam, title };
+        });
+      }
     } else if (prevAccountParam) {
-      setSelectedCategory(ALL_CATEGORY);
-      setSelectedIds(new Set());
+      if (suppressNextResetRef.current) {
+        suppressNextResetRef.current = false;
+      } else {
+        setSelectedCategory(ALL_CATEGORY);
+        setSelectedIds(new Set());
+      }
+    } else {
+      suppressNextResetRef.current = false;
     }
     prevAccountParamRef.current = accountParam;
   }, [accountParam, items]);
@@ -242,6 +251,7 @@ export function VaultPage() {
 
   const clearAccountParam = useCallback(() => {
     if (!accountParam) return;
+    suppressNextResetRef.current = true;
     const next = new URLSearchParams(searchParams);
     next.delete('account');
     setSearchParams(next, { replace: true });

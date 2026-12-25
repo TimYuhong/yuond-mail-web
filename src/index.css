@@ -24,11 +24,14 @@
   --op-border-subtle: rgba(17, 19, 24, 0.055);
   --op-text-1: #0f1115;
   --op-text-2: #4b5262;
-  --op-text-3: #788091;
+  --op-text-3: #5f6778;
   --op-accent: #0f766e;
   --op-status-ok: #10b981;
   --op-status-warn: #d97706;
   --op-status-err: #dc2626;
+  --op-status-ok-text: #047857;
+  --op-status-warn-text: #b45309;
+  --op-status-err-text: #b91c1c;
   --op-shadow-sheet: 0 1px 2px rgba(15, 17, 21, 0.04), 0 8px 24px -14px rgba(15, 17, 21, 0.09);
   --op-shadow-card: 0 1px 2px rgba(15, 17, 21, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --op-shadow-obsidian: 0 14px 32px -14px rgba(15, 17, 21, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
@@ -57,11 +60,11 @@
   --ds-border-focus: var(--op-accent);
   --ds-text-primary: var(--op-text-1);
   --ds-text-subtle: var(--op-text-2);
-  --ds-text-muted: #646b7a;
+  --ds-text-muted: var(--op-text-3);
   --ds-text-placeholder: var(--op-text-3);
   --ds-icon-muted: var(--op-text-3);
   --ds-accent-teal: var(--op-accent);
-  --ds-status-danger-text: #dc2626;
+  --ds-status-danger-text: var(--op-status-err-text);
   --ds-status-danger-border: rgba(220, 38, 38, 0.22);
 
   --background: var(--op-sheet);
@@ -96,11 +99,14 @@
   --op-border-subtle: rgba(255, 255, 255, 0.055);
   --op-text-1: #f8fafc;
   --op-text-2: #a1a8b8;
-  --op-text-3: #6e7688;
+  --op-text-3: #949cad;
   --op-accent: #2dd4bf;
   --op-status-ok: #34d399;
   --op-status-warn: #fbbf24;
   --op-status-err: #f87171;
+  --op-status-ok-text: #34d399;
+  --op-status-warn-text: #fbbf24;
+  --op-status-err-text: #f87171;
   --op-shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 12px 32px -12px rgba(0, 0, 0, 0.65);
   --op-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --op-shadow-obsidian: 0 14px 34px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.09);
@@ -127,11 +133,11 @@
   --ds-border-focus: var(--op-accent);
   --ds-text-primary: var(--op-text-1);
   --ds-text-subtle: var(--op-text-2);
-  --ds-text-muted: #8b93a6;
+  --ds-text-muted: var(--op-text-3);
   --ds-text-placeholder: var(--op-text-3);
   --ds-icon-muted: var(--op-text-3);
   --ds-accent-teal: var(--op-accent);
-  --ds-status-danger-text: #fca5a5;
+  --ds-status-danger-text: var(--op-status-err-text);
   --ds-status-danger-border: rgba(248, 113, 113, 0.32);
 
   --background: var(--op-sheet);
@@ -252,140 +258,145 @@
   }
 }
 
-.op-card {
-  border-radius: 12px;
-  background-color: var(--op-sheet);
-  border: 1px solid var(--op-border);
-  box-shadow: var(--op-shadow-card);
-}
-
-.op-card-recessed {
-  border-radius: 11px;
-  background-color: var(--op-recessed);
-  border: 1px solid var(--op-border-subtle);
-}
-
-.op-hero-obsidian {
-  position: relative;
-  overflow: hidden;
-  border-radius: 12px;
-  background-color: var(--op-obsidian);
-  background-image:
-    radial-gradient(64% 92% at 24% 0%, rgba(45, 212, 191, 0.16) 0%, rgba(16, 185, 129, 0.04) 42%, transparent 72%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 56%);
-  border: 1px solid var(--op-obsidian-border);
-  box-shadow: var(--op-shadow-obsidian);
-  color: #f8fafc;
-}
-
-.op-toolbar-strip {
-  background-color: var(--op-recessed);
-  border-bottom: 1px solid var(--op-border-subtle);
-  padding: 10px 12px;
-}
-
-.op-table-footer {
-  background-color: var(--op-recessed);
-  border-top: 1px solid var(--op-border-subtle);
-  padding: 10px 12px;
-  margin-top: auto;
-}
-
-@media (min-width: 40rem) {
-  .op-toolbar-strip,
-  .op-table-footer {
-    padding-inline: 20px;
+@layer components {
+  .op-card {
+    border-radius: 12px;
+    background-color: var(--op-sheet);
+    border: 1px solid var(--op-border);
+    box-shadow: var(--op-shadow-card);
   }
-}
 
-/* Precision 6px status indicator dot */
-.op-status-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  background-color: var(--op-text-3);
-}
+  .op-card-recessed {
+    border-radius: 11px;
+    background-color: var(--op-recessed);
+    border: 1px solid var(--op-border-subtle);
+  }
 
-.op-status-dot.is-ok {
-  background-color: var(--op-status-ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-ok) 18%, transparent);
-}
+  .op-hero-obsidian {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    background-color: var(--op-obsidian);
+    background-image:
+      radial-gradient(64% 92% at 24% 0%, rgba(45, 212, 191, 0.16) 0%, rgba(16, 185, 129, 0.04) 42%, transparent 72%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 56%);
+    border: 1px solid var(--op-obsidian-border);
+    box-shadow: var(--op-shadow-obsidian);
+    color: #f8fafc;
+  }
 
-.op-status-dot.is-warn {
-  background-color: var(--op-status-warn);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-warn) 18%, transparent);
-}
+  .op-toolbar-strip {
+    background-color: var(--op-recessed);
+    border-bottom: 1px solid var(--op-border-subtle);
+    padding: 10px 12px;
+  }
 
-.op-status-dot.is-err {
-  background-color: var(--op-status-err);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-err) 18%, transparent);
-}
+  .op-table-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    background-color: var(--op-recessed);
+    border-top: 1px solid var(--op-border);
+    padding: 10px 12px;
+    margin-top: auto;
+  }
 
-/* Segmented capsule tabs */
-.op-seg-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background-color: var(--op-recessed);
-  border: 1px solid var(--op-border-subtle);
-}
+  @media (min-width: 40rem) {
+    .op-toolbar-strip,
+    .op-table-footer {
+      padding-inline: 20px;
+    }
+  }
 
-.op-toolbar-strip .op-seg-tabs {
-  background-color: rgba(17, 19, 24, 0.045);
-}
+  /* Precision 6px status indicator dot */
+  .op-status-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background-color: var(--op-text-3);
+  }
 
-.dark .op-toolbar-strip .op-seg-tabs {
-  background-color: rgba(0, 0, 0, 0.28);
-}
+  .op-status-dot.is-ok {
+    background-color: var(--op-status-ok);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-ok) 18%, transparent);
+  }
 
-.op-seg-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--op-text-2);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease,
-    box-shadow 140ms ease;
-}
+  .op-status-dot.is-warn {
+    background-color: var(--op-status-warn);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-warn) 18%, transparent);
+  }
 
-.op-seg-tab:hover:not([data-active="true"]):not(:disabled) {
-  color: var(--op-text-1);
-}
+  .op-status-dot.is-err {
+    background-color: var(--op-status-err);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-status-err) 18%, transparent);
+  }
 
-.op-seg-tab[data-active="true"] {
-  background-color: var(--op-sheet);
-  color: var(--op-text-1);
-  font-weight: 600;
-  border-color: var(--op-border);
-  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.05);
-}
+  /* Segmented capsule tabs (layered so Tailwind utilities like hidden/sm:inline-flex/grid win) */
+  .op-seg-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: var(--op-recessed);
+    border: 1px solid var(--op-border-subtle);
+  }
 
-.dark .op-seg-tab[data-active="true"] {
-  background-color: #232632;
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-}
+  .op-toolbar-strip .op-seg-tabs {
+    background-color: rgba(17, 19, 24, 0.045);
+  }
 
-.op-seg-tab:focus-visible {
-  outline: 2px solid var(--ds-border-focus);
-  outline-offset: 1px;
+  .dark .op-toolbar-strip .op-seg-tabs {
+    background-color: rgba(0, 0, 0, 0.28);
+  }
+
+  .op-seg-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--op-text-2);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .op-seg-tab:hover:not([data-active="true"]):not(:disabled) {
+    color: var(--op-text-1);
+  }
+
+  .op-seg-tab[data-active="true"] {
+    background-color: var(--op-sheet);
+    color: var(--op-text-1);
+    font-weight: 600;
+    border-color: var(--op-border);
+    box-shadow: 0 1px 2px rgba(15, 17, 21, 0.05);
+  }
+
+  .dark .op-seg-tab[data-active="true"] {
+    background-color: #232632;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+
+  .op-seg-tab:focus-visible {
+    outline: 2px solid var(--ds-border-focus);
+    outline-offset: 1px;
+  }
 }
 
 /* ==========================================================================

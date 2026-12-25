@@ -90,7 +90,10 @@ export function OverviewPage() {
     let icloudAccountCount = 0;
     let customAliasCount = 0;
     let icloudAliasCount = 0;
+    let okAccountCount = 0;
     let errorAccountCount = 0;
+    let pendingAccountCount = 0;
+    let disabledAccountCount = 0;
     let latestSyncRaw: string | null = null;
     let latestSyncMs = 0;
 
@@ -102,8 +105,14 @@ export function OverviewPage() {
         icloudAccountCount += 1;
         icloudAliasCount += acct.alias_count;
       }
-      if (acct.enabled && acct.last_sync_status === 'error') {
+      if (!acct.enabled) {
+        disabledAccountCount += 1;
+      } else if (acct.last_sync_status === 'ok') {
+        okAccountCount += 1;
+      } else if (acct.last_sync_status === 'error') {
         errorAccountCount += 1;
+      } else {
+        pendingAccountCount += 1;
       }
       if (acct.last_synced_at) {
         const dt = new Date(
@@ -119,6 +128,7 @@ export function OverviewPage() {
       }
     }
 
+    const activeAccountCount = accounts.length - disabledAccountCount;
     const compositionTotal = customAliasCount + icloudAliasCount + vaultTotal;
     const peakAccountCount = Math.max(1, ...accounts.map((a) => a.alias_count));
 
@@ -127,7 +137,11 @@ export function OverviewPage() {
       icloudAccountCount,
       customAliasCount,
       icloudAliasCount,
+      okAccountCount,
       errorAccountCount,
+      pendingAccountCount,
+      disabledAccountCount,
+      activeAccountCount,
       latestSyncRaw,
       compositionTotal,
       peakAccountCount,
@@ -149,6 +163,28 @@ export function OverviewPage() {
         : connectedCount > 0
           ? 'warn'
           : 'err';
+
+  const heroSyncSummary = useMemo<{ dotClass: string; label: string }>(() => {
+    if (accounts.length === 0) {
+      return { dotClass: '', label: '暂无主号' };
+    }
+    if (metrics.errorAccountCount > 0) {
+      return { dotClass: 'is-err', label: `${metrics.errorAccountCount} 个主号同步异常` };
+    }
+    if (metrics.pendingAccountCount > 0) {
+      return { dotClass: 'is-warn', label: `${metrics.pendingAccountCount} 个主号待同步` };
+    }
+    if (metrics.activeAccountCount === 0) {
+      return { dotClass: '', label: `${metrics.disabledAccountCount} 个主号已停用` };
+    }
+    if (metrics.disabledAccountCount > 0) {
+      return {
+        dotClass: '',
+        label: `${metrics.okAccountCount} 个正常 · ${metrics.disabledAccountCount} 个已停用`,
+      };
+    }
+    return { dotClass: 'is-ok', label: '全部同步正常' };
+  }, [accounts.length, metrics]);
 
   const customPct =
     metrics.compositionTotal > 0 ? (metrics.customAliasCount / metrics.compositionTotal) * 100 : 0;
@@ -175,7 +211,7 @@ export function OverviewPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
               onClick={() => loadOverview(false)}
               aria-label="刷新总览"
             >
@@ -186,22 +222,22 @@ export function OverviewPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
               onClick={() => setAliasOpen(true)}
+              aria-label="新建隐私邮箱"
             >
               <Plus className="size-3.5" strokeWidth={1.7} />
               <span className="hidden sm:inline">新建邮箱</span>
-              <span className="sm:hidden">新建</span>
             </Button>
             <Button
               type="button"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn max-sm:px-2.5"
               onClick={() => setOnboardOpen(true)}
             >
               <Globe className="size-3.5" strokeWidth={1.7} />
-              <span className="hidden md:inline">一键接入域名</span>
-              <span className="md:hidden">接入域名</span>
+              <span className="hidden sm:inline">一键接入域名</span>
+              <span className="sm:hidden">接入</span>
             </Button>
           </>
         }
@@ -236,22 +272,10 @@ export function OverviewPage() {
                     </span>
                     <span className="ov-hero-pill">
                       <span
-                        className={`op-status-dot ${
-                          accounts.length === 0
-                            ? ''
-                            : metrics.errorAccountCount > 0
-                              ? 'is-err'
-                              : 'is-ok'
-                        }`}
+                        className={`op-status-dot ${heroSyncSummary.dotClass}`.trim()}
                         aria-hidden="true"
                       />
-                      <span>
-                        {accounts.length === 0
-                          ? '尚未配置主号'
-                          : metrics.errorAccountCount > 0
-                            ? `${metrics.errorAccountCount} 个主号同步异常`
-                            : '全部同步正常'}
-                      </span>
+                      <span>{heroSyncSummary.label}</span>
                     </span>
                   </div>
 
@@ -447,9 +471,13 @@ export function OverviewPage() {
                             : `${idleRate}% 在线`}
                       </span>
                       <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
-                        {metrics.errorAccountCount === 0
-                          ? '0 同步失败'
-                          : `${metrics.errorAccountCount} 同步异常`}
+                        {metrics.errorAccountCount > 0
+                          ? `${metrics.errorAccountCount} 同步异常`
+                          : metrics.pendingAccountCount > 0
+                            ? `${metrics.pendingAccountCount} 待同步`
+                            : metrics.disabledAccountCount > 0 && metrics.activeAccountCount === 0
+                              ? `${metrics.disabledAccountCount} 已停用`
+                              : '0 同步异常'}
                       </span>
                     </div>
                   </div>

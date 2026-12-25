@@ -23,6 +23,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -126,8 +127,30 @@ export function AliasesPage() {
         ) {
           return;
         }
+        const nextTotal = aliasRes.pagination.total;
+        if (paramsSnapshot.page > 0 && nextTotal === 0) {
+          setItems([]);
+          setTotal(0);
+          setHasMore(false);
+          if (acctList) setAccounts(acctList);
+          setPage(0);
+          return;
+        }
+        if (
+          paramsSnapshot.page > 0 &&
+          nextTotal > 0 &&
+          (aliasRes.items.length === 0 || paramsSnapshot.page * PAGE_SIZE >= nextTotal)
+        ) {
+          const lastValidPage = Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1);
+          if (acctList) setAccounts(acctList);
+          setTotal(nextTotal);
+          if (lastValidPage !== paramsSnapshot.page) {
+            setPage(lastValidPage);
+            return;
+          }
+        }
         setItems(aliasRes.items);
-        setTotal(aliasRes.pagination.total);
+        setTotal(nextTotal);
         setHasMore(aliasRes.pagination.has_more);
         if (acctList) setAccounts(acctList);
       } catch (err) {
@@ -227,13 +250,35 @@ export function AliasesPage() {
     });
   }, [visibleItems]);
 
-  const selectedImapEligible = useMemo(
-    () => visibleItems.filter((x) => selectedIds.has(x.id) && hasImapCredentials(x)),
+  const selectedVisibleItems = useMemo(
+    () => visibleItems.filter((x) => selectedIds.has(x.id)),
     [visibleItems, selectedIds]
   );
 
-  const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
-  const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
+  const selectedVisibleIds = useMemo(
+    () => selectedVisibleItems.map((x) => x.id),
+    [selectedVisibleItems]
+  );
+
+  const visibleImapCount = useMemo(
+    () => visibleItems.filter(hasImapCredentials).length,
+    [visibleItems]
+  );
+
+  const selectedImapEligible = useMemo(
+    () => selectedVisibleItems.filter(hasImapCredentials),
+    [selectedVisibleItems]
+  );
+
+  useEffect(() => {
+    if (batchDeleteOpen && selectedVisibleIds.length === 0) {
+      setBatchDeleteOpen(false);
+    }
+  }, [batchDeleteOpen, selectedVisibleIds.length]);
+
+  const allSelected = visibleItems.length > 0 && selectedVisibleIds.length === visibleItems.length;
+  const someSelected =
+    selectedVisibleIds.length > 0 && selectedVisibleIds.length < visibleItems.length;
   const toggleAll = (checked: boolean) => {
     setSelectedIds(checked ? new Set(visibleItems.map((x) => x.id)) : new Set());
   };
@@ -277,16 +322,23 @@ export function AliasesPage() {
 
   const handleBatchCopy = async (
     kind: 'otp' | 'view',
-    scope: 'selected' | 'all',
+    scope: 'selected' | 'visible' | 'all',
     exportFile = false
   ) => {
-    const picked = scope === 'selected' ? visibleItems.filter((x) => selectedIds.has(x.id)) : null;
+    const picked =
+      scope === 'selected'
+        ? visibleItems.filter((x) => selectedIds.has(x.id))
+        : scope === 'visible'
+          ? visibleItems
+          : null;
     setBusyBatch(true);
     try {
       const targets =
         picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
       if (targets.length === 0) {
-        toast.info('当前没有可导出的邮箱');
+        toast.info(
+          scope === 'visible' ? '当前页筛选结果为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
+        );
         return;
       }
       const label = exportFile
@@ -354,16 +406,24 @@ export function AliasesPage() {
     }
   };
 
-  const handleBatchImap = async (scope: 'selected' | 'all') => {
+  const handleBatchImap = async (scope: 'selected' | 'visible' | 'all') => {
     setBusyBatch(true);
     try {
       const targets =
         scope === 'selected'
           ? visibleItems.filter((x) => selectedIds.has(x.id))
-          : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
+          : scope === 'visible'
+            ? visibleItems
+            : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
-        toast.info(scope === 'selected' ? '所选邮箱没有完整 IMAP 凭证' : '当前没有可导出的 IMAP 凭证');
+        toast.info(
+          scope === 'selected'
+            ? '所选邮箱没有完整 IMAP 凭证'
+            : scope === 'visible'
+              ? '当前页筛选结果没有完整 IMAP 凭证'
+              : '当前没有可导出的 IMAP 凭证'
+        );
         return;
       }
       await copyWithFeedback(
@@ -378,21 +438,26 @@ export function AliasesPage() {
   };
 
   const handleBatchDelete = async () => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0) return;
+    const visibleIdSet = new Set(visibleItems.map((x) => x.id));
+    const targets = Array.from(selectedIds).filter((id) => visibleIdSet.has(id));
+    if (targets.length === 0) {
+      setBatchDeleteOpen(false);
+      toast.info('当前筛选下已无待删除的选中邮箱');
+      return;
+    }
     setBusyBatch(true);
     setBatchDeleteOpen(false);
-    setBatchProgress({ label: '正在批量删除', completed: 0, total: ids.length });
+    setBatchProgress({ label: '正在批量删除', completed: 0, total: targets.length });
     let okCount = 0;
     let failCount = 0;
-    for (const [index, id] of ids.entries()) {
+    for (const [index, id] of targets.entries()) {
       try {
         await api.deleteAlias(id);
         okCount += 1;
       } catch {
         failCount += 1;
       }
-      setBatchProgress({ label: '正在批量删除', completed: index + 1, total: ids.length });
+      setBatchProgress({ label: '正在批量删除', completed: index + 1, total: targets.length });
     }
     setBatchProgress(null);
     setBusyBatch(false);
@@ -469,8 +534,11 @@ export function AliasesPage() {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
-  const rangeStart = total === 0 ? 0 : page * PAGE_SIZE + 1;
-  const rangeEnd = total === 0 ? 0 : Math.min(page * PAGE_SIZE + items.length, total);
+  const hasPageItems = total > 0 && items.length > 0;
+  const rangeStart = hasPageItems ? Math.min(page * PAGE_SIZE + 1, total) : 0;
+  const rangeEnd = hasPageItems
+    ? Math.max(rangeStart, Math.min(page * PAGE_SIZE + items.length, total))
+    : 0;
 
   return (
     <>
@@ -516,24 +584,82 @@ export function AliasesPage() {
                   <MoreHorizontal className="size-4" strokeWidth={1.7} />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  全部取码
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleBatchImap('all')}>
-                  <KeyRound className="size-3.5" strokeWidth={1.7} />
-                  全部 IMAP
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
-                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                  全部 view
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
-                  <Download className="size-3.5" strokeWidth={1.7} />
-                  导出 TXT
-                </DropdownMenuItem>
+              <DropdownMenuContent align="end" className={quickFilter !== 'all' ? 'w-72' : 'w-44'}>
+                {quickFilter !== 'all' ? (
+                  <>
+                    <DropdownMenuLabel className="tabular-nums">
+                      当前页筛选可见（{visibleItems.length} 条）
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      disabled={visibleItems.length === 0}
+                      onClick={() => handleBatchCopy('otp', 'visible', false)}
+                    >
+                      <Copy className="size-3.5" strokeWidth={1.7} />
+                      当前页筛选取码 ({visibleItems.length})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={visibleImapCount === 0}
+                      onClick={() => handleBatchImap('visible')}
+                    >
+                      <KeyRound className="size-3.5" strokeWidth={1.7} />
+                      当前页筛选 IMAP ({visibleImapCount})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={visibleItems.length === 0}
+                      onClick={() => handleBatchCopy('view', 'visible', false)}
+                    >
+                      <Link2 className="size-3.5" strokeWidth={1.7} />
+                      当前页筛选 view ({visibleItems.length})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={visibleItems.length === 0}
+                      onClick={() => handleBatchCopy('otp', 'visible', true)}
+                    >
+                      <Download className="size-3.5" strokeWidth={1.7} />
+                      导出当前页筛选 TXT ({visibleItems.length})
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="tabular-nums">
+                      跨页全量（共 {total} 条 · 不含快捷筛选）
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
+                      <Copy className="size-3.5" strokeWidth={1.7} />
+                      跨页全部取码（不含当前页快捷筛选）
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchImap('all')}>
+                      <KeyRound className="size-3.5" strokeWidth={1.7} />
+                      跨页全部 IMAP（不含当前页快捷筛选）
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
+                      <Link2 className="size-3.5" strokeWidth={1.7} />
+                      跨页全部 view（不含当前页快捷筛选）
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
+                      <Download className="size-3.5" strokeWidth={1.7} />
+                      导出跨页全部 TXT（不含当前页快捷筛选）
+                    </DropdownMenuItem>
+                  </>
+                ) : (
+                  <>
+                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
+                      <Copy className="size-3.5" strokeWidth={1.7} />
+                      全部取码
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchImap('all')}>
+                      <KeyRound className="size-3.5" strokeWidth={1.7} />
+                      全部 IMAP
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
+                      <Link2 className="size-3.5" strokeWidth={1.7} />
+                      全部 view
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
+                      <Download className="size-3.5" strokeWidth={1.7} />
+                      导出 TXT
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -651,10 +777,10 @@ export function AliasesPage() {
         </div>
 
         {/* Inline Batch Action Bar Seamlessly Attached Below Filter Strip */}
-        {selectedIds.size > 0 ? (
+        {selectedVisibleIds.length > 0 ? (
           <div className="mail-batch-bar" role="region" aria-label="批量操作">
             <div className="mail-batch-bar__left">
-              <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
+              <span className="mail-batch-bar__info">已选 {selectedVisibleIds.length} 个</span>
               <Button
                 type="button"
                 variant="ghost"
@@ -675,7 +801,7 @@ export function AliasesPage() {
                 disabled={busyBatch}
               >
                 <Copy className="size-3.5" strokeWidth={1.7} />
-                勾选取码 ({selectedIds.size})
+                勾选取码 ({selectedVisibleIds.length})
               </Button>
               {selectedImapEligible.length > 0 ? (
                 <Button
@@ -699,7 +825,7 @@ export function AliasesPage() {
                 disabled={busyBatch}
               >
                 <Link2 className="size-3.5" strokeWidth={1.7} />
-                勾选 view ({selectedIds.size})
+                勾选 view ({selectedVisibleIds.length})
               </Button>
               <Button
                 type="button"
@@ -710,7 +836,7 @@ export function AliasesPage() {
                 disabled={busyBatch}
               >
                 <Trash2 className="size-3.5" strokeWidth={1.7} />
-                批量删除 ({selectedIds.size})
+                批量删除 ({selectedVisibleIds.length})
               </Button>
             </div>
           </div>
@@ -725,7 +851,7 @@ export function AliasesPage() {
               aria-label="全选当前页"
             />
             <span>全选当前页</span>
-            <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
+            <span className="mail-mobile-select-count">已选 {selectedVisibleIds.length} 个</span>
           </div>
 
           <Table className="mail-table aliases-table">
@@ -1023,8 +1149,8 @@ export function AliasesPage() {
           {/* Sticky Bottom Table Footer */}
           <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
             <span className="tabular-nums">
-              {total === 0
-                ? '共 0 条'
+              {!hasPageItems
+                ? `共 ${total} 条`
                 : `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`}
               {quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
             </span>
@@ -1093,9 +1219,9 @@ export function AliasesPage() {
         />
 
         <ConfirmDialog
-          open={batchDeleteOpen}
+          open={batchDeleteOpen && selectedVisibleIds.length > 0}
           onOpenChange={setBatchDeleteOpen}
-          title={`批量删除 ${selectedIds.size} 个邮箱`}
+          title={`批量删除 ${selectedVisibleIds.length} 个邮箱`}
           description="此操作将永久删除所选的外部隐私邮箱及其邮件记录，不可恢复。"
           confirmLabel="确认删除"
           destructive

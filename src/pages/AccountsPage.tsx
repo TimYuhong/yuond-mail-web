@@ -125,31 +125,60 @@ export function AccountsPage() {
   const summary = useMemo(() => {
     let customCount = 0;
     let icloudCount = 0;
+    let okCount = 0;
     let errorCount = 0;
+    let pendingCount = 0;
+    let disabledCount = 0;
     let enabledCount = 0;
     let totalAliases = 0;
-    let peakAliases = 1;
 
     for (const acct of accounts) {
       if (isCustomAccount(acct)) customCount += 1;
       else icloudCount += 1;
-      if (acct.enabled) enabledCount += 1;
-      if (acct.enabled && acct.last_sync_status === 'error') errorCount += 1;
+      if (!acct.enabled) {
+        disabledCount += 1;
+      } else {
+        enabledCount += 1;
+        if (acct.last_sync_status === 'ok') okCount += 1;
+        else if (acct.last_sync_status === 'error') errorCount += 1;
+        else pendingCount += 1;
+      }
       const count = Math.max(0, acct.alias_count || 0);
       totalAliases += count;
-      if (count > peakAliases) peakAliases = count;
     }
 
     return {
       total: accounts.length,
       customCount,
       icloudCount,
+      okCount,
       errorCount,
+      pendingCount,
+      disabledCount,
       enabledCount,
       totalAliases,
-      peakAliases,
     };
   }, [accounts]);
+
+  const healthStatus = useMemo<{ tone: 'ok' | 'warn' | 'err' | 'muted'; label: string }>(() => {
+    if (summary.total === 0) return { tone: 'muted', label: '暂无主号' };
+    if (summary.errorCount > 0) {
+      return { tone: 'err', label: `${summary.errorCount} 个主号同步异常` };
+    }
+    if (summary.pendingCount > 0) {
+      return { tone: 'warn', label: `${summary.pendingCount} 个主号待同步` };
+    }
+    if (summary.enabledCount === 0) {
+      return { tone: 'muted', label: `${summary.disabledCount} 个主号已停用` };
+    }
+    if (summary.disabledCount > 0) {
+      return {
+        tone: 'muted',
+        label: `${summary.okCount} 正常 · ${summary.disabledCount} 已停用`,
+      };
+    }
+    return { tone: 'ok', label: '全部正常' };
+  }, [summary]);
 
   const normalizedMailHost = mailHost.trim().toLowerCase();
 
@@ -259,18 +288,19 @@ export function AccountsPage() {
           <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
             同步异常数
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className="console-mono text-[20px] leading-tight font-semibold"
               style={{
-                color: summary.errorCount > 0 ? 'var(--op-status-err)' : 'var(--op-text-1)',
+                color:
+                  summary.errorCount > 0 ? 'var(--op-status-err-text)' : 'var(--op-text-1)',
               }}
             >
               {summary.errorCount}
             </span>
             <StatusDot
-              tone={summary.errorCount > 0 ? 'err' : 'ok'}
-              label={summary.errorCount > 0 ? '需排查' : '全部正常'}
+              tone={healthStatus.tone}
+              label={healthStatus.label}
               className="text-[11px]"
             />
           </div>
@@ -341,13 +371,9 @@ export function AccountsPage() {
                 ? { tone: 'ok', label: 'Maddy 转发' }
                 : { tone: 'muted', label: 'iCloud 直连' };
 
-            const sharePct =
+            const sharePercent =
               summary.totalAliases > 0
                 ? Math.round((Math.max(0, acct.alias_count) / summary.totalAliases) * 100)
-                : 0;
-            const barWidthPct =
-              acct.alias_count > 0
-                ? Math.max(4, Math.round((acct.alias_count / summary.peakAliases) * 100))
                 : 0;
 
             const secondaryIdentity = (() => {
@@ -486,13 +512,13 @@ export function AccountsPage() {
                     <div className="flex items-center justify-between text-[11px] tabular-nums">
                       <span style={{ color: 'var(--op-text-3)' }}>外部邮箱占比</span>
                       <span className="console-mono" style={{ color: 'var(--op-text-2)' }}>
-                        {sharePct}%
+                        {sharePercent}%
                       </span>
                     </div>
                     <div className="console-account-share-track" aria-hidden="true">
                       <div
                         className="console-account-share-fill"
-                        style={{ width: `${barWidthPct}%` }}
+                        style={{ width: `${sharePercent}%` }}
                       />
                     </div>
                   </div>

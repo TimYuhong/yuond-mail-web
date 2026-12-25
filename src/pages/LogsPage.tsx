@@ -53,14 +53,14 @@ function levelInfo(level?: string): {
     return {
       label: raw ? raw.toUpperCase() : 'ERROR',
       dotKind: 'err',
-      textColor: 'var(--ds-status-danger-text)',
+      textColor: 'var(--op-status-err-text)',
     };
   }
   if (['warn', 'warning'].includes(key)) {
     return {
       label: raw ? raw.toUpperCase() : 'WARN',
       dotKind: 'warn',
-      textColor: 'var(--ds-status-warning-text)',
+      textColor: 'var(--op-status-warn-text)',
     };
   }
   if (['info', 'information', 'notice'].includes(key)) {

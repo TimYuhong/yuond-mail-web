@@ -158,7 +158,10 @@ export function PageTopbar({ leading, title, badge, actions, flush = false }: To
     ? createPortal(
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {leading ? <div className="flex shrink-0 items-center">{leading}</div> : null}
-          <h1 className="min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
+          <h1
+            title={typeof title === 'string' ? title : undefined}
+            className="min-w-0 flex-initial truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]"
+          >
             {title}
           </h1>
           {badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}
@@ -170,7 +173,7 @@ export function PageTopbar({ leading, title, badge, actions, flush = false }: To
   const actionsPortal =
     ctx.actionsEl && hasActions
       ? createPortal(
-          <div className="flex items-center gap-1.5">{actions}</div>,
+          <div className="flex shrink-0 items-center gap-1.5">{actions}</div>,
           ctx.actionsEl
         )
       : null;

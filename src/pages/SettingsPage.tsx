@@ -432,7 +432,7 @@ export function SettingsPage() {
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
-                {api.getDocsUrl()}
+                {maskAdminPrefix(api.getDocsUrl())}
               </span>
               <Button
                 type="button"
@@ -619,8 +619,8 @@ export function SettingsPage() {
                       color: !newPwd
                         ? 'var(--op-text-3)'
                         : newPwdBytesValid
-                          ? 'var(--op-status-ok)'
-                          : 'var(--ds-status-danger-text)',
+                          ? 'var(--op-status-ok-text)'
+                          : 'var(--op-status-err-text)',
                     }}
                   >
                     {newPwdBytes} / 72 字节
@@ -641,7 +641,7 @@ export function SettingsPage() {
                       ? 'var(--op-text-3)'
                       : newPwdBytesValid
                         ? 'var(--op-text-3)'
-                        : 'var(--ds-status-danger-text)',
+                        : 'var(--op-status-err-text)',
                   }}
                 >
                   当前 {newPwdBytes} 字节（UTF-8，需 12–72 字节）
@@ -667,7 +667,7 @@ export function SettingsPage() {
                 {confirmPwd && !pwdMatched ? (
                   <p
                     className="text-[11.5px]"
-                    style={{ color: 'var(--ds-status-danger-text)' }}
+                    style={{ color: 'var(--op-status-err-text)' }}
                   >
                     两次输入的新密码不一致
                   </p>

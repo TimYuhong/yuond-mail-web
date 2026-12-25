@@ -139,6 +139,7 @@ export function AccountDetailPage() {
               size="xs"
               className="h-7 gap-1 px-2 text-[12px]"
               onClick={() => navigate('/accounts')}
+              aria-label="返回主号管理"
             >
               <ArrowLeft className="size-3.5" strokeWidth={1.7} />
               <span>主号管理</span>
@@ -766,8 +767,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       type="button"
       variant="outline"
       size="xs"
-      className="h-7 gap-1 px-2 text-[12px]"
+      className="h-7 gap-1 px-2 text-[12px] max-sm:w-7 max-sm:px-0"
       onClick={() => navigate('/accounts')}
+      aria-label="返回主号管理"
     >
       <ArrowLeft className="size-3.5" strokeWidth={1.7} />
       <span className="hidden sm:inline">主号管理</span>
@@ -839,18 +841,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
-  const topbarBadge =
-    !custom && maddyConnected ? (
-      <StatusDot pill tone="ok" label="Maddy 转发已绑定" className="max-md:hidden" />
-    ) : !account.enabled ? (
-      <StatusDot pill tone="muted" label="已停用" className="max-md:hidden" />
-    ) : account.last_sync_status === 'ok' ? (
-      <StatusDot pill tone="ok" label="同步正常" className="max-md:hidden" />
-    ) : account.last_sync_status === 'error' ? (
-      <StatusDot pill tone="err" label="同步异常" className="max-md:hidden" />
-    ) : (
-      <StatusDot pill tone="warn" label="待同步" className="max-md:hidden" />
-    );
+  const syncState: { tone: StatusDotTone; label: string } =
+    account.last_sync_status === 'ok'
+      ? { tone: 'ok', label: '同步正常' }
+      : account.last_sync_status === 'error'
+        ? { tone: 'err', label: '同步异常' }
+        : { tone: 'warn', label: '待同步' };
+
+  const topbarBadge = !account.enabled ? (
+    <StatusDot pill tone="muted" label="已停用" className="max-xl:hidden" />
+  ) : (
+    <StatusDot pill tone={syncState.tone} label={syncState.label} className="max-xl:hidden" />
+  );
 
   return (
     <>
@@ -864,13 +866,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               type="button"
               variant="outline"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn hidden xl:inline-flex"
               onClick={handleSync}
               disabled={syncing}
               aria-label="立即同步"
             >
               <RefreshCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              <span className="hidden sm:inline">同步</span>
+              <span>同步</span>
             </Button>
 
             {!custom ? (
@@ -879,7 +881,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="op-topbar-btn tabular-nums"
+                  className="op-topbar-btn hidden sm:inline-flex tabular-nums"
                   onClick={handleCreateAliasNow}
                   disabled={
                     !account.enabled ||
@@ -894,23 +896,21 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   ) : (
                     <Zap className="size-3.5" strokeWidth={1.7} />
                   )}
-                  <span className="hidden md:inline">
+                  <span className="hidden xl:inline">
                     {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
                   </span>
-                  <span className="hidden sm:inline md:hidden">
-                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '创建'}
+                  <span className="xl:hidden">
+                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建'}
                   </span>
-                  {createNowCooldown > 0 ? (
-                    <span className="sm:hidden">{createNowCooldown}s</span>
-                  ) : null}
                 </Button>
 
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="op-topbar-btn hidden lg:inline-flex"
+                  className="op-topbar-btn hidden xl:inline-flex"
                   onClick={() => setCreateOpen(true)}
+                  aria-label="手动新建邮箱"
                 >
                   <Plus className="size-3.5" strokeWidth={1.7} />
                   <span>新建</span>
@@ -919,8 +919,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <Button
                   type="button"
                   size="sm"
-                  className="op-topbar-btn"
+                  className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
                   onClick={() => setMaddyOpen(true)}
+                  aria-label={maddyConnected ? 'Maddy 转发设置' : '接入 Maddy 转发'}
                 >
                   <Server className="size-3.5" strokeWidth={1.7} />
                   <span className="hidden sm:inline">
@@ -932,12 +933,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               <Button
                 type="button"
                 size="sm"
-                className="op-topbar-btn"
+                className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
                 onClick={() => setCreateOpen(true)}
+                aria-label="新建隐私邮箱"
               >
                 <Plus className="size-3.5" strokeWidth={1.7} />
                 <span className="hidden sm:inline">新建邮箱</span>
-                <span className="sm:hidden">新建</span>
               </Button>
             )}
 
@@ -954,11 +955,39 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem
+                  className="xl:hidden"
+                  onClick={handleSync}
+                  disabled={syncing}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${syncing ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                  立即同步
+                </DropdownMenuItem>
                 {!custom ? (
-                  <DropdownMenuItem className="lg:hidden" onClick={() => setCreateOpen(true)}>
-                    <Plus className="size-3.5" strokeWidth={1.7} />
-                    手动新建邮箱
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem
+                      className="sm:hidden"
+                      onClick={handleCreateAliasNow}
+                      disabled={
+                        !account.enabled ||
+                        !appleAuthenticated ||
+                        createNowBusy ||
+                        createNowCooldown > 0
+                      }
+                    >
+                      <Zap className="size-3.5" strokeWidth={1.7} />
+                      {createNowCooldown > 0
+                        ? `立即创建 (${createNowCooldown}s)`
+                        : '立即创建 1 个隐藏邮箱'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="xl:hidden" onClick={() => setCreateOpen(true)}>
+                      <Plus className="size-3.5" strokeWidth={1.7} />
+                      手动新建邮箱
+                    </DropdownMenuItem>
+                  </>
                 ) : null}
                 <DropdownMenuItem onClick={() => setEditOpen(true)}>
                   <Pencil className="size-3.5" strokeWidth={1.7} />
@@ -1022,12 +1051,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     <p className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">
                       {custom
                         ? `自建域名主号 #${account.id} · @${suffix}`
-                        : `iCloud 主号 #${account.id} · ${
-                            maddyConnected
-                              ? '独立中转箱已接通'
-                              : appleAuthenticated
-                                ? `Apple 已连接 (${appleRegionLabel})`
-                                : 'Apple 未登录'
+                        : `iCloud 主号 #${account.id}${
+                            account.email && account.email !== formatAccountDisplay(account)
+                              ? ` · ${account.email}`
+                              : ''
                           }`}
                     </p>
                   </div>
@@ -1047,6 +1074,36 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     </span>
                   </Link>
                 </Button>
+              </div>
+
+              {/* Independent Enabled, Sync & Relay Status Strip */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusDot
+                  pill
+                  tone={account.enabled ? 'ok' : 'muted'}
+                  label={account.enabled ? '主号已启用' : '主号已停用'}
+                />
+                {syncState.tone === 'err' && account.last_sync_error ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex cursor-help">
+                        <StatusDot pill tone={syncState.tone} label={syncState.label} />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-[320px] break-all">
+                      {account.last_sync_error}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <StatusDot pill tone={syncState.tone} label={syncState.label} />
+                )}
+                {!custom ? (
+                  <StatusDot
+                    pill
+                    tone={maddyConnected ? 'ok' : 'muted'}
+                    label={maddyConnected ? 'Maddy 转发已绑定' : 'iCloud 直连'}
+                  />
+                ) : null}
               </div>
 
               {account.last_sync_error ? (
@@ -1090,6 +1147,24 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 </div>
               </div>
             </div>
+
+            {!custom && appleAuthenticated && appleSession?.apple_id ? (
+              <div
+                className="flex items-center justify-between gap-2 rounded-[8px] border px-2.5 py-1.5 text-[11.5px]"
+                style={{
+                  backgroundColor: 'var(--op-sheet)',
+                  borderColor: 'var(--op-border-subtle)',
+                }}
+              >
+                <span className="shrink-0 text-[var(--op-text-3)]">Apple 登录账号</span>
+                <span
+                  className="min-w-0 truncate font-mono font-medium text-[var(--op-text-1)]"
+                  title={appleSession.apple_id}
+                >
+                  {appleSession.apple_id}
+                </span>
+              </div>
+            ) : null}
 
             {!custom ? (
               <div
