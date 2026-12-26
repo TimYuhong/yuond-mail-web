@@ -1,0 +1,63 @@
+/* R5.1 shell surface refinements. Motion ownership stays in AppShell.tsx. */
+.op-app-frame-r51 {
+  background:
+    radial-gradient(900px 420px at 100% -10%, color-mix(in srgb, var(--op-accent) 5%, transparent), transparent 72%),
+    var(--op-canvas);
+}
+
+.op-app-frame-r51 .op-sidebar-sheet-r51,
+.op-app-frame-r51 .op-sheet-r51 {
+  border-color: color-mix(in srgb, var(--op-border) 92%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--op-text-1) 4%, transparent),
+    0 16px 32px -24px color-mix(in srgb, var(--op-text-1) 18%, transparent);
+}
+
+.op-app-frame-r51 .op-sidebar-sheet-r51 {
+  background: color-mix(in srgb, var(--op-sheet) 97%, var(--op-recessed));
+}
+
+.op-app-frame-r51 [data-r51-shell-topbar='true'] {
+  min-height: 52px;
+  background: color-mix(in srgb, var(--op-sheet) 94%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--op-border) 72%, transparent);
+}
+
+.op-app-frame-r51 .op-sidebar-search input[role='combobox'] {
+  height: 38px;
+  border-radius: 11px;
+  border: 1px solid var(--op-border);
+  background: var(--op-recessed);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--op-sheet) 75%, transparent);
+}
+
+.op-app-frame-r51 .op-topbar-utilities > * {
+  flex: 0 0 auto;
+}
+
+.op-app-frame-r51 .op-topbar-utilities button {
+  border-radius: 10px;
+}
+
+.op-app-frame-r51 .op-new-mail-capsule {
+  border-color: color-mix(in srgb, var(--op-accent) 18%, var(--op-border));
+  background: color-mix(in srgb, var(--op-accent) 7%, var(--op-sheet));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--op-text-1) 5%, transparent);
+}
+
+.op-app-frame-r51 .op-sidebar-sheet-r51 nav button,
+.op-app-frame-r51 .op-sidebar-sheet-r51 [role='button'] {
+  touch-action: manipulation;
+}
+
+@media (max-width: 1023px) {
+  .op-app-frame-r51 [data-r51-shell-topbar='true'] {
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--op-border) 72%, transparent),
+      0 8px 24px -22px color-mix(in srgb, var(--op-text-1) 24%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-app-frame-r51 [data-r51-shell-topbar='true'] {
+    transition: none;
+  }
+}

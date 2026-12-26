@@ -28,6 +28,7 @@ import { StatusDot } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import './app-shell-r51.css';
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
@@ -81,6 +82,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeAnimRef = useRef<Animation | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [newMailCapsule, setNewMailCapsule] = useState<(typeof notifications)[number] | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -88,6 +90,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
+
+  useEffect(() => {
+    const next = notifications[0];
+    if (!next) return undefined;
+    setNewMailCapsule(next);
+    const timer = window.setTimeout(() => {
+      setNewMailCapsule((current) => (current?.id === next.id ? null : current));
+    }, 4600);
+    return () => window.clearTimeout(timer);
+  }, [notifications]);
 
   const isMac = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
@@ -807,10 +819,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="op-app-frame">
+    <div className="op-app-frame op-app-frame-r51">
       {/* Desktop Static Floating Sidebar Sheet (symmetric with right .op-sheet, zero jelly motion) */}
       <aside
-        className={`op-sidebar-sheet hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
+        className={`op-sidebar-sheet op-sidebar-sheet-r51 hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
           collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
@@ -839,9 +851,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Sheet>
 
       {/* Right Level 1 Elevated Main Workspace Sheet */}
-      <div className="op-sheet flex-1">
+      <div className="op-sheet op-sheet-r51 flex-1">
         {/* 52px Unified Topbar */}
         <header
+          data-r51-shell-topbar="true"
           className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[52px] shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5 lg:static lg:z-auto"
           style={{
             backgroundColor: 'var(--op-sheet)',
@@ -923,6 +936,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 style={{ backgroundColor: 'var(--op-border)' }}
                 aria-hidden="true"
               />
+            ) : null}
+
+            {newMailCapsule ? (
+              <button
+                type="button"
+                className="op-new-mail-capsule hidden max-w-[min(34vw,320px)] items-center gap-2 rounded-full border px-3 py-1.5 text-left text-[12px] transition-colors hover:border-[var(--op-border-strong)] hover:bg-[var(--op-recessed)] sm:inline-flex"
+                onClick={() => {
+                  if (newMailCapsule.address) openInbox(newMailCapsule.address, false);
+                  setNewMailCapsule(null);
+                }}
+                aria-label={newMailCapsule.address ? `打开 ${newMailCapsule.address} 的新邮件` : '打开新邮件通知'}
+              >
+                <Mail className="size-3.5 shrink-0 text-[var(--op-accent)]" strokeWidth={1.8} />
+                <span className="truncate font-medium text-[var(--op-text-1)]">
+                  {newMailCapsule.address || '收到新邮件'}
+                </span>
+                <span className="shrink-0 text-[var(--op-text-3)]">新信</span>
+              </button>
             ) : null}
 
             <div className="op-topbar-utilities flex items-center gap-0.5">
