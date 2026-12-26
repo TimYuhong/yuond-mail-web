@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -139,6 +139,8 @@ export function LogsPage() {
   const [activeQuery, setActiveQuery] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const pendingQuery = queryInput.trim() !== activeQuery;
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
   const reqSeq = useRef(0);
   const levelTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -169,6 +171,7 @@ export function LogsPage() {
 
   const loadLogs = useCallback(
     async (silent = false) => {
+      if (pendingQuery) return;
       const seq = ++reqSeq.current;
       if (!silent) setLoading(true);
       try {
@@ -180,26 +183,38 @@ export function LogsPage() {
           offset: page * PAGE_SIZE,
         });
         if (seq !== reqSeq.current) return;
+        setLoadError(null);
         setItems(res.items);
         setTotal(res.pagination.total || res.items.length);
         setHasMore(Boolean(res.pagination.has_more));
       } catch (err) {
-        if (!silent && seq === reqSeq.current) {
-          toast.error(err instanceof Error ? err.message : '加载日志失败');
-        }
+        if (seq !== reqSeq.current || silent) return;
+        const error = err instanceof Error && err.message ? err.message : '加载日志失败';
+        setLoadError(error);
+        setItems([]);
+        setHasMore(false);
+        setTotal(0);
+        toast.error(error);
       } finally {
         if (seq === reqSeq.current) setLoading(false);
       }
     },
-    [level, activeQuery, acctIdNum, page]
+    [level, activeQuery, acctIdNum, page, pendingQuery]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setItems([]);
+    setHasMore(false);
+    setTotal(0);
+    setLoading(true);
+    setLoadError(null);
+    setDetailTarget(null);
     void loadLogs(false);
+    return () => { reqSeq.current++; };
   }, [loadLogs]);
 
-  useEffect(() => {
-    if (!autoRefresh) return;
+  useLayoutEffect(() => {
+    if (!autoRefresh || loading) return;
     let cancelled = false;
     let timer: number | undefined;
     const tick = async () => {
@@ -212,7 +227,7 @@ export function LogsPage() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [autoRefresh, loadLogs]);
+  }, [autoRefresh, loading, loadLogs]);
 
   const accountOptions = useMemo(
     () => [
@@ -302,7 +317,9 @@ export function LogsPage() {
       <PageTopbar
         flush
         title="全部日志"
-        badge={<span className="console-topbar-count">{total} 条</span>}
+        badge={(!loading || items.length > 0) && !loadError && (
+          <span className="console-topbar-count">{total} 条</span>
+        )}
         actions={
           <>
             <label className="console-topbar-switch" title="自动刷新 (5s)">
@@ -333,7 +350,7 @@ export function LogsPage() {
               variant="outline"
               size="xs"
               className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={() => void loadLogs(false)}
+              onClick={() => pendingQuery ? applyQueryNow() : void loadLogs(false)}
               aria-label="刷新日志"
             >
               <RefreshCw
@@ -385,6 +402,7 @@ export function LogsPage() {
 
             <div className="console-logs-toolbar-select w-[132px] shrink-0 sm:w-[176px]">
               <SearchableSelect
+                label="按主号筛选日志"
                 options={accountOptions}
                 value={accountId}
                 onValueChange={(val: string) => {
@@ -462,6 +480,17 @@ export function LogsPage() {
                   </TableCell>
                 </TableRow>
               ))
+            ) : loadError ? (
+              <TableRow className="logs-row-state">
+                <TableCell colSpan={7} className="py-16 text-center text-[13px]">
+                  <div className="flex flex-col items-center gap-2">
+                    <span role="alert" className="max-w-full break-all whitespace-normal">{loadError}</span>
+                    <Button type="button" variant="outline" size="xs" onClick={() => void loadLogs(false)}>
+                      重试
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
             ) : items.length === 0 ? (
               <TableRow className="logs-row-state">
                 <TableCell
@@ -605,7 +634,7 @@ export function LogsPage() {
         style={{ color: 'var(--op-text-3)' }}
       >
         <span className="tabular-nums">
-          {items.length > 0
+          {loading && !items.length ? '加载中…' : loadError ? '加载失败' : items.length > 0
             ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
             : `共 ${total} 条 · 第 ${page + 1} 页`}
         </span>
@@ -615,7 +644,7 @@ export function LogsPage() {
             variant="outline"
             size="xs"
             className="h-7 rounded-[7px] px-2.5 text-[12px]"
-            disabled={page === 0}
+            disabled={loading || page === 0}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
           >
             上一页
@@ -625,7 +654,7 @@ export function LogsPage() {
             variant="outline"
             size="xs"
             className="h-7 rounded-[7px] px-2.5 text-[12px]"
-            disabled={!hasMore}
+            disabled={loading || !hasMore}
             onClick={() => setPage((p) => p + 1)}
           >
             下一页

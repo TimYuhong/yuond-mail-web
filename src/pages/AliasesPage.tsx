@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, Copy as CopyIcon } from 'lucide';
 import {
@@ -52,7 +52,7 @@ import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SyncStatusBadge } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
-import { useAuth } from '../context/AuthContext';
+import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import {
@@ -74,33 +74,50 @@ const ALIASES_TABLE_ID = 'aliases-table-panel';
 
 type QuickFilter = 'all' | 'unread' | 'custom' | 'icloud';
 
+interface AliasRequest {
+  accountId: number | null;
+  query: string;
+  page: number;
+  debounce?: boolean;
+}
+
+type AliasResult =
+  | { request: AliasRequest; data: Awaited<ReturnType<typeof api.listAliases>> }
+  | { request: AliasRequest; error: string };
+
+const EMPTY_ITEMS: AliasItem[] = [];
+
 interface BatchProgress {
   label: string;
   completed: number;
   total: number;
+  deleting?: boolean;
 }
 
 export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reducedMotion = usePrefersReducedMotion();
-  const { unreadMap, openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget } = useAuth();
+  const { openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget } = useAuthCore();
+  const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [items, setItems] = useState<AliasItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
+  const [request, setRequest] = useState<AliasRequest>({ accountId: null, query: '', page: 0 });
+  const [result, setResult] = useState<AliasResult | null>(null);
+  const { accountId: acctIdNum, query: activeQuery, page } = request;
+  const current = result?.request === request ? result : null;
+  const data = current && 'data' in current ? current.data : null;
+  const loadError = current && 'error' in current ? current.error : null;
+  const loading = !current;
+  const items = data?.items ?? EMPTY_ITEMS;
+  const total = data?.pagination.total ?? 0;
+  const hasMore = data?.pagination.has_more ?? false;
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(
     location.state?.quickFilter === 'unread' ? 'unread' : 'all'
   );
   const [queryInput, setQueryInput] = useState('');
-  const [activeQuery, setActiveQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
-  const [loading, setLoading] = useState(true);
-  const [busyBatch, setBusyBatch] = useState(false);
+  const [busyBatch, setBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
@@ -120,101 +137,70 @@ export function AliasesPage() {
   const [previewCopiedKey, setPreviewCopiedKey] = useState<string | null>(null);
   const previewCopiedResetRef = useRef<number | null>(null);
 
-  const acctIdNum = selectedAccountId === 'all' ? null : Number(selectedAccountId);
-  const latestFilterRef = useRef({ acctIdNum, query: activeQuery, page });
-  const latestQueryInputRef = useRef('');
-  const loadDataRef = useRef<(silent?: boolean) => void>(() => {});
+  const reloadRef = useRef<(() => void) | null>(null);
+  const reloadLatest = () => reloadRef.current?.();
+  const refresh = () => setRequest({ accountId: acctIdNum, query: activeQuery, page });
 
-  const loadData = useCallback(
-    async (silent = false) => {
-      const paramsSnapshot = { acctIdNum, query: activeQuery, page };
+  // Each intent owns a distinct request, including A → B → A within the debounce window.
+  useLayoutEffect(() => {
+    let timer: number | undefined;
+    const load = async () => {
       const seq = ++reqSeq.current;
-      if (!silent) setLoading(true);
       try {
-        const [aliasRes, acctList] = await Promise.all([
+        const [aliases, acctList] = await Promise.all([
           api.listAliases({
-            accountId: paramsSnapshot.acctIdNum,
-            query: paramsSnapshot.query,
+            accountId: request.accountId,
+            query: request.query,
             limit: PAGE_SIZE,
-            offset: paramsSnapshot.page * PAGE_SIZE,
+            offset: request.page * PAGE_SIZE,
           }),
           api.listAccounts().catch(() => null),
         ]);
         if (seq !== reqSeq.current) return;
-        const latest = latestFilterRef.current;
-        if (
-          latestQueryInputRef.current !== paramsSnapshot.query ||
-          latest.acctIdNum !== paramsSnapshot.acctIdNum ||
-          latest.query !== paramsSnapshot.query ||
-          latest.page !== paramsSnapshot.page
-        ) {
-          return;
-        }
-        const nextTotal = aliasRes.pagination.total;
-        if (paramsSnapshot.page > 0 && aliasRes.items.length === 0) {
-          setItems([]);
-          setTotal(nextTotal);
-          setHasMore(false);
-          setSelectedIds(new Set());
-          if (acctList) setAccounts(acctList);
-          const fallbackPage =
-            nextTotal > 0
-              ? Math.min(paramsSnapshot.page - 1, Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1))
-              : 0;
-          setPage(fallbackPage);
-          return;
-        }
-        setItems(aliasRes.items);
-        setTotal(nextTotal);
-        setHasMore(aliasRes.pagination.has_more);
         if (acctList) setAccounts(acctList);
-      } catch (err) {
-        if (!silent && seq === reqSeq.current) {
-          toast.error(err instanceof Error ? err.message : '加载邮箱列表失败');
+        if (request.page > 0 && aliases.items.length === 0) {
+          const lastPage = Math.max(0, Math.ceil(aliases.pagination.total / PAGE_SIZE) - 1);
+          setRequest((prev) => prev === request
+            ? { ...request, page: Math.min(request.page - 1, lastPage), debounce: false }
+            : prev);
+          return;
         }
-      } finally {
-        if (seq === reqSeq.current) setLoading(false);
+        setResult({ request, data: aliases });
+      } catch (err) {
+        if (seq !== reqSeq.current) return;
+        const error = err instanceof Error && err.message ? err.message : '加载邮箱列表失败';
+        setResult({ request, error });
+        toast.error(error);
       }
-    },
-    [acctIdNum, activeQuery, page]
-  );
+    };
 
-  latestFilterRef.current = { acctIdNum, query: activeQuery, page };
-  latestQueryInputRef.current = queryInput.trim();
-  loadDataRef.current = loadData;
+    const start = () => {
+      // Same-condition mutation refreshes keep the committed page until the response arrives.
+      reloadRef.current = load;
+      void load();
+    };
+    if (request.debounce) timer = window.setTimeout(start, 200);
+    else start();
+    return () => {
+      reqSeq.current++;
+      window.clearTimeout(timer);
+      reloadRef.current = null;
+    };
+  }, [request]);
 
-  const reloadLatest = useCallback(() => {
-    if (latestQueryInputRef.current !== latestFilterRef.current.query) {
-      setActiveQuery(latestQueryInputRef.current);
-      setPage(0);
-      return;
-    }
-    loadDataRef.current(true);
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  useEffect(() => {
-    const next = queryInput.trim();
-    if (next === activeQuery) return;
-    const timer = window.setTimeout(() => {
-      setActiveQuery(next);
-      setPage(0);
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, [queryInput, activeQuery]);
+  const changeQuery = (input: string) => {
+    setQueryInput(input);
+    const query = input.trim();
+    if (query !== activeQuery) setRequest({ accountId: acctIdNum, query, page: 0, debounce: true });
+  };
 
   const applyQueryNow = () => {
-    setActiveQuery(queryInput.trim());
-    setPage(0);
+    if (!data || page !== 0) setRequest({ accountId: acctIdNum, query: activeQuery, page: 0 });
   };
 
   const clearQuery = () => {
     setQueryInput('');
-    setActiveQuery('');
-    setPage(0);
+    setRequest({ accountId: acctIdNum, query: '', page: 0 });
   };
 
   const accountMap = useMemo(() => {
@@ -252,7 +238,7 @@ export function AliasesPage() {
     return items.filter((item) => !isAliasCustom(item));
   }, [items, quickFilter, unreadMap, isAliasCustom]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const valid = new Set(visibleItems.map((x) => x.id));
     setSelectedIds((prev) => {
       let changed = false;
@@ -264,6 +250,34 @@ export function AliasesPage() {
       return changed ? next : prev;
     });
   }, [visibleItems]);
+
+  // Invalidate pending work on page replacement, quick-filter changes or unread membership changes.
+  const visibleKey = visibleItems.map((item) => item.id).join(',');
+  const view = useMemo(() => ({ data, quickFilter, visibleKey }), [data, quickFilter, visibleKey]);
+  const latestView = useRef<typeof view | null>(null);
+  useLayoutEffect(() => {
+    latestView.current = view;
+    setBusy(false);
+    setBatchProgress(null);
+    setBatchDeleteOpen(false);
+    return () => { latestView.current = null; };
+  }, [view]);
+  const isCurrent = useCallback(() => view.data !== null && latestView.current === view, [view]);
+  const setBusyBatch = useCallback((busy: boolean) => {
+    if (isCurrent()) setBusy(busy);
+  }, [isCurrent]);
+
+  const isVisible = useCallback(
+    (target: AliasItem) =>
+      visibleItems.some((item) => item.id === target.id && item.address === target.address),
+    [visibleItems]
+  );
+
+  useLayoutEffect(() => {
+    if (deleteTarget && !isVisible(deleteTarget)) setDeleteTarget(null);
+    if (vaultTarget && !isVisible(vaultTarget)) setVaultTarget(null);
+    if (labelTarget && !isVisible(labelTarget)) setLabelTarget(null);
+  }, [isVisible, deleteTarget, vaultTarget, labelTarget]);
 
   const selectedVisibleItems = useMemo(
     () => visibleItems.filter((x) => selectedIds.has(x.id)),
@@ -285,8 +299,8 @@ export function AliasesPage() {
     [selectedVisibleItems]
   );
   const selectedImapText = useCallback(
-    async () => selectedImapEligible.map(formatImapExportLine).join('\n'),
-    [selectedImapEligible]
+    async () => isCurrent() ? selectedImapEligible.map(formatImapExportLine).join('\n') : null,
+    [isCurrent, selectedImapEligible]
   );
 
   useEffect(() => {
@@ -428,7 +442,7 @@ export function AliasesPage() {
 
   useEffect(() => {
     closeLatestPreview();
-  }, [activeQuery, closeLatestPreview, page, quickFilter, selectedAccountId]);
+  }, [request, closeLatestPreview, quickFilter]);
 
   useEffect(() => {
     if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
@@ -515,6 +529,7 @@ export function AliasesPage() {
   const handleCopyOtp = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
+      if (!isCurrent()) return;
       const shortOtpUrl = link.short_code ? link.short_otp_url : '';
       const otpUrl = shortOtpUrl || resolveAbsoluteUrl(item.otp_url_path);
       if (!otpUrl) {
@@ -523,16 +538,16 @@ export function AliasesPage() {
       }
       await copyWithFeedback(`${item.address}----${otpUrl}`, '已复制取码短链');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '获取取码链接失败');
+      if (isCurrent()) toast.error(err instanceof Error ? err.message : '获取取码链接失败');
     }
   };
 
   const handleCopyView = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
-      await copyWithFeedback(link.short_view_url, '已复制 view 链接');
+      if (isCurrent()) await copyWithFeedback(link.short_view_url, '已复制 view 链接');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '获取 view 链接失败');
+      if (isCurrent()) toast.error(err instanceof Error ? err.message : '获取 view 链接失败');
     }
   };
 
@@ -546,12 +561,14 @@ export function AliasesPage() {
     scope: 'selected' | 'visible' | 'all',
     exportFile = false
   ): Promise<string | null> => {
+    if (!isCurrent()) return null;
     const picked = scope === 'selected' ? selectedVisibleItems : scope === 'visible' ? visibleItems : null;
     const ownsBusy = exportFile || scope !== 'selected';
     if (ownsBusy) setBusyBatch(true);
     try {
       const targets =
         picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
+      if (!isCurrent()) return null;
       if (targets.length === 0) {
         toast.info(
           scope === 'visible' ? '当前页筛选结果为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
@@ -569,6 +586,7 @@ export function AliasesPage() {
       for (let i = 0; i < targets.length; i += 200) {
         const chunkItems = targets.slice(i, i + 200);
         const res = await api.batchShortLinks(chunkItems.map((x) => x.address));
+        if (!isCurrent()) return null;
         const skippedSet = new Set(
           (res.skipped_vault_addresses || []).map((a) => a.toLowerCase())
         );
@@ -621,24 +639,26 @@ export function AliasesPage() {
         await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条${skippedNote}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '批量获取短链失败');
+      if (isCurrent()) toast.error(err instanceof Error ? err.message : '批量获取短链失败');
     } finally {
       if (ownsBusy) setBusyBatch(false);
-      setBatchProgress(null);
+      if (isCurrent()) setBatchProgress(null);
     }
     return null;
-  }, [acctIdNum, activeQuery, copyWithFeedback, selectedVisibleItems, visibleItems]);
+  }, [acctIdNum, activeQuery, copyWithFeedback, isCurrent, selectedVisibleItems, setBusyBatch, visibleItems]);
 
   const selectedOtpText = useCallback(() => handleBatchCopy('otp', 'selected'), [handleBatchCopy]);
   const selectedViewText = useCallback(() => handleBatchCopy('view', 'selected'), [handleBatchCopy]);
 
   const handleBatchImap = async (scope: 'visible' | 'all') => {
+    if (!isCurrent()) return;
     setBusyBatch(true);
     try {
       const targets =
         scope === 'visible'
           ? visibleItems
           : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
+      if (!isCurrent()) return;
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
         toast.info(
@@ -653,50 +673,75 @@ export function AliasesPage() {
         `已复制 ${eligible.length} 条 IMAP 凭证`
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '批量复制 IMAP 失败');
+      if (isCurrent()) toast.error(err instanceof Error ? err.message : '批量复制 IMAP 失败');
     } finally {
       setBusyBatch(false);
     }
   };
 
+  const removeAliases = (ids: Set<number>) => {
+    if (!ids.size) return;
+    setResult((prev) => {
+      if (!prev || !('data' in prev)) return prev;
+      const remaining = prev.data.items.filter((item) => !ids.has(item.id));
+      if (remaining.length === prev.data.items.length) return prev;
+      const removed = prev.data.items.length - remaining.length;
+      const pagination = prev.data.pagination;
+      return {
+        ...prev,
+        data: {
+          items: remaining,
+          pagination: { ...pagination, total: Math.max(0, pagination.total - removed) },
+        },
+      };
+    });
+  };
+
   const handleBatchDelete = async () => {
-    const visibleIdSet = new Set(visibleItems.map((x) => x.id));
-    const targets = Array.from(selectedIds).filter((id) => visibleIdSet.has(id));
-    if (targets.length === 0) {
+    const targets = selectedVisibleIds;
+    if (!isCurrent() || targets.length === 0 || busyBatch) {
       setBatchDeleteOpen(false);
       toast.info('当前筛选下已无待删除的选中邮箱');
       return;
     }
     setBusyBatch(true);
     setBatchDeleteOpen(false);
-    setBatchProgress({ label: '正在批量删除', completed: 0, total: targets.length });
-    let okCount = 0;
-    let failCount = 0;
+    const progress = { label: '正在批量删除', deleting: true, total: targets.length };
+    setBatchProgress({ ...progress, completed: 0 });
+    const deleted = new Set<number>();
     for (const [index, id] of targets.entries()) {
+      if (!isCurrent()) break;
       try {
         await api.deleteAlias(id);
-        okCount += 1;
+        deleted.add(id);
       } catch {
-        failCount += 1;
+        // Report failed and unsubmitted targets together below.
       }
-      setBatchProgress({ label: '正在批量删除', completed: index + 1, total: targets.length });
+      if (isCurrent()) {
+        setBatchProgress({ ...progress, completed: index + 1 });
+      }
     }
-    setBatchProgress(null);
-    setBusyBatch(false);
-    setSelectedIds(new Set());
+    if (isCurrent()) {
+      setBatchProgress(null);
+      setBusyBatch(false);
+      setSelectedIds(new Set());
+    }
+    removeAliases(deleted);
+    const failCount = targets.length - deleted.size;
     if (failCount > 0) {
-      toast.warning(`已删除 ${okCount} 个，跳过/失败 ${failCount} 个`);
+      toast.warning(`已删除 ${deleted.size} 个，跳过/失败 ${failCount} 个`);
     } else {
-      toast.success(`已删除 ${okCount} 个隐私邮箱`);
+      toast.success(`已删除 ${deleted.size} 个隐私邮箱`);
     }
     refreshUnread();
     reloadLatest();
   };
 
   const handleDeleteOne = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !isCurrent() || !isVisible(deleteTarget)) return;
     try {
       await api.deleteAlias(deleteTarget.id);
+      removeAliases(new Set([deleteTarget.id]));
       toast.success('已删除隐私邮箱');
       setDeleteTarget(null);
       refreshUnread();
@@ -707,17 +752,11 @@ export function AliasesPage() {
   };
 
   const handleVaultAdd = async (note: string) => {
-    if (!vaultTarget) return;
+    if (!vaultTarget || !isCurrent() || !isVisible(vaultTarget)) return;
     const movedItem = vaultTarget;
     await api.addToVault(movedItem.address, note);
     if (expandedAliasId === movedItem.id) closeLatestPreview();
-    setItems((current) => current.filter((item) => item.id !== movedItem.id));
-    setSelectedIds((current) => {
-      if (!current.has(movedItem.id)) return current;
-      const next = new Set(current);
-      next.delete(movedItem.id);
-      return next;
-    });
+    removeAliases(new Set([movedItem.id]));
     toast.success('已移入自用收藏隔离库');
     setVaultTarget(null);
     refreshUnread();
@@ -725,7 +764,7 @@ export function AliasesPage() {
   };
 
   const handleLabelSave = async (label: string) => {
-    if (!labelTarget) return;
+    if (!labelTarget || !isCurrent() || !isVisible(labelTarget)) return;
     await api.patchAlias(labelTarget.id, { label });
     toast.success('备注标签已更新');
     setLabelTarget(null);
@@ -755,15 +794,41 @@ export function AliasesPage() {
   const filterItems = useMemo(
     () => [
       { value: 'all', label: accounts.length > 0 ? `全部主号 (${accounts.length})` : '全部主号' },
+      ...(acctIdNum !== null && !accountMap.has(acctIdNum)
+        ? [{ value: String(acctIdNum), label: `主号 #${acctIdNum}` }]
+        : []),
       ...accounts.map((a) => ({ value: String(a.id), label: formatAccountDisplay(a) })),
     ],
-    [accounts]
+    [accounts, accountMap, acctIdNum]
   );
 
   const batchPct =
     batchProgress && batchProgress.total > 0
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
+
+  const quickOptions = [
+    { id: 'all', label: '全部' },
+    { id: 'unread', label: unreadPageCount > 0 ? `有未读 ${unreadPageCount}` : '有未读' },
+    { id: 'custom', label: '自建域名' },
+    { id: 'icloud', label: 'iCloud' },
+  ] as const;
+  const handleQuickKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = quickOptions.length;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown': next = (index + 1) % count; break;
+      case 'ArrowLeft':
+      case 'ArrowUp': next = (index + count - 1) % count; break;
+      case 'Home': next = 0; break;
+      case 'End': next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setQuickFilter(quickOptions[next].id);
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+  };
 
   const hasPageItems = items.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
@@ -774,7 +839,7 @@ export function AliasesPage() {
     <>
       <PageTopbar
         title={<span className="aliases-page-title">全部<span className="hidden sm:inline">隐私</span>邮箱</span>}
-        badge={<span className="op-count-badge hidden sm:inline-flex">{total}</span>}
+        badge={data && <span className="op-count-badge hidden sm:inline-flex">{total}</span>}
         flush
         actions={
           <>
@@ -783,7 +848,7 @@ export function AliasesPage() {
               variant="ghost"
               size="sm"
               className="op-topbar-btn aliases-refresh"
-              onClick={() => loadData(false)}
+              onClick={refresh}
               aria-label="刷新列表"
             >
               <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
@@ -802,7 +867,7 @@ export function AliasesPage() {
               <span className="hidden min-[410px]:inline sm:hidden">新建</span>
             </Button>
 
-            <DropdownMenu>
+            <DropdownMenu key={data ? 'ready' : 'pending'}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
@@ -810,7 +875,7 @@ export function AliasesPage() {
                   size="icon-sm"
                   className="op-topbar-btn w-[30px]"
                   aria-label="批量导出与更多操作"
-                  disabled={busyBatch}
+                  disabled={!data || busyBatch}
                 >
                   <MoreHorizontal className="size-4" strokeWidth={1.7} />
                 </Button>
@@ -913,7 +978,7 @@ export function AliasesPage() {
               <Search className="mail-search-icon" strokeWidth={1.7} />
               <Input
                 value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
+                onChange={(e) => changeQuery(e.target.value)}
                 placeholder="搜索邮箱地址、备注标签或主号…"
                 aria-label="搜索邮箱地址或备注标签"
                 className="mail-search-input"
@@ -932,14 +997,15 @@ export function AliasesPage() {
               ) : null}
             </form>
 
-            {accounts.length > 0 ? (
+            {accounts.length > 0 || acctIdNum !== null ? (
               <SearchableSelect
                 className="mail-filter-select aliases-toolbar-select"
                 options={filterItems}
-                value={selectedAccountId}
+                label="按主号筛选邮箱"
+                value={acctIdNum === null ? 'all' : String(acctIdNum)}
                 onValueChange={(val: string) => {
-                  setSelectedAccountId(val);
-                  setPage(0);
+                  const accountId = val === 'all' ? null : Number(val);
+                  setRequest({ accountId, query: activeQuery, page: 0 });
                 }}
                 placeholder="筛选主号…"
               />
@@ -947,26 +1013,19 @@ export function AliasesPage() {
 
             <div
               className="op-seg-tabs max-w-full overflow-x-auto"
-              role="tablist"
+              role="radiogroup"
               aria-label="当前页快速筛选"
               title="对当前页数据快速筛选"
             >
-              {(
-                [
-                  { id: 'all', label: '全部' },
-                  {
-                    id: 'unread',
-                    label: unreadPageCount > 0 ? `有未读 ${unreadPageCount}` : '有未读',
-                  },
-                  { id: 'custom', label: '自建域名' },
-                  { id: 'icloud', label: 'iCloud' },
-                ] as const
-              ).map((tab) => (
+              {quickOptions.map((tab, index) => (
                 <button
                   key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={quickFilter === tab.id}
+                  role="radio"
+                  aria-checked={quickFilter === tab.id}
+                  aria-controls={ALIASES_TABLE_ID}
+                  tabIndex={quickFilter === tab.id ? 0 : -1}
+                  onKeyDown={(event) => handleQuickKey(event, index)}
                   data-active={quickFilter === tab.id ? 'true' : undefined}
                   className="op-seg-tab tabular-nums"
                   onClick={() => setQuickFilter(tab.id)}
@@ -979,7 +1038,7 @@ export function AliasesPage() {
             <div className="ml-auto hidden items-center gap-2 text-[11.5px] text-[var(--op-text-3)] xl:flex">
               {quickFilter !== 'all' ? (
                 <>
-                  <span className="tabular-nums">
+                  <span className="tabular-nums" hidden={!data}>
                     当前页筛选：{visibleItems.length} / {items.length} 条
                   </span>
                   <button
@@ -1003,7 +1062,7 @@ export function AliasesPage() {
             </div>
           </div>
 
-          {batchProgress ? (
+          {data && batchProgress ? (
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
                 <span className="text-[var(--op-text-2)]">
@@ -1035,7 +1094,7 @@ export function AliasesPage() {
               <InlineCopyButton
                 variant="outline"
                 className="tabular-nums"
-                value={selectedOtpText}
+                resolveValue={selectedOtpText}
                 onBusyChange={setBusyBatch}
                 label={`复制勾选取码 (${selectedVisibleIds.length})`}
                 text={`勾选取码 (${selectedVisibleIds.length})`}
@@ -1045,7 +1104,7 @@ export function AliasesPage() {
                 <InlineCopyButton
                   variant="outline"
                   className="tabular-nums"
-                  value={selectedImapText}
+                  resolveValue={selectedImapText}
                   onBusyChange={setBusyBatch}
                   label={`复制勾选 IMAP 凭证 (${selectedImapEligible.length})`}
                   text={`勾选 IMAP (${selectedImapEligible.length})`}
@@ -1055,7 +1114,7 @@ export function AliasesPage() {
               <InlineCopyButton
                 variant="outline"
                 className="tabular-nums"
-                value={selectedViewText}
+                resolveValue={selectedViewText}
                 onBusyChange={setBusyBatch}
                 label={`复制勾选 view 链接 (${selectedVisibleIds.length})`}
                 text={`勾选 view (${selectedVisibleIds.length})`}
@@ -1081,6 +1140,7 @@ export function AliasesPage() {
           <div className="mail-mobile-select">
             <Checkbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+              disabled={busyBatch || visibleItems.length === 0}
               onCheckedChange={(v) => toggleAll(v === true)}
               aria-label="全选当前页"
             />
@@ -1094,6 +1154,7 @@ export function AliasesPage() {
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                   <Checkbox
                     checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                    disabled={busyBatch || visibleItems.length === 0}
                     onCheckedChange={(v) => toggleAll(v === true)}
                     aria-label="全选当前页"
                   />
@@ -1116,6 +1177,15 @@ export function AliasesPage() {
                     </TableCell>
                   </TableRow>
                 ))
+              ) : loadError ? (
+                <TableRow className="mail-empty-row">
+                  <TableCell colSpan={8} className="py-16 text-center text-[13px]">
+                    <div className="flex flex-col items-center gap-2">
+                      <span role="alert" className="max-w-full break-all whitespace-normal">{loadError}</span>
+                      <Button type="button" variant="outline" size="xs" onClick={refresh}>重试</Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
               ) : visibleItems.length === 0 ? (
                 <TableRow className="mail-empty-row">
                   <TableCell colSpan={8} className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
@@ -1156,6 +1226,7 @@ export function AliasesPage() {
                   return (
                     <Fragment key={item.id}>
                       <TableRow
+                        inert={checked && batchProgress?.deleting}
                         tabIndex={0}
                         onKeyDown={(event) => handleListKeyDown(event, item)}
                         aria-label={`邮箱 ${item.address}`}
@@ -1166,6 +1237,7 @@ export function AliasesPage() {
                       <TableCell className="mail-col-check pl-4 sm:pl-5">
                         <Checkbox
                           checked={checked}
+                          disabled={busyBatch}
                           onCheckedChange={(v) => toggleOne(item.id, v === true)}
                           aria-label={`选择 ${item.address}`}
                         />
@@ -1279,7 +1351,7 @@ export function AliasesPage() {
                             <InlineCopyButton
                               variant="outline"
                               className="hidden h-[26px] gap-1 px-1.5 text-[11.5px] min-[1620px]:inline-flex"
-                              value={async () => formatImapExportLine(item)}
+                              resolveValue={async () => formatImapExportLine(item)}
                               label="复制 IMAP 凭证"
                               text="IMAP"
                             />
@@ -1389,7 +1461,11 @@ export function AliasesPage() {
                       </TableCell>
                       </TableRow>
                       {expandedAliasId === item.id ? (
-                        <TableRow className="aliases-r51-preview-row" aria-label={`最新来信 ${item.address}`}>
+                        <TableRow
+                          inert={checked && batchProgress?.deleting}
+                          className="aliases-r51-preview-row"
+                          aria-label={`最新来信 ${item.address}`}
+                        >
                           <TableCell colSpan={8} className="aliases-r51-preview-cell">
                             <div className="aliases-r51-preview" aria-live="polite">
                               {!reducedMotion ? (
@@ -1452,12 +1528,12 @@ export function AliasesPage() {
           {/* Sticky Bottom Table Footer */}
           <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
             <span className="tabular-nums">
-              {!hasPageItems
+              {!data ? (loading ? '加载中…' : '加载失败') : !hasPageItems
                 ? `共 ${total} 条`
                 : hasExactTotal
                   ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`
                   : `显示第 ${rangeStart} - ${rangeEnd} 条`}
-              {quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
+              {data && quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
             </span>
             <div className="flex items-center gap-1.5">
               <Button
@@ -1465,8 +1541,8 @@ export function AliasesPage() {
                 variant="outline"
                 size="xs"
                 className="h-7 px-2.5 text-[12px]"
-                disabled={page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={!data || page === 0}
+                onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page - 1 })}
               >
                 上一页
               </Button>
@@ -1476,7 +1552,7 @@ export function AliasesPage() {
                 size="xs"
                 className="h-7 px-2.5 text-[12px]"
                 disabled={!hasMore}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })}
               >
                 下一页
               </Button>
@@ -1487,7 +1563,7 @@ export function AliasesPage() {
         <AliasCreateModal
           open={createOpen}
           accounts={accounts}
-          defaultAccountId={acctIdNum}
+          {...(acctIdNum === null ? {} : { fixedAccountId: acctIdNum })}
           onOpenChange={setCreateOpen}
           onSuccess={() => reloadLatest()}
         />

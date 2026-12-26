@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
 import { PerformancePanel } from '../components/PerformancePanel';
-import { useAuth } from '../context/AuthContext';
+import { useAuthCore } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -41,7 +41,7 @@ export function SettingsPage() {
     sendTestDesktopNotification,
     logout,
     refreshSession,
-  } = useAuth();
+  } = useAuthCore();
 
   const initialTab = parseTabParam(searchParams.get('tab'));
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);

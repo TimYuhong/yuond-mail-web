@@ -14,17 +14,21 @@ import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-d
 import { AlertTriangle, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAuth } from './context/AuthContext';
+import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
-import { InboxDrawer } from './components/InboxDrawer';
 import { LoginPage } from './pages/LoginPage';
-import { OverviewPage } from './pages/OverviewPage';
-import { AliasesPage } from './pages/AliasesPage';
 
 type ComponentLoader = () => Promise<{ default: ComponentType }>;
 
+const loadInboxDrawer: ComponentLoader = () =>
+  import('./components/InboxDrawer').then((m) => ({ default: m.InboxDrawer }));
+const loadOverviewPage: ComponentLoader = () =>
+  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage }));
+const loadAliasesPage: ComponentLoader = () =>
+  import('./pages/AliasesPage').then((m) => ({ default: m.AliasesPage }));
 const loadVaultPage: ComponentLoader = () =>
   import('./pages/VaultPage').then((m) => ({ default: m.VaultPage }));
 const loadAccountsPage: ComponentLoader = () =>
@@ -53,15 +57,9 @@ function getLazyComponent(
   if (cached && cached.nonce === retryNonce) {
     return cached.component;
   }
-  const component = lazy(() =>
-    loader().catch((err: unknown) => {
-      const latest = lazyComponentCache.get(loader);
-      if (latest && latest.component === component) {
-        lazyComponentCache.delete(loader);
-      }
-      throw err;
-    })
-  );
+  // Suspense retries the render after rejection. Keep the rejected component
+  // until the boundary advances the nonce so the error reaches its fallback.
+  const component = lazy(loader);
   lazyComponentCache.set(loader, { nonce: retryNonce, component });
   return component;
 }
@@ -90,6 +88,7 @@ function RouteLoadingFallback() {
 
 interface RouteErrorBoundaryProps {
   resetKey: string;
+  renderError?: (retry: () => void, reload: () => void) => ReactNode;
   children: ReactNode;
 }
 
@@ -128,6 +127,9 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
 
   render() {
     if (this.state.error) {
+      if (this.props.renderError) {
+        return this.props.renderError(this.handleRetry, this.handleReload);
+      }
       return (
         <Card className="mx-auto max-w-lg space-y-4 p-5 sm:p-6">
           <div className="flex items-start gap-3">
@@ -184,8 +186,8 @@ function AuthenticatedRoutes() {
     <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
-          <Route path="/" element={<OverviewPage />} />
-          <Route path="/aliases" element={<AliasesPage />} />
+          <Route path="/" element={<LazyRoute loader={loadOverviewPage} />} />
+          <Route path="/aliases" element={<LazyRoute loader={loadAliasesPage} />} />
           <Route path="/vault" element={<LazyRoute loader={loadVaultPage} />} />
           <Route path="/accounts" element={<LazyRoute loader={loadAccountsPage} />} />
           <Route path="/accounts/:id" element={<LazyRoute loader={loadAccountDetailPage} />} />
@@ -199,8 +201,48 @@ function AuthenticatedRoutes() {
   );
 }
 
+function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => void }) {
+  const { inboxTarget, closeInbox } = useAuthCore();
+  return (
+    <Sheet open={Boolean(inboxTarget)} onOpenChange={(open) => !open && closeInbox()}>
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>{retry ? '收件箱资源加载失败' : '正在加载收件箱…'}</SheetTitle>
+          <SheetDescription>
+            {retry ? '请重试加载或刷新页面。' : '加载完成后将自动打开。'}
+          </SheetDescription>
+        </SheetHeader>
+        {retry ? (
+          <div className="flex flex-wrap gap-2 px-4">
+            <Button type="button" size="sm" onClick={retry}>重试加载</Button>
+            <Button type="button" size="sm" variant="outline" onClick={reload}>刷新页面</Button>
+          </div>
+        ) : (
+          <Loader2 className="mx-4 size-4 animate-spin" strokeWidth={1.7} />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function LazyInboxDrawer() {
+  const { inboxTarget } = useAuthCore();
+  return (
+    <RouteErrorBoundary
+      resetKey={inboxTarget ? 'open' : 'closed'}
+      renderError={(retry, reload) => <InboxFallback retry={retry} reload={reload} />}
+    >
+      <Suspense fallback={<InboxFallback />}>
+        <InboxDrawerScope>
+          <LazyRoute loader={loadInboxDrawer} />
+        </InboxDrawerScope>
+      </Suspense>
+    </RouteErrorBoundary>
+  );
+}
+
 export default function App() {
-  const { booting, authenticated } = useAuth();
+  const { booting, authenticated } = useAuthCore();
 
   if (booting) {
     return (
@@ -228,7 +270,7 @@ export default function App() {
           <AuthenticatedRoutes />
         </AppShell>
       </TopbarProvider>
-      <InboxDrawer />
+      <LazyInboxDrawer />
     </HashRouter>
   );
 }

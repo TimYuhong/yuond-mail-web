@@ -388,6 +388,16 @@
   transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
+/* Retain measured row heights off screen. Leave focused cards free to paint the outer ring. */
+.inbox-drawer-r51 .inbox-mail-card:not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 46px;
+}
+
+.inbox-drawer-r51 .inbox-mail-card[data-otp='true']:not(:focus-within) {
+  contain-intrinsic-block-size: auto 73px;
+}
+
 .inbox-drawer-r51 .inbox-mail-card[data-unread='true'] {
   border-left-width: 1px;
   border-left-color: transparent;
