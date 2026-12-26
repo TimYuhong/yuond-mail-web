@@ -742,7 +742,7 @@ button.ov-list-row:focus-visible {
   }
 
   .mail-page .vault-table .mail-col-actions {
-    width: 316px;
+    width: 332px;
   }
 }
 
@@ -962,6 +962,7 @@ button.ov-list-row:focus-visible {
 }
 
 .vault-folder-card {
+  --folder-accent: var(--op-accent);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -979,14 +980,26 @@ button.ov-list-row:focus-visible {
     box-shadow 150ms ease;
 }
 
+.vault-folder-card[data-category="note"] {
+  --folder-accent: var(--op-status-warn-text);
+}
+
+.vault-folder-card[data-category="account"] {
+  --folder-accent: color-mix(in srgb, var(--account-dot) 78%, var(--op-text-1));
+}
+
+.vault-folder-card[data-category="empty"] {
+  --folder-accent: var(--op-text-3);
+}
+
 .vault-folder-card:hover:not([data-active="true"]) {
   border-color: var(--op-border-strong);
   background-color: var(--op-recessed);
 }
 
 .vault-folder-card[data-active="true"] {
-  border-color: var(--op-text-1);
-  box-shadow: 0 0 0 1px var(--op-text-1), var(--op-shadow-card);
+  border-color: color-mix(in srgb, var(--folder-accent) 38%, var(--op-border));
+  background-color: color-mix(in srgb, var(--folder-accent) 5%, var(--op-sheet));
 }
 
 .vault-folder-card:focus-visible {
@@ -1001,14 +1014,77 @@ button.ov-list-row:focus-visible {
   height: 36px;
   flex-shrink: 0;
   border-radius: 9px;
-  background-color: var(--op-recessed);
+  background-color: color-mix(in srgb, var(--folder-accent) 6%, var(--op-sheet));
   border: 1px solid var(--op-border-subtle);
-  color: var(--op-text-2);
+  color: var(--folder-accent);
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .vault-folder-card[data-active="true"] .vault-folder-icon {
-  background-color: var(--op-text-1);
-  border-color: var(--op-text-1);
-  color: var(--op-sheet);
+  background-color: color-mix(in srgb, var(--folder-accent) 13%, var(--op-sheet));
+  border-color: color-mix(in srgb, var(--folder-accent) 22%, transparent);
+}
+
+.vault-table .op-account-chip {
+  gap: 6px;
+  height: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.vault-table .op-account-chip::before {
+  content: "";
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--account-dot);
+}
+
+.vault-table .vault-row-action {
+  flex: none;
+  width: 60px;
+  height: 26px;
+  gap: 4px;
+  padding-inline: 4px;
+  font-size: 11.5px;
+}
+
+.vault-table .vault-row-action.mail-action-wide {
+  width: 66px;
+}
+
+@media (width < 1620px) {
+  .vault-table .vault-otp-action {
+    display: none;
+  }
+}
+
+@media (640px <= width < 1280px) {
+  .mail-page .vault-table {
+    table-layout: fixed;
+  }
+
+  .mail-page .vault-table .mail-col-actions {
+    width: 192px;
+  }
+
+  .mail-page .vault-table .mail-col-latest {
+    width: 116px;
+  }
+
+  .mail-page .vault-table .mail-col-note,
+  .mail-page .vault-table .mail-col-account {
+    width: 18%;
+  }
+}
+
+@media (width < 480px) {
+  .mail-page .vault-table .mail-col-address {
+    grid-column: 2 / -1;
+  }
+
+  .mail-page .vault-table .mail-col-actions {
+    grid-column: 1 / -1;
+  }
 }
