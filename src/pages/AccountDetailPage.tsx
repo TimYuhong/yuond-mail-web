@@ -62,6 +62,7 @@ import './mail-layout.css';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { InlineCopyButton } from '../components/InlineCopyButton';
 import { MaddyRelayModal } from '../components/MaddyRelayModal';
 import {
   StatusDot,
@@ -563,27 +564,27 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     }
   };
 
-  const handleCopyOtp = async (item: AliasItem) => {
+  const getLinkCopyValue = async (item: AliasItem, kind: 'otp' | 'view') => {
     try {
       const link = await api.getViewLink(item.address);
+      if (kind === 'view') return link.short_view_url;
       const shortOtpUrl = link.short_code ? link.short_otp_url : '';
       const otpUrl = shortOtpUrl || resolveAbsoluteUrl(item.otp_url_path);
       if (!otpUrl) {
         toast.error('未获取到取码链接');
-        return;
+        return null;
       }
-      await copyWithFeedback(`${item.address}----${otpUrl}`, '已复制取码短链');
+      return `${item.address}----${otpUrl}`;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '获取失败');
+      return null;
     }
   };
 
-  const handleCopyView = async (item: AliasItem) => {
-    try {
-      const link = await api.getViewLink(item.address);
-      await copyWithFeedback(link.short_view_url, '已复制 view 链接');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '获取失败');
+  const copyMenuLink = async (item: AliasItem, kind: 'otp' | 'view') => {
+    const value = await getLinkCopyValue(item, kind);
+    if (value !== null) {
+      await copyWithFeedback(value, kind === 'otp' ? '已复制取码短链' : '已复制 view 链接');
     }
   };
 
@@ -637,11 +638,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     }
   };
 
-  const handleBatchCopy = async (kind: 'otp' | 'view', exportFile = false) => {
+  const prepareBatchLinks = async (kind: 'otp' | 'view', exportFile = false) => {
     const targets = selectedItems;
     if (targets.length === 0) {
       toast.info('请先选择邮箱');
-      return;
+      return null;
     }
     setBatchBusy(true);
     try {
@@ -691,7 +692,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         } else {
           toast.info('未获取到可用短链');
         }
-        return;
+        return null;
       }
       if (exportFile) {
         downloadTextFile(
@@ -699,27 +700,27 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           lines.join('\n')
         );
         toast.success(`已导出 ${lines.length} 条${skippedNote}`);
-      } else {
-        await copyWithFeedback(
-          lines.join('\n'),
-          `已复制 ${lines.length} 条${kind === 'otp' ? '取码' : ' view'}${skippedNote}`
-        );
+        return null;
       }
+      if (lines.length < targets.length) {
+        toast.info(`已获取 ${lines.length} 条${kind === 'otp' ? '取码' : ' view'}${skippedNote}`);
+      }
+      return lines.join('\n');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批量获取短链失败');
+      return null;
     } finally {
       setBatchBusy(false);
       setBatchProgress(null);
     }
   };
 
-  const handleBatchCopyImap = async () => {
+  const getBatchImapValue = async () => {
     if (imapEligible.length === 0) {
       toast.info('所选邮箱没有完整 IMAP 凭证');
-      return;
+      return null;
     }
-    const lines = imapEligible.map(formatImapExportLine);
-    await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条 IMAP 凭证`);
+    return imapEligible.map(formatImapExportLine).join('\n');
   };
 
   const handleBatchDelete = async () => {
@@ -1156,15 +1157,17 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <div className="text-[11px] font-medium text-[var(--op-text-3)]">
                   {custom ? '收信通道' : 'Apple 会话'}
                 </div>
-                <div className="mt-1 truncate text-[13px] leading-tight font-semibold text-[var(--op-text-1)]">
+                <div className="mt-1 text-[13px] leading-tight font-semibold text-[var(--op-text-1)]">
                   {custom ? (
-                    <span className="font-mono text-[12px]">
+                    <span className="block truncate font-mono text-[12px]">
                       {account.imap_host || mailHost || 'Maddy IDLE'}
                     </span>
-                  ) : appleAuthenticated ? (
-                    <StatusDot tone="ok" label={`已登录 · ${appleRegionLabel}`} />
                   ) : (
-                    <StatusDot tone="muted" label="未登录" />
+                    <StatusDot
+                      className="max-w-full [&>span:last-child]:truncate"
+                      tone={appleAuthenticated ? 'ok' : 'muted'}
+                      label={appleAuthenticated ? `已登录 · ${appleRegionLabel}` : '未登录'}
+                    />
                   )}
                 </div>
               </div>
@@ -1597,51 +1600,42 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 </Button>
               </div>
               <div className="mail-batch-bar__actions">
-                <Button
-                  type="button"
+                <InlineCopyButton
                   variant="outline"
-                  size="xs"
                   className="tabular-nums"
-                  onClick={() => handleBatchCopy('otp')}
+                  value={() => prepareBatchLinks('otp')}
+                  label={`复制取码 (${selectedIds.size})`}
+                  text={`复制取码 (${selectedIds.size})`}
                   disabled={batchBusy}
-                >
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  复制取码 ({selectedIds.size})
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
                   size="xs"
                   className="tabular-nums"
-                  onClick={() => handleBatchCopy('otp', true)}
+                  onClick={() => prepareBatchLinks('otp', true)}
                   disabled={batchBusy}
                 >
                   <Download className="size-3.5" strokeWidth={1.7} />
                   导出 TXT
                 </Button>
-                <Button
-                  type="button"
+                <InlineCopyButton
                   variant="outline"
-                  size="xs"
                   className="tabular-nums"
-                  onClick={() => handleBatchCopy('view')}
+                  value={() => prepareBatchLinks('view')}
+                  label={`复制 view (${selectedIds.size})`}
+                  text={`复制 view (${selectedIds.size})`}
                   disabled={batchBusy}
-                >
-                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                  复制 view ({selectedIds.size})
-                </Button>
+                />
                 {imapEligible.length > 0 ? (
-                  <Button
-                    type="button"
+                  <InlineCopyButton
                     variant="outline"
-                    size="xs"
                     className="tabular-nums"
-                    onClick={handleBatchCopyImap}
+                    value={getBatchImapValue}
+                    label={`复制 IMAP (${imapEligible.length})`}
+                    text={`复制 IMAP (${imapEligible.length})`}
                     disabled={batchBusy}
-                  >
-                    <KeyRound className="size-3.5" strokeWidth={1.7} />
-                    复制 IMAP ({imapEligible.length})
-                  </Button>
+                  />
                 ) : null}
                 <Button
                   type="button"
@@ -1854,39 +1848,28 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             : '查看邮件'}
                                         </TooltipContent>
                                       </Tooltip>
-                                      <Button
-                                        type="button"
+                                      <InlineCopyButton
                                         variant="outline"
-                                        size="xs"
-                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
-                                        onClick={() => handleCopyOtp(item)}
-                                      >
-                                        取码
-                                      </Button>
-                                      <Button
-                                        type="button"
+                                        className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
+                                        value={() => getLinkCopyValue(item, 'otp')}
+                                        label="复制取码"
+                                        text="取码"
+                                      />
+                                      <InlineCopyButton
                                         variant="outline"
-                                        size="xs"
-                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
-                                        onClick={() => handleCopyView(item)}
-                                      >
-                                        view
-                                      </Button>
+                                        className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
+                                        value={() => getLinkCopyValue(item, 'view')}
+                                        label="复制 view"
+                                        text="view"
+                                      />
                                       {imapReady ? (
-                                        <Button
-                                          type="button"
+                                        <InlineCopyButton
                                           variant="outline"
-                                          size="xs"
-                                          className="hidden h-[26px] px-2 text-[11.5px] min-[1440px]:inline-flex"
-                                          onClick={() =>
-                                            copyWithFeedback(
-                                              formatImapExportLine(item),
-                                              '已复制 IMAP 格式'
-                                            )
-                                          }
-                                        >
-                                          IMAP
-                                        </Button>
+                                          className="hidden h-[26px] gap-1 px-2 text-[11.5px] min-[1440px]:inline-flex"
+                                          value={async () => formatImapExportLine(item)}
+                                          label="复制 IMAP 格式"
+                                          text="IMAP"
+                                        />
                                       ) : null}
                                       <Button
                                         type="button"
@@ -1913,11 +1896,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                           </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end" className="w-48">
-                                          <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
+                                          <DropdownMenuItem onClick={() => copyMenuLink(item, 'otp')}>
                                             <Copy className="size-3.5" strokeWidth={1.7} />
                                             复制取码
                                           </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => handleCopyView(item)}>
+                                          <DropdownMenuItem onClick={() => copyMenuLink(item, 'view')}>
                                             <Link2 className="size-3.5" strokeWidth={1.7} />
                                             复制 view
                                           </DropdownMenuItem>
