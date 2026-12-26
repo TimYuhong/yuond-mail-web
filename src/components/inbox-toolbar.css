@@ -1,0 +1,258 @@
+/* Inbox drawer toolbar. Scoped to .inbox-toolbar; consumes the drawer's --in-* tokens. */
+.inbox-toolbar.inbox-toolbar {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px 10px 18px;
+  background: linear-gradient(180deg, var(--in-top-from), var(--in-top-to));
+  border-bottom: 1px solid var(--in-hair);
+  box-shadow: var(--in-inset);
+}
+
+.inbox-toolbar-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inbox-toolbar-tray {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--in-line);
+  border-radius: 9px;
+  background: var(--in-panel);
+  color: var(--in-sub);
+  box-shadow: var(--in-card-shadow);
+}
+
+.inbox-toolbar-tray .inbox-toolbar-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.inbox-toolbar .inbox-toolbar-address {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--in-text);
+  font-family: var(--ds-font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-toolbar .inbox-toolbar-copy {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--in-sub);
+  box-shadow: none;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.inbox-toolbar .inbox-toolbar-copy:hover {
+  background: var(--in-hover);
+  color: var(--in-text);
+}
+
+.inbox-toolbar .inbox-toolbar-copy.is-done {
+  background: transparent;
+}
+
+.inbox-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+}
+
+.inbox-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inbox-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  margin: 0 4px;
+  background: var(--in-line);
+}
+
+.inbox-toolbar .inbox-toolbar-btn {
+  height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 1px solid var(--in-line);
+  border-radius: 8px;
+  background: var(--in-panel);
+  color: var(--in-sub);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: var(--in-card-shadow);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+    opacity 160ms ease;
+}
+
+.inbox-toolbar .inbox-toolbar-btn:hover:not(:disabled) {
+  border-color: var(--in-line-strong);
+  background: var(--in-hover);
+  color: var(--in-text);
+}
+
+.inbox-toolbar .inbox-toolbar-iconbtn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--in-sub);
+  box-shadow: none;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+    opacity 160ms ease;
+}
+
+.inbox-toolbar .inbox-toolbar-iconbtn:hover:not(:disabled) {
+  background: var(--in-hover);
+  color: var(--in-text);
+}
+
+.inbox-toolbar .inbox-toolbar-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--op-status-err) 28%, var(--in-line));
+  background: color-mix(in srgb, var(--op-status-err) 8%, transparent);
+  color: var(--op-status-err-text);
+}
+
+.inbox-toolbar .inbox-toolbar-danger:disabled {
+  opacity: 0.36;
+}
+
+.inbox-toolbar .inbox-toolbar-close:hover {
+  background: var(--in-hover);
+  color: var(--in-text);
+}
+
+.inbox-toolbar .inbox-toolbar-btn:focus-visible,
+.inbox-toolbar .inbox-toolbar-copy:focus-visible,
+.inbox-toolbar .inbox-toolbar-iconbtn:focus-visible {
+  outline: 2px solid var(--in-text);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.inbox-toolbar-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: block;
+}
+
+.inbox-toolbar-label {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.inbox-toolbar .inbox-toolbar-btn.is-loading .inbox-toolbar-icon {
+  animation: inbox-toolbar-spin 900ms linear infinite;
+}
+
+@keyframes inbox-toolbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 639px) {
+  .inbox-toolbar.inbox-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-height: 0;
+    padding: 10px 12px;
+  }
+
+  .inbox-toolbar-identity {
+    flex: none;
+    width: 100%;
+  }
+
+  .inbox-toolbar-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .inbox-toolbar-group-end {
+    margin-left: auto;
+  }
+
+  .inbox-toolbar .inbox-toolbar-btn,
+  .inbox-toolbar .inbox-toolbar-iconbtn {
+    height: 36px;
+    min-height: 36px;
+  }
+
+  .inbox-toolbar .inbox-toolbar-iconbtn {
+    width: 36px;
+    min-width: 36px;
+  }
+
+  .inbox-toolbar .inbox-toolbar-copy {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+}
+
+@media (pointer: coarse) {
+  .inbox-toolbar .inbox-toolbar-btn {
+    min-height: 36px;
+  }
+
+  .inbox-toolbar .inbox-toolbar-iconbtn {
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .inbox-toolbar .inbox-toolbar-copy {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-toolbar .inbox-toolbar-btn,
+  .inbox-toolbar .inbox-toolbar-copy,
+  .inbox-toolbar .inbox-toolbar-iconbtn {
+    transition: none;
+  }
+
+  .inbox-toolbar .inbox-toolbar-btn.is-loading .inbox-toolbar-icon {
+    animation: none;
+  }
+}

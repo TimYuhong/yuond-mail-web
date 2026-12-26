@@ -1,31 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide';
-import {
-  ArrowLeft,
-  CheckCheck,
-  Eraser,
-  KeyRound,
-  Mail,
-  MailOpen,
-  Paperclip,
-  RefreshCw,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { ArrowLeft, MailOpen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InboxMessageRow } from './InboxMessageRow';
-import { StatusPill } from './MailBadges';
+import { InboxReader } from './InboxReader';
+import { InboxToolbar } from './InboxToolbar';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuthCore, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
-import { copyText, formatBytes, formatShortTime } from '../lib/format';
+import { copyText } from '../lib/format';
 import { mailCache, normalizeMailAddress, type CachedMailContent } from '../lib/mailCache';
 import {
   appendMailPage,
@@ -99,6 +85,13 @@ interface DeleteTarget {
   subject: string;
 }
 
+interface MobileOrigin {
+  button: HTMLElement;
+  viewport: HTMLElement | null;
+  scrollTop: number;
+  epoch: number;
+}
+
 function scheduleIdleWork(fn: () => void): IdleScheduleHandle {
   if (typeof window.requestIdleCallback === 'function') {
     return {
@@ -121,6 +114,12 @@ function cancelIdleWork(handle: IdleScheduleHandle | null): void {
   }
 }
 
+function checkDetailTarget(detail: MailDetail, address: string, id: number) {
+  if (detail.id !== id || normalizeMailAddress(detail.address) !== normalizeMailAddress(address)) {
+    throw new Error('邮件与当前邮箱或所选邮件不匹配');
+  }
+}
+
 export function InboxDrawer() {
   const {
     authenticated,
@@ -138,6 +137,7 @@ export function InboxDrawer() {
   const hasContinuousGlobalSse = inboxTarget?.hasContinuousGlobalSse;
 
   const [messages, setMessages] = useState<MailListItem[]>([]);
+  const [arrivingRow, setArrivingRow] = useState<MailListItem | null>(null);
   const [serverSnapshot, setServerSnapshot] = useState<ServerSnapshot>({
     maxMessageId: 0,
     totalCount: 0,
@@ -150,12 +150,15 @@ export function InboxDrawer() {
   const [mailboxSseConnected, setMailboxSseConnected] = useState(false);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [selectedUnread, setSelectedUnread] = useState(false);
   const [detail, setDetail] = useState<MailDetail | null>(null);
   const [html, setHtml] = useState('');
   const [htmlPending, setHtmlPending] = useState(false);
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [legacyOpenFailed, setLegacyOpenFailed] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyAnnounceSeq, setCopyAnnounceSeq] = useState(0);
 
@@ -180,6 +183,11 @@ export function InboxDrawer() {
   const copyResetTimerRef = useRef<number | null>(null);
   const copySeqRef = useRef(0);
   const drawerFocusRef = useRef<HTMLDivElement | null>(null);
+  const letterRef = useRef<HTMLDivElement | null>(null);
+  const rowTriggerRef = useRef<HTMLElement | null>(null);
+  const mobileOriginRef = useRef<MobileOrigin | null>(null);
+  const restoreOriginRef = useRef<MobileOrigin | null>(null);
+  const entryFocusRef = useRef<HTMLElement | null>(null);
 
   const authenticatedRef = useRef(authenticated);
   const sessionGenRef = useRef(sessionGen);
@@ -194,7 +202,8 @@ export function InboxDrawer() {
   const detailRef = useRef<MailDetail | null>(null);
   const messagesRef = useRef<MailListItem[]>([]);
   const markedReadIdsRef = useRef(new Set<number>());
-  const loadDetailRef = useRef<(msgId: number) => Promise<void>>(async () => {});
+  const pendingOpenRef = useRef<number | null>(null);
+  const loadDetailRef = useRef<(msgId: number, intent?: 'open' | 'preview') => Promise<void>>(async () => {});
 
   const pendingListPerfRef = useRef<PendingListPerf | null>(null);
   const pendingDetailPerfRef = useRef<PendingDetailPerf | null>(null);
@@ -219,14 +228,6 @@ export function InboxDrawer() {
     }
     setCopiedKey(null);
   }, []);
-
-  useEffect(() => {
-    selectedIdRef.current = selectedId;
-  }, [selectedId]);
-
-  useEffect(() => {
-    detailRef.current = detail;
-  }, [detail]);
 
   useEffect(() => {
     return () => {
@@ -382,6 +383,10 @@ export function InboxDrawer() {
   );
 
   const handleBackToList = useCallback(() => {
+    mobileOriginRef.current = null;
+    entryFocusRef.current = null;
+    pendingOpenRef.current = null;
+    setMobileOpen(false);
     detailRequest.current?.abort();
     detailRequest.current = null;
     verifyDetailRequest.current?.abort();
@@ -397,13 +402,57 @@ export function InboxDrawer() {
     setLoadingDetail(false);
   }, []);
 
+  const handleReaderBack = useCallback(() => {
+    restoreOriginRef.current = mobileOriginRef.current;
+    handleBackToList();
+  }, [handleBackToList]);
+
+  useLayoutEffect(() => {
+    const origin = mobileOpen ? mobileOriginRef.current : restoreOriginRef.current;
+    if (!mobileOpen) restoreOriginRef.current = null;
+    if (!origin || !authenticated || !address || origin.epoch !== addressEpochRef.current ||
+        window.matchMedia('(min-width: 768px)').matches) return;
+
+    if (!mobileOpen) {
+      const { button, viewport, scrollTop } = origin;
+      if (selectedId !== null || !drawerFocusRef.current?.contains(button) ||
+          !button.getClientRects().length || button.matches(':disabled, [aria-disabled="true"]')) return;
+      if (viewport) {
+        viewport.scrollTop = scrollTop;
+        const bounds = viewport.getBoundingClientRect();
+        const row = button.getBoundingClientRect();
+        if (row.bottom <= bounds.top || row.top >= bounds.bottom) return;
+      }
+      button.focus({ preventScroll: true });
+      return;
+    }
+
+    // The loading, error and success views each mount their own back button.
+    const previous = entryFocusRef.current;
+    const active = document.activeElement;
+    if (previous?.isConnected || (active && active !== document.body && active !== origin.button &&
+        active !== drawerFocusRef.current && !active.matches('[role="dialog"]'))) return;
+    const letter = letterRef.current;
+    if (!letter?.getClientRects().length) return;
+    const target = letter.querySelector<HTMLElement>(
+      'button.inbox-drawer-back, button[aria-label="返回列表"], button[aria-label="返回"]'
+    ) ?? letter.querySelector<HTMLElement>('h2, h3, [role="heading"]') ?? letter;
+    if (!target.matches('button, [tabindex]')) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    entryFocusRef.current = target;
+  }, [authenticated, address, mobileOpen, selectedId, loadingDetail, detailError, detail]);
+
   const invalidateAddressDetailState = useCallback(
     (targetAddress: string) => {
       cancelPendingPrefetch();
       // A partially loaded detail may already have text but still be waiting for HTML.
-      if (detailRequest.current || verifyDetailRequest.current) detailRef.current = null;
-      detailRequest.current?.abort();
-      detailRequest.current = null;
+      // A legacy request can only be started by a click. Never replay it during reconciliation.
+      if (supportsPreviewRef.current) {
+        if (detailRequest.current || verifyDetailRequest.current) detailRef.current = null;
+        detailRequest.current?.abort();
+        detailRequest.current = null;
+        pendingOpenRef.current = null;
+      }
       verifyDetailRequest.current?.abort();
       verifyDetailRequest.current = null;
       pendingDetailPerfRef.current = null;
@@ -423,11 +472,13 @@ export function InboxDrawer() {
       signal: AbortSignal
     ): Promise<CachedMailContent> => {
       const d = await api.getMessageDetail(msgId, targetAddress, { preview: true, signal });
-      const inlineHtml = typeof d.html === 'string' ? d.html : null;
+      checkDetailTarget(d, targetAddress, msgId);
+      // The standalone /html endpoint marks mail read. A preview is final even without HTML.
+      const inlineHtml = typeof d.html === 'string' && d.html.trim() ? d.html : '';
       return {
         detail: d,
-        html: inlineHtml ?? '',
-        htmlResolved: inlineHtml !== null || !d.has_html,
+        html: inlineHtml,
+        htmlResolved: true,
       };
     },
     []
@@ -538,10 +589,12 @@ export function InboxDrawer() {
     (msgId: number, targetAddress: string) => {
       const expectedSessionGen = sessionGenRef.current;
       if (!isSessionCurrent(expectedSessionGen)) return;
+      const epoch = addressEpochRef.current;
       const currentItem = messagesRef.current.find((m) => m.id === msgId);
       const wasUnread = currentItem ? currentItem.unread : true;
       const shouldRequestMark = !markedReadIdsRef.current.has(msgId) && wasUnread;
       markedReadIdsRef.current.add(msgId);
+      setSelectedUnread(false);
       messagesRef.current = messagesRef.current.map((m) =>
         m.id === msgId ? { ...m, unread: false } : m
       );
@@ -554,10 +607,11 @@ export function InboxDrawer() {
           if (!isVaulted) refreshUnread();
         })
         .catch(() => {
-          markedReadIdsRef.current.delete(msgId);
           if (!isSessionCurrent(expectedSessionGen)) return;
-          if (targetAddress !== currentAddress.current) return;
+          if (epoch !== addressEpochRef.current || targetAddress !== currentAddress.current) return;
+          markedReadIdsRef.current.delete(msgId);
           if (wasUnread) {
+            if (selectedIdRef.current === msgId) setSelectedUnread(true);
             messagesRef.current = messagesRef.current.map((m) =>
               m.id === msgId ? { ...m, unread: true } : m
             );
@@ -574,7 +628,6 @@ export function InboxDrawer() {
       verifyDetailRequest.current?.abort();
       const controller = new AbortController();
       verifyDetailRequest.current = controller;
-      const cacheEpoch = mailCache.getSessionEpoch();
       try {
         const { content } = await mailCache.load(
           targetAddress,
@@ -596,36 +649,9 @@ export function InboxDrawer() {
           setDetail(d);
           setLoadingDetail(false);
           setDetailError('');
-          if (content.htmlResolved) {
-            setHtml(content.html);
-            setViewMode(d.has_html && Boolean(content.html) ? 'html' : 'text');
-            setHtmlPending(false);
-          } else {
-            setViewMode(d.has_html ? 'html' : 'text');
-            const fallbackHtml = await api
-              .getMessageHtml(msgId, targetAddress, controller.signal)
-              .catch(() => '');
-            if (
-              controller.signal.aborted ||
-              !isSessionCurrent(expectedSessionGen) ||
-              targetAddress !== currentAddress.current ||
-              selectedIdRef.current !== msgId
-            ) {
-              return;
-            }
-            setHtml(fallbackHtml);
-            setHtmlPending(false);
-            if (fallbackHtml) {
-              mailCache.set(
-                targetAddress,
-                msgId,
-                { detail: d, html: fallbackHtml, htmlResolved: true },
-                cacheEpoch
-              );
-            } else {
-              setViewMode('text');
-            }
-          }
+          setHtml(content.html);
+          setViewMode(d.has_html && content.html ? 'html' : 'text');
+          setHtmlPending(false);
         }
       } catch (err) {
         if (
@@ -643,6 +669,7 @@ export function InboxDrawer() {
         if (detailRef.current?.id !== msgId) {
           setLoadingDetail(false);
           setHtmlPending(false);
+          setLegacyOpenFailed(false);
           setDetailError(err instanceof Error ? err.message : '读取邮件失败');
         }
       } finally {
@@ -772,6 +799,7 @@ export function InboxDrawer() {
         } else if (!explicitInvalidation && authoritativeTotal === 0) {
           mailCache.invalidateAddress(address);
         }
+        const lostPreview = supportsPreviewRef.current && !canPreview;
         supportsPreviewRef.current = canPreview;
         loadedPagesRef.current = fetchedPages;
 
@@ -824,12 +852,12 @@ export function InboxDrawer() {
         const activeSelectedId = selectedIdRef.current;
         if (
           activeSelectedId !== null &&
-          (explicitInvalidation || action === 'poll' || authoritativeTotal === 0)
+          (explicitInvalidation || action === 'poll' || !canPreview || cursor === null)
         ) {
-          if (items.length === 0 && authoritativeTotal === 0) {
+          if (items.length === 0 || (lostPreview && !detailRef.current)) {
             handleBackToList();
           } else if (items.some((item) => item.id === activeSelectedId)) {
-            if (detailRef.current?.id !== activeSelectedId && !detailRequest.current) {
+            if (canPreview && detailRef.current?.id !== activeSelectedId && !detailRequest.current) {
               void loadDetailRef.current(activeSelectedId);
             }
           } else if (!canPreview || cursor === null) {
@@ -907,11 +935,32 @@ export function InboxDrawer() {
   );
 
   const loadDetail = useCallback(
-    async (msgId: number) => {
+    async (msgId: number, intent: 'open' | 'preview' = 'preview') => {
       const expectedSessionGen = sessionGenRef.current;
-      if (!isSessionCurrent(expectedSessionGen) || !address) return;
+      if (!isSessionCurrent(expectedSessionGen) || !address || address !== currentAddress.current) return;
+      const canPreview = supportsPreviewRef.current;
+      if (intent === 'preview' && !canPreview) return;
+      if (intent === 'open') {
+        setMobileOpen(true);
+        if (selectedIdRef.current === msgId) {
+          if (detailRef.current?.id === msgId) {
+            if (canPreview) markOpenedRead(msgId, address);
+            return;
+          }
+          if (detailRequest.current) {
+            if (canPreview) pendingOpenRef.current = msgId;
+            return;
+          }
+        }
+      }
+      // Only an explicit open may authorize a read on this particular request.
+      pendingOpenRef.current = intent === 'open' && canPreview ? msgId : null;
+      const finishOpen = () => {
+        if (pendingOpenRef.current !== msgId) return;
+        pendingOpenRef.current = null;
+        markOpenedRead(msgId, address);
+      };
       const startedAt = performance.now();
-      const cacheEpoch = mailCache.getSessionEpoch();
       detailRequest.current?.abort();
       verifyDetailRequest.current?.abort();
       verifyDetailRequest.current = null;
@@ -921,7 +970,11 @@ export function InboxDrawer() {
       setSelectedId(msgId);
       selectedIdRef.current = msgId;
 
-      const cached = mailCache.get(address, msgId);
+      const row = messagesRef.current.find((m) => m.id === msgId);
+      if (row) setSelectedUnread(row.unread);
+      const cached = canPreview || !row?.unread
+        ? mailCache.get(address, msgId)
+        : null;
       if (cached && cached.htmlResolved) {
         detailRequest.current = null;
         pendingDetailPerfRef.current = {
@@ -937,9 +990,7 @@ export function InboxDrawer() {
         setDetailError('');
         setLoadingDetail(false);
         setHtmlPending(false);
-        if (supportsPreviewRef.current) {
-          markOpenedRead(msgId, address);
-        }
+        finishOpen();
         return;
       }
 
@@ -954,10 +1005,10 @@ export function InboxDrawer() {
       setHtml('');
       setDetailError('');
       setLoadingDetail(true);
-      setHtmlPending(true);
+      setHtmlPending(!canPreview);
 
       try {
-        if (supportsPreviewRef.current) {
+        if (canPreview) {
           const { content } = await mailCache.load(
             address,
             msgId,
@@ -976,43 +1027,16 @@ export function InboxDrawer() {
           detailRef.current = d;
           setDetail(d);
           setLoadingDetail(false);
-          markOpenedRead(msgId, address);
+          finishOpen();
 
-          if (content.htmlResolved) {
-            setHtml(content.html);
-            setViewMode(d.has_html && Boolean(content.html) ? 'html' : 'text');
-            setHtmlPending(false);
-            if (d.has_html && !content.html) {
-              toast.error('网页预览加载失败，已切换到纯文本');
-            }
-          } else {
-            setViewMode(d.has_html ? 'html' : 'text');
-            const fallbackHtml = await api.getMessageHtml(msgId, address, signal).catch(() => '');
-            if (
-              signal.aborted ||
-              !isSessionCurrent(expectedSessionGen) ||
-              address !== currentAddress.current
-            ) {
-              return;
-            }
-            setHtml(fallbackHtml);
-            setHtmlPending(false);
-            if (fallbackHtml) {
-              mailCache.set(
-                address,
-                msgId,
-                { detail: d, html: fallbackHtml, htmlResolved: true },
-                cacheEpoch
-              );
-            } else {
-              setViewMode('text');
-              if (d.has_html) toast.error('网页预览加载失败，已切换到纯文本');
-            }
-          }
+          setHtml(content.html);
+          setViewMode(d.has_html && content.html ? 'html' : 'text');
+          setHtmlPending(false);
           return;
         }
 
         // Legacy server path: keep parallel detail + HTML requests without preview=1 or /read.
+        const cacheEpoch = mailCache.getSessionEpoch();
         const info = api.getMessageDetail(msgId, address, { signal });
         const preview = api.getMessageHtml(msgId, address, signal).catch(() => '');
         const d = await info;
@@ -1023,9 +1047,11 @@ export function InboxDrawer() {
         ) {
           return;
         }
+        checkDetailTarget(d, address, msgId);
         detailRef.current = d;
         setDetail(d);
         setLoadingDetail(false);
+        setSelectedUnread(false);
         setViewMode(d.has_html ? 'html' : 'text');
         messagesRef.current = messagesRef.current.map((m) =>
           m.id === msgId ? { ...m, unread: false } : m
@@ -1060,6 +1086,7 @@ export function InboxDrawer() {
         if (!signal.aborted && isSessionCurrent(expectedSessionGen)) {
           pendingDetailPerfRef.current = null;
           const msg = err instanceof Error ? err.message : '读取邮件失败';
+          setLegacyOpenFailed(intent === 'open' && !canPreview);
           setDetailError(msg);
           toast.error(msg);
           setLoadingDetail(false);
@@ -1068,6 +1095,7 @@ export function InboxDrawer() {
         }
       } finally {
         if (detailRequest.current === request) {
+          pendingOpenRef.current = null;
           detailRequest.current = null;
           if (!signal.aborted && isSessionCurrent(expectedSessionGen)) setHtmlPending(false);
         }
@@ -1077,8 +1105,27 @@ export function InboxDrawer() {
   );
 
   loadDetailRef.current = loadDetail;
+  const captureRowTrigger = useCallback((event: SyntheticEvent<HTMLDivElement>) => {
+    rowTriggerRef.current = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('button, [role="button"]')
+      : null;
+  }, []);
+
   const handleSelectMessage = useCallback((id: number) => {
-    void loadDetailRef.current(id);
+    const button = rowTriggerRef.current;
+    rowTriggerRef.current = null;
+    if (button && button.getClientRects().length && typeof window.matchMedia === 'function' &&
+        !window.matchMedia('(min-width: 768px)').matches) {
+      const viewport = button.closest<HTMLElement>('[data-radix-scroll-area-viewport]');
+      mobileOriginRef.current = {
+        button,
+        viewport,
+        scrollTop: viewport?.scrollTop ?? 0,
+        epoch: addressEpochRef.current,
+      };
+      entryFocusRef.current = null;
+    }
+    void loadDetailRef.current(id, 'open');
   }, []);
 
   const scheduleCompensateRefresh = useCallback(
@@ -1155,7 +1202,14 @@ export function InboxDrawer() {
   }, [authenticated, sessionGen, cancelListRequests, cancelPendingPrefetch, clearCompensateTimer, resetSseTimingState]);
 
   // Reset state and load page 1 whenever address changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    mobileOriginRef.current = null;
+    restoreOriginRef.current = null;
+    rowTriggerRef.current = null;
+    entryFocusRef.current = null;
+    pendingOpenRef.current = null;
+    setMobileOpen(false);
+    setArrivingRow(null);
     currentAddress.current = address;
     cursorRef.current = null;
     loadedPagesRef.current = 1;
@@ -1219,6 +1273,23 @@ export function InboxDrawer() {
     loadMessages,
     resetSseTimingState,
   ]);
+
+  useEffect(() => {
+    if (!authenticated || !address || typeof window.matchMedia !== 'function') return;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const syncPreview = () => {
+      if (mobileOpen || currentAddress.current !== address) return;
+      if (!desktop.matches || !supportsPreviewRef.current) {
+        if (selectedIdRef.current !== null) handleBackToList();
+        return;
+      }
+      const latest = messagesRef.current[0];
+      if (latest && selectedIdRef.current === null) void loadDetailRef.current(latest.id);
+    };
+    syncPreview();
+    desktop.addEventListener('change', syncPreview);
+    return () => desktop.removeEventListener('change', syncPreview);
+  }, [authenticated, address, messages, mobileOpen, selectedId, handleBackToList]);
 
   // Dedicated per-mailbox SSE stream while drawer is open.
   useEffect(() => {
@@ -1334,7 +1405,11 @@ export function InboxDrawer() {
         if (listRequest.current) {
           listRequest.current.livePushes.push(incoming);
         }
+        const isNew = !messagesRef.current.some((item) => item.id === incoming.id);
         const nextResult = upsertMailMessage(messagesRef.current, incoming);
+        if (isNew) {
+          setArrivingRow(nextResult.items.find((item) => item.id === incoming.id) ?? null);
+        }
         messagesRef.current = nextResult.items;
         setMessages(nextResult.items);
         if (supportsPreviewRef.current) {
@@ -1568,6 +1643,9 @@ export function InboxDrawer() {
     try {
       await api.markAllRead(targetAddress);
       if (!isSessionCurrent(expectedSessionGen) || targetAddress !== currentAddress.current) return;
+      if (selectedIdRef.current !== null && selectedIdRef.current <= maxKnownId) {
+        setSelectedUnread(false);
+      }
       messagesRef.current = messagesRef.current.map((m) =>
         maxKnownId <= 0 || m.id <= maxKnownId ? { ...m, unread: false } : m
       );
@@ -1682,6 +1760,10 @@ export function InboxDrawer() {
   const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
+  // A refresh may move the open message beyond the loaded pages.
+  useEffect(() => {
+    if (selectedListItem) setSelectedUnread(selectedListItem.unread);
+  }, [selectedListItem]);
   // 刷新后列表可能只回到首屏，已保留的当前详情仍可作为真实删除目标。
   const normalizedAddress = normalizeMailAddress(address);
   const normalizedDetailAddress = detail ? normalizeMailAddress(detail.address) : '';
@@ -1699,7 +1781,20 @@ export function InboxDrawer() {
     (selectedListItem
       ? { id: selectedListItem.id, subject: selectedListItem.subject }
       : null);
-  const showingHtml = viewMode === 'html' && Boolean(html);
+
+  // Keep the server's original flags in the cache. Expose only renderable modes to the reader.
+  const readerDetail = detail && !htmlPending && !html
+    ? {
+        ...detail,
+        has_html: false,
+        text: detail.text?.trim()
+          ? detail.text
+          : detail.has_html
+            ? '此邮件未提供可预览的网页内容，也没有纯文本正文。'
+            : '此邮件没有可显示的正文。',
+      }
+    : detail;
+  const liveConnected = mailboxSseConnected || sseConnected;
   const addressCopyKey = `address:${address}`;
   const copyAnnouncement =
     copiedKey === null
@@ -1723,139 +1818,32 @@ export function InboxDrawer() {
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             <span key={copyAnnounceSeq}>{copyAnnouncement}</span>
           </div>
-          {/* Compact address + action bar: stacked on mobile, single row on sm+ */}
-          <SheetHeader className="inbox-drawer-top">
-            <div className="inbox-drawer-top-identity">
-              <span className="inbox-drawer-tray" aria-hidden="true">
-                <Mail className="size-[15px]" strokeWidth={1.75} />
-              </span>
-              <SheetTitle className="inbox-drawer-address">{address}</SheetTitle>
-              {isVaulted ? (
-                <StatusPill tone="gold" bordered>
-                  自用
-                </StatusPill>
-              ) : null}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="inbox-drawer-copy-address"
-                    onClick={() => void handleCopyWithCheck(addressCopyKey, address)}
-                    aria-label="复制邮箱地址"
-                  >
-                    <span
-                      className={`inbox-drawer-copy-icon${copiedKey === addressCopyKey ? ' is-done' : ''}`}
-                      aria-hidden="true"
-                    >
-                      <MorphIcon
-                        icon={copiedKey === addressCopyKey ? Check : Copy}
-                        size={14}
-                        className="size-3.5"
-                      />
-                    </span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>复制邮箱地址</TooltipContent>
-              </Tooltip>
-            </div>
-
-            <div className="inbox-drawer-top-actions">
-              <div className="inbox-drawer-top-group">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="inbox-drawer-toolbtn"
-                      onClick={handleMarkAllRead}
-                      aria-label="全部已读"
-                    >
-                      <CheckCheck className="size-3.5 sm:size-4" strokeWidth={1.7} />
-                      <span className="sm:hidden">全部已读</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>全部已读</TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="inbox-drawer-toolbtn"
-                      onClick={() => void loadMessages('manual')}
-                      aria-label="刷新"
-                    >
-                      <RefreshCw className="size-3.5 sm:size-4" strokeWidth={1.7} />
-                      <span className="sm:hidden">刷新</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>刷新</TooltipContent>
-                </Tooltip>
-              </div>
-
-              <div className="inbox-drawer-top-group">
-                <span aria-hidden="true" className="inbox-drawer-divider is-desktop-only" />
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className={`inbox-drawer-toolbtn${canClear ? ' is-danger' : ''}`}
-                      onClick={() => {
-                        if (canClear) {
-                          setClearSnapshot({
-                            address,
-                            maxMessageId: serverSnapshot.maxMessageId,
-                            totalCount: serverSnapshot.totalCount,
-                          });
-                        }
-                      }}
-                      disabled={!canClear}
-                      aria-label="清空邮件"
-                    >
-                      <Eraser className="size-3.5 sm:size-4" strokeWidth={1.7} />
-                      <span className="sm:hidden">清空</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>清空邮件</TooltipContent>
-                </Tooltip>
-
-                <span aria-hidden="true" className="inbox-drawer-divider" />
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <SheetClose asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="inbox-drawer-closebtn"
-                        aria-label="关闭"
-                      >
-                        <X className="size-4" strokeWidth={1.7} />
-                      </Button>
-                    </SheetClose>
-                  </TooltipTrigger>
-                  <TooltipContent>关闭</TooltipContent>
-                </Tooltip>
-              </div>
-            </div>
-          </SheetHeader>
-
+          <InboxToolbar
+            address={address}
+            isVaulted={isVaulted}
+            copied={copiedKey === addressCopyKey}
+            onCopy={() => void handleCopyWithCheck(addressCopyKey, address)}
+            onMarkAllRead={handleMarkAllRead}
+            onRefresh={() => void loadMessages('manual')}
+            onClear={() => {
+              if (canClear) setClearSnapshot({ address, ...serverSnapshot });
+            }}
+            canClear={canClear}
+            loading={loadingList}
+          />
           {/* Two-column reading layout on md+, single-pane toggle on mobile */}
           <div className="inbox-drawer-reader" ref={drawerFocusRef} tabIndex={-1}>
             <div
-              className={`inbox-drawer-rail${selectedId ? ' is-hidden-mobile' : ''}`}
+              className={`inbox-drawer-rail${mobileOpen ? ' is-hidden-mobile' : ''}`}
             >
               <ScrollArea className="h-full">
-                <div className="inbox-drawer-rail-list">
+                <div
+                  className="inbox-drawer-rail-list"
+                  onClickCapture={captureRowTrigger}
+                  onKeyDownCapture={captureRowTrigger}
+                  onClick={() => { rowTriggerRef.current = null; }}
+                  onKeyDown={() => { rowTriggerRef.current = null; }}
+                >
                   {loadingList && messages.length === 0 ? (
                     Array.from({ length: 5 }).map((_, i) => (
                       <div key={i} className="inbox-drawer-skeleton">
@@ -1867,16 +1855,35 @@ export function InboxDrawer() {
                     <div className="inbox-drawer-empty">
                       <MailOpen className="size-8 opacity-40" strokeWidth={1.7} />
                       {listError ? (
-                        <p role="alert" style={{ color: 'var(--ds-status-danger-text)' }}>
-                          {listError}
-                        </p>
+                        <>
+                          <p role="alert" style={{ color: 'var(--ds-status-danger-text)' }}>
+                            {listError}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={loadingList}
+                            onClick={() => void loadMessages('manual')}
+                          >
+                            {loadingList ? (
+                              <RefreshCw className="size-3 motion-safe:animate-spin" strokeWidth={1.7} />
+                            ) : null}
+                            重试
+                          </Button>
+                        </>
                       ) : (
-                        <p>暂无归档邮件，新信到达会实时推送</p>
+                        <p>这个邮箱还没有邮件</p>
                       )}
+                      <p className="inbox-drawer-conn">
+                        {liveConnected
+                          ? '实时推送已连接，新信到达会自动显示'
+                          : '实时推送未连接，将定时检查新信'}
+                      </p>
                     </div>
                   ) : (
                     <>
-                      {messages.map((msg) => {
+                      {messages.map((msg, index) => {
                         const copyKey = `list:${address}:${msg.id}`;
                         return (
                           <InboxMessageRow
@@ -1887,6 +1894,8 @@ export function InboxDrawer() {
                             subject={msg.subject}
                             unread={msg.unread}
                             otp={msg.otp}
+                            latest={index === 0}
+                            arriving={msg === arrivingRow}
                             active={selectedId === msg.id}
                             copyKey={copyKey}
                             copied={copiedKey === copyKey}
@@ -1911,7 +1920,7 @@ export function InboxDrawer() {
                             onClick={() => void loadMessages('more')}
                           >
                             {loadingMore ? (
-                              <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
+                              <RefreshCw className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
                             ) : null}
                             加载更多
                           </Button>
@@ -1924,91 +1933,39 @@ export function InboxDrawer() {
             </div>
 
             <div
-              className={`inbox-drawer-letter${selectedId ? ' is-open-mobile' : ''}`}
+              ref={letterRef}
+              className={`inbox-drawer-letter${mobileOpen ? ' is-open-mobile' : ''}`}
             >
               {!selectedId ? (
                 messages.length > 0 ? (
-                  <ScrollArea className="h-full">
-                    <div className="inbox-drawer-summary">
-                      <div className="inbox-drawer-summary-head">
-                        <p className="inbox-drawer-summary-title">
-                          <MailOpen className="size-4 shrink-0" strokeWidth={1.7} />
-                          从左侧选择一封邮件查看正文
-                        </p>
-                        <span className="inbox-drawer-summary-meta">当前列表摘要</span>
-                      </div>
-
-                      <div className="inbox-drawer-summary-grid">
-                        <div className="inbox-drawer-summary-card">
-                          <p className="inbox-drawer-summary-label">未读邮件</p>
-                          <p className="inbox-drawer-summary-value">
-                            {messages.filter((m) => m.unread).length}
-                          </p>
-                        </div>
-                        <div className="inbox-drawer-summary-card">
-                          <p className="inbox-drawer-summary-label">已载入 / 总计</p>
-                          <p className="inbox-drawer-summary-value">
-                            {messages.length} / {Math.max(serverSnapshot.totalCount, messages.length)}
-                          </p>
-                        </div>
-                        <div className="inbox-drawer-summary-card">
-                          <p className="inbox-drawer-summary-label">含验证码</p>
-                          <p className="inbox-drawer-summary-value">
-                            {messages.filter((m) => Boolean(m.otp)).length}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="inbox-drawer-summary-section-title">最近主题</p>
-                        <div className="inbox-drawer-summary-list">
-                          {messages.slice(0, 6).map((msg) => (
-                            <Button
-                              key={`summary-${msg.id}`}
-                              type="button"
-                              variant="ghost"
-                              onClick={() => void loadDetail(msg.id)}
-                              onMouseEnter={() => handleHoverStart(msg.id)}
-                              onMouseLeave={handleHoverEnd}
-                              onFocus={() => handleHoverStart(msg.id)}
-                              onBlur={handleHoverEnd}
-                              className="inbox-summary-row"
-                            >
-                              <span className="flex w-full items-start justify-between gap-2">
-                                <span
-                                  className={`inbox-drawer-summary-subject${msg.unread ? ' font-semibold' : ' font-medium'}`}
-                                >
-                                  {msg.subject}
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1">
-                                  {msg.unread ? (
-                                    <StatusPill tone="blue" bordered>
-                                      未读
-                                    </StatusPill>
-                                  ) : null}
-                                  {msg.otp ? (
-                                    <StatusPill tone="success" bordered>
-                                      含验证码
-                                    </StatusPill>
-                                  ) : null}
-                                </span>
-                              </span>
-                              <span className="inbox-drawer-summary-row-meta">
-                                <span className="min-w-0 flex-1 truncate">{msg.from}</span>
-                                <span className="shrink-0 tabular-nums">
-                                  {formatShortTime(msg.received_at)}
-                                </span>
-                              </span>
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </ScrollArea>
-                ) : (
                   <div className="inbox-drawer-empty-state">
                     <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
                     <p>从左侧选择一封邮件查看正文</p>
+                  </div>
+                ) : loadingList ? (
+                  <div className="inbox-drawer-empty-state">
+                    <RefreshCw className="size-5 motion-safe:animate-spin opacity-45" strokeWidth={1.7} />
+                    <p>正在加载邮件…</p>
+                  </div>
+                ) : listError ? (
+                  <div className="inbox-drawer-empty-state">
+                    <p role="alert" style={{ color: 'var(--ds-status-danger-text)' }}>
+                      {listError}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      disabled={loadingList}
+                      onClick={() => void loadMessages('manual')}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="inbox-drawer-empty-state">
+                    <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
+                    <p>邮件正文会显示在这里</p>
                   </div>
                 )
               ) : loadingDetail ? (
@@ -2018,7 +1975,7 @@ export function InboxDrawer() {
                     variant="link"
                     size="xs"
                     className="inbox-drawer-back"
-                    onClick={handleBackToList}
+                    onClick={handleReaderBack}
                   >
                     <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                     返回列表
@@ -2034,7 +1991,7 @@ export function InboxDrawer() {
                     variant="link"
                     size="xs"
                     className="inbox-drawer-back"
-                    onClick={handleBackToList}
+                    onClick={handleReaderBack}
                   >
                     <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                     返回列表
@@ -2050,133 +2007,31 @@ export function InboxDrawer() {
                     type="button"
                     variant="outline"
                     size="xs"
-                    onClick={() => selectedId && void loadDetail(selectedId)}
+                    onClick={() => {
+                      if (legacyOpenFailed) handleSelectMessage(selectedId);
+                      else void loadDetail(selectedId, 'preview');
+                    }}
                   >
-                    重试
+                    {legacyOpenFailed ? '重新打开并标为已读' : '重试'}
                   </Button>
                 </div>
-              ) : detail ? (
-                <>
-                  <div className="inbox-drawer-letter-head">
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="xs"
-                      className="inbox-drawer-back"
-                      onClick={handleBackToList}
-                    >
-                      <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                      返回列表
-                    </Button>
-                    <h3 className="inbox-drawer-letter-title">{detail.subject}</h3>
-                    <p className="inbox-drawer-letter-meta">
-                      <span className="break-all">{detail.from}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="shrink-0 tabular-nums">
-                        {formatShortTime(detail.received_at)}
-                      </span>
-                    </p>
-
-                    {detail.otp ? (
-                      <div className="inbox-drawer-ticket">
-                        <span className="inbox-drawer-ticket-seal" aria-hidden="true">
-                          <KeyRound className="size-3.5" strokeWidth={1.7} />
-                        </span>
-                        <div className="inbox-drawer-ticket-body">
-                          <span className="inbox-drawer-ticket-label">验证码</span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="inbox-drawer-ticket-code"
-                            aria-label={`复制验证码 ${detail.otp}`}
-                            onClick={() =>
-                              void handleCopyWithCheck(`detail:${address}:${detail.id}`, detail.otp)
-                            }
-                          >
-                            <span>{detail.otp}</span>
-                            <span
-                              className={`inbox-drawer-copy-icon${copiedKey === `detail:${address}:${detail.id}` ? ' is-done' : ''}`}
-                              aria-hidden="true"
-                            >
-                              <MorphIcon
-                                icon={copiedKey === `detail:${address}:${detail.id}` ? Check : Copy}
-                                size={14}
-                                className="size-3.5"
-                              />
-                            </span>
-                          </Button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {detail.attachments?.length > 0 ? (
-                      <div className="inbox-drawer-attachments">
-                        {detail.attachments.map((att, idx) => (
-                          <span
-                            key={`${att.filename}-${idx}`}
-                            className="inbox-drawer-attachment"
-                          >
-                            <Paperclip className="size-3 shrink-0" strokeWidth={1.7} />
-                            <span className="truncate">{att.filename}</span>
-                            <span className="shrink-0">({formatBytes(att.size)})</span>
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className={`inbox-drawer-body ${showingHtml ? 'is-html' : 'is-text'}`}>
-                    <div
-                      id="mail-panel-html"
-                      hidden={viewMode !== 'html' || !html}
-                      className="inbox-drawer-html"
-                    >
-                      <iframe
-                        title="邮件 HTML 预览"
-                        srcDoc={html}
-                        sandbox="allow-popups allow-popups-to-escape-sandbox"
-                        referrerPolicy="no-referrer"
-                        className="inbox-drawer-frame"
-                      />
-                    </div>
-                    <div
-                      id="mail-panel-text"
-                      hidden={viewMode === 'html' && Boolean(html)}
-                      className="inbox-drawer-text"
-                    >
-                      <ScrollArea className="h-full">
-                        <pre className="inbox-drawer-pre">
-                          {detail.text || (htmlPending && viewMode === 'html' ? '正在加载网页…' : '(无纯文本正文)')}
-                        </pre>
-                      </ScrollArea>
-                    </div>
-                  </div>
-
-                  <div className="inbox-drawer-letter-actions">
-                    <JellyRadio
-                      compact
-                      ariaLabel="邮件视图模式"
-                      value={viewMode}
-                      onChange={(v: string | number) => setViewMode(v === 'text' ? 'text' : 'html')}
-                      items={[
-                        { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
-                        { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },
-                      ]}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      className="inbox-drawer-delete-detail"
-                      disabled={!deleteDetailTarget}
-                      onClick={() => deleteDetailTarget && setDeleteTarget(deleteDetailTarget)}
-                    >
-                      <Trash2 className="size-3.5" strokeWidth={1.7} />
-                      删除邮件
-                    </Button>
-                  </div>
-                </>
+              ) : readerDetail ? (
+                <InboxReader
+                  key={readerDetail.id}
+                  address={address}
+                  detail={readerDetail}
+                  html={html}
+                  htmlPending={htmlPending}
+                  viewMode={viewMode}
+                  onViewMode={(mode) => setViewMode(mode === 'html' && !html ? 'text' : mode)}
+                  copiedKey={copiedKey}
+                  onCopy={handleCopyWithCheck}
+                  onBack={handleReaderBack}
+                  onDelete={() => deleteDetailTarget && setDeleteTarget(deleteDetailTarget)}
+                  canDelete={Boolean(deleteDetailTarget)}
+                  previewOnly={supportsPreviewRef.current && (selectedListItem?.unread ?? selectedUnread)}
+                  onMarkRead={() => handleSelectMessage(readerDetail.id)}
+                />
               ) : null}
             </div>
           </div>
