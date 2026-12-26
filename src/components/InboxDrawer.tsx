@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCheck,
   Copy,
   Eraser,
@@ -21,9 +22,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusPill } from './MailBadges';
+import { dsFeedbackToast } from '@/design-system/patterns';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
-import { formatBytes, formatShortTime } from '../lib/format';
+import { copyText, formatBytes, formatShortTime } from '../lib/format';
 import { mailCache, type CachedMailContent } from '../lib/mailCache';
 import {
   appendMailPage,
@@ -110,7 +112,6 @@ export function InboxDrawer() {
     sseConnected,
     inboxTarget,
     closeInbox,
-    copyWithFeedback,
     refreshUnread,
     subscribeMail,
     handleSessionRevoked,
@@ -138,6 +139,7 @@ export function InboxDrawer() {
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [clearSnapshot, setClearSnapshot] = useState<{
     address: string;
@@ -154,6 +156,7 @@ export function InboxDrawer() {
   const idlePrefetchHandleRef = useRef<IdleScheduleHandle | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const compensateTimerRef = useRef<number | null>(null);
+  const copyResetTimerRef = useRef<number | null>(null);
 
   const authenticatedRef = useRef(authenticated);
   const sessionGenRef = useRef(sessionGen);
@@ -197,6 +200,37 @@ export function InboxDrawer() {
   useEffect(() => {
     detailRef.current = detail;
   }, [detail]);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopyWithCheck = useCallback(async (key: string, text: string, label: string) => {
+    if (!text) {
+      toast.error('没有可复制的内容');
+      return;
+    }
+    const ok = await copyText(text);
+    if (!ok) {
+      setCopiedKey((current) => (current === key ? null : current));
+      toast.error('复制失败，请手动复制');
+      return;
+    }
+    dsFeedbackToast.success(label);
+    setCopiedKey(key);
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = window.setTimeout(() => {
+      copyResetTimerRef.current = null;
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 1400);
+  }, []);
 
   const cancelPendingPrefetch = useCallback(() => {
     cancelIdleWork(idlePrefetchHandleRef.current);
@@ -1618,6 +1652,7 @@ export function InboxDrawer() {
   const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
+  const showingHtml = viewMode === 'html' && Boolean(html);
 
   return (
     <>
@@ -1647,10 +1682,19 @@ export function InboxDrawer() {
                     variant="ghost"
                     size="icon-xs"
                     className="inbox-drawer-copy-address"
-                    onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
+                    onClick={() => void handleCopyWithCheck('address', address, '邮箱地址已复制')}
                     aria-label="复制邮箱地址"
                   >
-                    <Copy className="size-3.5" strokeWidth={1.7} />
+                    <span
+                      className={`inbox-drawer-copy-icon${copiedKey === 'address' ? ' is-done' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {copiedKey === 'address' ? (
+                        <Check className="size-3.5" strokeWidth={1.8} />
+                      ) : (
+                        <Copy className="size-3.5" strokeWidth={1.7} />
+                      )}
+                    </span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>复制邮箱地址</TooltipContent>
@@ -1836,10 +1880,25 @@ export function InboxDrawer() {
                                 }
                                 data-otp-action="true"
                                 className="inbox-drawer-otp-badge tabular-nums"
-                                onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
+                                onClick={() =>
+                                  void handleCopyWithCheck(
+                                    `list-${msg.id}`,
+                                    msg.otp,
+                                    `验证码 ${msg.otp} 已复制`
+                                  )
+                                }
                               >
                                 验证码 {msg.otp}
-                                <Copy className="size-3" strokeWidth={1.7} />
+                                <span
+                                  className={`inbox-drawer-copy-icon is-small${copiedKey === `list-${msg.id}` ? ' is-done' : ''}`}
+                                  aria-hidden="true"
+                                >
+                                  {copiedKey === `list-${msg.id}` ? (
+                                    <Check className="size-3" strokeWidth={1.8} />
+                                  ) : (
+                                    <Copy className="size-3" strokeWidth={1.7} />
+                                  )}
+                                </span>
                               </Button>
                             ) : null}
                           </div>
@@ -2018,7 +2077,9 @@ export function InboxDrawer() {
                     <p className="inbox-drawer-letter-meta">
                       <span className="break-all">{detail.from}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="shrink-0 tabular-nums">{detail.received_at}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatShortTime(detail.received_at)}
+                      </span>
                     </p>
 
                     {detail.otp ? (
@@ -2034,10 +2095,25 @@ export function InboxDrawer() {
                             size="xs"
                             className="inbox-drawer-ticket-code"
                             aria-label={`复制验证码 ${detail.otp}`}
-                            onClick={() => copyWithFeedback(detail.otp, `验证码 ${detail.otp} 已复制`)}
+                            onClick={() =>
+                              void handleCopyWithCheck(
+                                `detail-${detail.id}`,
+                                detail.otp,
+                                `验证码 ${detail.otp} 已复制`
+                              )
+                            }
                           >
                             <span>{detail.otp}</span>
-                            <Copy className="size-3.5" strokeWidth={1.7} />
+                            <span
+                              className={`inbox-drawer-copy-icon${copiedKey === `detail-${detail.id}` ? ' is-done' : ''}`}
+                              aria-hidden="true"
+                            >
+                              {copiedKey === `detail-${detail.id}` ? (
+                                <Check className="size-3.5" strokeWidth={1.8} />
+                              ) : (
+                                <Copy className="size-3.5" strokeWidth={1.7} />
+                              )}
+                            </span>
                           </Button>
                         </div>
                       </div>
@@ -2059,7 +2135,7 @@ export function InboxDrawer() {
                     ) : null}
                   </div>
 
-                  <div className="inbox-drawer-body">
+                  <div className={`inbox-drawer-body ${showingHtml ? 'is-html' : 'is-text'}`}>
                     <div
                       id="mail-panel-html"
                       hidden={viewMode !== 'html' || !html}

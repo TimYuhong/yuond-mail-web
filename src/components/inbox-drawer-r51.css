@@ -171,6 +171,30 @@
   color: var(--in-text);
 }
 
+.inbox-drawer-copy-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  line-height: 0;
+}
+
+.inbox-drawer-copy-icon.is-small {
+  width: 12px;
+  height: 12px;
+}
+
+.inbox-drawer-copy-icon svg {
+  display: block;
+}
+
+.inbox-drawer-r51 .inbox-drawer-copy-icon.is-done,
+.inbox-drawer-r51 .inbox-drawer-copy-icon.is-done svg {
+  color: var(--in-live);
+}
+
 .inbox-drawer-top-actions {
   display: flex;
   align-items: center;
@@ -294,10 +318,37 @@
   height: 100%;
 }
 
+/* Radix ScrollArea content defaults to display: table + min-width: 100%; override it so long senders shrink inside the rail. */
+.inbox-drawer-r51 [data-radix-scroll-area-viewport],
+.inbox-drawer-r51 [data-slot='scroll-area-viewport'] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.inbox-drawer-r51 [data-radix-scroll-area-viewport] > div,
+.inbox-drawer-r51 [data-slot='scroll-area-viewport'] > div {
+  display: block !important;
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.inbox-drawer-r51 [data-radix-scroll-area-viewport] > div > *,
+.inbox-drawer-r51 [data-slot='scroll-area-viewport'] > div > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .inbox-drawer-rail-list {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 12px 11px;
+  box-sizing: border-box;
 }
 
 .inbox-drawer-skeleton {
@@ -323,6 +374,10 @@
 /* Mail list cards */
 .inbox-drawer-r51 .inbox-mail-card {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   margin: 0 0 4px;
   padding: 13px 14px;
   border: 1px solid transparent;
@@ -409,6 +464,7 @@
   color: var(--in-sub);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .inbox-drawer-r51 .inbox-mail-card[data-active='true'] .inbox-drawer-thread-time {
@@ -629,13 +685,20 @@
 
 .inbox-drawer-body {
   position: relative;
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   margin: 4px 30px 0;
   overflow: hidden;
   border: 1px solid var(--in-line);
   border-radius: 13px;
   background: var(--in-paper);
+}
+
+.inbox-drawer-body.is-text {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .inbox-drawer-body [hidden] {
@@ -657,7 +720,22 @@
 
 .inbox-drawer-text {
   height: 100%;
+  min-height: 0;
   background: var(--in-paper);
+}
+
+.inbox-drawer-body.is-text .inbox-drawer-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.inbox-drawer-body.is-text [data-slot='scroll-area'] {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
 }
 
 .inbox-drawer-pre {
