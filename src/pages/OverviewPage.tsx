@@ -11,7 +11,7 @@ import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { DomainOnboardModal } from '../components/DomainOnboardModal';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
-import { useAuth } from '../context/AuthContext';
+import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
@@ -185,9 +185,17 @@ function getAccountStatus(acct: Account): { tone: StatusDotTone; label: string }
   return { tone: 'warn', label: '待同步' };
 }
 
+function UnreadCount() {
+  const unreadMap = useUnreadMap();
+  return useMemo(
+    () => Object.values(unreadMap).reduce((sum, u) => sum + (u?.unread || 0), 0),
+    [unreadMap]
+  );
+}
+
 export function OverviewPage() {
   const reducedMotion = usePrefersReducedMotion();
-  const { unreadMap, sseConnected } = useAuth();
+  const { sseConnected } = useAuthCore();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[] | null>(null);
   const [mailHost, setMailHost] = useState('');
@@ -278,11 +286,6 @@ export function OverviewPage() {
     { label: '自建域名', count: customAliases, color: '#93c9bf' },
     { label: '自用隔离', count: vaultTotal, color: '#efbf79' },
   ];
-
-  const totalUnread = useMemo(
-    () => Object.values(unreadMap).reduce((sum, u) => sum + (u?.unread || 0), 0),
-    [unreadMap]
-  );
 
   return (
     <>
@@ -399,7 +402,7 @@ export function OverviewPage() {
                   to="/aliases"
                   state={{ quickFilter: 'unread' }}
                   title="未读邮件"
-                  value={totalUnread}
+                  value={<UnreadCount />}
                   icon={
                     <>
                       <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />

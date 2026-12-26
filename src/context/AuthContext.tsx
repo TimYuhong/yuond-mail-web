@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
@@ -104,7 +104,12 @@ interface AuthContextValue {
   handleSessionRevoked: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+type AuthCore = Omit<AuthContextValue, 'unreadMap' | 'notifications' | 'arrival'>;
+type MailAlerts = Pick<AuthContextValue, 'notifications' | 'arrival'>;
+
+const AuthCoreContext = createContext<AuthCore | null>(null);
+const UnreadContext = createContext<AuthContextValue['unreadMap'] | null>(null);
+const MailAlertsContext = createContext<MailAlerts | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [booting, setBooting] = useState(true);
@@ -690,48 +695,70 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (authenticated && !inboxTarget?.isVaulted) scheduleUnreadRefresh();
   }, [authenticated, inboxTarget, scheduleUnreadRefresh]);
 
+  const core = useMemo<AuthCore>(() => ({
+    booting, authenticated, sessionGen, session, sseConnected, dismissArrival,
+    desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
+    sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
+    copyWithFeedback, login, logout, refreshUnread, refreshSession, handleSessionRevoked,
+  }), [
+    booting, authenticated, sessionGen, session, sseConnected, dismissArrival,
+    desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
+    sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
+    copyWithFeedback, login, logout, refreshUnread, refreshSession, handleSessionRevoked,
+  ]);
+  const alerts = useMemo(() => ({ notifications, arrival }), [notifications, arrival]);
+
   return (
-    <AuthContext.Provider
-      value={{
-        booting,
-        authenticated,
-        sessionGen,
-        session,
-        sseConnected,
-        unreadMap,
-        notifications,
-        arrival,
-        dismissArrival,
-        desktopNotifyEnabled,
-        desktopNotifyPermission,
-        setDesktopNotifyEnabled,
-        sendTestDesktopNotification,
-        subscribeMail,
-        inboxTarget,
-        openInbox,
-        closeInbox,
-        copyWithFeedback,
-        login,
-        logout,
-        refreshUnread,
-        refreshSession,
-        handleSessionRevoked,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+    <AuthCoreContext.Provider value={core}>
+      <UnreadContext.Provider value={unreadMap}>
+        <MailAlertsContext.Provider value={alerts}>{children}</MailAlertsContext.Provider>
+      </UnreadContext.Provider>
+    </AuthCoreContext.Provider>
   );
 }
 
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+export function useAuthCore() {
+  const ctx = useContext(AuthCoreContext);
+  if (!ctx) throw new Error('useAuthCore must be used inside AuthProvider');
   return ctx;
+}
+
+export function useUnreadMap() {
+  const unreadMap = useContext(UnreadContext);
+  if (!unreadMap) throw new Error('useUnreadMap must be used inside AuthProvider');
+  return unreadMap;
+}
+
+export function useAuth(): AuthContextValue {
+  const core = useAuthCore();
+  const unreadMap = useUnreadMap();
+  const alerts = useContext(MailAlertsContext);
+  if (!alerts) throw new Error('useAuth must be used inside AuthProvider');
+  return useMemo(() => ({ ...core, unreadMap, ...alerts }), [core, unreadMap, alerts]);
+}
+
+// Keep this inside the drawer's Suspense boundary. Mount closed so StrictMode's
+// effect replay cannot consume and abort the one-shot first page or open two streams.
+export function InboxDrawerScope({ children }: { children: React.ReactNode }) {
+  const core = useAuthCore();
+  const open = Boolean(core.inboxTarget);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    if (open) setMounted(true);
+  }, [open]);
+
+  if (!mounted && !open) return null;
+  // After the first open the Sheet owns its exit animation and effect cleanups.
+  return (
+    <AuthCoreContext.Provider value={mounted ? core : { ...core, inboxTarget: null }}>
+      {children}
+    </AuthCoreContext.Provider>
+  );
 }
 
 // Only live subscribers refresh. Coalesce bursts without replaying old mail on mount.
 export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string) {
-  const { subscribeMail } = useAuth();
+  const { subscribeMail } = useAuthCore();
   useEffect(() => {
     if (address === '') return;
     const target = address?.trim().toLowerCase();

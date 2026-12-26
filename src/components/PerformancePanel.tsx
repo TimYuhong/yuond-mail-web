@@ -56,6 +56,12 @@ interface WindowOption {
   label: string;
 }
 
+type SnapshotView = { window: PerfWindowSeconds } & (
+  | { status: 'ok'; data: PerfSnapshot; updatedAt: string }
+  | { status: 'unsupported' }
+  | { status: 'error'; message: string }
+);
+
 const WINDOW_OPTIONS: readonly WindowOption[] = [
   { value: 300, label: '5分钟' },
   { value: 3600, label: '1小时' },
@@ -506,12 +512,17 @@ const PRIORITY_METRIC_KEYS = [
 export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   const reducedMotion = usePrefersReducedMotion();
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
-  const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [unsupported, setUnsupported] = useState(false);
-  const [error, setError] = useState('');
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [view, setView] = useState<SnapshotView | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
+
+  // The selected radio changes before the request effect runs.
+  const current = view?.window === windowSec ? view : null;
+  const loading = refreshing || !current;
+  const unsupported = current?.status === 'unsupported';
+  const error = current?.status === 'error' ? current.message : null;
+  const snapshot = current?.status === 'ok' ? current.data : null;
+  const updatedAt = current?.status === 'ok' ? current.updatedAt : null;
 
   const requestRef = useRef<AbortController | null>(null);
   const deferredWindowRef = useRef<PerfWindowSeconds | null>(null);
@@ -519,42 +530,33 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   const prevSignalRef = useRef(refreshSignal);
 
   const loadSnapshot = useCallback(async (targetWindow: PerfWindowSeconds, force = false) => {
+    requestRef.current?.abort();
+    setView(prev => prev?.window === targetWindow && prev.status === 'ok' ? prev : null);
     if (!force && typeof document !== 'undefined' && document.hidden) {
       deferredWindowRef.current = targetWindow;
-      setLoading(false);
+      setRefreshing(false);
       return;
     }
 
     deferredWindowRef.current = null;
-    requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
-
-    setLoading(true);
-    setError('');
+    setRefreshing(true);
 
     const result = await fetchPerformance(targetWindow, controller.signal);
-    if (controller.signal.aborted || result.status === 'aborted') return;
+    if (controller.signal.aborted) return;
 
     requestRef.current = null;
-    setLoading(false);
-
-    if (result.status === 'unsupported') {
-      setUnsupported(true);
-      setSnapshot(null);
-      setError('');
-      return;
+    setRefreshing(false);
+    if (result.status === 'aborted') {
+      setView({ window: targetWindow, status: 'error', message: '采样请求已中断，请重试。' });
+    } else if (result.status !== 'ok') {
+      setView({ window: targetWindow, ...result });
+    } else if (result.data.window !== targetWindow) {
+      setView({ window: targetWindow, status: 'error', message: '返回的采样窗口与所选窗口不符，请重试。' });
+    } else {
+      setView({ window: targetWindow, ...result, updatedAt: new Date().toISOString() });
     }
-
-    if (result.status === 'error') {
-      setUnsupported(false);
-      setError(result.message);
-      return;
-    }
-
-    setUnsupported(false);
-    setSnapshot(result.data);
-    setUpdatedAt(new Date().toISOString());
   }, []);
 
   useEffect(() => {
@@ -735,7 +737,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   const secondaryHighlights = keyHighlights.slice(1, 4);
 
   const activeWindowLabel =
-    WINDOW_OPTIONS.find((opt) => opt.value === windowSec)?.label ?? '5分钟';
+    WINDOW_OPTIONS.find((opt) => opt.value === snapshot?.window)?.label ?? '';
 
   const handleWindowKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx = -1;
@@ -787,7 +789,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
             })}
           </div>
 
-          {!unsupported && updatedAt ? (
+          {updatedAt ? (
             <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
               窗口 {activeWindowLabel} · 更新于 {formatShortTime(updatedAt)}
             </span>
@@ -832,7 +834,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
             已自动兼容回退，不影响正常收发与管理功能。
           </p>
         </div>
-      ) : error ? (
+      ) : error !== null ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border px-4 py-3"

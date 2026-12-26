@@ -10,11 +10,11 @@ import { BorderBeam } from '@/components/ui/border-beam';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { useAuth } from '../context/AuthContext';
+import { useAuthCore } from '../context/AuthContext';
 import { detectAdminBase, maskAdminPrefix } from '../lib/runtime';
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login } = useAuthCore();
   const { resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const [username, setUsername] = useState('admin');
