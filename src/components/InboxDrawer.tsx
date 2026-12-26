@@ -144,6 +144,7 @@ export function InboxDrawer() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyAnnounceSeq, setCopyAnnounceSeq] = useState(0);
 
   const [clearSnapshot, setClearSnapshot] = useState<{
     address: string;
@@ -244,6 +245,7 @@ export function InboxDrawer() {
       return;
     }
     setCopiedKey(key);
+    setCopyAnnounceSeq((count) => count + 1);
     if (copyResetTimerRef.current !== null) {
       window.clearTimeout(copyResetTimerRef.current);
     }
@@ -1712,7 +1714,7 @@ export function InboxDrawer() {
           className="inbox-drawer-r51"
         >
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-            {copyAnnouncement}
+            <span key={copyAnnounceSeq}>{copyAnnouncement}</span>
           </div>
           {/* Compact address + action bar: stacked on mobile, single row on sm+ */}
           <SheetHeader className="inbox-drawer-top">
