@@ -22,7 +22,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusPill } from './MailBadges';
-import { dsFeedbackToast } from '@/design-system/patterns';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { copyText, formatBytes, formatShortTime } from '../lib/format';
@@ -210,7 +209,7 @@ export function InboxDrawer() {
     };
   }, []);
 
-  const handleCopyWithCheck = useCallback(async (key: string, text: string, label: string) => {
+  const handleCopyWithCheck = useCallback(async (key: string, text: string) => {
     if (!text) {
       toast.error('没有可复制的内容');
       return;
@@ -221,7 +220,6 @@ export function InboxDrawer() {
       toast.error('复制失败，请手动复制');
       return;
     }
-    dsFeedbackToast.success(label);
     setCopiedKey(key);
     if (copyResetTimerRef.current !== null) {
       window.clearTimeout(copyResetTimerRef.current);
@@ -1683,7 +1681,7 @@ export function InboxDrawer() {
                     variant="ghost"
                     size="icon-xs"
                     className="inbox-drawer-copy-address"
-                    onClick={() => void handleCopyWithCheck(addressCopyKey, address, '邮箱地址已复制')}
+                    onClick={() => void handleCopyWithCheck(addressCopyKey, address)}
                     aria-label="复制邮箱地址"
                   >
                     <span
@@ -1882,11 +1880,7 @@ export function InboxDrawer() {
                                 data-otp-action="true"
                                 className="inbox-drawer-otp-badge tabular-nums"
                                 onClick={() =>
-                                  void handleCopyWithCheck(
-                                    `list:${address}:${msg.id}`,
-                                    msg.otp,
-                                    '验证码已复制'
-                                  )
+                                  void handleCopyWithCheck(`list:${address}:${msg.id}`, msg.otp)
                                 }
                               >
                                 验证码 {msg.otp}
@@ -2097,11 +2091,7 @@ export function InboxDrawer() {
                             className="inbox-drawer-ticket-code"
                             aria-label={`复制验证码 ${detail.otp}`}
                             onClick={() =>
-                              void handleCopyWithCheck(
-                                `detail:${address}:${detail.id}`,
-                                detail.otp,
-                                '验证码已复制'
-                              )
+                              void handleCopyWithCheck(`detail:${address}:${detail.id}`, detail.otp)
                             }
                           >
                             <span>{detail.otp}</span>
