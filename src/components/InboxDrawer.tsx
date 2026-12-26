@@ -135,6 +135,7 @@ export function InboxDrawer() {
   const address = inboxTarget?.address || '';
   const isVaulted = Boolean(inboxTarget?.isVaulted);
   const takeFirstPage = inboxTarget?.takeFirstPage;
+  const hasContinuousGlobalSse = inboxTarget?.hasContinuousGlobalSse;
 
   const [messages, setMessages] = useState<MailListItem[]>([]);
   const [serverSnapshot, setServerSnapshot] = useState<ServerSnapshot>({
@@ -690,7 +691,7 @@ export function InboxDrawer() {
         }
         return;
       } else if (action !== 'more' && (active || listRetryTimer.current !== null)) {
-        // All ticks and invalidations share one trailing refresh, including during retry delay.
+        // Coalesce pending events even during the retry delay.
         pendingRefresh.current = mergeRefresh(pendingRefresh.current, action);
         return;
       }
@@ -1094,8 +1095,7 @@ export function InboxDrawer() {
         if (
           !scheduled ||
           !isSessionCurrent(expectedSessionGen) ||
-          targetAddress !== currentAddress.current ||
-          mailboxSseConnectedRef.current
+          targetAddress !== currentAddress.current
         ) {
           return;
         }
@@ -1230,6 +1230,7 @@ export function InboxDrawer() {
 
     const expectedSessionGen = sessionGenRef.current;
     let closed = false;
+    let firstReady = true;
     let disconnected = false;
     let needsRecalibrate = false;
     let connectClockGen = 0;
@@ -1284,10 +1285,15 @@ export function InboxDrawer() {
       mailboxSseConnectedRef.current = true;
       setMailboxSseConnected(true);
       handlePostConnectClock();
-      if (disconnected) {
-        disconnected = false;
-        void loadMessages('invalidate');
-      }
+      // Drain global events received just before the dedicated stream became ready.
+      const pending = compensateTimerRef.current?.action;
+      clearCompensateTimer();
+      const missedWindow = firstReady && !hasContinuousGlobalSse?.();
+      firstReady = false;
+      if (disconnected) void loadMessages('invalidate');
+      else if (pending) void loadMessages(pending);
+      else if (missedWindow) void loadMessages('refresh');
+      disconnected = false;
     };
 
     const onNewMail = (ev: MessageEvent) => {
@@ -1437,31 +1443,40 @@ export function InboxDrawer() {
     sessionGen,
     address,
     cancelSseRenderRaf,
+    clearCompensateTimer,
     handleSessionRevoked,
+    hasContinuousGlobalSse,
     isSessionCurrent,
     loadMessages,
     scheduleCompensateRefresh,
     scheduleIdlePrefetch,
   ]);
 
+  // Drop overlapping timer ticks at the source, never a real event or a delayed retry.
+  const pollMailbox = useCallback(() => {
+    if (
+      mailboxSseConnectedRef.current ||
+      listRequest.current?.action === 'poll' ||
+      listRetryTimer.current !== null ||
+      compensateTimerRef.current
+    ) return;
+    void loadMessages('poll');
+  }, [loadMessages]);
+
   // Fallback to global SSE (and AuthContext's 5s poll when global SSE is also down)
   // only while the per-mailbox SSE stream is disconnected.
   useEffect(() => {
     if (!authenticated || !address) return;
-    // Global ready broadcasts [] before its new connected state reaches this subscriber.
-    if (sseConnected && compensateTimerRef.current) {
-      compensateTimerRef.current.action = 'invalidate';
-    }
-    const unsubscribe = subscribeMail((addresses) => {
+    const unsubscribe = subscribeMail((addresses, source) => {
       if (mailboxSseConnectedRef.current) return;
+      if (source === 'poll') return pollMailbox();
       if (!matchesMailboxAddress(addresses, address)) return;
-      const action = addresses.length ? 'refresh' : sseConnected ? 'invalidate' : 'poll';
-      scheduleCompensateRefresh(address, action);
+      scheduleCompensateRefresh(address, addresses.length ? 'refresh' : 'invalidate');
     });
     return () => {
       unsubscribe();
     };
-  }, [authenticated, sessionGen, address, sseConnected, subscribeMail, scheduleCompensateRefresh]);
+  }, [authenticated, sessionGen, address, pollMailbox, subscribeMail, scheduleCompensateRefresh]);
 
   // Polling compensation ONLY when global SSE is healthy (so AuthContext's 5s timer is inactive)
   // while per-mailbox SSE is disconnected, ensuring a single 5s trigger across all disconnect modes.
@@ -1474,13 +1489,13 @@ export function InboxDrawer() {
         isSessionCurrent(expectedSessionGen) &&
         address === currentAddress.current
       ) {
-        void loadMessages('poll');
+        pollMailbox();
       }
     }, 5000);
     return () => {
       window.clearInterval(pollTimer);
     };
-  }, [authenticated, sessionGen, address, sseConnected, mailboxSseConnected, isSessionCurrent, loadMessages]);
+  }, [authenticated, sessionGen, address, sseConnected, mailboxSseConnected, isSessionCurrent, pollMailbox]);
 
   // Record list_ms only after real list content has rendered.
   useEffect(() => {

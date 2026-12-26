@@ -25,6 +25,7 @@ export interface InboxTarget {
   address: string;
   isVaulted?: boolean;
   takeFirstPage?: () => InboxListPrefetch | undefined;
+  hasContinuousGlobalSse?: () => boolean;
 }
 
 export interface MailNotification {
@@ -44,7 +45,7 @@ export interface MailArrival {
   otp?: string;
 }
 
-type MailListener = (addresses: string[]) => void;
+type MailListener = (addresses: string[], source?: 'poll') => void;
 
 type DesktopNotifyPermission = NotificationPermission | 'unsupported';
 
@@ -148,6 +149,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [inboxTarget, setInboxTarget] = useState<InboxTarget | null>(null);
   const inboxPrefetchRef = useRef<AbortController | null>(null);
   const esRef = useRef<EventSource | null>(null);
+  // Native reconnects reuse the EventSource, so identity alone cannot prove continuity.
+  const globalReady = useRef<symbol | null>(null);
   const unreadTimerRef = useRef<number | null>(null);
   const unreadRequest = useRef<{ pending: boolean } | null>(null);
   const notifSeqRef = useRef(0);
@@ -204,6 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(unreadTimerRef.current);
       unreadTimerRef.current = null;
     }
+    globalReady.current = null;
     if (esRef.current) {
       esRef.current.close();
       esRef.current = null;
@@ -548,6 +552,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onReady = () => {
       if (!authenticatedRef.current) return;
+      globalReady.current ??= Symbol();
       setSseConnected(true);
       // The server does not replay events missed while the stream was down.
       if (disconnected) revalidate();
@@ -600,11 +605,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof EventSource === 'undefined') return;
       const es = new EventSource(api.getEventsUrl(), { withCredentials: true });
       esRef.current = es;
-      es.addEventListener('ready', onReady);
+      es.addEventListener('ready', () => {
+        if (esRef.current === es) onReady();
+      });
       es.addEventListener('new_mail', onMail);
       es.addEventListener('vault_changed', onVaultChanged);
       es.addEventListener('revoked', onRevoked);
       es.onerror = () => {
+        if (esRef.current !== es) return;
+        globalReady.current = null;
         disconnected = true;
         setSseConnected(false);
         // CONNECTING retries natively. CLOSED requires a new EventSource.
@@ -624,6 +633,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', revalidate);
       if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
       unreadTimerRef.current = null;
+      globalReady.current = null;
       esRef.current?.close();
       esRef.current = null;
       setSseConnected(false);
@@ -633,7 +643,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authenticated || sseConnected) return;
     const inboxTimer = window.setInterval(() => {
-      if (!document.hidden) mailListeners.current.forEach((listener) => listener([]));
+      if (!document.hidden) mailListeners.current.forEach((listener) => listener([], 'poll'));
     }, 5000);
     const unreadTimer = window.setInterval(() => {
       if (!document.hidden) scheduleUnreadRefresh();
@@ -673,6 +683,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const openInbox = useCallback((address: string, isVaulted = false) => {
     inboxPrefetchRef.current?.abort();
+    const readyAtPrefetch =
+      globalReady.current && esRef.current?.readyState === EventSource.OPEN ? globalReady.current : null;
+    const hasContinuousGlobalSse = () =>
+      readyAtPrefetch !== null &&
+      readyAtPrefetch === globalReady.current &&
+      esRef.current?.readyState === EventSource.OPEN;
     const controller = new AbortController();
     const startedAt = performance.now();
     const response = api.listMessages(address, { limit: INBOX_PAGE_SIZE, signal: controller.signal });
@@ -681,8 +697,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let pending: InboxListPrefetch | undefined = { startedAt, controller, response };
     // During lazy loading the drawer cannot observe pushes yet. Discard a stale
     // page once and let its normal initial load fetch the replacement.
-    const unsubscribe = subscribeMail((addresses) => {
-      if (pending && matchesMailboxAddress(addresses, address)) controller.abort();
+    const unsubscribe = subscribeMail((addresses, source) => {
+      if (source !== 'poll' && pending && matchesMailboxAddress(addresses, address)) controller.abort();
     });
     const release = () => {
       pending = undefined;
@@ -697,7 +713,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return first;
     };
     inboxPrefetchRef.current = controller;
-    setInboxTarget({ address, isVaulted, takeFirstPage });
+    setInboxTarget({ address, isVaulted, takeFirstPage, hasContinuousGlobalSse });
   }, [subscribeMail]);
   openInboxRef.current = openInbox;
 
