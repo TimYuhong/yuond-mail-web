@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCheck,
   Copy,
   Eraser,
+  KeyRound,
+  Mail,
   MailOpen,
   Paperclip,
   RefreshCw,
@@ -19,9 +22,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StatusPill } from './MailBadges';
+import { dsFeedbackToast } from '@/design-system/patterns';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
-import { formatBytes, formatShortTime } from '../lib/format';
+import { copyText, formatBytes, formatShortTime } from '../lib/format';
 import { mailCache, type CachedMailContent } from '../lib/mailCache';
 import {
   appendMailPage,
@@ -48,6 +52,7 @@ import {
   type SseClockCalibrator,
 } from '../lib/sseTiming';
 import type { MailDetail, MailListItem } from '../lib/types';
+import './inbox-drawer-r51.css';
 
 const IDLE_PREFETCH_COUNT = 3;
 const HOVER_PREFETCH_DELAY_MS = 80;
@@ -107,7 +112,6 @@ export function InboxDrawer() {
     sseConnected,
     inboxTarget,
     closeInbox,
-    copyWithFeedback,
     refreshUnread,
     subscribeMail,
     handleSessionRevoked,
@@ -135,6 +139,7 @@ export function InboxDrawer() {
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [clearSnapshot, setClearSnapshot] = useState<{
     address: string;
@@ -151,6 +156,7 @@ export function InboxDrawer() {
   const idlePrefetchHandleRef = useRef<IdleScheduleHandle | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const compensateTimerRef = useRef<number | null>(null);
+  const copyResetTimerRef = useRef<number | null>(null);
 
   const authenticatedRef = useRef(authenticated);
   const sessionGenRef = useRef(sessionGen);
@@ -194,6 +200,37 @@ export function InboxDrawer() {
   useEffect(() => {
     detailRef.current = detail;
   }, [detail]);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopyWithCheck = useCallback(async (key: string, text: string, label: string) => {
+    if (!text) {
+      toast.error('没有可复制的内容');
+      return;
+    }
+    const ok = await copyText(text);
+    if (!ok) {
+      setCopiedKey((current) => (current === key ? null : current));
+      toast.error('复制失败，请手动复制');
+      return;
+    }
+    dsFeedbackToast.success(label);
+    setCopiedKey(key);
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = window.setTimeout(() => {
+      copyResetTimerRef.current = null;
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 1400);
+  }, []);
 
   const cancelPendingPrefetch = useCallback(() => {
     cancelIdleWork(idlePrefetchHandleRef.current);
@@ -1613,6 +1650,9 @@ export function InboxDrawer() {
   };
 
   const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
+  const selectedListItem =
+    selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
+  const showingHtml = viewMode === 'html' && Boolean(html);
 
   return (
     <>
@@ -1621,23 +1661,15 @@ export function InboxDrawer() {
           side="right"
           showCloseButton={false}
           onOpenAutoFocus={(e: Event) => e.preventDefault()}
-          className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[920px] lg:max-w-[1040px] xl:max-w-[1120px]"
+          className="inbox-drawer-r51"
         >
-          {/* Compact icon-safe header: stacked address + toolbar on mobile, single row on sm+ */}
-          <SheetHeader
-            className="flex shrink-0 flex-col gap-2 space-y-0 border-b px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3"
-            style={{
-              backgroundColor: 'var(--ds-surface-card)',
-              borderColor: 'var(--ds-border-default)',
-            }}
-          >
-            <div className="flex min-w-0 w-full items-center gap-1.5 sm:flex-1 sm:gap-2">
-              <SheetTitle
-                className="line-clamp-2 min-w-0 break-all text-sm font-medium leading-snug sm:truncate"
-                style={{ fontFamily: 'var(--ds-font-prose)' }}
-              >
-                {address}
-              </SheetTitle>
+          {/* Compact address + action bar: stacked on mobile, single row on sm+ */}
+          <SheetHeader className="inbox-drawer-top">
+            <div className="inbox-drawer-top-identity">
+              <span className="inbox-drawer-tray" aria-hidden="true">
+                <Mail className="size-[15px]" strokeWidth={1.75} />
+              </span>
+              <SheetTitle className="inbox-drawer-address">{address}</SheetTitle>
               {isVaulted ? (
                 <StatusPill tone="gold" bordered>
                   自用
@@ -1649,26 +1681,35 @@ export function InboxDrawer() {
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    className="shrink-0"
-                    onClick={() => copyWithFeedback(address, '邮箱地址已复制')}
+                    className="inbox-drawer-copy-address"
+                    onClick={() => void handleCopyWithCheck('address', address, '邮箱地址已复制')}
                     aria-label="复制邮箱地址"
                   >
-                    <Copy className="size-3.5" strokeWidth={1.7} />
+                    <span
+                      className={`inbox-drawer-copy-icon${copiedKey === 'address' ? ' is-done' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {copiedKey === 'address' ? (
+                        <Check className="size-3.5" strokeWidth={1.8} />
+                      ) : (
+                        <Copy className="size-3.5" strokeWidth={1.7} />
+                      )}
+                    </span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>复制邮箱地址</TooltipContent>
               </Tooltip>
             </div>
 
-            <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-1.5">
-              <div className="flex items-center gap-1.5">
+            <div className="inbox-drawer-top-actions">
+              <div className="inbox-drawer-top-group">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
+                      className="inbox-drawer-toolbtn"
                       onClick={handleMarkAllRead}
                       aria-label="全部已读"
                     >
@@ -1685,7 +1726,7 @@ export function InboxDrawer() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
+                      className="inbox-drawer-toolbtn"
                       onClick={() =>
                         void loadMessages(false, {
                           invalidateCache: true,
@@ -1702,12 +1743,8 @@ export function InboxDrawer() {
                 </Tooltip>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="hidden h-4 w-px sm:mx-0.5 sm:block"
-                  style={{ backgroundColor: 'var(--ds-border-default)' }}
-                />
+              <div className="inbox-drawer-top-group">
+                <span aria-hidden="true" className="inbox-drawer-divider is-desktop-only" />
 
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1715,12 +1752,7 @@ export function InboxDrawer() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 gap-1 px-2 text-xs sm:size-8 sm:px-0"
-                      style={
-                        canClear
-                          ? { color: 'var(--ds-status-danger-text)' }
-                          : undefined
-                      }
+                      className={`inbox-drawer-toolbtn${canClear ? ' is-danger' : ''}`}
                       onClick={() => {
                         if (canClear) {
                           setClearSnapshot({
@@ -1740,16 +1772,18 @@ export function InboxDrawer() {
                   <TooltipContent>清空邮件</TooltipContent>
                 </Tooltip>
 
-                <span
-                  aria-hidden="true"
-                  className="h-4 w-px sm:mx-0.5"
-                  style={{ backgroundColor: 'var(--ds-border-default)' }}
-                />
+                <span aria-hidden="true" className="inbox-drawer-divider" />
 
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <SheetClose asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" className="size-7 sm:size-8" aria-label="关闭">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="inbox-drawer-closebtn"
+                        aria-label="关闭"
+                      >
                         <X className="size-4" strokeWidth={1.7} />
                       </Button>
                     </SheetClose>
@@ -1760,29 +1794,22 @@ export function InboxDrawer() {
             </div>
           </SheetHeader>
 
-          {/* Two-column reading layout on md+, stacked toggle on mobile */}
-          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[340px_minmax(0,1fr)] lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]">
+          {/* Two-column reading layout on md+, single-pane toggle on mobile */}
+          <div className="inbox-drawer-reader">
             <div
-              className={`min-h-0 border-b md:border-r md:border-b-0 ${selectedId ? 'hidden md:block' : 'block'}`}
-              style={{
-                borderColor: 'var(--ds-border-default)',
-                backgroundColor: 'var(--ds-surface-soft)',
-              }}
+              className={`inbox-drawer-rail${selectedId ? ' is-hidden-mobile' : ''}`}
             >
               <ScrollArea className="h-full">
-                <div className="space-y-2 p-2.5 sm:p-3">
+                <div className="inbox-drawer-rail-list">
                   {loadingList && messages.length === 0 ? (
                     Array.from({ length: 5 }).map((_, i) => (
-                      <div key={i} className="space-y-2 rounded-[var(--ds-radius-control)] border p-3">
+                      <div key={i} className="inbox-drawer-skeleton">
                         <Skeleton className="h-4 w-4/5" />
-                        <Skeleton className="h-3 w-3/5" />
+                        <Skeleton className="mt-2 h-3 w-3/5" />
                       </div>
                     ))
                   ) : messages.length === 0 ? (
-                    <div
-                      className="flex flex-col items-center justify-center gap-2 py-20 text-center text-xs"
-                      style={{ color: 'var(--ds-text-muted)' }}
-                    >
+                    <div className="inbox-drawer-empty">
                       <MailOpen className="size-8 opacity-40" strokeWidth={1.7} />
                       {listError ? (
                         <p role="alert" style={{ color: 'var(--ds-status-danger-text)' }}>
@@ -1803,32 +1830,27 @@ export function InboxDrawer() {
                             data-unread={msg.unread ? 'true' : 'false'}
                             onMouseEnter={() => handleHoverStart(msg.id)}
                             onMouseLeave={handleHoverEnd}
-                            className="inbox-mail-card relative rounded-[var(--ds-radius-control)] border p-2.5 sm:p-3"
+                            className="inbox-mail-card"
                           >
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="inbox-drawer-thread-row">
                               <Button
                                 type="button"
                                 variant="ghost"
                                 onClick={() => void loadDetail(msg.id)}
                                 onFocus={() => handleHoverStart(msg.id)}
                                 onBlur={handleHoverEnd}
-                                className="h-auto min-w-0 flex-1 cursor-pointer flex-col items-start justify-start gap-1 whitespace-normal p-0 text-left after:absolute after:inset-0 after:z-0 after:rounded-[var(--ds-radius-control)] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-border-focus)]"
+                                className="inbox-drawer-thread-hit after:absolute after:inset-0 after:z-0 after:rounded-[11px] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-border-focus)]"
                               >
-                                <span
-                                  className={`line-clamp-2 w-full break-words text-[length:var(--ds-font-menu)] leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
-                                  style={{ color: 'var(--ds-text-primary)', overflowWrap: 'anywhere' }}
-                                >
-                                  {msg.subject}
-                                </span>
-                                <span
-                                  className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[length:var(--ds-font-xs)] font-normal leading-snug"
-                                  style={{ color: 'var(--ds-text-muted)' }}
-                                >
-                                  <span className="min-w-0 flex-1 truncate">{msg.from}</span>
-                                  <span className="shrink-0 tabular-nums">
+                                <span className="inbox-drawer-thread-sender">
+                                  {msg.unread ? (
+                                    <span className="inbox-drawer-unread-dot" aria-hidden="true" />
+                                  ) : null}
+                                  <span className="inbox-drawer-thread-from">{msg.from}</span>
+                                  <span className="inbox-drawer-thread-time">
                                     {formatShortTime(msg.received_at)}
                                   </span>
                                 </span>
+                                <span className="inbox-drawer-thread-subject">{msg.subject}</span>
                               </Button>
 
                               <Tooltip>
@@ -1839,7 +1861,7 @@ export function InboxDrawer() {
                                     size="icon-xs"
                                     onClick={() => setDeleteTarget(msg)}
                                     aria-label="删除邮件"
-                                    className="relative z-10 shrink-0 cursor-pointer opacity-60 hover:opacity-100"
+                                    className="relative z-10 inbox-drawer-thread-delete"
                                   >
                                     <Trash2 className="size-3.5" strokeWidth={1.7} />
                                   </Button>
@@ -1857,16 +1879,26 @@ export function InboxDrawer() {
                                   handleOtpButtonRef(msg.id, el)
                                 }
                                 data-otp-action="true"
-                                className="relative z-10 mt-2 cursor-pointer tabular-nums"
-                                style={{
-                                  backgroundColor: 'var(--ds-status-success-bg)',
-                                  borderColor: 'var(--ds-status-success-border)',
-                                  color: 'var(--ds-status-success-text)',
-                                }}
-                                onClick={() => copyWithFeedback(msg.otp, `验证码 ${msg.otp} 已复制`)}
+                                className="inbox-drawer-otp-badge tabular-nums"
+                                onClick={() =>
+                                  void handleCopyWithCheck(
+                                    `list-${msg.id}`,
+                                    msg.otp,
+                                    `验证码 ${msg.otp} 已复制`
+                                  )
+                                }
                               >
                                 验证码 {msg.otp}
-                                <Copy className="size-3" strokeWidth={1.7} />
+                                <span
+                                  className={`inbox-drawer-copy-icon is-small${copiedKey === `list-${msg.id}` ? ' is-done' : ''}`}
+                                  aria-hidden="true"
+                                >
+                                  {copiedKey === `list-${msg.id}` ? (
+                                    <Check className="size-3" strokeWidth={1.8} />
+                                  ) : (
+                                    <Copy className="size-3" strokeWidth={1.7} />
+                                  )}
+                                </span>
                               </Button>
                             ) : null}
                           </div>
@@ -1879,7 +1911,7 @@ export function InboxDrawer() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="w-full"
+                            className="inbox-drawer-load-more"
                             disabled={loadingMore}
                             onClick={() => void loadMoreMessages()}
                           >
@@ -1897,94 +1929,44 @@ export function InboxDrawer() {
             </div>
 
             <div
-              className={`min-h-0 flex-col ${selectedId ? 'flex' : 'hidden md:flex'}`}
-              style={{ backgroundColor: 'var(--ds-surface-card)' }}
+              className={`inbox-drawer-letter${selectedId ? ' is-open-mobile' : ''}`}
             >
               {!selectedId ? (
                 messages.length > 0 ? (
                   <ScrollArea className="h-full">
-                    <div className="flex flex-col gap-3 p-4 sm:p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <MailOpen
-                            className="size-4 shrink-0"
-                            strokeWidth={1.7}
-                            style={{ color: 'var(--ds-text-muted)' }}
-                          />
-                          <p
-                            className="text-sm font-semibold"
-                            style={{ color: 'var(--ds-text-primary)' }}
-                          >
-                            从左侧选择一封邮件查看正文
-                          </p>
-                        </div>
-                        <span
-                          className="text-xs tabular-nums"
-                          style={{ color: 'var(--ds-text-muted)' }}
-                        >
-                          当前列表摘要
-                        </span>
+                    <div className="inbox-drawer-summary">
+                      <div className="inbox-drawer-summary-head">
+                        <p className="inbox-drawer-summary-title">
+                          <MailOpen className="size-4 shrink-0" strokeWidth={1.7} />
+                          从左侧选择一封邮件查看正文
+                        </p>
+                        <span className="inbox-drawer-summary-meta">当前列表摘要</span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
-                        <div
-                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
-                          style={{
-                            backgroundColor: 'var(--ds-surface-soft)',
-                            borderColor: 'var(--ds-border-default)',
-                          }}
-                        >
-                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
-                            未读邮件
-                          </p>
-                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                      <div className="inbox-drawer-summary-grid">
+                        <div className="inbox-drawer-summary-card">
+                          <p className="inbox-drawer-summary-label">未读邮件</p>
+                          <p className="inbox-drawer-summary-value">
                             {messages.filter((m) => m.unread).length}
                           </p>
                         </div>
-                        <div
-                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
-                          style={{
-                            backgroundColor: 'var(--ds-surface-soft)',
-                            borderColor: 'var(--ds-border-default)',
-                          }}
-                        >
-                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
-                            已载入 / 总计
-                          </p>
-                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                        <div className="inbox-drawer-summary-card">
+                          <p className="inbox-drawer-summary-label">已载入 / 总计</p>
+                          <p className="inbox-drawer-summary-value">
                             {messages.length} / {Math.max(serverSnapshot.totalCount, messages.length)}
                           </p>
                         </div>
-                        <div
-                          className="rounded-[var(--ds-radius-control)] border px-3 py-2"
-                          style={{
-                            backgroundColor: 'var(--ds-surface-soft)',
-                            borderColor: 'var(--ds-border-default)',
-                          }}
-                        >
-                          <p className="text-[length:var(--ds-font-xs)]" style={{ color: 'var(--ds-text-muted)' }}>
-                            含验证码
-                          </p>
-                          <p className="mt-0.5 text-base font-semibold tabular-nums" style={{ color: 'var(--ds-text-primary)' }}>
+                        <div className="inbox-drawer-summary-card">
+                          <p className="inbox-drawer-summary-label">含验证码</p>
+                          <p className="inbox-drawer-summary-value">
                             {messages.filter((m) => Boolean(m.otp)).length}
                           </p>
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <p
-                          className="text-xs font-medium"
-                          style={{ color: 'var(--ds-text-subtle)' }}
-                        >
-                          最近主题
-                        </p>
-                        <div
-                          className="divide-y overflow-hidden rounded-[var(--ds-radius-inner)] border"
-                          style={{
-                            borderColor: 'var(--ds-border-default)',
-                            backgroundColor: 'var(--ds-surface-card)',
-                          }}
-                        >
+                      <div>
+                        <p className="inbox-drawer-summary-section-title">最近主题</p>
+                        <div className="inbox-drawer-summary-list">
                           {messages.slice(0, 6).map((msg) => (
                             <Button
                               key={`summary-${msg.id}`}
@@ -1995,12 +1977,11 @@ export function InboxDrawer() {
                               onMouseLeave={handleHoverEnd}
                               onFocus={() => handleHoverStart(msg.id)}
                               onBlur={handleHoverEnd}
-                              className="inbox-summary-row flex h-auto w-full cursor-pointer flex-col items-stretch justify-start gap-1 rounded-none px-3.5 py-2.5 text-left whitespace-normal"
+                              className="inbox-summary-row"
                             >
                               <span className="flex w-full items-start justify-between gap-2">
                                 <span
-                                  className={`line-clamp-2 min-w-0 flex-1 break-words text-xs leading-snug ${msg.unread ? 'font-semibold' : 'font-medium'}`}
-                                  style={{ color: 'var(--ds-text-primary)', overflowWrap: 'anywhere' }}
+                                  className={`inbox-drawer-summary-subject${msg.unread ? ' font-semibold' : ' font-medium'}`}
                                 >
                                   {msg.subject}
                                 </span>
@@ -2017,10 +1998,7 @@ export function InboxDrawer() {
                                   ) : null}
                                 </span>
                               </span>
-                              <span
-                                className="flex w-full items-center justify-between gap-2 text-[length:var(--ds-font-xs)] font-normal"
-                                style={{ color: 'var(--ds-text-muted)' }}
-                              >
+                              <span className="inbox-drawer-summary-row-meta">
                                 <span className="min-w-0 flex-1 truncate">{msg.from}</span>
                                 <span className="shrink-0 tabular-nums">
                                   {formatShortTime(msg.received_at)}
@@ -2033,21 +2011,18 @@ export function InboxDrawer() {
                     </div>
                   </ScrollArea>
                 ) : (
-                  <div
-                    className="flex flex-1 flex-col items-center justify-center gap-2 text-xs"
-                    style={{ color: 'var(--ds-text-muted)' }}
-                  >
+                  <div className="inbox-drawer-empty-state">
                     <MailOpen className="size-8 opacity-35" strokeWidth={1.7} />
                     <p>从左侧选择一封邮件查看正文</p>
                   </div>
                 )
               ) : loadingDetail ? (
-                <div className="space-y-3 p-4 sm:p-5">
+                <div className="inbox-drawer-detail-loading">
                   <Button
                     type="button"
                     variant="link"
                     size="xs"
-                    className="px-0 md:hidden"
+                    className="inbox-drawer-back"
                     onClick={handleBackToList}
                   >
                     <ArrowLeft className="size-3.5" strokeWidth={1.7} />
@@ -2058,12 +2033,12 @@ export function InboxDrawer() {
                   <Skeleton className="mt-4 h-48 w-full" />
                 </div>
               ) : detailError ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center sm:p-6">
+                <div className="inbox-drawer-detail-state">
                   <Button
                     type="button"
                     variant="link"
                     size="xs"
-                    className="self-start px-0 md:hidden"
+                    className="inbox-drawer-back"
                     onClick={handleBackToList}
                   >
                     <ArrowLeft className="size-3.5" strokeWidth={1.7} />
@@ -2087,86 +2062,69 @@ export function InboxDrawer() {
                 </div>
               ) : detail ? (
                 <>
-                  <div
-                    className="shrink-0 space-y-2 border-b px-3.5 py-2.5 sm:px-5 sm:py-3.5"
-                    style={{ borderColor: 'var(--ds-border-default)' }}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="mb-1 px-0 md:hidden"
-                          onClick={handleBackToList}
-                        >
-                          <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                          返回列表
-                        </Button>
-                        <h3
-                          className="break-words text-[length:var(--ds-font-growth)] font-semibold leading-snug"
-                          style={{ overflowWrap: 'anywhere' }}
-                        >
-                          {detail.subject}
-                        </h3>
-                        <p
-                          className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
-                          style={{
-                            color: 'var(--ds-text-muted)',
-                            fontFamily: 'var(--ds-font-prose)',
-                          }}
-                        >
-                          <span className="break-all">{detail.from}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="shrink-0 tabular-nums">{detail.received_at}</span>
-                        </p>
-                      </div>
-                    </div>
+                  <div className="inbox-drawer-letter-head">
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="xs"
+                      className="inbox-drawer-back"
+                      onClick={handleBackToList}
+                    >
+                      <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                      返回列表
+                    </Button>
+                    <h3 className="inbox-drawer-letter-title">{detail.subject}</h3>
+                    <p className="inbox-drawer-letter-meta">
+                      <span className="break-all">{detail.from}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatShortTime(detail.received_at)}
+                      </span>
+                    </p>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        {detail.otp ? (
+                    {detail.otp ? (
+                      <div className="inbox-drawer-ticket">
+                        <span className="inbox-drawer-ticket-seal" aria-hidden="true">
+                          <KeyRound className="size-[18px]" strokeWidth={1.7} />
+                        </span>
+                        <div className="inbox-drawer-ticket-body">
+                          <span className="inbox-drawer-ticket-label">提取到的安全验证码</span>
                           <Button
                             type="button"
+                            variant="ghost"
                             size="xs"
-                            variant="outline"
-                            className="tabular-nums"
-                            style={{
-                              backgroundColor: 'var(--ds-status-success-bg)',
-                              borderColor: 'var(--ds-status-success-border)',
-                              color: 'var(--ds-status-success-text)',
-                            }}
-                            onClick={() => copyWithFeedback(detail.otp, `验证码 ${detail.otp} 已复制`)}
+                            className="inbox-drawer-ticket-code"
+                            aria-label={`复制验证码 ${detail.otp}`}
+                            onClick={() =>
+                              void handleCopyWithCheck(
+                                `detail-${detail.id}`,
+                                detail.otp,
+                                `验证码 ${detail.otp} 已复制`
+                              )
+                            }
                           >
-                            验证码：{detail.otp}
-                            <Copy className="size-3" strokeWidth={1.7} />
+                            <span>{detail.otp}</span>
+                            <span
+                              className={`inbox-drawer-copy-icon${copiedKey === `detail-${detail.id}` ? ' is-done' : ''}`}
+                              aria-hidden="true"
+                            >
+                              {copiedKey === `detail-${detail.id}` ? (
+                                <Check className="size-3.5" strokeWidth={1.8} />
+                              ) : (
+                                <Copy className="size-3.5" strokeWidth={1.7} />
+                              )}
+                            </span>
                           </Button>
-                        ) : null}
+                        </div>
                       </div>
-
-                      <JellyRadio
-                        compact
-                        ariaLabel="邮件视图模式"
-                        value={viewMode}
-                        onChange={(v: string | number) => setViewMode(v === 'text' ? 'text' : 'html')}
-                        items={[
-                          { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
-                          { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },
-                        ]}
-                      />
-                    </div>
+                    ) : null}
 
                     {detail.attachments?.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
+                      <div className="inbox-drawer-attachments">
                         {detail.attachments.map((att, idx) => (
                           <span
                             key={`${att.filename}-${idx}`}
-                            className="inline-flex max-w-full items-center gap-1 rounded-[var(--ds-radius-pill)] border px-2 py-0.5 text-[length:var(--ds-font-xs)] tabular-nums"
-                            style={{
-                              backgroundColor: 'var(--ds-surface-soft)',
-                              borderColor: 'var(--ds-border-default)',
-                              color: 'var(--ds-text-subtle)',
-                            }}
+                            className="inbox-drawer-attachment"
                           >
                             <Paperclip className="size-3 shrink-0" strokeWidth={1.7} />
                             <span className="truncate">{att.filename}</span>
@@ -2177,40 +2135,55 @@ export function InboxDrawer() {
                     ) : null}
                   </div>
 
-                  <div className="relative min-h-0 flex-1">
+                  <div className={`inbox-drawer-body ${showingHtml ? 'is-html' : 'is-text'}`}>
                     <div
                       id="mail-panel-html"
                       hidden={viewMode !== 'html' || !html}
-                      className="h-full w-full"
-                      style={{ backgroundColor: '#ffffff' }}
+                      className="inbox-drawer-html"
                     >
                       <iframe
                         title="邮件 HTML 预览"
                         srcDoc={html}
                         sandbox="allow-popups allow-popups-to-escape-sandbox"
                         referrerPolicy="no-referrer"
-                        className="h-full w-full border-0 bg-white"
+                        className="inbox-drawer-frame"
                       />
                     </div>
                     <div
                       id="mail-panel-text"
                       hidden={viewMode === 'html' && Boolean(html)}
-                      className="h-full"
-                      style={{ backgroundColor: 'var(--ds-surface-card)' }}
+                      className="inbox-drawer-text"
                     >
                       <ScrollArea className="h-full">
-                        <pre
-                          className="whitespace-pre-wrap break-words p-3.5 text-sm leading-relaxed sm:p-5"
-                          style={{
-                            fontFamily: 'var(--ds-font-sans)',
-                            color: 'var(--ds-text-primary)',
-                            overflowWrap: 'anywhere',
-                          }}
-                        >
+                        <pre className="inbox-drawer-pre">
                           {detail.text || (htmlPending && viewMode === 'html' ? '正在加载网页…' : '(无纯文本正文)')}
                         </pre>
                       </ScrollArea>
                     </div>
+                  </div>
+
+                  <div className="inbox-drawer-letter-actions">
+                    <JellyRadio
+                      compact
+                      ariaLabel="邮件视图模式"
+                      value={viewMode}
+                      onChange={(v: string | number) => setViewMode(v === 'text' ? 'text' : 'html')}
+                      items={[
+                        { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
+                        { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },
+                      ]}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="inbox-drawer-delete-detail"
+                      disabled={!selectedListItem}
+                      onClick={() => selectedListItem && setDeleteTarget(selectedListItem)}
+                    >
+                      <Trash2 className="size-3.5" strokeWidth={1.7} />
+                      删除邮件
+                    </Button>
                   </div>
                 </>
               ) : null}
