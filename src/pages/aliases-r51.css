@@ -331,7 +331,37 @@
   }
 }
 
-@media (max-width: 767px) {
+@media (min-width: 1620px) {
+  .aliases-page .mail-table .mail-col-created,
+  .aliases-page .mail-table .mail-col-accessed {
+    display: table-cell;
+  }
+
+  .aliases-page .mail-table .mail-col-address {
+    width: 24%;
+  }
+
+  .aliases-page .mail-table .mail-col-account {
+    width: 14%;
+  }
+
+  .aliases-page .mail-table .mail-col-created,
+  .aliases-page .mail-table .mail-col-accessed,
+  .aliases-page .mail-table .mail-col-latest {
+    width: 10%;
+  }
+
+  .aliases-page .mail-table .mail-col-status {
+    width: 8%;
+  }
+
+  .aliases-page .mail-table .mail-col-actions {
+    width: 300px;
+    min-width: 300px;
+  }
+}
+
+@media (max-width: 639px) {
   .aliases-page .op-toolbar-strip {
     margin: 8px 8px 10px;
     padding: 10px;
