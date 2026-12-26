@@ -5,8 +5,7 @@ import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { copyText } from '../lib/format';
 
-interface InlineCopyButtonProps {
-  value: string | (() => Promise<string | null>);
+type InlineCopyButtonProps = {
   label: string;
   title?: string;
   text?: ReactNode;
@@ -15,10 +14,14 @@ interface InlineCopyButtonProps {
   variant?: 'outline' | 'ghost' | 'default' | 'link';
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onBusyChange?: (busy: boolean) => void;
-}
+} & (
+  | { value: string; resolveValue?: never }
+  | { value?: never; resolveValue: () => Promise<string | null> }
+);
 
 export function InlineCopyButton({
   value,
+  resolveValue,
   label,
   title = label,
   text,
@@ -33,22 +36,21 @@ export function InlineCopyButton({
   const sequence = useRef(0);
   const reset = useRef<number | undefined>(undefined);
   const hasText = text != null;
-  // An inline resolver can change identity on every progress update.
-  const stringValue = typeof value === 'string' ? value : undefined;
 
+  // An inline resolver can change identity on every progress update.
   useEffect(() => {
     setCopied(false);
     return () => {
       sequence.current++;
       window.clearTimeout(reset.current);
     };
-  }, [stringValue]);
+  }, [value]);
 
   async function copy() {
     const attempt = ++sequence.current;
     onBusyChange?.(true);
     try {
-      const content = typeof value === 'string' ? value : await value();
+      const content = resolveValue ? await resolveValue() : value;
       if (attempt !== sequence.current || content === null) return;
       if (!content) {
         toast.error('没有可复制的内容');

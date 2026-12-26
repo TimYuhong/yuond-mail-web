@@ -17,18 +17,21 @@ import { api } from '../lib/api';
 import { formatAccountDisplay, isCustomAccount, parseStrictPositiveInt } from '../lib/format';
 import type { Account } from '../lib/types';
 
-interface AliasCreateModalProps {
+type AliasCreateModalProps = {
   open: boolean;
   accounts: Account[];
-  defaultAccountId?: number | null;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-}
+} & (
+  | { defaultAccountId?: number | null; fixedAccountId?: never }
+  | { fixedAccountId: number; defaultAccountId?: never }
+);
 
 export function AliasCreateModal({
   open,
   accounts,
   defaultAccountId,
+  fixedAccountId,
   onOpenChange,
   onSuccess,
 }: AliasCreateModalProps) {
@@ -48,8 +51,9 @@ export function AliasCreateModal({
     setMode('single');
     setError('');
     setSubmitting(false);
-    if (defaultAccountId) {
-      setAccountId(String(defaultAccountId));
+    const initialId = fixedAccountId ?? defaultAccountId;
+    if (initialId != null) {
+      setAccountId(String(initialId));
     } else if (accounts.length > 0) {
       setAccountId((prev) => prev || String(accounts[0].id));
     } else {
@@ -57,9 +61,10 @@ export function AliasCreateModal({
     }
     // Intentionally omit `accounts` so parent re-renders never wipe typed inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, defaultAccountId]);
+  }, [open, defaultAccountId, fixedAccountId]);
 
-  const selectedAccount = accounts.find((a) => String(a.id) === accountId) || null;
+  const selectedId = fixedAccountId === undefined ? accountId : String(fixedAccountId);
+  const selectedAccount = accounts.find((a) => String(a.id) === selectedId) || null;
   const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -108,7 +113,7 @@ export function AliasCreateModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {!defaultAccountId ? (
+          {fixedAccountId === undefined ? (
             <SearchableSelect
               label="所属主号"
               options={accounts.map((a) => ({

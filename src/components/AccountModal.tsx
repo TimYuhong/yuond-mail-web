@@ -37,7 +37,8 @@ export function AccountModal({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [emailSuffix, setEmailSuffix] = useState('');
-  const [imapHost, setImapHost] = useState('imap.mail.me.com');
+  // Only null accepts a late default. An explicitly cleared host stays empty.
+  const [imapHost, setImapHost] = useState<string | null>('imap.mail.me.com');
   const [imapPort, setImapPort] = useState('993');
   const [imapUsername, setImapUsername] = useState('');
   const [imapPassword, setImapPassword] = useState('');
@@ -57,7 +58,7 @@ export function AccountModal({
       setEmailSuffix(
         custom ? (editing.email_suffix || editing.email?.replace(/^custom@/, '') || '') : ''
       );
-      setImapHost(editing.imap_host || (custom ? defaultMailHost : 'imap.mail.me.com'));
+      setImapHost(editing.imap_host || (custom ? null : 'imap.mail.me.com'));
       setImapPort(String(editing.imap_port || 993));
       setImapUsername(editing.imap_username || '');
       setImapPassword('');
@@ -73,13 +74,19 @@ export function AccountModal({
       setImapPassword('');
       setEnabled(true);
     }
-  }, [open, editing, defaultMailHost]);
+  }, [open, editing]);
+
+  useEffect(() => {
+    if (open && !submitting && imapHost === null && defaultMailHost) {
+      setImapHost((host) => host ?? defaultMailHost);
+    }
+  }, [open, submitting, imapHost, defaultMailHost]);
 
   const handleTypeChange = (val: string | number) => {
     const next = val === 'custom' ? 'custom' : 'icloud';
     setMailboxType(next);
     if (!isEdit) {
-      setImapHost(next === 'icloud' ? 'imap.mail.me.com' : defaultMailHost);
+      setImapHost(next === 'icloud' ? 'imap.mail.me.com' : null);
       setImapPort('993');
     }
   };
@@ -87,7 +94,7 @@ export function AccountModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const portNum = Number.parseInt(imapPort.trim(), 10);
-    if (!imapHost.trim() || !Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+    if (!imapHost?.trim() || !Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
       setError('请填写有效的 IMAP 主机与端口');
       return;
     }
@@ -233,7 +240,7 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-host"
-                value={imapHost}
+                value={imapHost ?? ''}
                 onChange={(e) => setImapHost(e.target.value)}
                 placeholder="imap.mail.me.com"
               />

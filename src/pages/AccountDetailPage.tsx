@@ -70,7 +70,7 @@ import {
   type StatusDotTone,
 } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
-import { useAuth } from '../context/AuthContext';
+import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api, ApiError } from '../lib/api';
 import {
@@ -162,7 +162,8 @@ export function AccountDetailPage() {
 
 function AccountDetailContent({ accountId }: { accountId: number }) {
   const navigate = useNavigate();
-  const { openInbox, copyWithFeedback, unreadMap, refreshUnread } = useAuth();
+  const { openInbox, copyWithFeedback, refreshUnread } = useAuthCore();
+  const unreadMap = useUnreadMap();
 
   const [account, setAccount] = useState<Account | null>(null);
   const [aliases, setAliases] = useState<AliasItem[]>([]);
@@ -214,11 +215,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [challengeId, setChallengeId] = useState('');
   const [appleFlow, setAppleFlow] = useState('');
   const [appleBusy, setAppleBusy] = useState(false);
+  const appleAttempt = useRef<symbol | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      appleAttempt.current = null;
       if (syncTimerRef.current) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
@@ -410,12 +413,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   };
 
   const closeAppleDialog = () => {
+    appleAttempt.current = null;
+    setAppleBusy(false);
     setAppleOpen(false);
     setApplePassword('');
     setAppleCode('');
+    setChallengeId('');
+    setAppleFlow('');
   };
 
   const openAppleDialog = () => {
+    appleAttempt.current = null;
+    setAppleBusy(false);
     setAppleStep('password');
     setAppleId(appleSession?.apple_id || account?.email || '');
     setAppleRegion(appleSession?.region === 'cn' ? 'cn' : 'global');
@@ -428,7 +437,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const handleAppleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!account) return;
+    if (!account || !appleOpen || appleAttempt.current) return;
+    const attempt = Symbol();
+    appleAttempt.current = attempt;
     setAppleBusy(true);
     try {
       if (appleStep === 'password') {
@@ -445,6 +456,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           password: applePassword,
           region: appleRegion,
         });
+        if (appleAttempt.current !== attempt) return;
         setAppleFlow(res.flow || '');
         if (
           res.challenge_id ||
@@ -469,14 +481,19 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           challenge_id: challengeId,
           flow: appleFlow || undefined,
         });
+        if (appleAttempt.current !== attempt) return;
         toast.success('Apple 双重认证成功');
         closeAppleDialog();
         loadDetail(true);
       }
     } catch (err) {
+      if (appleAttempt.current !== attempt) return;
       toast.error(err instanceof Error ? err.message : 'Apple 认证失败');
     } finally {
-      setAppleBusy(false);
+      if (appleAttempt.current === attempt) {
+        appleAttempt.current = null;
+        setAppleBusy(false);
+      }
     }
   };
 
@@ -1603,7 +1620,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <InlineCopyButton
                   variant="outline"
                   className="tabular-nums"
-                  value={() => prepareBatchLinks('otp')}
+                  resolveValue={() => prepareBatchLinks('otp')}
                   onBusyChange={setBatchBusy}
                   label={`复制取码 (${selectedIds.size})`}
                   text={`复制取码 (${selectedIds.size})`}
@@ -1623,7 +1640,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <InlineCopyButton
                   variant="outline"
                   className="tabular-nums"
-                  value={() => prepareBatchLinks('view')}
+                  resolveValue={() => prepareBatchLinks('view')}
                   onBusyChange={setBatchBusy}
                   label={`复制 view (${selectedIds.size})`}
                   text={`复制 view (${selectedIds.size})`}
@@ -1633,7 +1650,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   <InlineCopyButton
                     variant="outline"
                     className="tabular-nums"
-                    value={getBatchImapValue}
+                    resolveValue={getBatchImapValue}
                     onBusyChange={setBatchBusy}
                     label={`复制 IMAP (${imapEligible.length})`}
                     text={`复制 IMAP (${imapEligible.length})`}
@@ -1854,14 +1871,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                       <InlineCopyButton
                                         variant="outline"
                                         className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-                                        value={() => getLinkCopyValue(item, 'otp')}
+                                        resolveValue={() => getLinkCopyValue(item, 'otp')}
                                         label="复制取码"
                                         text="取码"
                                       />
                                       <InlineCopyButton
                                         variant="outline"
                                         className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-                                        value={() => getLinkCopyValue(item, 'view')}
+                                        resolveValue={() => getLinkCopyValue(item, 'view')}
                                         label="复制 view"
                                         text="view"
                                       />
@@ -1869,7 +1886,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                         <InlineCopyButton
                                           variant="outline"
                                           className="hidden h-[26px] gap-1 px-2 text-[11.5px] min-[1440px]:inline-flex"
-                                          value={async () => formatImapExportLine(item)}
+                                          resolveValue={async () => formatImapExportLine(item)}
                                           label="复制 IMAP 格式"
                                           text="IMAP"
                                         />
@@ -1996,7 +2013,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         <AliasCreateModal
           open={createOpen}
           accounts={singleAccountList}
-          defaultAccountId={account.id}
+          fixedAccountId={account.id}
           onOpenChange={setCreateOpen}
           onSuccess={() => loadDetail(true)}
         />
@@ -2076,11 +2093,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         <Dialog
           open={appleOpen}
           onOpenChange={(open) => {
-            setAppleOpen(open);
-            if (!open) {
-              setApplePassword('');
-              setAppleCode('');
-            }
+            if (open) openAppleDialog();
+            else closeAppleDialog();
           }}
         >
           <DialogContent className="sm:max-w-[440px]">

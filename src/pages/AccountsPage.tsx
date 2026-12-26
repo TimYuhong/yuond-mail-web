@@ -31,7 +31,8 @@ export function AccountsPage() {
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
   const [loading, setLoading] = useState(true);
-  const [syncingId, setSyncingId] = useState<number | null>(null);
+  const syncingRef = useRef(new Set<number>());
+  const [syncingIds, setSyncingIds] = useState<ReadonlySet<number>>(() => new Set<number>());
   const [deleting, setDeleting] = useState(false);
 
   const [onboardOpen, setOnboardOpen] = useState(false);
@@ -41,9 +42,14 @@ export function AccountsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
 
   const syncTimerRef = useRef<number | null>(null);
+  const loadSequence = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      loadSequence.current++;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
@@ -52,21 +58,25 @@ export function AccountsPage() {
   }, []);
 
   const loadAccounts = useCallback(async (silent = false) => {
+    if (!mountedRef.current) return;
+    const sequence = ++loadSequence.current;
     if (!silent) setLoading(true);
     try {
       const [list, domRes] = await Promise.all([
         api.listAccounts(),
         api.listDomains().catch(() => null),
       ]);
+      if (sequence !== loadSequence.current) return;
       setAccounts(list);
       if (domRes) {
         setDomains(Array.isArray(domRes.domains) ? domRes.domains : []);
         setMailHost(domRes.mail_host || '');
       }
     } catch (err) {
+      if (sequence !== loadSequence.current) return;
       if (!silent) toast.error(err instanceof Error ? err.message : '加载主号失败');
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
 
@@ -75,9 +85,12 @@ export function AccountsPage() {
   }, [loadAccounts]);
 
   const handleSync = async (acct: Account) => {
-    setSyncingId(acct.id);
+    if (syncingRef.current.has(acct.id)) return;
+    syncingRef.current.add(acct.id);
+    setSyncingIds(new Set(syncingRef.current));
     try {
       await api.syncAccount(acct.id);
+      if (!mountedRef.current) return;
       toast.success(`已触发 ${formatAccountDisplay(acct)} 同步`);
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
@@ -89,7 +102,8 @@ export function AccountsPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '同步失败');
     } finally {
-      setSyncingId(null);
+      syncingRef.current.delete(acct.id);
+      if (mountedRef.current) setSyncingIds(new Set(syncingRef.current));
     }
   };
 
@@ -590,11 +604,11 @@ export function AccountsPage() {
                           size="icon-xs"
                           className="size-7 rounded-[7px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
                           onClick={() => void handleSync(acct)}
-                          disabled={syncingId === acct.id}
+                          disabled={syncingIds.has(acct.id)}
                           aria-label="立即同步"
                         >
                           <RefreshCw
-                            className={`size-3.5 ${syncingId === acct.id ? 'animate-spin' : ''}`}
+                            className={`size-3.5 ${syncingIds.has(acct.id) ? 'animate-spin' : ''}`}
                             strokeWidth={1.7}
                           />
                         </Button>
@@ -674,6 +688,7 @@ export function AccountsPage() {
         title="删除主号"
         description={`确定删除主号 ${deleteTarget ? formatAccountDisplay(deleteTarget) : ''} 及其全部外部数据吗？\n若该主号下有「自用收藏」邮箱，系统会自动拦截。`}
         confirmLabel={deleting ? '删除中…' : '删除主号'}
+        loading={deleting}
         destructive
         onConfirm={handleDelete}
       />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, Globe, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -29,11 +29,12 @@ export function DomainOnboardModal({
   const [domain, setDomain] = useState('');
   const [name, setName] = useState('');
   const [checking, setChecking] = useState(false);
+  const mxSequence = useRef(0);
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusTone, setStatusTone] = useState<'neutral' | 'ok' | 'warn' | 'err'>('neutral');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setDomain('');
       setName('');
@@ -42,20 +43,31 @@ export function DomainOnboardModal({
       setStatusMsg('');
       setStatusTone('neutral');
     }
+    return () => {
+      mxSequence.current++;
+    };
   }, [open]);
 
+  const invalidateMx = () => {
+    mxSequence.current++;
+    setChecking(false);
+  };
+
   const handleCheckMx = async () => {
+    if (!open || submitting || checking) return;
     const dom = domain.trim();
     if (!dom) {
       setStatusTone('err');
       setStatusMsg('请先输入域名');
       return;
     }
+    const sequence = ++mxSequence.current;
     setChecking(true);
     setStatusTone('neutral');
     setStatusMsg('正在检测 MX 解析…');
     try {
       const res = await api.checkDomainMx(dom);
+      if (sequence !== mxSequence.current) return;
       const recs = res.records.map((r) => `${r.priority} ${r.exchange}`).join(', ') || '无记录';
       if (res.mx_status === 'primary_ok') {
         setStatusTone('ok');
@@ -71,15 +83,18 @@ export function DomainOnboardModal({
         setStatusMsg(`未检测到指向 ${res.expected} 的 MX（当前：${recs}）`);
       }
     } catch (err) {
+      if (sequence !== mxSequence.current) return;
       setStatusTone('err');
       setStatusMsg(`检测失败：${err instanceof Error ? err.message : '未知错误'}`);
     } finally {
-      setChecking(false);
+      if (sequence === mxSequence.current) setChecking(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!open || submitting) return;
+    invalidateMx();
     const dom = domain.trim();
     if (!dom) {
       setStatusTone('err');
@@ -157,7 +172,14 @@ export function DomainOnboardModal({
               <Input
                 id="onboard-domain"
                 value={domain}
-                onChange={(e) => setDomain(e.target.value)}
+                onChange={(e) => {
+                  invalidateMx();
+                  setDomain(e.target.value);
+                  if (!submitting) {
+                    setStatusTone('neutral');
+                    setStatusMsg('');
+                  }
+                }}
                 placeholder="example.com"
                 autoFocus
               />
