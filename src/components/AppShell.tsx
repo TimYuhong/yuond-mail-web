@@ -24,7 +24,8 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
-import { CommandCombobox, NotificationPopover } from '@/design-system/patterns';
+import { CommandCombobox } from '@/design-system/patterns';
+import { MailNotificationPopover } from './MailNotificationPopover';
 import { InlineCopyButton } from './InlineCopyButton';
 import { MailIslandSurface } from './MailIslandSurface';
 import { StatusDot } from './MailBadges';
@@ -114,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
-  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session } = useAuth();
+  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   const mainRef = useRef<HTMLElement | null>(null);
@@ -1002,14 +1003,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
 
             <div className="op-topbar-utilities flex items-center gap-0.5">
-              <NotificationPopover
+              <MailNotificationPopover
+                key={sessionGen}
                 items={notifications}
-                heading="实时新信推送"
-                triggerLabel="查看实时新信通知"
-                useAnimatedList={false}
-                onItemSelect={(item) => {
-                  if (item.address) openInbox(item.address, false);
-                }}
+                openInbox={openInbox}
+                reducedMotion={reducedMotion}
               />
 
               <div className="lg:hidden">

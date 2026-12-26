@@ -56,7 +56,7 @@
   top: 62px;
   left: 50%;
   translate: -50% 0;
-  width: min(872px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 32px));
   height: 44px;
   padding: 0 42px;
   display: flex;
@@ -195,7 +195,7 @@
   }
   .op-mail-island[data-compact-header="false"] {
     position: relative;
-    flex: 0 1 872px;
+    flex: 0 1 520px;
     min-width: 0;
     inset: auto;
     translate: none;

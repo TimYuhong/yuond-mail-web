@@ -1,0 +1,158 @@
+import { memo, useEffect, useId, useRef, useState } from 'react';
+import { Bell, CheckCheck, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { MailNotification } from '../context/AuthContext';
+import './mail-notification-popover.css';
+
+type Props = {
+  items: MailNotification[];
+  openInbox: (address: string, isVaulted?: boolean) => void;
+  reducedMotion: boolean;
+};
+
+export const MailNotificationPopover = memo(function MailNotificationPopover({
+  items, openInbox, reducedMotion,
+}: Props) {
+  const headingId = useId();
+  const [open, setOpen] = useState(false);
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const [beforeAll, setBeforeAll] = useState<string[] | null>(null);
+  const unread = items.filter(item => !readIds.includes(item.id)).length;
+  const bell = useRef<SVGSVGElement>(null);
+  const firstRow = useRef<HTMLLIElement>(null);
+  const openingInbox = useRef(false);
+  const newestId = items[0]?.id;
+  const previousId = useRef(newestId);
+
+  // Only a new event animates. Later sender enrichment and reopening keep rows still.
+  useEffect(() => {
+    const changed = newestId !== previousId.current;
+    previousId.current = newestId;
+    if (!changed || !newestId || reducedMotion) return;
+    const ring = bell.current?.animate(
+      { rotate: ['0deg', '-16deg', '12deg', '-6deg', '3deg', '0deg'] },
+      { duration: 440, easing: 'ease-out' },
+    );
+    const enter = firstRow.current?.animate(
+      { transform: ['translateY(-5px)', 'translateY(0)'], opacity: [0.65, 1] },
+      { duration: 220, easing: 'ease-out' },
+    );
+    return () => {
+      ring?.cancel();
+      enter?.cancel();
+    };
+  }, [newestId, reducedMotion]);
+
+  function mark(id: string, read: boolean) {
+    setBeforeAll(null);
+    // Keep local state bounded by the current notification history.
+    setReadIds(items.filter(item => item.id === id ? read : readIds.includes(item.id)).map(item => item.id));
+  }
+
+  function toggleAll() {
+    if (unread) {
+      setBeforeAll(readIds);
+      setReadIds(items.map(item => item.id));
+    } else {
+      setReadIds(beforeAll ?? []);
+      setBeforeAll(null);
+    }
+  }
+
+  const panelProps = {
+    collisionPadding: 10,
+    onCloseAutoFocus(event: Event) {
+      // The inbox drawer takes focus itself. Escape still returns to the bell.
+      if (openingInbox.current) event.preventDefault();
+    },
+  };
+
+  return (
+    <Popover open={open} onOpenChange={next => {
+      if (next) openingInbox.current = false;
+      setOpen(next);
+    }}>
+      <PopoverTrigger asChild>
+        <button type="button" className="op-notice-bell" aria-label={`查看实时新信通知，${unread} 条未读`}>
+          <Bell ref={bell} size={17} strokeWidth={1.7} aria-hidden="true" />
+          {unread > 0 && <span aria-hidden="true">{unread}</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        {...panelProps}
+        align="end"
+        sideOffset={8}
+        aria-labelledby={headingId}
+        className="op-notices flex flex-col overflow-hidden p-0"
+      >
+        <div className="op-notices-head">
+          <h2 id={headingId} className="text-sm font-semibold">实时新信推送</h2>
+          {items.length > 0 && (
+            <>
+              <span role="status" className="op-notices-count">
+                {unread ? `${unread} 条未读` : '已全部读完'}
+              </span>
+              <button type="button" onClick={toggleAll} className="op-notices-bulk">
+                {unread ? <CheckCheck size={15} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}
+                {unread ? '全部已读' : '恢复未读'}
+              </button>
+            </>
+          )}
+        </div>
+        {items.length === 0 ? (
+          <div className="op-notices-empty">
+            <Inbox size={25} strokeWidth={1.5} aria-hidden="true" />
+            暂无新信通知
+          </div>
+        ) : (
+          <ul className="op-notices-list min-h-0 overflow-y-auto overscroll-contain">
+            {items.map((item, index) => {
+              const { id, sender, subject, address, time } = item;
+              const read = readIds.includes(id);
+              const title = sender || subject || (!address && item.title) || '新邮件';
+              const detail = sender && subject ? subject : undefined;
+              const action = read ? '标为未读' : '标为已读';
+              return (
+                <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
+                  <button
+                    type="button"
+                    disabled={!address}
+                    className="op-notice-open"
+                    title={[title, detail, address].filter(Boolean).join('\n')}
+                    onClick={() => {
+                      if (!address) return;
+                      if (!read) mark(id, true);
+                      openingInbox.current = true;
+                      setOpen(false);
+                      openInbox(address, false);
+                    }}
+                  >
+                    <span className="sr-only">{read ? '已读通知' : '未读通知'}{address && '，打开收件箱'}</span>
+                    <span className="flex items-center gap-2">
+                      <bdi className="op-notice-title truncate">{title}</bdi>
+                      <span className="ml-auto shrink-0 text-[11px] tabular-nums">{time}</span>
+                    </span>
+                    {detail && <bdi className="op-notice-detail truncate">{detail}</bdi>}
+                    <span className="flex items-center gap-1 text-[11.5px]">
+                      <Inbox size={12} className="shrink-0" aria-hidden="true" />
+                      <bdi className="truncate">{address || '未提供收件地址'}</bdi>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="op-notice-toggle"
+                    title={`将通知${action}`}
+                    aria-label={`将「${title}」的通知${action}`}
+                    onClick={() => mark(id, !read)}
+                  >
+                    {read ? <MailOpen size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+});

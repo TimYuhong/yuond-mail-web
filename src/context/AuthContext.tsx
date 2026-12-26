@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
-import { matchesMailboxAddress } from '../lib/mailEvents';
+import { matchesMailboxAddress, parseMailListItem } from '../lib/mailEvents';
 import { dsFeedbackToast } from '@/design-system/patterns';
 import type {
   MailListItem,
@@ -35,6 +35,8 @@ export interface MailNotification {
   time: string;
   address?: string;
   color?: string;
+  sender?: string;
+  subject?: string;
 }
 
 // A short-lived preview only. Never put OTPs in notification history.
@@ -79,6 +81,31 @@ function parseServerTimestampMs(raw: string): number {
   const iso = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
   const hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(iso);
   return new Date(hasTz ? iso : `${iso}+08:00`).getTime();
+}
+
+function isFreshMailMessage(msg: MailListItem): boolean {
+  const raw = (msg.received_at || '').trim();
+  const receivedAtMs = raw ? parseServerTimestampMs(raw) : NaN;
+  return Number.isFinite(receivedAtMs) && Math.abs(Date.now() - receivedAtMs) <= 5 * 60 * 1000;
+}
+
+function extractSenderName(from: string): string {
+  const trimmed = from.trim();
+  if (!trimmed) return '';
+  const bracket = trimmed.match(/^(.*?)<([^<>]+)>/);
+  if (bracket) {
+    const name = bracket[1].trim().replace(/^"|"$/g, '').trim();
+    return name || bracket[2].trim();
+  }
+  return trimmed.replace(/^"|"$/g, '').trim();
+}
+
+function redactOtpFromSubject(subject: string, otp: string): string {
+  if (!otp) return subject;
+  const masked = subject.split(otp).join('••••');
+  if (!/^\d+$/.test(otp) || otp.length < 4) return masked;
+  const grouped = new RegExp(otp.split('').join('[ \\-]?'), 'g');
+  return masked.replace(grouped, '••••');
 }
 
 interface AuthContextValue {
@@ -127,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const desktopNotifyEnabledRef = useRef(desktopNotifyEnabled);
   const desktopNotifySeenRef = useRef<Set<number>>(new Set());
   const latestMessageIdRef = useRef<Map<string, number>>(new Map());
+  const latestEventByAddressRef = useRef<Map<string, string>>(new Map());
   const activeNotificationsRef = useRef<Set<Notification>>(new Set());
   const [arrival, setArrival] = useState<MailArrival | null>(null);
   const arrivalId = arrival?.id;
@@ -183,6 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setNotifications([]);
         closeActiveNotifications();
         latestMessageIdRef.current.clear();
+        latestEventByAddressRef.current.clear();
         desktopNotifySeenRef.current.clear();
         authGenRef.current += 1;
         setSessionGen(authGenRef.current);
@@ -221,6 +250,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setNotifications([]);
     closeActiveNotifications();
     latestMessageIdRef.current.clear();
+    latestEventByAddressRef.current.clear();
     desktopNotifySeenRef.current.clear();
   }, [closeActiveNotifications]);
 
@@ -400,37 +430,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
   copyWithFeedbackRef.current = copyWithFeedback;
 
-  const notifyDesktopNewMail = useCallback(async (addresses: string[], eventId: string) => {
-    if (!desktopNotifyEnabledRef.current) return;
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-      setDesktopNotifyPermission(readDesktopNotifyPermission());
-      return;
-    }
+  const handleNewMailPreview = useCallback(async (
+    addresses: string[],
+    eventId: string,
+    firstAddr: string | undefined,
+    eventMessage: MailListItem | null
+  ) => {
     const gen = authGenRef.current;
     const targets = Array.from(
       new Set(addresses.map((addr) => addr.trim()).filter(Boolean))
-    ).slice(0, 5);
+    );
     if (targets.length === 0) return;
 
-    for (const addr of targets) {
+    const firstKey = firstAddr?.trim().toLowerCase() || '';
+    const desktopRequested = desktopNotifyEnabledRef.current;
+    const desktopAllowed =
+      desktopRequested &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted';
+    if (desktopRequested && !desktopAllowed) {
+      setDesktopNotifyPermission(readDesktopNotifyPermission());
+    }
+    const desktopTargets = desktopAllowed ? targets.slice(0, 5) : [];
+    const eventUsable =
+      eventMessage &&
+      targets.length === 1 &&
+      eventMessage.id > 0 &&
+      Boolean((eventMessage.from || '').trim()) &&
+      isFreshMailMessage(eventMessage)
+        ? eventMessage
+        : null;
+
+    // Arrival preview is independent of the desktop permission. Only addresses
+    // actually handled here are tracked, and the map stays bounded.
+    const needed = new Map<string, string>();
+    if (firstAddr) needed.set(firstKey, firstAddr.trim());
+    for (const addr of desktopTargets) {
+      const key = addr.toLowerCase();
+      if (!needed.has(key)) needed.set(key, addr);
+    }
+    for (const addrKey of needed.keys()) {
+      latestEventByAddressRef.current.set(addrKey, eventId);
+      if (latestEventByAddressRef.current.size > 500) {
+        const oldestKey = latestEventByAddressRef.current.keys().next().value;
+        if (oldestKey !== undefined) latestEventByAddressRef.current.delete(oldestKey);
+      }
+    }
+
+    for (const [addrKey, addr] of needed) {
+      const usedDirectMessage = Boolean(eventUsable && addrKey === firstKey);
       let msg: MailListItem | null = null;
-      try {
-        const res = await api.listMessages(addr, 1);
-        if (res.address?.trim().toLowerCase() !== addr.toLowerCase()) continue;
-        msg = res.messages?.[0] || null;
-      } catch {
-        msg = null;
+      if (usedDirectMessage) {
+        msg = eventUsable;
+      } else {
+        try {
+          const res = await api.listMessages(addr, 1);
+          if (res.address?.trim().toLowerCase() === addrKey) {
+            msg = res.messages?.[0] || null;
+          }
+        } catch {
+          msg = null;
+        }
       }
-      if (!authenticatedRef.current || authGenRef.current !== gen || !desktopNotifyEnabledRef.current) {
-        return;
-      }
-      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-        setDesktopNotifyPermission(readDesktopNotifyPermission());
-        return;
-      }
+      if (!authenticatedRef.current || authGenRef.current !== gen) return;
       if (!msg || !msg.id) continue;
 
-      const addrKey = addr.toLowerCase();
+      const isCurrentEvent = latestEventByAddressRef.current.get(addrKey) === eventId;
+      // A late fetched response for a superseded event is not trustworthy.
+      if (!isCurrentEvent && !usedDirectMessage) continue;
+      if (!isFreshMailMessage(msg)) {
+        scheduleUnreadRefresh();
+        continue;
+      }
+
       const prevLatestId = latestMessageIdRef.current.get(addrKey) ?? 0;
       if (msg.id > prevLatestId) {
         latestMessageIdRef.current.set(addrKey, msg.id);
@@ -439,13 +511,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (oldestKey !== undefined) latestMessageIdRef.current.delete(oldestKey);
         }
       }
-
-      const rawReceivedAt = (msg.received_at || '').trim();
-      const receivedAtMs = rawReceivedAt ? parseServerTimestampMs(rawReceivedAt) : NaN;
-      const isRecent =
-        Number.isFinite(receivedAtMs) &&
-        Math.abs(Date.now() - receivedAtMs) <= 5 * 60 * 1000;
-      if (msg.id <= prevLatestId || !isRecent) {
+      const isNewestMessage = msg.id > prevLatestId;
+      if (!isNewestMessage && !usedDirectMessage) {
         scheduleUnreadRefresh();
         continue;
       }
@@ -459,20 +526,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const otp = (msg.otp || '').trim();
-      const subject = (msg.subject || '(无主题)').trim();
+      const rawSubject = (msg.subject || '').trim();
+      const subject = rawSubject || '(无主题)';
+      const safeSubject = redactOtpFromSubject(subject, otp);
       const from = (msg.from || '').trim();
-      // Enrich only the current event with its existing, permission-gated summary.
-      // Do not let a late response restore a dismissed or superseded capsule.
-      if (addr === targets[0] && document.visibilityState === 'visible') {
-        const sender = from.split('<', 1)[0].trim().replace(/^"|"$/g, '');
-        setArrival(current => current?.id === eventId && current.address === addr
-          ? { ...current, sender, subject, otp }
-          : current);
+      const sender = extractSenderName(from);
+
+      if (addrKey === firstKey) {
+        // Safe history is keyed by event id; a superseded direct message may
+        // still fill its own record, but never the capsule or a system popup.
+        setNotifications((current) =>
+          current.map((item) =>
+            item.id === eventId
+              ? { ...item, sender: sender || undefined, subject: safeSubject || undefined }
+              : item
+          )
+        );
+        if (isCurrentEvent && isNewestMessage) {
+          // A dismissed, expired or superseded capsule must never be restored.
+          setArrival((current) =>
+            current && current.id === eventId && current.address.trim().toLowerCase() === addrKey
+              ? { ...current, sender: sender || undefined, subject: safeSubject, otp }
+              : current
+          );
+        }
       }
+
+      if (!isCurrentEvent || !isNewestMessage) continue;
+      if (!desktopRequested || !desktopNotifyEnabledRef.current) continue;
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+        setDesktopNotifyPermission(readDesktopNotifyPermission());
+        continue;
+      }
+      // Foreground focus keeps only the capsule; never duplicate the system notification.
       if (document.visibilityState === 'visible' && document.hasFocus()) continue;
+
       const title = otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`;
       const body = [subject, from].filter(Boolean).join('\n') || '收到一封新邮件';
-
       try {
         const notification = new Notification(title, { body, tag: `mail-${msg.id}` });
         activeNotificationsRef.current.add(notification);
@@ -564,11 +654,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!authenticatedRef.current) return;
       setSseConnected(true);
       let addresses: string[] = [];
+      let eventMessage: MailListItem | null = null;
       try {
         const parsed: NewMailEvent = JSON.parse(ev.data);
         if (Array.isArray(parsed?.addresses)) {
           addresses = parsed.addresses.filter((a) => typeof a === 'string' && a.trim());
         }
+        eventMessage = parseMailListItem(parsed?.message);
       } catch {
         // Without reliable routing data, refresh all open views.
       }
@@ -584,11 +676,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         address: firstAddr,
         color: 'var(--ds-accent-teal)',
       };
+      const eventId = item.id;
       setNotifications((prev) => [item, ...prev].slice(0, 20));
-      setArrival(firstAddr ? { id: item.id, address: firstAddr } : null);
+      setArrival(firstAddr ? { id: eventId, address: firstAddr } : null);
       scheduleUnreadRefresh();
       if (addresses.length > 0) {
-        void notifyDesktopNewMail(addresses, item.id);
+        void handleNewMailPreview(addresses, eventId, firstAddr, eventMessage);
       }
     };
 
@@ -639,7 +732,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, handleSessionRevoked, notifyDesktopNewMail, scheduleUnreadRefresh]);
+  }, [authenticated, handleSessionRevoked, handleNewMailPreview, scheduleUnreadRefresh]);
 
   useEffect(() => {
     if (!authenticated || sseConnected) return;
