@@ -25,7 +25,7 @@ import { StatusPill } from './MailBadges';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { copyText, formatBytes, formatShortTime } from '../lib/format';
-import { mailCache, type CachedMailContent } from '../lib/mailCache';
+import { mailCache, normalizeMailAddress, type CachedMailContent } from '../lib/mailCache';
 import {
   appendMailPage,
   hasServerPreviewSupport,
@@ -161,6 +161,7 @@ export function InboxDrawer() {
   const hoverTimerRef = useRef<number | null>(null);
   const compensateTimerRef = useRef<number | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
+  const copySeqRef = useRef(0);
   const drawerFocusRef = useRef<HTMLDivElement | null>(null);
 
   const authenticatedRef = useRef(authenticated);
@@ -194,6 +195,15 @@ export function InboxDrawer() {
     []
   );
 
+  const resetCopyFeedback = useCallback(() => {
+    copySeqRef.current += 1;
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+      copyResetTimerRef.current = null;
+    }
+    setCopiedKey(null);
+  }, []);
+
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
@@ -208,6 +218,7 @@ export function InboxDrawer() {
 
   useEffect(() => {
     return () => {
+      copySeqRef.current += 1;
       if (copyResetTimerRef.current !== null) {
         window.clearTimeout(copyResetTimerRef.current);
         copyResetTimerRef.current = null;
@@ -215,12 +226,18 @@ export function InboxDrawer() {
     };
   }, []);
 
+  useEffect(() => {
+    resetCopyFeedback();
+  }, [authenticated, inboxTarget, sessionGen, resetCopyFeedback]);
+
   const handleCopyWithCheck = useCallback(async (key: string, text: string) => {
     if (!text) {
       toast.error('没有可复制的内容');
       return;
     }
+    const seq = ++copySeqRef.current;
     const ok = await copyText(text);
+    if (seq !== copySeqRef.current) return;
     if (!ok) {
       setCopiedKey((current) => (current === key ? null : current));
       toast.error('复制失败，请手动复制');
@@ -1657,12 +1674,14 @@ export function InboxDrawer() {
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
   // 刷新后列表可能只回到首屏，已保留的当前详情仍可作为真实删除目标。
+  const normalizedAddress = normalizeMailAddress(address);
+  const normalizedDetailAddress = detail ? normalizeMailAddress(detail.address) : '';
   const detailDeleteTarget: DeleteTarget | null =
     selectedId !== null &&
     detail !== null &&
     selectedId === detail.id &&
-    Boolean(address) &&
-    address === detail.address &&
+    normalizedAddress !== '' &&
+    normalizedAddress === normalizedDetailAddress &&
     isSessionCurrent(sessionGen)
       ? { id: detail.id, subject: detail.subject }
       : null;
@@ -1673,6 +1692,12 @@ export function InboxDrawer() {
       : null);
   const showingHtml = viewMode === 'html' && Boolean(html);
   const addressCopyKey = `address:${address}`;
+  const copyAnnouncement =
+    copiedKey === null
+      ? ''
+      : copiedKey.startsWith('address:')
+        ? '邮箱地址已复制'
+        : '验证码已复制';
 
   return (
     <>
@@ -1686,6 +1711,9 @@ export function InboxDrawer() {
           }}
           className="inbox-drawer-r51"
         >
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {copyAnnouncement}
+          </div>
           {/* Compact address + action bar: stacked on mobile, single row on sm+ */}
           <SheetHeader className="inbox-drawer-top">
             <div className="inbox-drawer-top-identity">
