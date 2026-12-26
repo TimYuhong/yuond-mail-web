@@ -91,7 +91,6 @@ interface BatchProgress {
   label: string;
   completed: number;
   total: number;
-  deleting?: ReadonlySet<number>;
 }
 
 export function AliasesPage() {
@@ -117,7 +116,10 @@ export function AliasesPage() {
   const [queryInput, setQueryInput] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
-  const [busyBatch, setBusy] = useState(false);
+  const [copyBusy, setBusy] = useState(false);
+  // An issued delete can outlive the query and its progress display.
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<number> | null>(null);
+  const busyBatch = copyBusy || deletingIds !== null;
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
@@ -324,9 +326,11 @@ export function AliasesPage() {
   const someSelected =
     selectedVisibleIds.length > 0 && selectedVisibleIds.length < visibleItems.length;
   const toggleAll = (checked: boolean) => {
+    if (busyBatch) return;
     setSelectedIds(checked ? new Set(visibleItems.map((x) => x.id)) : new Set());
   };
   const toggleOne = (id: number, checked: boolean) => {
+    if (busyBatch) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
@@ -489,7 +493,7 @@ export function AliasesPage() {
   );
 
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => {
-    if (inboxTarget) return;
+    if (inboxTarget || deletingIds?.has(item.id)) return;
     const target = event.target as HTMLElement;
     if (
       event.nativeEvent.isComposing ||
@@ -573,7 +577,7 @@ export function AliasesPage() {
     exportFile = false
   ): Promise<string | null> => {
     const inScope = scope === 'visible' ? isCurrentPage : isCurrent;
-    if (!inScope()) return null;
+    if (deletingIds || !inScope()) return null;
     const picked = scope === 'selected' ? selectedVisibleItems : scope === 'visible' ? visibleItems : null;
     const ownsBusy = exportFile || scope !== 'selected';
     if (ownsBusy) setBusyBatch(true);
@@ -657,14 +661,14 @@ export function AliasesPage() {
       if (isCurrent()) setBatchProgress(null);
     }
     return null;
-  }, [acctIdNum, activeQuery, copyWithFeedback, isCurrent, isCurrentPage, selectedVisibleItems, setBusyBatch, visibleItems]);
+  }, [acctIdNum, activeQuery, copyWithFeedback, deletingIds, isCurrent, isCurrentPage, selectedVisibleItems, setBusyBatch, visibleItems]);
 
   const selectedOtpText = useCallback(() => handleBatchCopy('otp', 'selected'), [handleBatchCopy]);
   const selectedViewText = useCallback(() => handleBatchCopy('view', 'selected'), [handleBatchCopy]);
 
   const handleBatchImap = async (scope: 'visible' | 'all') => {
     const inScope = scope === 'visible' ? isCurrentPage : isCurrent;
-    if (!inScope()) return;
+    if (deletingIds || !inScope()) return;
     setBusyBatch(true);
     try {
       const targets =
@@ -695,7 +699,7 @@ export function AliasesPage() {
   const removeAliases = (ids: Set<number>) => {
     if (!ids.size) return;
     setResult((prev) => {
-      if (prev?.request !== request || !('data' in prev)) return prev;
+      if (!prev || !('data' in prev)) return prev;
       const remaining = prev.data.items.filter((item) => !ids.has(item.id));
       if (remaining.length === prev.data.items.length) return prev;
       const removed = prev.data.items.length - remaining.length;
@@ -717,29 +721,32 @@ export function AliasesPage() {
       toast.info('当前筛选下已无待删除的选中邮箱');
       return;
     }
-    setBusyBatch(true);
+    setDeletingIds(new Set(targets));
     setBatchDeleteOpen(false);
-    const progress = { label: '正在批量删除', deleting: new Set(targets), total: targets.length };
+    const progress = { label: '正在批量删除', total: targets.length };
     setBatchProgress({ ...progress, completed: 0 });
     const deleted = new Set<number>();
-    for (const [index, id] of targets.entries()) {
-      if (!isCurrent()) break;
-      try {
-        await api.deleteAlias(id);
-        deleted.add(id);
-      } catch {
-        // Report failed and unsubmitted targets together below.
+    try {
+      for (const [index, id] of targets.entries()) {
+        if (!isCurrent()) break;
+        try {
+          await api.deleteAlias(id);
+          deleted.add(id);
+        } catch {
+          // Report failed and unsubmitted targets together below.
+        }
+        if (isCurrent()) {
+          setBatchProgress({ ...progress, completed: index + 1 });
+        }
       }
+    } finally {
+      removeAliases(deleted);
+      setDeletingIds(null);
       if (isCurrent()) {
-        setBatchProgress({ ...progress, completed: index + 1 });
+        setBatchProgress(null);
+        setSelectedIds(new Set());
       }
     }
-    if (isCurrent()) {
-      setBatchProgress(null);
-      setBusyBatch(false);
-      setSelectedIds(new Set());
-    }
-    removeAliases(deleted);
     const failCount = targets.length - deleted.size;
     if (failCount > 0) {
       toast.warning(`已删除 ${deleted.size} 个，跳过/失败 ${failCount} 个`);
@@ -751,7 +758,7 @@ export function AliasesPage() {
   };
 
   const handleDeleteOne = async () => {
-    if (!deleteTarget || !isCurrent() || !isVisible(deleteTarget)) return;
+    if (!deleteTarget || deletingIds?.has(deleteTarget.id) || !isCurrent() || !isVisible(deleteTarget)) return;
     try {
       await api.deleteAlias(deleteTarget.id);
       removeAliases(new Set([deleteTarget.id]));
@@ -1239,7 +1246,7 @@ export function AliasesPage() {
                   return (
                     <Fragment key={item.id}>
                       <TableRow
-                        inert={batchProgress?.deleting?.has(item.id)}
+                        inert={deletingIds?.has(item.id)}
                         tabIndex={0}
                         onKeyDown={(event) => handleListKeyDown(event, item)}
                         aria-label={`邮箱 ${item.address}`}
@@ -1475,7 +1482,7 @@ export function AliasesPage() {
                       </TableRow>
                       {expandedAliasId === item.id ? (
                         <TableRow
-                          inert={batchProgress?.deleting?.has(item.id)}
+                          inert={deletingIds?.has(item.id)}
                           className="aliases-r51-preview-row"
                           aria-label={`最新来信 ${item.address}`}
                         >
