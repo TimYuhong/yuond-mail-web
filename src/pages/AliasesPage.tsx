@@ -703,16 +703,16 @@ export function AliasesPage() {
   return (
     <>
       <PageTopbar
-        title="全部隐私邮箱"
-        badge={<span className="op-count-badge">{total}</span>}
+        title={<span className="aliases-page-title">全部<span className="hidden sm:inline">隐私</span>邮箱</span>}
+        badge={<span className="op-count-badge hidden sm:inline-flex">{total}</span>}
         flush
         actions={
           <>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn aliases-refresh"
               onClick={() => loadData(false)}
               aria-label="刷新列表"
             >
@@ -723,12 +723,13 @@ export function AliasesPage() {
             <Button
               type="button"
               size="sm"
-              className="op-topbar-btn"
+              className="op-topbar-btn aliases-create"
+              aria-label="新建邮箱"
               onClick={() => setCreateOpen(true)}
             >
               <Plus className="size-3.5" strokeWidth={1.7} />
               <span className="hidden sm:inline">新建邮箱</span>
-              <span className="sm:hidden">新建</span>
+              <span className="hidden min-[410px]:inline sm:hidden">新建</span>
             </Button>
 
             <DropdownMenu>
@@ -920,15 +921,15 @@ export function AliasesPage() {
                   </button>
                 </>
               ) : (
-                <span>与自用收藏自动隔离 · 实时刷新</span>
+                <span className="min-[1340px]:hidden">与自用收藏自动隔离 · 实时刷新</span>
               )}
             </div>
-            <div className="aliases-r51-shortcut-hint hidden items-center gap-1.5 text-[11px] text-[var(--op-text-3)] 2xl:flex">
+            <div className="hidden items-center gap-2 text-[12px] text-[var(--op-text-3)] min-[1340px]:flex">
               <span>↑↓ 导航</span>
               <span>Enter 读信</span>
               <span>C 复制</span>
               <span>O 预览</span>
-              <span>Ctrl/Cmd K 搜索</span>
+              <span className="hidden 2xl:inline">Ctrl/Cmd K 搜索</span>
             </div>
           </div>
 
@@ -1115,7 +1116,7 @@ export function AliasesPage() {
                                   style={{ fontFamily: 'var(--ds-font-mono)' }}
                                   onClick={() => void copyWithFeedback(item.address, '邮箱地址已复制')}
                                 >
-                                  {item.address}
+                                  <span className="truncate">{item.address}</span>
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent className="max-w-[320px] break-all">
@@ -1139,7 +1140,7 @@ export function AliasesPage() {
                         </div>
                       </TableCell>
                       <TableCell className="mail-col-account">
-                        <span className="op-account-chip" title={acctLabel}>
+                        <span className="op-account-chip" title={acctLabel} data-custom={isAliasCustom(item)}>
                           {acctLabel}
                         </span>
                       </TableCell>
@@ -1165,9 +1166,9 @@ export function AliasesPage() {
                             <TooltipTrigger asChild>
                               <Button
                                 type="button"
-                                variant={unread > 0 ? 'default' : 'outline'}
-                                size="xs"
-                                className="h-[26px] gap-1 px-2 text-[11.5px]"
+                                variant="outline"
+                                size="icon-xs"
+                                className="aliases-r51-action"
                                 onClick={() => openInbox(item.address, false)}
                                 aria-label={
                                   unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
@@ -1335,12 +1336,15 @@ export function AliasesPage() {
                                 <span className="aliases-r51-preview__error">{latestPreviewError}</span>
                               ) : latestPreview ? (
                                 <>
+                                  <KeyRound className="aliases-r51-preview__icon size-8" aria-hidden="true" />
                                   <div className="aliases-r51-preview__heading">
-                                    <span className="truncate">{latestPreview.subject || '无主题'}</span>
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <strong className="max-w-full truncate">{latestPreview.from || '未知发件人'}</strong>
+                                      <span className="hidden truncate md:inline">{latestPreview.subject || '无主题'}</span>
+                                    </div>
                                     <span>{formatShortTime(latestPreview.received_at)}</span>
                                   </div>
                                   <div className="aliases-r51-preview__meta">
-                                    <span className="truncate">{latestPreview.from || '未知发件人'}</span>
                                     {latestPreview.otp?.trim() ? (
                                       <span className="aliases-r51-preview__otp-wrap">
                                         <code className="aliases-r51-preview__otp">{latestPreview.otp.trim()}</code>
