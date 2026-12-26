@@ -57,14 +57,24 @@
   align-items: center;
   gap: 7px;
   max-width: min(390px, calc(100vw - 24px));
-  padding: 4px 6px 4px 13px;
-  border: 1px solid var(--op-border);
+  --arrival-tint: color-mix(in srgb, var(--op-accent) 9%, var(--op-sheet));
+  --arrival-edge: color-mix(in srgb, var(--op-accent) 32%, var(--op-border));
+  padding: 4px 6px;
+  border: 1px solid var(--arrival-edge);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--op-sheet) 94%, transparent);
-  backdrop-filter: blur(16px);
-  box-shadow: inset 0 1px #ffffff1a, 0 2px 5px #1428480a, 0 8px 21px #14284810;
+  background:
+    linear-gradient(110deg, var(--arrival-tint), color-mix(in srgb, var(--op-sheet) 77%, transparent)),
+    var(--ds-gradient-mint-sky);
+  box-shadow: inset 0 1px #ffffff66, 0 3px 12px color-mix(in srgb, var(--op-accent) 13%, transparent);
   font-size: 13px;
   white-space: nowrap;
+}
+
+.dark .op-mail-island {
+  --arrival-tint: color-mix(in srgb, var(--op-accent) 16%, var(--op-sheet));
+  background: linear-gradient(110deg, var(--arrival-tint), color-mix(in srgb, var(--op-sheet) 90%, transparent)),
+    var(--ds-gradient-mint-sky);
+  box-shadow: inset 0 1px #ffffff17, 0 4px 14px #0003;
 }
 
 .op-arrival-open {
@@ -73,20 +83,28 @@
   gap: 8px;
   min-width: 0;
   min-height: 28px;
-  color: var(--op-text-2);
+  color: color-mix(in srgb, var(--op-accent) 65%, var(--op-text-1));
 }
 
-.op-arrival-open svg { color: var(--op-accent); }
+.op-arrival-open svg {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border-radius: 50%;
+  background: var(--op-accent);
+  color: var(--op-sheet);
+}
 .op-arrival-open strong { font-family: var(--ds-font-mono); color: var(--op-text-1); }
 .op-arrival-code {
   flex: none;
   padding: 2px 9px;
   border-radius: 16px;
-  background: var(--op-recessed-hover);
-  color: var(--op-text-1);
+  background: var(--op-sheet);
+  box-shadow: inset 0 0 0 1px var(--arrival-edge);
+  color: var(--op-accent);
   font: 700 14px var(--ds-font-mono);
   letter-spacing: .12em;
-  max-width: 14ch;
+  max-width: min(14ch, 36vw);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -114,7 +132,7 @@
   .op-mail-island[data-compact-header="false"] {
     position: absolute;
     top: 50%;
-    left: 45%;
+    left: 50%;
     translate: -50% -50%;
     max-width: min(36cqi, 390px);
   }
