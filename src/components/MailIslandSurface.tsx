@@ -1,0 +1,113 @@
+import { useId, useLayoutEffect, useRef } from 'react';
+
+const DURATION = 1240;
+const BLEED = 8;
+
+function liquidOutline(width: number, height: number, ms: number) {
+  // Expand the straight section, keeping the end caps circular even at launch.
+  const t = Math.min(ms / 300, 1) - 1;
+  const radius = (height - 1) / 2;
+  const span = (width - height) * (1 + 2 * t ** 3 + t ** 2);
+  const left = BLEED + (width - span) / 2;
+  const right = left + span;
+  const top = BLEED + 0.5;
+  const bottom = top + 2 * radius;
+  const amplitude = 5.6 * Math.min(ms / 120, 1) * (1 - ms / DURATION) ** 1.5;
+  const cycles = Math.max(2, span / 82);
+  const steps = Math.ceil(cycles * 10);
+
+  // Two travelling waves, with a weaker reflection and different phases per rim.
+  function edge(y: number, direction: number) {
+    const phase = direction === 1 ? 0 : 1.7;
+    const dx = direction * span / steps;
+    const start = direction === 1 ? left : right;
+    let d = '';
+    let previous = y;
+    for (let i = 0; i < steps; i++) {
+      const u = i / steps;
+      const distance = Math.hypot(u - 0.5, 0.04);
+      const angle = 2 * Math.PI * cycles * distance;
+      const wave = 0.72 * Math.sin(angle - ms * 0.021 + phase + u * 2)
+        + 0.28 * Math.sin(angle * 1.6 + ms * 0.016 + phase);
+      const next = y + amplitude * Math.min(1, i / 3, (steps - 1 - i) / 3) * wave;
+      const x = start + i * dx;
+      d += `Q${x} ${previous} ${x + dx / 2} ${(previous + next) / 2}`;
+      previous = next;
+    }
+    return d + `L${start + direction * span} ${y}`;
+  }
+
+  const cap = `A${radius} ${radius} 0 0 1`;
+  return `M${left} ${top}${edge(top, 1)}${cap} ${right} ${bottom}`
+    + `${edge(bottom, -1)}${cap} ${left} ${top}Z`;
+}
+
+export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean }) {
+  const surface = useRef<HTMLSpanElement>(null);
+  const outline = useRef<SVGPathElement>(null);
+  const settled = useRef(false);
+  const id = useId();
+
+  useLayoutEffect(() => {
+    const node = surface.current;
+    const path = outline.current;
+    if (reducedMotion) settled.current = true;
+    if (settled.current || !node || !path) return;
+
+    const start = performance.now();
+    let frame: number;
+    let { width, height } = node.getBoundingClientRect();
+    const draw = (ms: number) => {
+      const d = liquidOutline(width, height, ms);
+      path.setAttribute('d', d);
+      node.style.setProperty('--arrival-shape', `path("${d}")`);
+    };
+
+    // Sender and OTP can arrive mid-wave. Refit before paint without restarting.
+    const observer = new ResizeObserver(([entry]) => {
+      ({ width, height } = entry.contentRect);
+      draw(Math.min(performance.now() - start, DURATION));
+    });
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      delete node.dataset.liquid;
+      node.style.removeProperty('--arrival-bleed');
+      node.style.removeProperty('--arrival-shape');
+      path.removeAttribute('d');
+    };
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - start);
+      if (elapsed >= DURATION) {
+        settled.current = true;
+        return stop();
+      }
+      draw(elapsed);
+      frame = requestAnimationFrame(tick);
+    };
+    node.style.setProperty('--arrival-bleed', `${-BLEED}px`);
+    node.dataset.liquid = '';
+    observer.observe(node);
+    tick(start);
+    return stop;
+  }, [reducedMotion]);
+
+  return (
+    <span ref={surface} className="op-mail-surface" aria-hidden="true">
+      <svg focusable="false">
+        <defs>
+          <path id={id} ref={outline} />
+          <linearGradient id={`${id}-glint`} x2="100%" y2="15%">
+            <stop stopColor="white" stopOpacity=".85" />
+            <stop offset=".28" stopColor="var(--op-accent)" stopOpacity=".12" />
+            <stop offset=".65" stopColor="white" stopOpacity=".65" />
+            <stop offset=".85" stopColor="var(--op-accent)" stopOpacity=".16" />
+            <stop offset="1" stopColor="white" stopOpacity=".85" />
+          </linearGradient>
+        </defs>
+        <use href={`#${id}`} stroke="var(--arrival-edge)" />
+        <use href={`#${id}`} stroke={`url(#${id}-glint)`} strokeWidth="1.4" />
+      </svg>
+    </span>
+  );
+}

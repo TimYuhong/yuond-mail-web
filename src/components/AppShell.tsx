@@ -26,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CommandCombobox, NotificationPopover } from '@/design-system/patterns';
 import { InlineCopyButton } from './InlineCopyButton';
+import { MailIslandSurface } from './MailIslandSurface';
 import { StatusDot } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
@@ -956,6 +957,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label="新邮件"
               role="group"
             >
+              <MailIslandSurface reducedMotion={reducedMotion} />
               <button
                 type="button"
                 className="op-arrival-open"
