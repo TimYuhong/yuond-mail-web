@@ -49,6 +49,7 @@ import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { VaultItem } from '../lib/types';
+import { accountDotStyle } from './accountDotStyle';
 
 type GroupMode = 'note' | 'account';
 
@@ -493,6 +494,8 @@ export function VaultPage() {
                     key={`${groupMode}-${cat.key}`}
                     type="button"
                     className="vault-folder-card"
+                    data-category={cat.empty ? 'empty' : groupMode}
+                    style={groupMode === 'account' ? accountDotStyle(Number(cat.key)) : undefined}
                     data-active={isActive ? 'true' : undefined}
                     aria-pressed={isActive}
                     onClick={() =>
@@ -775,8 +778,12 @@ export function VaultPage() {
                           </button>
                         </TableCell>
                         <TableCell className="mail-col-account">
-                          <span className="op-account-chip" title={acctLabel}>
-                            {acctLabel}
+                          <span
+                            className="op-account-chip"
+                            style={accountDotStyle(item.account_id)}
+                            title={acctLabel}
+                          >
+                            <span className="truncate">{acctLabel}</span>
                           </span>
                         </TableCell>
                         <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
@@ -793,7 +800,7 @@ export function VaultPage() {
                                   type="button"
                                   variant="default"
                                   size="xs"
-                                  className="h-[26px] gap-1 px-2.5 text-[11.5px]"
+                                  className="vault-row-action"
                                   onClick={() => openInbox(item.address, true)}
                                   aria-label={
                                     item.unread > 0
@@ -812,28 +819,27 @@ export function VaultPage() {
                               </TooltipContent>
                             </Tooltip>
 
-                            <InlineCopyButton value={item.address} label="复制邮箱地址" />
+                            <InlineCopyButton
+                              value={item.address}
+                              label="复制邮箱地址"
+                              text="复制"
+                              variant="outline"
+                              className="vault-row-action"
+                            />
+
+                            <InlineCopyButton
+                              value={`${item.address}----${item.short_otp_url}`}
+                              label="复制取码短链"
+                              text="取码"
+                              variant="outline"
+                              className="vault-row-action vault-otp-action"
+                            />
 
                             <Button
                               type="button"
                               variant="outline"
                               size="xs"
-                              className="hidden h-[26px] px-2 text-[11.5px] min-[1620px]:inline-flex"
-                              onClick={() =>
-                                copyWithFeedback(
-                                  `${item.address}----${item.short_otp_url}`,
-                                  '已复制取码短链'
-                                )
-                              }
-                            >
-                              取码
-                            </Button>
-
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              className="mail-action-wide h-[26px] px-2 text-[11.5px]"
+                              className="vault-row-action mail-action-wide"
                               onClick={() => setUnvaultTarget(item)}
                             >
                               移出收藏

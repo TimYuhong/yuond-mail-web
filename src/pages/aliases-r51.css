@@ -101,9 +101,8 @@
   height: 6px;
   margin-right: 6px;
   border-radius: 50%;
-  background: #769ad6;
+  background: var(--account-dot);
 }
-.aliases-page .op-account-chip[data-custom='true']::before { background: #58a99d; }
 .aliases-page .mail-actions { gap: 4px; }
 .aliases-page .mail-actions .aliases-r51-action {
   width: 30px;
@@ -118,27 +117,38 @@
 }
 .aliases-page .mail-actions button:hover { background-color: var(--op-recessed-hover); }
 .aliases-page .mail-actions button svg { width: 15px; height: 15px; }
-.aliases-page .mail-actions .lucide-check,
-.aliases-page .aliases-r51-preview__copy .lucide-check { color: var(--op-status-ok-text); }
-.aliases-page .mail-actions button:has(.lucide-check) {
+.aliases-page .mail-actions .aliases-r51-action[data-copied="true"],
+.aliases-page .aliases-r51-preview__copy[data-copied="true"] { color: var(--op-status-ok-text); }
+.aliases-page .mail-actions .aliases-r51-action[data-copied="true"] {
   background: color-mix(in srgb, var(--op-status-ok) 9%, var(--op-sheet));
 }
 .aliases-page .mail-table .aliases-r51-preview-cell { padding: 0 16px 12px 53px; }
 .aliases-page .aliases-r51-preview {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: auto minmax(0,1fr) auto;
   gap: 10px;
   align-items: center;
   min-height: 56px;
   padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--op-status-warn) 14%, var(--op-border-subtle));
   border-radius: 11px;
-  background: linear-gradient(102deg, color-mix(in srgb, var(--op-status-warn) 6%, var(--op-sheet)), var(--op-recessed));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--op-accent) 12%, var(--op-border-subtle));
+  background: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--op-accent) 6%, var(--op-sheet)),
+    var(--op-recessed) 58%,
+    var(--op-sheet)
+  );
 }
 .aliases-page .aliases-r51-preview__icon {
   padding: 8px;
-  color: var(--op-status-warn-text);
-  background: color-mix(in srgb, var(--op-status-warn) 8%, var(--op-sheet));
+  color: var(--op-accent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--op-accent) 13%, var(--op-sheet)),
+    color-mix(in srgb, var(--op-accent) 5%, var(--op-sheet))
+  );
   border-radius: 9px;
 }
 .aliases-page .aliases-r51-preview__heading {
@@ -194,6 +204,7 @@
   .aliases-page .mail-address-cell > div { flex-wrap: wrap; }
 }
 @media (min-width: 1620px) {
+  .aliases-page .mail-actions:has(.inline-copy) { gap: 7px; }
   .aliases-page .mail-table .mail-col-address { width: 25%; }
   .aliases-page .mail-table .mail-col-account { width: 15%; }
   .aliases-page .mail-table .mail-col-status { width: 108px; }

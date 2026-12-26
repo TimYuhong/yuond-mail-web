@@ -543,6 +543,48 @@
   background-color: #16181f;
 }
 
+.op-cursor-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  width: 320px;
+  aspect-ratio: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.dark .op-cursor-glow {
+  background: radial-gradient(circle closest-side, rgb(201 213 235 / 7%), rgb(186 199 222 / 3%) 45%, transparent);
+}
+
+/* Center each pill independently, leaving Sonner's vertical and swipe transforms intact. */
+[data-sonner-toaster][data-y-position="top"][data-x-position="center"] {
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(30rem, 100% - 32px);
+  transform: none;
+  font-family: var(--ds-font-sans);
+}
+
+[data-sonner-toaster][data-y-position="top"][data-x-position="center"] > [data-sonner-toast][data-styled="true"] {
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 16px;
+  border-radius: 20px;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+  --toast-icon-margin-start: 0;
+  --toast-icon-margin-end: 0;
+  --toast-svg-margin-start: 0;
+}
+
 /* Ensure CursorFeedbackToast uses the standard sans-serif font stack */
 [aria-live="polite"] > div[style*="Maple Medium"] {
   font-family: var(--ds-font-sans) !important;

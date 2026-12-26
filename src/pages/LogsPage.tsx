@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Copy, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { SearchableSelect } from '@/design-system/patterns';
-import { useAuth } from '../context/AuthContext';
+import { InlineCopyButton } from '../components/InlineCopyButton';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime } from '../lib/format';
@@ -128,7 +128,6 @@ function formatLogSummary(attrs?: Record<string, unknown> | null): string {
 }
 
 export function LogsPage() {
-  const { copyWithFeedback } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<LogEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -569,19 +568,13 @@ export function LogsPage() {
 
                     <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
                       {row.request_id ? (
-                        <Button
-                          type="button"
+                        <InlineCopyButton
+                          value={row.request_id}
+                          label={`${row.request_id} · 点击复制`}
+                          text={<span className="min-w-0 truncate">{row.request_id}</span>}
                           variant="link"
-                          size="xs"
-                          className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
-                          title={`${row.request_id} · 点击复制`}
-                          onClick={() =>
-                            copyWithFeedback(row.request_id || '', '已复制请求编号')
-                          }
-                        >
-                          <span className="min-w-0 truncate">{row.request_id}</span>
-                          <Copy className="size-3 shrink-0 opacity-65" strokeWidth={1.7} />
-                        </Button>
+                          className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:size-3 [&>svg]:opacity-65"
+                        />
                       ) : (
                         <span style={{ color: 'var(--op-text-3)' }}>—</span>
                       )}
@@ -703,18 +696,12 @@ export function LogsPage() {
               </div>
 
               <div className="flex flex-wrap justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    detailTarget &&
-                    copyWithFeedback(JSON.stringify(detailTarget, null, 2), '已复制日志')
-                  }
-                >
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  复制日志
-                </Button>
+                <InlineCopyButton
+                  value={JSON.stringify(detailTarget, null, 2)}
+                  label="复制日志"
+                  text="复制日志"
+                  className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
+                />
                 <Button type="button" size="sm" onClick={() => setDetailTarget(null)}>
                   关闭
                 </Button>
