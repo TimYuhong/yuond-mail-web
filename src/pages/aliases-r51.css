@@ -175,17 +175,20 @@
 @media (min-width: 768px) {
   .aliases-page .mail-table { table-layout: fixed; }
   .aliases-page .mail-table .mail-col-check { width: 45px; padding: 0 4px 0 17px; }
-  .aliases-page .mail-table .mail-col-address { width: 42%; }
-  .aliases-page .mail-table .mail-col-account { display: table-cell; width: 21%; }
-  .aliases-page .mail-table .mail-col-latest { width: 13%; }
-  .aliases-page .mail-table .mail-col-status { display: table-cell; width: 108px; }
-  .aliases-page .mail-table .mail-col-actions { width: 190px; min-width: 0; padding-right: 16px; }
+  .aliases-page .mail-table .mail-col-address { width: 33%; }
+  .aliases-page .mail-table .mail-col-account { display: table-cell; width: 23%; }
+  .aliases-page .mail-table .mail-col-latest { width: 15%; }
+  .aliases-page .mail-table .mail-col-status { display: table-cell; width: 13%; }
+  .aliases-page .mail-table .mail-col-actions { width: 220px; min-width: 0; padding-right: 18px; }
+}
+@media (min-width: 1241px) {
+  .aliases-page .mail-actions { gap: 9px; }
 }
 @media (min-width: 768px) and (max-width: 1240px) {
   .aliases-page .mail-table .mail-col-address { width: 39%; }
   .aliases-page .mail-table .mail-col-account { width: 21%; }
   .aliases-page .mail-table .mail-col-latest { width: 103px; }
-  .aliases-page .mail-table .mail-col-status { padding-inline: 5px; }
+  .aliases-page .mail-table .mail-col-status { width: 108px; padding-inline: 5px; }
   .aliases-page .mail-table .mail-col-actions { width: 176px; padding-right: 10px; }
   .aliases-page .mail-actions { gap: 2px; }
   .aliases-page .mail-address-cell > div { flex-wrap: wrap; }
@@ -193,7 +196,8 @@
 @media (min-width: 1620px) {
   .aliases-page .mail-table .mail-col-address { width: 25%; }
   .aliases-page .mail-table .mail-col-account { width: 15%; }
-  .aliases-page .mail-table .mail-col-actions { width: 255px; }
+  .aliases-page .mail-table .mail-col-status { width: 108px; }
+  .aliases-page .mail-table .mail-col-actions { width: 282px; }
   .aliases-page .mail-table .mail-col-time { width: 9.5%; }
 }
 @media (max-width: 767px) {

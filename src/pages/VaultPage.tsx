@@ -41,6 +41,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './mail-layout.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
 import { useAuth, useMailRefresh } from '../context/AuthContext';
@@ -811,16 +812,7 @@ export function VaultPage() {
                               </TooltipContent>
                             </Tooltip>
 
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-                              onClick={() => copyWithFeedback(item.address, '邮箱地址已复制')}
-                            >
-                              <Copy className="size-3" strokeWidth={1.7} />
-                              <span>复制</span>
-                            </Button>
+                            <InlineCopyButton value={item.address} label="复制邮箱地址" />
 
                             <Button
                               type="button"

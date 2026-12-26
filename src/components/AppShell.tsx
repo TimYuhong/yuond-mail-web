@@ -18,12 +18,14 @@ import {
   ShieldCheck,
   Star,
   Sun,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CommandCombobox, NotificationPopover } from '@/design-system/patterns';
+import { InlineCopyButton } from './InlineCopyButton';
 import { StatusDot } from './MailBadges';
 import { useAuth } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
@@ -70,7 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
   const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
-  const { sseConnected, unreadMap, notifications, openInbox, logout, session } = useAuth();
+  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   const mainRef = useRef<HTMLElement | null>(null);
@@ -82,7 +84,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeAnimRef = useRef<Animation | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [newMailCapsule, setNewMailCapsule] = useState<(typeof notifications)[number] | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -90,28 +91,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
-
-  const sessionKey = session ? `${session.admin?.id ?? ''}:${session.expires_at ?? ''}` : '';
-  const capsuleSessionKeyRef = useRef(sessionKey);
-
-  useEffect(() => {
-    const sessionChanged = capsuleSessionKeyRef.current !== sessionKey;
-    capsuleSessionKeyRef.current = sessionKey;
-    if (sessionChanged) {
-      setNewMailCapsule(null);
-      return undefined;
-    }
-    const next = notifications[0];
-    if (!next || !sessionKey) {
-      setNewMailCapsule(null);
-      return undefined;
-    }
-    setNewMailCapsule(next);
-    const timer = window.setTimeout(() => {
-      setNewMailCapsule((current) => (current?.id === next.id ? null : current));
-    }, 4600);
-    return () => window.clearTimeout(timer);
-  }, [notifications, sessionKey]);
 
   const isMac = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
@@ -935,6 +914,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
 
+          {arrival && (
+            <div
+              key={arrival.id}
+              className="op-mail-island"
+              data-compact-header={activeId !== 'aliases' && activeId !== 'overview'}
+              aria-label="新邮件"
+              role="group"
+            >
+              <button
+                type="button"
+                className="op-arrival-open"
+                title={arrival.address}
+                aria-label={`查看 ${arrival.address} 的新邮件`}
+                onClick={() => {
+                  openInbox(arrival.address);
+                  dismissArrival();
+                }}
+              >
+                <Mail className="size-4 shrink-0" strokeWidth={1.8} />
+                <span className="truncate">
+                  {arrival.sender ? `${arrival.sender} · ` : '新信 · '}
+                  <strong>{arrival.address.split('@')[0]}</strong>
+                </span>
+              </button>
+              {arrival.otp && (
+                <>
+                  <span className="op-arrival-code">{arrival.otp}</span>
+                  <InlineCopyButton value={arrival.otp} label="复制验证码" />
+                </>
+              )}
+              <button type="button" className="op-arrival-close" aria-label="关闭新信提示" onClick={dismissArrival}>
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell + Theme Toggle */}
           <div className="flex shrink-0 items-center gap-1.5">
             <div
@@ -948,24 +963,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 style={{ backgroundColor: 'var(--op-border)' }}
                 aria-hidden="true"
               />
-            ) : null}
-
-            {newMailCapsule?.address ? (
-              <button
-                type="button"
-                className="op-new-mail-capsule hidden max-w-[min(34vw,320px)] items-center gap-2 rounded-full border px-3 py-1.5 text-left text-[12px] transition-colors hover:border-[var(--op-border-strong)] hover:bg-[var(--op-recessed)] sm:inline-flex"
-                onClick={() => {
-                  if (newMailCapsule.address) openInbox(newMailCapsule.address, false);
-                  setNewMailCapsule(null);
-                }}
-                aria-label={`打开 ${newMailCapsule.address} 的新邮件`}
-              >
-                <Mail className="size-3.5 shrink-0 text-[var(--op-accent)]" strokeWidth={1.8} />
-                <span className="truncate font-medium text-[var(--op-text-1)]">
-                  {newMailCapsule.address || '收到新邮件'}
-                </span>
-                <span className="shrink-0 text-[var(--op-text-3)]">新信</span>
-              </button>
             ) : null}
 
             <div className="op-topbar-utilities flex items-center gap-0.5">

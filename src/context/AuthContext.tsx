@@ -35,6 +35,14 @@ export interface MailNotification {
   color?: string;
 }
 
+// A short-lived preview only. Never put OTPs in notification history.
+export interface MailArrival {
+  id: string;
+  address: string;
+  sender?: string;
+  otp?: string;
+}
+
 type MailListener = (addresses: string[]) => void;
 
 type DesktopNotifyPermission = NotificationPermission | 'unsupported';
@@ -78,6 +86,8 @@ interface AuthContextValue {
   sseConnected: boolean;
   unreadMap: Record<string, UnreadEntry>;
   notifications: MailNotification[];
+  arrival: MailArrival | null;
+  dismissArrival: () => void;
   desktopNotifyEnabled: boolean;
   desktopNotifyPermission: DesktopNotifyPermission;
   setDesktopNotifyEnabled: (enabled: boolean) => Promise<void>;
@@ -110,7 +120,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const desktopNotifySeenRef = useRef<Set<number>>(new Set());
   const latestMessageIdRef = useRef<Map<string, number>>(new Map());
   const activeNotificationsRef = useRef<Set<Notification>>(new Set());
-  const activeToastIdsRef = useRef<Set<string>>(new Set());
+  const [arrival, setArrival] = useState<MailArrival | null>(null);
+  const arrivalId = arrival?.id;
+  const dismissArrival = useCallback(() => setArrival(null), []);
+  useEffect(() => {
+    if (!arrivalId) return;
+    const timer = window.setTimeout(() => {
+      setArrival(current => current?.id === arrivalId ? null : current);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [arrivalId]);
   const copyWithFeedbackRef = useRef<(text: string, label?: string) => Promise<void>>(async () => {});
   const openInboxRef = useRef<(address: string, isVaulted?: boolean) => void>(() => {});
   const mailListeners = useRef(new Set<MailListener>());
@@ -140,10 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
     activeNotificationsRef.current.clear();
-    activeToastIdsRef.current.forEach((toastId) => {
-      toast.dismiss(toastId);
-    });
-    activeToastIdsRef.current.clear();
+    setArrival(null);
   }, []);
 
   const applySession = useCallback(
@@ -373,7 +389,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
   copyWithFeedbackRef.current = copyWithFeedback;
 
-  const notifyDesktopNewMail = useCallback(async (addresses: string[]) => {
+  const notifyDesktopNewMail = useCallback(async (addresses: string[], eventId: string) => {
     if (!desktopNotifyEnabledRef.current) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       setDesktopNotifyPermission(readDesktopNotifyPermission());
@@ -389,7 +405,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let msg: MailListItem | null = null;
       try {
         const res = await api.listMessages(addr, 1);
-        msg = res?.messages?.[0] || null;
+        if (res.address?.trim().toLowerCase() !== addr.toLowerCase()) continue;
+        msg = res.messages?.[0] || null;
       } catch {
         msg = null;
       }
@@ -433,6 +450,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const otp = (msg.otp || '').trim();
       const subject = (msg.subject || '(无主题)').trim();
       const from = (msg.from || '').trim();
+      // Enrich only the current event with its existing, permission-gated summary.
+      // Do not let a late response restore a dismissed or superseded capsule.
+      if (addr === targets[0] && document.visibilityState === 'visible') {
+        const sender = from.split('<', 1)[0].trim().replace(/^"|"$/g, '');
+        setArrival(current => current?.id === eventId && current.address === addr
+          ? { ...current, sender, otp }
+          : current);
+      }
+      if (document.visibilityState === 'visible' && document.hasFocus()) continue;
       const title = otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`;
       const body = [subject, from].filter(Boolean).join('\n') || '收到一封新邮件';
 
@@ -460,38 +486,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       } catch {
         // ignore notification construction errors
-      }
-
-      if (document.visibilityState === 'visible') {
-        const toastId = `mail-toast-${msg.id}`;
-        activeToastIdsRef.current.add(toastId);
-        toast(otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`, {
-          id: toastId,
-          description: body,
-          onDismiss: () => {
-            activeToastIdsRef.current.delete(toastId);
-          },
-          onAutoClose: () => {
-            activeToastIdsRef.current.delete(toastId);
-          },
-          action: {
-            label: otp ? '复制验证码' : '查看',
-            onClick: () => {
-              activeToastIdsRef.current.delete(toastId);
-              if (
-                !authenticatedRef.current ||
-                authGenRef.current !== gen ||
-                !desktopNotifyEnabledRef.current ||
-                typeof Notification === 'undefined' ||
-                Notification.permission !== 'granted'
-              ) {
-                return;
-              }
-              if (otp) void copyWithFeedbackRef.current(otp, '已复制验证码');
-              openInboxRef.current(addr);
-            },
-          },
-        });
       }
     }
   }, [scheduleUnreadRefresh]);
@@ -567,7 +561,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Without reliable routing data, refresh all open views.
       }
       mailListeners.current.forEach((listener) => listener(addresses));
-      const firstAddr = addresses[0];
+      const firstAddr = addresses[0]?.trim();
       const count = addresses.length;
       const item: MailNotification = {
         id: `mail-${++notifSeqRef.current}`,
@@ -579,9 +573,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         color: 'var(--ds-accent-teal)',
       };
       setNotifications((prev) => [item, ...prev].slice(0, 20));
+      setArrival(firstAddr ? { id: item.id, address: firstAddr } : null);
       scheduleUnreadRefresh();
       if (addresses.length > 0) {
-        void notifyDesktopNewMail(addresses);
+        void notifyDesktopNewMail(addresses, item.id);
       }
     };
 
@@ -705,6 +700,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sseConnected,
         unreadMap,
         notifications,
+        arrival,
+        dismissArrival,
         desktopNotifyEnabled,
         desktopNotifyPermission,
         setDesktopNotifyEnabled,
