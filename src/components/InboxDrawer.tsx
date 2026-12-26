@@ -21,8 +21,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
 import { ConfirmDialog } from './ConfirmDialog';
+import { InboxMessageRow } from './InboxMessageRow';
 import { StatusPill } from './MailBadges';
-import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
+import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuthCore, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { copyText, formatBytes, formatShortTime } from '../lib/format';
 import { mailCache, normalizeMailAddress, type CachedMailContent } from '../lib/mailCache';
@@ -55,6 +56,8 @@ import './inbox-drawer-r51.css';
 
 const IDLE_PREFETCH_COUNT = 3;
 const HOVER_PREFETCH_DELAY_MS = 80;
+// No history revision is exposed. Even a matching head needs a periodic full check.
+const HISTORY_RECHECK_MS = 30_000;
 
 type IdleScheduleHandle = { kind: 'idle' | 'timeout'; id: number };
 
@@ -63,9 +66,36 @@ interface ServerSnapshot {
   totalCount: number;
 }
 
+type BackgroundRefresh = 'poll' | 'refresh' | 'invalidate';
+type ListAction = BackgroundRefresh | 'initial' | 'manual' | 'more';
+
+function mergeRefresh(current: BackgroundRefresh | null, next: BackgroundRefresh): BackgroundRefresh {
+  if (current === 'invalidate' || next === 'invalidate') return 'invalidate';
+  if (current === 'refresh' || next === 'refresh') return 'refresh';
+  return 'poll';
+}
+
+interface CheckedHead extends ServerSnapshot {
+  cursor: string | null;
+  items: MailListItem[];
+  checkedAt: number;
+}
+
+function sameMessage(a: MailListItem, b: MailListItem): boolean {
+  return (
+    a.id === b.id &&
+    a.unread === b.unread &&
+    a.content_state === b.content_state &&
+    a.received_at === b.received_at &&
+    a.from === b.from &&
+    a.subject === b.subject &&
+    a.otp === b.otp
+  );
+}
+
 interface PendingListRequest {
   controller: AbortController;
-  foreground: boolean;
+  action: ListAction;
   livePushes: MailListItem[];
   deletedIds: Set<number>;
 }
@@ -119,7 +149,7 @@ export function InboxDrawer() {
     refreshUnread,
     subscribeMail,
     handleSessionRevoked,
-  } = useAuth();
+  } = useAuthCore();
   const address = inboxTarget?.address || '';
   const isVaulted = Boolean(inboxTarget?.isVaulted);
   const takeFirstPage = inboxTarget?.takeFirstPage;
@@ -154,13 +184,16 @@ export function InboxDrawer() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const listRequest = useRef<PendingListRequest | null>(null);
-  const loadMoreRequest = useRef<AbortController | null>(null);
+  const pendingRefresh = useRef<BackgroundRefresh | null>(null);
+  const pendingMore = useRef(false);
+  const cursorRef = useRef<string | null>(null);
+  const checkedHead = useRef<CheckedHead | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
   const verifyDetailRequest = useRef<AbortController | null>(null);
   const prefetchControllerRef = useRef<AbortController | null>(null);
   const idlePrefetchHandleRef = useRef<IdleScheduleHandle | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
-  const compensateTimerRef = useRef<number | null>(null);
+  const compensateTimerRef = useRef<{ id: number; action: BackgroundRefresh } | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
   const copySeqRef = useRef(0);
   const drawerFocusRef = useRef<HTMLDivElement | null>(null);
@@ -171,7 +204,6 @@ export function InboxDrawer() {
   sessionGenRef.current = sessionGen;
 
   const currentAddress = useRef(address);
-  const listEpochRef = useRef(0);
   const loadedPagesRef = useRef(1);
   const mailboxSseConnectedRef = useRef(false);
   const supportsPreviewRef = useRef(false);
@@ -204,10 +236,6 @@ export function InboxDrawer() {
     }
     setCopiedKey(null);
   }, []);
-
-  useEffect(() => {
-    messagesRef.current = messages;
-  }, [messages]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -268,7 +296,7 @@ export function InboxDrawer() {
 
   const clearCompensateTimer = useCallback(() => {
     if (compensateTimerRef.current !== null) {
-      window.clearTimeout(compensateTimerRef.current);
+      window.clearTimeout(compensateTimerRef.current.id);
       compensateTimerRef.current = null;
     }
   }, []);
@@ -389,6 +417,8 @@ export function InboxDrawer() {
   const invalidateAddressDetailState = useCallback(
     (targetAddress: string) => {
       cancelPendingPrefetch();
+      // A partially loaded detail may already have text but still be waiting for HTML.
+      if (detailRequest.current || verifyDetailRequest.current) detailRef.current = null;
       detailRequest.current?.abort();
       detailRequest.current = null;
       verifyDetailRequest.current?.abort();
@@ -428,6 +458,7 @@ export function InboxDrawer() {
         !targetAddress ||
         targetAddress !== currentAddress.current ||
         !supportsPreviewRef.current ||
+        !messagesRef.current.some((item) => item.id === msgId) ||
         document.hidden
       ) {
         return;
@@ -531,7 +562,7 @@ export function InboxDrawer() {
       messagesRef.current = messagesRef.current.map((m) =>
         m.id === msgId ? { ...m, unread: false } : m
       );
-      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
+      setMessages(messagesRef.current);
       if (!shouldRequestMark) return;
       void api
         .markMessageRead(msgId, targetAddress)
@@ -547,9 +578,7 @@ export function InboxDrawer() {
             messagesRef.current = messagesRef.current.map((m) =>
               m.id === msgId ? { ...m, unread: true } : m
             );
-            setMessages((prev) =>
-              prev.map((m) => (m.id === msgId ? { ...m, unread: true } : m))
-            );
+            setMessages(messagesRef.current);
           }
           toast.error('标记已读失败，请刷新重试');
         });
@@ -642,116 +671,148 @@ export function InboxDrawer() {
     [fetchPreviewContent, handleBackToList, isSessionCurrent]
   );
 
+  const cancelListRequests = useCallback(() => {
+    listRequest.current?.controller.abort();
+    listRequest.current = null;
+    pendingRefresh.current = null;
+    pendingMore.current = false;
+    checkedHead.current = null;
+  }, []);
+
   const loadMessages = useCallback(
-    async (
-      silent = false,
-      options?: {
-        invalidateCache?: boolean;
-        preservePagination?: boolean;
-        listPrefetch?: InboxListPrefetch;
-      }
-    ) => {
+    async function run(action: ListAction, prefetched?: InboxListPrefetch): Promise<void> {
       const expectedSessionGen = sessionGenRef.current;
       if (!isSessionCurrent(expectedSessionGen) || !address || address !== currentAddress.current) {
         return;
       }
 
-      const prefetched = options?.listPrefetch;
-      const shouldInvalidate = Boolean(options?.invalidateCache);
-      const preservePagination = Boolean(options?.preservePagination);
-      const targetPages = preservePagination ? Math.max(1, loadedPagesRef.current) : 1;
-
-      if (shouldInvalidate) {
-        invalidateAddressDetailState(address);
-      }
-      loadMoreRequest.current?.abort();
-      loadMoreRequest.current = null;
-      setLoadingMore(false);
-      listEpochRef.current += 1;
-
-      const foreground = !silent || Boolean(listRequest.current?.foreground);
-      if (!silent && !pendingListPerfRef.current) {
-        pendingListPerfRef.current = {
+      // Only one writer owns the page chain. A queued click uses the newly committed cursor.
+      const foreground = action === 'initial' || action === 'manual';
+      const active = listRequest.current;
+      if (foreground) {
+        cancelListRequests();
+        setLoadingMore(false);
+        setLoadingList(true);
+        pendingListPerfRef.current ??= {
           address,
           startedAt: prefetched?.startedAt ?? performance.now(),
         };
+      } else if (active) {
+        if (action === 'more') {
+          if (active.action !== 'more') {
+            pendingMore.current = true;
+            setLoadingMore(true);
+          }
+        } else if (action !== 'poll' || active.action === 'more') {
+          // A running head request already covers this tick. Pagination alone does not.
+          pendingRefresh.current = mergeRefresh(pendingRefresh.current, action);
+        }
+        return;
       }
 
-      listRequest.current?.controller.abort();
+      const moreCursor = action === 'more' ? cursorRef.current : null;
+      if (action === 'more' && !moreCursor) return;
+      if (moreCursor) setLoadingMore(true);
+      const targetPages = foreground ? 1 : loadedPagesRef.current;
+      const explicitInvalidation = action === 'manual' || action === 'invalidate';
+      if (action !== 'poll' && action !== 'more') checkedHead.current = null;
+      if (explicitInvalidation) invalidateAddressDetailState(address);
       const controller = prefetched?.controller ?? new AbortController();
       const reqState: PendingListRequest = {
         controller,
-        foreground,
+        action,
         livePushes: [],
         deletedIds: new Set<number>(),
       };
       listRequest.current = reqState;
-      if (!silent) setLoadingList(true);
+      const isCurrent = () =>
+        !controller.signal.aborted &&
+        listRequest.current === reqState &&
+        isSessionCurrent(expectedSessionGen) &&
+        address === currentAddress.current;
 
       try {
         const res = prefetched
           ? await prefetched.response
           : await api.listMessages(address, {
               limit: PAGE_SIZE,
+              cursor: moreCursor,
               signal: controller.signal,
             });
-        if (
-          controller.signal.aborted ||
-          !isSessionCurrent(expectedSessionGen) ||
-          address !== currentAddress.current
-        ) {
+        if (!isCurrent()) return;
+
+        const page = Array.isArray(res.messages) ? res.messages : [];
+        let cursor =
+          typeof res.next_cursor === 'string' && res.next_cursor && res.next_cursor !== moreCursor
+            ? res.next_cursor
+            : null;
+
+        if (moreCursor) {
+          const items = page.filter((item) => !reqState.deletedIds.has(item.id));
+          loadedPagesRef.current += 1;
+          messagesRef.current = appendMailPage(messagesRef.current, items);
+          setMessages(messagesRef.current);
+          cursorRef.current = cursor;
+          setNextCursor(cursor);
           return;
         }
 
         const canPreview = hasServerPreviewSupport(res);
-        supportsPreviewRef.current = canPreview;
-
-        const rawPageOne = Array.isArray(res.messages) ? res.messages : [];
-        const authoritativeTotal = Math.max(0, Number(res.total_count ?? rawPageOne.length));
+        const authoritativeTotal = Math.max(0, Number(res.total_count ?? page.length));
         const authoritativeMaxId = Math.max(0, Number(res.max_message_id || 0));
-        let cursor =
-          typeof res.next_cursor === 'string' && res.next_cursor.length > 0
-            ? res.next_cursor
-            : null;
-
-        let accumulated = rawPageOne;
-        let fetchedPages = 1;
-
-        if (preservePagination && targetPages > 1 && cursor) {
-          while (fetchedPages < targetPages && cursor) {
-            try {
-              const nextRes = await api.listMessages(address, {
-                limit: PAGE_SIZE,
-                cursor,
-                signal: controller.signal,
-              });
-              if (
-                controller.signal.aborted ||
-                !isSessionCurrent(expectedSessionGen) ||
-                address !== currentAddress.current
-              ) {
-                return;
-              }
-              const pageItems = Array.isArray(nextRes.messages) ? nextRes.messages : [];
-              accumulated = appendMailPage(accumulated, pageItems);
-              fetchedPages += 1;
-              cursor =
-                typeof nextRes.next_cursor === 'string' &&
-                nextRes.next_cursor.length > 0 &&
-                nextRes.next_cursor !== cursor
-                  ? nextRes.next_cursor
-                  : null;
-            } catch {
-              if (controller.signal.aborted) return;
-              break;
-            }
-          }
+        const previous = checkedHead.current;
+        if (
+          action === 'poll' &&
+          previous &&
+          performance.now() - previous.checkedAt < HISTORY_RECHECK_MS &&
+          previous.maxMessageId === authoritativeMaxId &&
+          previous.totalCount === authoritativeTotal &&
+          previous.cursor === cursor &&
+          supportsPreviewRef.current === canPreview &&
+          previous.items.length === page.length &&
+          page.every((item, index) => sameMessage(item, previous.items[index]))
+        ) {
+          return;
         }
 
-        loadedPagesRef.current = fetchedPages;
+        // Publish only a complete chain. A failed tail must not replace the old rows or cursor.
+        checkedHead.current = null;
+        const firstCursor = cursor;
+        let accumulated = page;
+        let fetchedPages = 1;
+        while (fetchedPages < targetPages && cursor) {
+          const nextRes = await api.listMessages(address, {
+            limit: PAGE_SIZE,
+            cursor,
+            signal: controller.signal,
+          });
+          if (!isCurrent()) return;
+          const pageItems = Array.isArray(nextRes.messages) ? nextRes.messages : [];
+          accumulated = appendMailPage(accumulated, pageItems);
+          fetchedPages += 1;
+          cursor =
+            typeof nextRes.next_cursor === 'string' &&
+            nextRes.next_cursor.length > 0 &&
+            nextRes.next_cursor !== cursor
+              ? nextRes.next_cursor
+              : null;
+        }
 
-        if (authoritativeTotal === 0) {
+        if (action === 'poll') {
+          invalidateAddressDetailState(address);
+        } else if (!explicitInvalidation && authoritativeTotal === 0) {
           mailCache.invalidateAddress(address);
+        }
+        supportsPreviewRef.current = canPreview;
+        loadedPagesRef.current = fetchedPages;
+        if (!reqState.livePushes.length && !reqState.deletedIds.size) {
+          checkedHead.current = {
+            items: page,
+            maxMessageId: authoritativeMaxId,
+            totalCount: authoritativeTotal,
+            cursor: firstCursor,
+            checkedAt: performance.now(),
+          };
         }
 
         const { items } = mergePageOneWithLivePushes(
@@ -793,16 +854,20 @@ export function InboxDrawer() {
           maxMessageId: authoritativeMaxId,
           totalCount: adjustedServerTotal,
         });
+        cursorRef.current = cursor;
         setNextCursor(cursor);
         setListLoaded(true);
         setListError('');
 
         const activeSelectedId = selectedIdRef.current;
-        if (activeSelectedId !== null && (shouldInvalidate || authoritativeTotal === 0)) {
-          if (authoritativeTotal === 0) {
+        if (
+          activeSelectedId !== null &&
+          (explicitInvalidation || action === 'poll' || authoritativeTotal === 0)
+        ) {
+          if (items.length === 0 && authoritativeTotal === 0) {
             handleBackToList();
           } else if (items.some((item) => item.id === activeSelectedId)) {
-            if (detailRef.current?.id !== activeSelectedId) {
+            if (detailRef.current?.id !== activeSelectedId && !detailRequest.current) {
               void loadDetailRef.current(activeSelectedId);
             }
           } else if (!canPreview || cursor === null) {
@@ -816,33 +881,46 @@ export function InboxDrawer() {
           scheduleIdlePrefetch(address, items);
         }
       } catch (err) {
+        if (!isCurrent()) return;
+        // A failed recalibration keeps the old list. Resume any detail it interrupted.
+        const selected = selectedIdRef.current;
         if (
-          !controller.signal.aborted &&
-          foreground &&
-          isSessionCurrent(expectedSessionGen) &&
-          address === currentAddress.current
+          explicitInvalidation &&
+          selected !== null &&
+          !detailRef.current &&
+          !detailRequest.current
         ) {
+          void loadDetailRef.current(selected);
+        }
+        if (moreCursor) {
+          toast.error(err instanceof Error ? err.message : '加载更多邮件失败');
+        } else if (foreground) {
           pendingListPerfRef.current = null;
           const msg = err instanceof Error ? err.message : '加载邮件失败';
           setListLoaded(false);
-          setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
-          setNextCursor(null);
           setListError(msg);
           toast.error(msg);
         }
       } finally {
-        if (
-          !controller.signal.aborted &&
-          listRequest.current === reqState &&
-          isSessionCurrent(expectedSessionGen)
-        ) {
+        if (isCurrent()) {
           listRequest.current = null;
-          setLoadingList(false);
+          if (foreground) setLoadingList(false);
+          const more = pendingMore.current && cursorRef.current !== null;
+          pendingMore.current = false;
+          if (more) {
+            void run('more');
+          } else {
+            setLoadingMore(false);
+            const refresh = pendingRefresh.current;
+            pendingRefresh.current = null;
+            if (refresh) void run(refresh);
+          }
         }
       }
     },
     [
       address,
+      cancelListRequests,
       handleBackToList,
       invalidateAddressDetailState,
       isSessionCurrent,
@@ -850,71 +928,6 @@ export function InboxDrawer() {
       verifySelectedMessage,
     ]
   );
-
-  const loadMoreMessages = useCallback(async () => {
-    const expectedSessionGen = sessionGenRef.current;
-    if (
-      !isSessionCurrent(expectedSessionGen) ||
-      !address ||
-      address !== currentAddress.current ||
-      !nextCursor ||
-      loadingMore
-    ) {
-      return;
-    }
-    const cursor = nextCursor;
-    const epoch = listEpochRef.current;
-
-    loadMoreRequest.current?.abort();
-    const controller = new AbortController();
-    loadMoreRequest.current = controller;
-    setLoadingMore(true);
-
-    try {
-      const res = await api.listMessages(address, {
-        limit: PAGE_SIZE,
-        cursor,
-        signal: controller.signal,
-      });
-      if (
-        controller.signal.aborted ||
-        !isSessionCurrent(expectedSessionGen) ||
-        address !== currentAddress.current ||
-        epoch !== listEpochRef.current
-      ) {
-        return;
-      }
-
-      const pageItems = Array.isArray(res.messages) ? res.messages : [];
-      const next =
-        typeof res.next_cursor === 'string' &&
-        res.next_cursor.length > 0 &&
-        res.next_cursor !== cursor
-          ? res.next_cursor
-          : null;
-
-      loadedPagesRef.current += 1;
-      messagesRef.current = appendMailPage(messagesRef.current, pageItems);
-      setMessages((prev) => appendMailPage(prev, pageItems));
-      setNextCursor(next);
-    } catch (err) {
-      if (
-        !controller.signal.aborted &&
-        isSessionCurrent(expectedSessionGen) &&
-        address === currentAddress.current &&
-        epoch === listEpochRef.current
-      ) {
-        toast.error(err instanceof Error ? err.message : '加载更多邮件失败');
-      }
-    } finally {
-      if (loadMoreRequest.current === controller) {
-        loadMoreRequest.current = null;
-        if (isSessionCurrent(expectedSessionGen)) {
-          setLoadingMore(false);
-        }
-      }
-    }
-  }, [address, isSessionCurrent, loadingMore, nextCursor]);
 
   const loadDetail = useCallback(
     async (msgId: number) => {
@@ -933,6 +946,7 @@ export function InboxDrawer() {
 
       const cached = mailCache.get(address, msgId);
       if (cached && cached.htmlResolved) {
+        detailRequest.current = null;
         pendingDetailPerfRef.current = {
           address,
           msgId,
@@ -1039,7 +1053,7 @@ export function InboxDrawer() {
         messagesRef.current = messagesRef.current.map((m) =>
           m.id === msgId ? { ...m, unread: false } : m
         );
-        setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, unread: false } : m)));
+        setMessages(messagesRef.current);
         if (!isVaulted) refreshUnread();
 
         const fetchedHtml = await preview;
@@ -1076,12 +1090,9 @@ export function InboxDrawer() {
           request.abort();
         }
       } finally {
-        if (
-          !signal.aborted &&
-          detailRequest.current === request &&
-          isSessionCurrent(expectedSessionGen)
-        ) {
-          setHtmlPending(false);
+        if (detailRequest.current === request) {
+          detailRequest.current = null;
+          if (!signal.aborted && isSessionCurrent(expectedSessionGen)) setHtmlPending(false);
         }
       }
     },
@@ -1089,25 +1100,32 @@ export function InboxDrawer() {
   );
 
   loadDetailRef.current = loadDetail;
+  const handleSelectMessage = useCallback((id: number) => {
+    void loadDetailRef.current(id);
+  }, []);
 
   const scheduleCompensateRefresh = useCallback(
-    (targetAddress: string, invalidateCache: boolean) => {
-      if (compensateTimerRef.current !== null) return;
+    (targetAddress: string, action: BackgroundRefresh) => {
+      const pending = compensateTimerRef.current;
+      if (pending) {
+        pending.action = mergeRefresh(pending.action, action);
+        return;
+      }
       const expectedSessionGen = sessionGenRef.current;
-      compensateTimerRef.current = window.setTimeout(() => {
+      const id = window.setTimeout(() => {
+        const scheduled = compensateTimerRef.current;
         compensateTimerRef.current = null;
         if (
+          !scheduled ||
           !isSessionCurrent(expectedSessionGen) ||
           targetAddress !== currentAddress.current ||
           mailboxSseConnectedRef.current
         ) {
           return;
         }
-        void loadMessages(true, {
-          invalidateCache,
-          preservePagination: true,
-        });
+        void loadMessages(scheduled.action);
       }, 120);
+      compensateTimerRef.current = { id, action };
     },
     [isSessionCurrent, loadMessages]
   );
@@ -1123,7 +1141,7 @@ export function InboxDrawer() {
   useEffect(() => {
     if (authenticated) return;
     currentAddress.current = '';
-    listEpochRef.current += 1;
+    cursorRef.current = null;
     loadedPagesRef.current = 1;
     mailboxSseConnectedRef.current = false;
     supportsPreviewRef.current = false;
@@ -1136,10 +1154,7 @@ export function InboxDrawer() {
     resetSseTimingState();
     cancelPendingPrefetch();
     clearCompensateTimer();
-    listRequest.current?.controller.abort();
-    listRequest.current = null;
-    loadMoreRequest.current?.abort();
-    loadMoreRequest.current = null;
+    cancelListRequests();
     detailRequest.current?.abort();
     detailRequest.current = null;
     verifyDetailRequest.current?.abort();
@@ -1161,12 +1176,12 @@ export function InboxDrawer() {
     setLoadingMore(false);
     setLoadingDetail(false);
     setMailboxSseConnected(false);
-  }, [authenticated, sessionGen, cancelPendingPrefetch, clearCompensateTimer, resetSseTimingState]);
+  }, [authenticated, sessionGen, cancelListRequests, cancelPendingPrefetch, clearCompensateTimer, resetSseTimingState]);
 
   // Reset state and load page 1 whenever address changes.
   useEffect(() => {
     currentAddress.current = address;
-    listEpochRef.current += 1;
+    cursorRef.current = null;
     loadedPagesRef.current = 1;
     mailboxSseConnectedRef.current = false;
     supportsPreviewRef.current = false;
@@ -1199,11 +1214,11 @@ export function InboxDrawer() {
 
     if (authenticated && address) {
       prefetchControllerRef.current = new AbortController();
-      void loadMessages(false, { listPrefetch: takeFirstPage?.() });
+      void loadMessages('initial', takeFirstPage?.());
     }
     return () => {
       currentAddress.current = '';
-      listEpochRef.current += 1;
+      cursorRef.current = null;
       loadedPagesRef.current = 1;
       mailboxSseConnectedRef.current = false;
       pendingListPerfRef.current = null;
@@ -1211,10 +1226,7 @@ export function InboxDrawer() {
       resetSseTimingState();
       cancelPendingPrefetch();
       clearCompensateTimer();
-      listRequest.current?.controller.abort();
-      listRequest.current = null;
-      loadMoreRequest.current?.abort();
-      loadMoreRequest.current = null;
+      cancelListRequests();
       detailRequest.current?.abort();
       detailRequest.current = null;
       verifyDetailRequest.current?.abort();
@@ -1222,8 +1234,10 @@ export function InboxDrawer() {
     };
   }, [
     authenticated,
+    sessionGen,
     address,
     takeFirstPage,
+    cancelListRequests,
     cancelPendingPrefetch,
     clearCompensateTimer,
     loadMessages,
@@ -1275,7 +1289,7 @@ export function InboxDrawer() {
       oldFormatRefreshTimer = window.setTimeout(() => {
         oldFormatRefreshTimer = undefined;
         if (!closed && isSessionCurrent(expectedSessionGen) && address === currentAddress.current) {
-          void loadMessages(true, { preservePagination: true });
+          void loadMessages('refresh');
         }
       }, 100);
     };
@@ -1296,7 +1310,7 @@ export function InboxDrawer() {
       handlePostConnectClock();
       if (disconnected) {
         disconnected = false;
-        void loadMessages(true, { invalidateCache: true, preservePagination: true });
+        void loadMessages('invalidate');
       }
     };
 
@@ -1335,12 +1349,13 @@ export function InboxDrawer() {
             pendingSseRendersRef.current.delete(incoming.id);
           }
         }
+        checkedHead.current = null;
         if (listRequest.current) {
           listRequest.current.livePushes.push(incoming);
         }
         const nextResult = upsertMailMessage(messagesRef.current, incoming);
         messagesRef.current = nextResult.items;
-        setMessages((prev) => upsertMailMessage(prev, incoming).items);
+        setMessages(nextResult.items);
         if (supportsPreviewRef.current) {
           scheduleIdlePrefetch(address, nextResult.items);
         }
@@ -1362,7 +1377,7 @@ export function InboxDrawer() {
       }
       mailboxSseConnectedRef.current = true;
       setMailboxSseConnected(true);
-      void loadMessages(true, { invalidateCache: true, preservePagination: true });
+      void loadMessages('invalidate');
     };
 
     const onRevoked = () => {
@@ -1384,6 +1399,7 @@ export function InboxDrawer() {
       nextEs.addEventListener('revoked', onRevoked);
       nextEs.onerror = () => {
         if (closed || es !== nextEs || !isSessionCurrent(expectedSessionGen)) return;
+        if (!disconnected) checkedHead.current = null;
         disconnected = true;
         needsRecalibrate = true;
         calibrator.invalidate();
@@ -1403,7 +1419,7 @@ export function InboxDrawer() {
       if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
-      void loadMessages(true, { invalidateCache: true, preservePagination: true });
+      void loadMessages('invalidate');
     };
 
     const onVisibilityChange = () => {
@@ -1416,7 +1432,7 @@ export function InboxDrawer() {
         return;
       }
       if (!mailboxSseConnectedRef.current) {
-        scheduleCompensateRefresh(address, true);
+        scheduleCompensateRefresh(address, 'invalidate');
       } else if (!calibrator.hasStarted()) {
         calibrator.recalibrate();
       }
@@ -1442,6 +1458,7 @@ export function InboxDrawer() {
     };
   }, [
     authenticated,
+    sessionGen,
     address,
     cancelSseRenderRaf,
     handleSessionRevoked,
@@ -1455,15 +1472,20 @@ export function InboxDrawer() {
   // only while the per-mailbox SSE stream is disconnected.
   useEffect(() => {
     if (!authenticated || !address) return;
+    // Global ready broadcasts [] before its new connected state reaches this subscriber.
+    if (sseConnected && compensateTimerRef.current) {
+      compensateTimerRef.current.action = 'invalidate';
+    }
     const unsubscribe = subscribeMail((addresses) => {
       if (mailboxSseConnectedRef.current) return;
       if (!matchesMailboxAddress(addresses, address)) return;
-      scheduleCompensateRefresh(address, addresses.length === 0);
+      const action = addresses.length ? 'refresh' : sseConnected ? 'invalidate' : 'poll';
+      scheduleCompensateRefresh(address, action);
     });
     return () => {
       unsubscribe();
     };
-  }, [authenticated, address, subscribeMail, scheduleCompensateRefresh]);
+  }, [authenticated, sessionGen, address, sseConnected, subscribeMail, scheduleCompensateRefresh]);
 
   // Polling compensation ONLY when global SSE is healthy (so AuthContext's 5s timer is inactive)
   // while per-mailbox SSE is disconnected, ensuring a single 5s trigger across all disconnect modes.
@@ -1476,13 +1498,13 @@ export function InboxDrawer() {
         isSessionCurrent(expectedSessionGen) &&
         address === currentAddress.current
       ) {
-        void loadMessages(true, { invalidateCache: true, preservePagination: true });
+        void loadMessages('poll');
       }
     }, 5000);
     return () => {
       window.clearInterval(pollTimer);
     };
-  }, [authenticated, address, sseConnected, mailboxSseConnected, isSessionCurrent, loadMessages]);
+  }, [authenticated, sessionGen, address, sseConnected, mailboxSseConnected, isSessionCurrent, loadMessages]);
 
   // Record list_ms only after real list content has rendered.
   useEffect(() => {
@@ -1558,9 +1580,7 @@ export function InboxDrawer() {
       messagesRef.current = messagesRef.current.map((m) =>
         maxKnownId <= 0 || m.id <= maxKnownId ? { ...m, unread: false } : m
       );
-      setMessages((prev) =>
-        prev.map((m) => (maxKnownId <= 0 || m.id <= maxKnownId ? { ...m, unread: false } : m))
-      );
+      setMessages(messagesRef.current);
       for (const item of messagesRef.current) {
         if (maxKnownId <= 0 || item.id <= maxKnownId) {
           markedReadIdsRef.current.add(item.id);
@@ -1588,16 +1608,12 @@ export function InboxDrawer() {
       return;
     }
     try {
-      loadMoreRequest.current?.abort();
-      loadMoreRequest.current = null;
-      setLoadingMore(false);
-      listEpochRef.current += 1;
       await api.clearMessages(snapshot.address, snapshot.maxMessageId);
       mailCache.invalidateAddress(snapshot.address);
-      markedReadIdsRef.current.clear();
       if (!isSessionCurrent(expectedSessionGen) || snapshot.address !== currentAddress.current) {
         return;
       }
+      markedReadIdsRef.current.clear();
       if (selectedIdRef.current !== null && selectedIdRef.current <= snapshot.maxMessageId) {
         handleBackToList();
       }
@@ -1615,11 +1631,12 @@ export function InboxDrawer() {
         }
       }
       loadedPagesRef.current = 1;
-      setMessages((prev) => prev.filter((m) => m.id > snapshot.maxMessageId));
+      setMessages(remaining);
       setServerSnapshot({ maxMessageId: 0, totalCount: 0 });
+      cursorRef.current = null;
       setNextCursor(null);
       setListLoaded(false);
-      void loadMessages(false, { invalidateCache: true, preservePagination: false });
+      void loadMessages('manual');
       if (!isVaulted) refreshUnread();
       toast.success('已清空邮件');
     } catch (err) {
@@ -1641,19 +1658,19 @@ export function InboxDrawer() {
     try {
       await api.deleteMessage(target.id, targetAddress);
       mailCache.invalidateMessage(targetAddress, target.id);
-      markedReadIdsRef.current.delete(target.id);
       if (!isSessionCurrent(expectedSessionGen) || targetAddress !== currentAddress.current) return;
+      markedReadIdsRef.current.delete(target.id);
+      checkedHead.current = null;
       if (listRequest.current) {
         listRequest.current.deletedIds.add(target.id);
+        // The in-flight count and cursor may be from either side of the deletion.
+        pendingRefresh.current = mergeRefresh(pendingRefresh.current, 'refresh');
       }
-      loadMoreRequest.current?.abort();
-      loadMoreRequest.current = null;
-      setLoadingMore(false);
       messagesRef.current = messagesRef.current.filter((m) => m.id !== target.id);
       pendingSseRendersRef.current.delete(target.id);
       measuredSseOtpIdsRef.current.delete(target.id);
       otpButtonRefs.current.delete(target.id);
-      setMessages((prev) => prev.filter((m) => m.id !== target.id));
+      setMessages(messagesRef.current);
       setServerSnapshot((prev) =>
         target.id <= prev.maxMessageId
           ? { ...prev, totalCount: Math.max(0, prev.totalCount - 1) }
@@ -1780,12 +1797,7 @@ export function InboxDrawer() {
                       variant="outline"
                       size="sm"
                       className="inbox-drawer-toolbtn"
-                      onClick={() =>
-                        void loadMessages(false, {
-                          invalidateCache: true,
-                          preservePagination: false,
-                        })
-                      }
+                      onClick={() => void loadMessages('manual')}
                       aria-label="刷新"
                     >
                       <RefreshCw className="size-3.5 sm:size-4" strokeWidth={1.7} />
@@ -1875,84 +1887,26 @@ export function InboxDrawer() {
                   ) : (
                     <>
                       {messages.map((msg) => {
-                        const active = selectedId === msg.id;
+                        const copyKey = `list:${address}:${msg.id}`;
                         return (
-                          <div
-                            key={msg.id}
-                            data-active={active ? 'true' : 'false'}
-                            data-unread={msg.unread ? 'true' : 'false'}
-                            onMouseEnter={() => handleHoverStart(msg.id)}
-                            onMouseLeave={handleHoverEnd}
-                            className="inbox-mail-card"
-                          >
-                            <div className="inbox-drawer-thread-row">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() => void loadDetail(msg.id)}
-                                onFocus={() => handleHoverStart(msg.id)}
-                                onBlur={handleHoverEnd}
-                                className="inbox-drawer-thread-hit after:absolute after:inset-0 after:z-0 after:rounded-[11px] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-border-focus)]"
-                              >
-                                <span className="inbox-drawer-thread-sender">
-                                  {msg.unread ? (
-                                    <span className="inbox-drawer-unread-dot" aria-hidden="true" />
-                                  ) : null}
-                                  <span className="inbox-drawer-thread-from">{msg.from}</span>
-                                  <span className="inbox-drawer-thread-time">
-                                    {formatShortTime(msg.received_at)}
-                                  </span>
-                                </span>
-                                <span className="inbox-drawer-thread-subject">{msg.subject}</span>
-                              </Button>
-
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() =>
-                                      setDeleteTarget({ id: msg.id, subject: msg.subject })
-                                    }
-                                    aria-label="删除邮件"
-                                    className="relative z-10 inbox-drawer-thread-delete"
-                                  >
-                                    <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>删除邮件</TooltipContent>
-                              </Tooltip>
-                            </div>
-
-                            {msg.otp ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                ref={(el: HTMLButtonElement | null) =>
-                                  handleOtpButtonRef(msg.id, el)
-                                }
-                                data-otp-action="true"
-                                className="inbox-drawer-otp-badge tabular-nums"
-                                onClick={() =>
-                                  void handleCopyWithCheck(`list:${address}:${msg.id}`, msg.otp)
-                                }
-                              >
-                                验证码 {msg.otp}
-                                <span
-                                  className={`inbox-drawer-copy-icon is-small${copiedKey === `list:${address}:${msg.id}` ? ' is-done' : ''}`}
-                                  aria-hidden="true"
-                                >
-                                  <MorphIcon
-                                    icon={copiedKey === `list:${address}:${msg.id}` ? Check : Copy}
-                                    size={12}
-                                    className="size-3"
-                                  />
-                                </span>
-                              </Button>
-                            ) : null}
-                          </div>
+                          <InboxMessageRow
+                            key={copyKey}
+                            id={msg.id}
+                            from={msg.from}
+                            received_at={msg.received_at}
+                            subject={msg.subject}
+                            unread={msg.unread}
+                            otp={msg.otp}
+                            active={selectedId === msg.id}
+                            copyKey={copyKey}
+                            copied={copiedKey === copyKey}
+                            onSelect={handleSelectMessage}
+                            onDelete={setDeleteTarget}
+                            onHoverStart={handleHoverStart}
+                            onHoverEnd={handleHoverEnd}
+                            onCopy={handleCopyWithCheck}
+                            onOtpRef={handleOtpButtonRef}
+                          />
                         );
                       })}
 
@@ -1964,7 +1918,7 @@ export function InboxDrawer() {
                             size="sm"
                             className="inbox-drawer-load-more"
                             disabled={loadingMore}
-                            onClick={() => void loadMoreMessages()}
+                            onClick={() => void loadMessages('more')}
                           >
                             {loadingMore ? (
                               <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
