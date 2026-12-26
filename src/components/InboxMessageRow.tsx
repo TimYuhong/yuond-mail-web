@@ -44,7 +44,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
           onClick={() => onSelect(id)}
           onFocus={() => onHoverStart(id)}
           onBlur={onHoverEnd}
-          className="inbox-drawer-thread-hit after:absolute after:inset-0 after:z-0 after:rounded-[11px] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0"
+          className="inbox-drawer-thread-hit after:absolute after:inset-0 after:z-0 after:rounded-[11px] after:content-[''] hover:bg-transparent dark:hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-border-focus)]"
         >
           <span className="inbox-drawer-thread-sender">
             {unread ? (
