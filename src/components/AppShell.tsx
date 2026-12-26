@@ -938,7 +938,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
             ) : null}
 
-            {newMailCapsule ? (
+            {newMailCapsule?.address ? (
               <button
                 type="button"
                 className="op-new-mail-capsule hidden max-w-[min(34vw,320px)] items-center gap-2 rounded-full border px-3 py-1.5 text-left text-[12px] transition-colors hover:border-[var(--op-border-strong)] hover:bg-[var(--op-recessed)] sm:inline-flex"
@@ -946,7 +946,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   if (newMailCapsule.address) openInbox(newMailCapsule.address, false);
                   setNewMailCapsule(null);
                 }}
-                aria-label={newMailCapsule.address ? `打开 ${newMailCapsule.address} 的新邮件` : '打开新邮件通知'}
+                aria-label={`打开 ${newMailCapsule.address} 的新邮件`}
               >
                 <Mail className="size-3.5 shrink-0 text-[var(--op-accent)]" strokeWidth={1.8} />
                 <span className="truncate font-medium text-[var(--op-text-1)]">

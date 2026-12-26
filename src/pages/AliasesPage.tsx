@@ -105,6 +105,7 @@ export function AliasesPage() {
   const [latestPreviewError, setLatestPreviewError] = useState<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
   const previewSeqRef = useRef(0);
+  const previewAutoCloseRef = useRef<number | null>(null);
   const [copiedAction, setCopiedAction] = useState<string | null>(null);
   const copiedResetRef = useRef<number | null>(null);
 
@@ -295,6 +296,11 @@ export function AliasesPage() {
   };
 
   const copyWithIndicator = useCallback(async (text: string, label: string, key: string) => {
+    setCopiedAction((current) => (current === key ? null : current));
+    if (copiedResetRef.current !== null) {
+      window.clearTimeout(copiedResetRef.current);
+      copiedResetRef.current = null;
+    }
     const ok = await copyText(text);
     if (!ok) {
       toast.error('复制失败，请手动复制');
@@ -310,19 +316,31 @@ export function AliasesPage() {
     return true;
   }, []);
 
+  const closeLatestPreview = useCallback(() => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    if (previewAutoCloseRef.current !== null) {
+      window.clearTimeout(previewAutoCloseRef.current);
+      previewAutoCloseRef.current = null;
+    }
+    setExpandedAliasId(null);
+    setLatestPreview(null);
+    setLatestPreviewError(null);
+    setLatestPreviewLoading(false);
+  }, []);
+
   const toggleLatestPreview = useCallback(
     async (item: AliasItem) => {
       if (expandedAliasId === item.id) {
-        previewAbortRef.current?.abort();
-        previewAbortRef.current = null;
-        setExpandedAliasId(null);
-        setLatestPreview(null);
-        setLatestPreviewError(null);
-        setLatestPreviewLoading(false);
+        closeLatestPreview();
         return;
       }
 
       previewAbortRef.current?.abort();
+      if (previewAutoCloseRef.current !== null) {
+        window.clearTimeout(previewAutoCloseRef.current);
+        previewAutoCloseRef.current = null;
+      }
       const controller = new AbortController();
       previewAbortRef.current = controller;
       const seq = ++previewSeqRef.current;
@@ -339,6 +357,9 @@ export function AliasesPage() {
           return;
         }
         setLatestPreview(response.messages?.[0] || null);
+        previewAutoCloseRef.current = window.setTimeout(() => {
+          if (seq === previewSeqRef.current) closeLatestPreview();
+        }, 8000);
       } catch (err) {
         if (controller.signal.aborted || seq !== previewSeqRef.current) return;
         setLatestPreviewError(err instanceof Error ? err.message : '加载最新来信失败');
@@ -348,21 +369,23 @@ export function AliasesPage() {
         }
       }
     },
-    [expandedAliasId]
+    [closeLatestPreview, expandedAliasId]
   );
 
   useEffect(() => {
-    previewAbortRef.current?.abort();
-    previewAbortRef.current = null;
-    setExpandedAliasId(null);
-    setLatestPreview(null);
-    setLatestPreviewError(null);
-    setLatestPreviewLoading(false);
-  }, [page, activeQuery, selectedAccountId, quickFilter]);
+    closeLatestPreview();
+  }, [activeQuery, closeLatestPreview, page, quickFilter, selectedAccountId]);
+
+  useEffect(() => {
+    if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
+      closeLatestPreview();
+    }
+  }, [closeLatestPreview, expandedAliasId, visibleItems]);
 
   useEffect(
     () => () => {
       previewAbortRef.current?.abort();
+      if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
       if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
     },
     []
@@ -371,8 +394,17 @@ export function AliasesPage() {
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => {
     const target = event.target as HTMLElement;
     if (
+      event.nativeEvent.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    if (
       target.closest(
-        'button, input, textarea, select, a, [role="button"], [role="menuitem"], [role="dialog"], [contenteditable="true"]'
+        'button, input, textarea, select, a, [role="button"], [role="menuitem"], [role="dialog"], [aria-haspopup], [data-radix-popper-content-wrapper], [contenteditable="true"]'
       )
     ) {
       return;
@@ -878,6 +910,13 @@ export function AliasesPage() {
                 <span>与自用收藏自动隔离 · 实时刷新</span>
               )}
             </div>
+            <div className="aliases-r51-shortcut-hint hidden items-center gap-1.5 text-[11px] text-[var(--op-text-3)] 2xl:flex">
+              <span>↑↓ 导航</span>
+              <span>Enter 读信</span>
+              <span>C 复制</span>
+              <span>O 预览</span>
+              <span>Ctrl/Cmd K 搜索</span>
+            </div>
           </div>
 
           {batchProgress ? (
@@ -1051,7 +1090,7 @@ export function AliasesPage() {
                         />
                       </TableCell>
                       <TableCell className="mail-col-address">
-                        <div className="mail-address-cell flex min-w-0 flex-col">
+                        <div className="mail-address-cell relative flex min-w-0 flex-col">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1063,9 +1102,6 @@ export function AliasesPage() {
                                   style={{ fontFamily: 'var(--ds-font-mono)' }}
                                   onClick={() => void copyWithIndicator(item.address, '邮箱地址已复制', `address:${item.id}`)}
                                 >
-                                  {copiedAction === `address:${item.id}` ? (
-                                    <Check className="mr-1 mt-0.5 size-3.5 shrink-0 text-[var(--op-status-ok-text)]" strokeWidth={2} />
-                                  ) : null}
                                   {item.address}
                                 </Button>
                               </TooltipTrigger>
@@ -1076,6 +1112,11 @@ export function AliasesPage() {
                                 </span>
                               </TooltipContent>
                             </Tooltip>
+                            {copiedAction === `address:${item.id}` ? (
+                              <span className="aliases-r51-copy-float" aria-live="polite">
+                                已复制
+                              </span>
+                            ) : null}
                             {unread > 0 ? (
                               <span className="op-unread-pill">
                                 {unread > 99 ? '99+' : unread} 封未读
@@ -1102,7 +1143,27 @@ export function AliasesPage() {
                                   <div className="aliases-r51-preview__meta">
                                     <span className="truncate">{latestPreview.from || '未知发件人'}</span>
                                     {latestPreview.otp?.trim() ? (
-                                      <code className="aliases-r51-preview__otp">{latestPreview.otp.trim()}</code>
+                                      <span className="aliases-r51-preview__otp-wrap">
+                                        <code className="aliases-r51-preview__otp">{latestPreview.otp.trim()}</code>
+                                        <button
+                                          type="button"
+                                          className="aliases-r51-preview__copy"
+                                          onClick={() =>
+                                            void copyWithIndicator(
+                                              latestPreview.otp.trim(),
+                                              '验证码已复制',
+                                              `preview-otp:${item.id}`
+                                            )
+                                          }
+                                          aria-label="复制验证码"
+                                        >
+                                          {copiedAction === `preview-otp:${item.id}` ? (
+                                            <Check className="size-3.5" strokeWidth={2} />
+                                          ) : (
+                                            <Copy className="size-3.5" strokeWidth={1.7} />
+                                          )}
+                                        </button>
+                                      </span>
                                     ) : (
                                       <span className="aliases-r51-preview__muted">未提取验证码</span>
                                     )}
@@ -1164,15 +1225,11 @@ export function AliasesPage() {
                             variant="outline"
                             size="icon-xs"
                             className="aliases-r51-action size-8"
-                            onClick={() => handleCopyOtp(item)}
-                            aria-label="复制取码链接"
+                            onClick={() => void toggleLatestPreview(item)}
+                            aria-label={expandedAliasId === item.id ? '收起最新来信' : '展开最新来信'}
                           >
-                            {copiedAction === `otp:${item.id}` ? (
-                              <Check className="size-3.5 text-[var(--op-status-ok-text)]" strokeWidth={2} />
-                            ) : (
-                              <KeyRound className="size-3.5" strokeWidth={1.7} />
-                            )}
-                            <span className="sr-only">取码</span>
+                            <KeyRound className="size-3.5" strokeWidth={1.7} />
+                            <span className="sr-only">最新来信</span>
                           </Button>
 
                           <Button
