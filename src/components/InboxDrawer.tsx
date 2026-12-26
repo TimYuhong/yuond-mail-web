@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide';
 import {
   ArrowLeft,
-  Check,
   CheckCheck,
-  Copy,
   Eraser,
   KeyRound,
   Mail,
@@ -14,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -1742,11 +1742,11 @@ export function InboxDrawer() {
                       className={`inbox-drawer-copy-icon${copiedKey === addressCopyKey ? ' is-done' : ''}`}
                       aria-hidden="true"
                     >
-                      {copiedKey === addressCopyKey ? (
-                        <Check className="size-3.5" strokeWidth={1.8} />
-                      ) : (
-                        <Copy className="size-3.5" strokeWidth={1.7} />
-                      )}
+                      <MorphIcon
+                        icon={copiedKey === addressCopyKey ? Check : Copy}
+                        size={14}
+                        className="size-3.5"
+                      />
                     </span>
                   </Button>
                 </TooltipTrigger>
@@ -1944,11 +1944,11 @@ export function InboxDrawer() {
                                   className={`inbox-drawer-copy-icon is-small${copiedKey === `list:${address}:${msg.id}` ? ' is-done' : ''}`}
                                   aria-hidden="true"
                                 >
-                                  {copiedKey === `list:${address}:${msg.id}` ? (
-                                    <Check className="size-3" strokeWidth={1.8} />
-                                  ) : (
-                                    <Copy className="size-3" strokeWidth={1.7} />
-                                  )}
+                                  <MorphIcon
+                                    icon={copiedKey === `list:${address}:${msg.id}` ? Check : Copy}
+                                    size={12}
+                                    className="size-3"
+                                  />
                                 </span>
                               </Button>
                             ) : null}
@@ -2155,11 +2155,11 @@ export function InboxDrawer() {
                               className={`inbox-drawer-copy-icon${copiedKey === `detail:${address}:${detail.id}` ? ' is-done' : ''}`}
                               aria-hidden="true"
                             >
-                              {copiedKey === `detail:${address}:${detail.id}` ? (
-                                <Check className="size-3.5" strokeWidth={1.8} />
-                              ) : (
-                                <Copy className="size-3.5" strokeWidth={1.7} />
-                              )}
+                              <MorphIcon
+                                icon={copiedKey === `detail:${address}:${detail.id}` ? Check : Copy}
+                                size={14}
+                                className="size-3.5"
+                              />
                             </span>
                           </Button>
                         </div>

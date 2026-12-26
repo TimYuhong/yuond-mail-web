@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
+import { CheckCircle2, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,13 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/design-system/patterns';
-import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type {
   MaddyRelayProvisionResponse,
   MaddyRelayVerificationCodeResponse,
 } from '../lib/types';
+import { InlineCopyButton } from './InlineCopyButton';
 import { StatusPill } from './MailBadges';
 
 interface MaddyRelayModalProps {
@@ -84,7 +84,6 @@ export function MaddyRelayModal({
   onOpenChange,
   onBound,
 }: MaddyRelayModalProps) {
-  const { copyWithFeedback } = useAuth();
 
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
@@ -406,15 +405,11 @@ export function MaddyRelayModal({
                     </p>
                   ) : null}
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => void copyWithFeedback(provisioned.address, '转发地址已复制')}
-                >
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  复制地址
-                </Button>
+                <InlineCopyButton
+                  value={provisioned.address}
+                  label="复制转发地址"
+                  text="复制地址"
+                />
               </div>
             ) : null}
 
@@ -489,15 +484,12 @@ export function MaddyRelayModal({
                       .join(' · ') || '来自 Apple 的验证邮件'}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void copyWithFeedback(verifiedCode, '验证码已复制')}
-                >
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  复制验证码
-                </Button>
+                <InlineCopyButton
+                  value={verifiedCode}
+                  label="复制验证码"
+                  text="复制验证码"
+                  className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
+                />
               </div>
             ) : codeResult ? (
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ds-status-warning-text)' }}>

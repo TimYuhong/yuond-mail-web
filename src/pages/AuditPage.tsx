@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Copy, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
-import { useAuth } from '../context/AuthContext';
+import { InlineCopyButton } from '../components/InlineCopyButton';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -172,7 +172,6 @@ function resultInfo(result?: string): {
 }
 
 export function AuditPage() {
-  const { copyWithFeedback } = useAuth();
   const [items, setItems] = useState<AuditEntry[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -454,18 +453,13 @@ export function AuditPage() {
                       {row.request_id ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
-                              type="button"
+                            <InlineCopyButton
+                              value={row.request_id}
+                              label={`复制请求编号 ${row.request_id}`}
+                              text={<span className="min-w-0 break-all">{row.request_id}</span>}
                               variant="link"
-                              size="xs"
-                              className="console-mono inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
-                              onClick={() =>
-                                copyWithFeedback(row.request_id || '', '已复制请求编号')
-                              }
-                            >
-                              <span className="min-w-0 break-all">{row.request_id}</span>
-                              <Copy className="mt-0.5 size-3 shrink-0 opacity-65" strokeWidth={1.7} />
-                            </Button>
+                              className="console-mono inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
+                            />
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[320px] break-all">
                             {row.request_id} · 点击复制

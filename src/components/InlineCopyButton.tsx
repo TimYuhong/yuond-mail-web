@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide';
 import { toast } from 'sonner';
 import MorphIcon from '@/components/MorphIcon';
@@ -6,15 +6,31 @@ import { Button } from '@/components/ui/button';
 import { copyText } from '../lib/format';
 
 interface InlineCopyButtonProps {
-  value: string;
+  value: string | (() => Promise<string | null>);
   label: string;
+  text?: ReactNode;
   className?: string;
+  disabled?: boolean;
+  variant?: 'outline' | 'ghost' | 'default' | 'link';
+  onClick?: MouseEventHandler<HTMLButtonElement>;
 }
 
-export function InlineCopyButton({ value, label, className }: InlineCopyButtonProps) {
+export function InlineCopyButton({
+  value,
+  label,
+  text,
+  className,
+  disabled,
+  variant = 'outline',
+  onClick,
+  ...triggerProps
+}: InlineCopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const sequence = useRef(0);
   const reset = useRef<number | undefined>(undefined);
+  const hasText = text != null;
+  // An inline resolver can change identity on every progress update.
+  const stringValue = typeof value === 'string' ? value : undefined;
 
   useEffect(() => {
     setCopied(false);
@@ -22,13 +38,25 @@ export function InlineCopyButton({ value, label, className }: InlineCopyButtonPr
       sequence.current++;
       window.clearTimeout(reset.current);
     };
-  }, [value]);
+  }, [stringValue]);
 
   async function copy() {
     const attempt = ++sequence.current;
-    window.clearTimeout(reset.current);
-    const ok = await copyText(value);
+    let content: string | null;
+    try {
+      content = typeof value === 'string' ? value : await value();
+    } catch {
+      if (attempt === sequence.current) toast.error('复制失败，请手动复制');
+      return;
+    }
+    if (attempt !== sequence.current || content === null) return;
+    if (!content) {
+      toast.error('没有可复制的内容');
+      return;
+    }
+    const ok = await copyText(content);
     if (attempt !== sequence.current) return;
+    window.clearTimeout(reset.current);
     setCopied(ok);
     if (!ok) {
       toast.error('复制失败，请手动复制');
@@ -39,16 +67,26 @@ export function InlineCopyButton({ value, label, className }: InlineCopyButtonPr
 
   return (
     <Button
+      {...triggerProps}
       type="button"
-      size="icon-xs"
-      variant="outline"
-      className={`inline-copy size-[28px] shrink-0 p-0 ${className ?? ''}`}
+      size={hasText ? 'xs' : 'icon-xs'}
+      variant={variant}
+      disabled={disabled}
+      className={`inline-copy shrink-0 ${hasText ? 'h-[26px] px-2 has-[>svg]:px-2' : 'size-[28px] p-0'} ${className ?? ''}`}
       aria-label={label}
       title={label}
       data-copied={copied}
-      onClick={copy}
+      onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) void copy();
+      }}
     >
-      <MorphIcon icon={copied ? Check : Copy} size={15} className="size-[15px]" />
+      <MorphIcon
+        icon={copied ? Check : Copy}
+        size={hasText ? 14 : 15}
+        className={hasText ? 'size-3.5' : 'size-[15px]'}
+      />
+      {text}
       <span className="sr-only" role="status">{copied ? '已复制' : ''}</span>
     </Button>
   );
