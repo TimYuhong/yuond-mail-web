@@ -91,15 +91,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const sessionKey = session ? `${session.admin?.id ?? ''}:${session.expires_at ?? ''}` : '';
+  const capsuleSessionKeyRef = useRef(sessionKey);
+
   useEffect(() => {
+    const sessionChanged = capsuleSessionKeyRef.current !== sessionKey;
+    capsuleSessionKeyRef.current = sessionKey;
+    if (sessionChanged) {
+      setNewMailCapsule(null);
+      return undefined;
+    }
     const next = notifications[0];
-    if (!next) return undefined;
+    if (!next || !sessionKey) {
+      setNewMailCapsule(null);
+      return undefined;
+    }
     setNewMailCapsule(next);
     const timer = window.setTimeout(() => {
       setNewMailCapsule((current) => (current?.id === next.id ? null : current));
     }, 4600);
     return () => window.clearTimeout(timer);
-  }, [notifications]);
+  }, [notifications, sessionKey]);
 
   const isMac = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
