@@ -19,9 +19,10 @@
   --in-tint-line: #b8e6da;
   --in-orange: #c65b35;
   --in-peach: #fff3ed;
-  --in-ticket-from: #fffaf7;
-  --in-ticket-to: #ffffff;
-  --in-ticket-line: #f0d8cc;
+  --in-ticket-bg: #f3f6fa;
+  --in-ticket-text: #4c617e;
+  --in-ticket-line: #dce4ee;
+  --in-ticket-focus: #526d91;
   --in-shadow: 0 18px 60px rgba(16, 24, 38, 0.14), 0 0 0 1px rgba(25, 35, 56, 0.06);
   --in-inset: inset 0 1px rgba(255, 255, 255, 0.85);
   --in-card-shadow: 0 1px 2px rgba(24, 38, 66, 0.05), inset 0 1px rgba(255, 255, 255, 0.75);
@@ -48,9 +49,10 @@
   --in-tint-line: #235457;
   --in-orange: #ff9976;
   --in-peach: #332622;
-  --in-ticket-from: #1b1e28;
-  --in-ticket-to: #181b25;
-  --in-ticket-line: #2a2f3a;
+  --in-ticket-bg: #202836;
+  --in-ticket-text: #b1c2da;
+  --in-ticket-line: #334054;
+  --in-ticket-focus: #96b1d5;
   --in-shadow: 0 24px 75px rgba(0, 0, 0, 0.47);
   --in-inset: inset 0 1px rgba(255, 255, 255, 0.06);
   --in-card-shadow: inset 0 1px rgba(255, 255, 255, 0.06);
@@ -388,7 +390,7 @@
   transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
-/* Retain measured row heights off screen. Leave focused cards free to paint the outer ring. */
+/* Retain measured row heights off screen without clipping focused controls. */
 .inbox-drawer-r51 .inbox-mail-card:not(:focus-within) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 46px;
@@ -409,10 +411,16 @@
 }
 
 .inbox-drawer-r51 .inbox-mail-card[data-active='true'],
+.inbox-drawer-r51 .inbox-mail-card[data-active='true'][data-unread='true'],
 .inbox-drawer-r51 .inbox-mail-card[data-active='true']:hover {
-  border-color: var(--in-line-strong);
+  border: 1px solid var(--in-ticket-line);
   background: linear-gradient(113deg, var(--in-sel-from), var(--in-sel-to));
-  box-shadow: var(--in-inset);
+  box-shadow: none;
+}
+
+.inbox-drawer-r51 .inbox-drawer-thread-hit:focus-visible::after {
+  outline: 1px solid var(--in-ticket-focus);
+  outline-offset: -1px;
 }
 
 .inbox-drawer-thread-row {
@@ -478,7 +486,7 @@
 }
 
 .inbox-drawer-r51 .inbox-mail-card[data-active='true'] .inbox-drawer-thread-time {
-  color: var(--in-live);
+  color: var(--in-ticket-text);
 }
 
 .inbox-drawer-thread-subject {
@@ -518,23 +526,25 @@
   align-self: flex-start;
   height: auto;
   margin-top: 2px;
-  padding: 3px 10px;
+  max-width: 100%;
+  padding: 3px 8px;
   gap: 6px;
-  border: 1px solid var(--in-tint-line);
-  border-radius: 18px;
-  background: var(--in-tint);
-  color: var(--in-live);
+  border: 1px solid var(--in-ticket-line);
+  border-radius: 8px;
+  background: var(--in-ticket-bg);
+  color: var(--in-ticket-text);
   font-family: var(--ds-font-mono);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
   box-shadow: none;
   cursor: pointer;
 }
 
 .inbox-drawer-r51 .inbox-drawer-otp-badge:hover {
-  border-color: var(--in-tint-line);
-  background: var(--in-tint);
+  background: color-mix(in srgb, var(--in-ticket-text) 7%, var(--in-ticket-bg));
   color: var(--in-text);
 }
 
@@ -601,39 +611,35 @@
 }
 
 .inbox-drawer-ticket {
-  display: flex;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   align-items: center;
-  gap: 14px;
-  margin-top: 16px;
-  padding: 14px 18px;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 0 4px 0 12px;
   border: 1px solid var(--in-ticket-line);
-  border-radius: 13px;
-  background: linear-gradient(125deg, var(--in-ticket-from), var(--in-ticket-to));
-  box-shadow: var(--in-inset), 0 2px 5px rgba(5, 7, 13, 0.05);
+  border-radius: 12px;
+  background: var(--in-ticket-bg);
+  color: var(--in-ticket-text);
+  vertical-align: top;
 }
 
 .inbox-drawer-ticket-seal {
-  width: 38px;
-  height: 38px;
   flex: none;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 11px;
-  background: var(--in-peach);
-  color: var(--in-orange);
 }
 
 .inbox-drawer-ticket-body {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 
 .inbox-drawer-ticket-label {
-  color: var(--in-sub);
+  flex: none;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -641,37 +647,39 @@
 .inbox-drawer-r51 .inbox-drawer-ticket-code {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  flex-shrink: 1;
+  gap: 9px;
   height: auto;
-  max-width: 100%;
-  padding: 0;
+  min-height: 40px;
+  min-width: 0;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 0;
+  border-radius: 9px;
   background: transparent;
   color: var(--in-text);
   font-family: var(--ds-font-mono);
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: 4px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.075em;
   font-variant-numeric: tabular-nums;
+  white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
 
 .inbox-drawer-r51 .inbox-drawer-ticket-code:hover {
-  background: transparent;
-  color: var(--in-live);
+  background: color-mix(in srgb, var(--in-ticket-text) 8%, transparent);
 }
 
-.inbox-drawer-ticket-code svg {
-  width: 14px;
-  height: 14px;
-  color: var(--in-sub);
+.inbox-drawer-ticket-code .inbox-drawer-copy-icon:not(.is-done) {
+  color: var(--in-ticket-text);
 }
 
-.inbox-drawer-r51 .inbox-drawer-ticket-code:hover svg {
-  color: var(--in-live);
+.inbox-drawer-r51 :is(.inbox-drawer-ticket-code, .inbox-drawer-otp-badge):focus-visible {
+  outline: 2px solid var(--in-ticket-focus);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .inbox-drawer-attachments {
@@ -966,18 +974,14 @@
   }
 
   .inbox-drawer-ticket {
-    gap: 10px;
-    padding: 12px 13px;
-  }
-
-  .inbox-drawer-ticket-seal {
-    width: 34px;
-    height: 34px;
+    gap: 5px;
+    padding-inline: 9px 3px;
   }
 
   .inbox-drawer-r51 .inbox-drawer-ticket-code {
-    font-size: 22px;
-    letter-spacing: 3px;
+    gap: 7px;
+    padding-inline: 6px;
+    letter-spacing: 0.05em;
   }
 
   .inbox-drawer-body {
@@ -1009,6 +1013,11 @@
   .inbox-drawer-r51 .inbox-drawer-thread-delete {
     opacity: 0.82;
   }
+}
+
+@media (pointer: coarse) {
+  .inbox-drawer-r51 .inbox-drawer-otp-badge { min-height: 36px; }
+  .inbox-drawer-r51 .inbox-drawer-ticket-code { min-height: 42px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

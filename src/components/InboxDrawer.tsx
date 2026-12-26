@@ -2080,10 +2080,10 @@ export function InboxDrawer() {
                     {detail.otp ? (
                       <div className="inbox-drawer-ticket">
                         <span className="inbox-drawer-ticket-seal" aria-hidden="true">
-                          <KeyRound className="size-[18px]" strokeWidth={1.7} />
+                          <KeyRound className="size-3.5" strokeWidth={1.7} />
                         </span>
                         <div className="inbox-drawer-ticket-body">
-                          <span className="inbox-drawer-ticket-label">提取到的安全验证码</span>
+                          <span className="inbox-drawer-ticket-label">验证码</span>
                           <Button
                             type="button"
                             variant="ghost"
