@@ -115,7 +115,8 @@ export function VaultPage() {
   const [unvaultTarget, setUnvaultTarget] = useState<VaultItem | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<VaultItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
-  const [busyBatch, setBusyBatch] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<number> | null>(null);
+  const busyBatch = deletingIds !== null;
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
 
   const loadVault = useCallback(async (silent = false) => {
@@ -348,7 +349,7 @@ export function VaultPage() {
   }, [selectedIds]);
 
   const handleSaveNote = async (note: string) => {
-    if (!noteTarget) return;
+    if (!noteTarget || deletingIds?.has(noteTarget.id)) return;
     await api.updateVaultNote(noteTarget.id, note);
     toast.success('备注已保存');
     setNoteTarget(null);
@@ -356,7 +357,7 @@ export function VaultPage() {
   };
 
   const handleUnvault = async () => {
-    if (!unvaultTarget) return;
+    if (!unvaultTarget || deletingIds?.has(unvaultTarget.id)) return;
     try {
       await api.removeFromVault(unvaultTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== unvaultTarget.id));
@@ -369,7 +370,7 @@ export function VaultPage() {
   };
 
   const handlePurge = async () => {
-    if (!purgeTarget || !visibleIds.current.has(purgeTarget.id)) return;
+    if (!purgeTarget || deletingIds?.has(purgeTarget.id) || !visibleIds.current.has(purgeTarget.id)) return;
     try {
       await api.purgeVaultedAlias(purgeTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== purgeTarget.id));
@@ -385,7 +386,7 @@ export function VaultPage() {
     const version = filterVersion.current;
     const ids = Array.from(selectedIds).filter((id) => visibleIds.current.has(id));
     if (!ids.length || busyBatch) return;
-    setBusyBatch(true);
+    setDeletingIds(new Set(ids));
     setBatchDeleteOpen(false);
     setBatchProgress({ label: '正在批量永久删除', completed: 0, total: ids.length });
     try {
@@ -415,7 +416,7 @@ export function VaultPage() {
       toast.error(err instanceof Error ? err.message : '批量删除失败');
     } finally {
       void loadVault(true);
-      setBusyBatch(false);
+      setDeletingIds(null);
       setBatchProgress(null);
     }
   };
@@ -751,6 +752,7 @@ export function VaultPage() {
                 ) : (
                   visibleItems.map((item) => {
                     const checked = selectedIds.has(item.id);
+                    const deleting = deletingIds?.has(item.id);
                     const acctLabel =
                       item.account_name || item.account_email || `主号 #${item.account_id}`;
                     return (
@@ -815,6 +817,7 @@ export function VaultPage() {
                         <TableCell className="mail-col-note">
                           <button
                             type="button"
+                            disabled={deleting}
                             onClick={() => setNoteTarget(item)}
                             className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
                           >
@@ -892,6 +895,7 @@ export function VaultPage() {
                               variant="outline"
                               size="xs"
                               className="vault-row-action mail-action-wide"
+                              disabled={deleting}
                               onClick={() => setUnvaultTarget(item)}
                             >
                               移出收藏
@@ -936,17 +940,18 @@ export function VaultPage() {
                                   复制 view
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem onClick={() => setNoteTarget(item)}>
+                                <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
                                   <Pencil className="size-3.5" strokeWidth={1.7} />
                                   编辑用途备注
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => setUnvaultTarget(item)}>
+                                <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
                                   <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                                   移出自用收藏
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                   variant="destructive"
+                                  disabled={deleting}
                                   onClick={() => setPurgeTarget(item)}
                                 >
                                   <Trash2 className="size-3.5" strokeWidth={1.7} />
