@@ -951,39 +951,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {arrival && (
-            <div
-              key={arrival.id}
-              className="op-mail-island"
-              data-compact-header={activeId !== 'aliases' && activeId !== 'overview'}
-              aria-label="新邮件"
-              role="group"
-            >
-              <MailIslandSurface reducedMotion={reducedMotion} />
-              <button
-                type="button"
-                className="op-arrival-open"
-                title={arrival.address}
-                aria-label={`查看 ${arrival.address} 的新邮件`}
-                onClick={() => {
-                  openInbox(arrival.address);
-                  dismissArrival();
-                }}
+            <div className="op-mail-island-slot">
+              <div
+                key={arrival.id}
+                className="op-mail-island"
+                aria-label="新邮件"
+                role="group"
               >
-                <span className="op-arrival-seal" aria-hidden="true">
-                  <Mail size={12} strokeWidth={2} />
-                </span>
-                <strong className="truncate">{arrival.sender || '新邮件'}</strong>
-                <span className="truncate">{arrival.subject || arrival.address}</span>
-              </button>
-              {arrival.otp && (
-                <>
-                  <span className="op-arrival-code">{arrival.otp}</span>
-                  <InlineCopyButton value={arrival.otp} label="复制验证码" />
-                </>
-              )}
-              <button type="button" className="op-arrival-close" aria-label="关闭新信提示" onClick={dismissArrival}>
-                <X className="size-3.5" />
-              </button>
+                <MailIslandSurface reducedMotion={reducedMotion} />
+                <button
+                  type="button"
+                  className="op-arrival-open"
+                  title={arrival.address}
+                  aria-label={`查看 ${arrival.address} 的新邮件`}
+                  onClick={() => {
+                    openInbox(arrival.address);
+                    dismissArrival();
+                  }}
+                >
+                  <span className="op-arrival-seal" aria-hidden="true">
+                    <Mail size={12} strokeWidth={2} />
+                  </span>
+                  <strong className="truncate">{arrival.sender || '新邮件'}</strong>
+                  <span className="truncate">{arrival.subject || arrival.address}</span>
+                </button>
+                {arrival.otp && (
+                  <>
+                    <span className="op-arrival-code">{arrival.otp}</span>
+                    <InlineCopyButton value={arrival.otp} label="复制验证码" />
+                  </>
+                )}
+                <button type="button" className="op-arrival-close" aria-label="关闭新信提示" onClick={dismissArrival}>
+                  <X className="size-3.5" />
+                </button>
+              </div>
             </div>
           )}
 

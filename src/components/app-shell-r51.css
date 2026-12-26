@@ -18,8 +18,6 @@
 
 .op-app-frame-r51 [data-r51-shell-topbar='true'] {
   min-height: 52px;
-  container-type: inline-size;
-  container-name: workspace-topbar;
   background: color-mix(in srgb, var(--op-sheet) 94%, transparent);
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--op-border) 72%, transparent);
 }
@@ -184,18 +182,27 @@
 
 .op-mail-island button:focus-visible { outline: 2px solid #6585c8; outline-offset: -2px; }
 
-/* Reserve the actual action width and center within the free header space. */
-@container workspace-topbar (min-width: 940px) {
-  [data-r51-shell-topbar] > div:has(+ .op-mail-island[data-compact-header="false"]) {
-    flex: 1 0 176px;
+/* Measure only the gap between the actual title and action slots. */
+.op-mail-island-slot {
+  display: contents;
+}
+
+@media (min-width: 640px) {
+  [data-r51-shell-topbar] > div:has(+ .op-mail-island-slot) {
+    flex: 0 1 auto;
   }
-  .op-mail-island[data-compact-header="false"] + div {
-    flex: 1 0 auto;
-    justify-content: flex-end;
+  .op-mail-island-slot {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    container: mail-island-slot / inline-size;
   }
-  .op-mail-island[data-compact-header="false"] {
+}
+@container mail-island-slot (min-width: 360px) {
+  .op-mail-island {
     position: relative;
-    flex: 0 1 520px;
+    width: min(520px, 100%);
     min-width: 0;
     inset: auto;
     translate: none;
