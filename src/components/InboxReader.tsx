@@ -1,6 +1,7 @@
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
+import { parseSender } from '../lib/mailSender';
 import type { MailDetail } from '../lib/types';
 import JellyRadio from '@/components/JellyRadio';
 import MorphIcon from '@/components/MorphIcon';
@@ -31,9 +32,9 @@ export function InboxReader({
   const htmlAvailable = detail.has_html && Boolean(html.trim());
   const showingHtml = viewMode === 'html' && htmlAvailable;
   const loadingHtml = detail.has_html && htmlPending && !htmlAvailable && viewMode === 'html';
-  const from = detail.from?.trim() || '';
-  const sender = /^([^<>]*)<([^<>]+)>$/.exec(from);
-  const name = sender?.[1].trim().replace(/^"(.*)"$/, '$1');
+  const sender = parseSender(detail.from ?? '');
+  const senderName = sender.name;
+  const senderAddress = sender.email || sender.full || '未知发件人';
   const attachments = detail.attachments ?? [];
 
   return (
@@ -45,8 +46,10 @@ export function InboxReader({
         <h3 dir="auto">{detail.subject || '（无主题）'}</h3>
         <div className="inbox-reader-meta">
           <div className="inbox-reader-sender">
-            {name && <strong><bdi>{name}</bdi></strong>}
-            <bdi dir="ltr">{sender?.[2].trim() || from || '未知发件人'}</bdi>
+            {senderName && senderName !== senderAddress && (
+              <strong><bdi>{senderName}</bdi></strong>
+            )}
+            <bdi dir="ltr">{senderAddress}</bdi>
           </div>
           <div className="inbox-reader-stamp">
             <time dateTime={detail.received_at} title={detail.received_at}>

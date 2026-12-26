@@ -85,12 +85,14 @@ interface DeleteTarget {
   subject: string;
 }
 
-interface MobileOrigin {
+type MobileOrigin = { epoch: number } & ({
+  direct: true;
+} | {
+  direct?: false;
   button: HTMLElement;
   viewport: HTMLElement | null;
   scrollTop: number;
-  epoch: number;
-}
+});
 
 function scheduleIdleWork(fn: () => void): IdleScheduleHandle {
   if (typeof window.requestIdleCallback === 'function') {
@@ -132,6 +134,7 @@ export function InboxDrawer() {
     handleSessionRevoked,
   } = useAuthCore();
   const address = inboxTarget?.address || '';
+  const initialMessageId = inboxTarget?.initialMessageId;
   const isVaulted = Boolean(inboxTarget?.isVaulted);
   const takeFirstPage = inboxTarget?.takeFirstPage;
   const hasContinuousGlobalSse = inboxTarget?.hasContinuousGlobalSse;
@@ -184,6 +187,7 @@ export function InboxDrawer() {
   const copySeqRef = useRef(0);
   const drawerFocusRef = useRef<HTMLDivElement | null>(null);
   const letterRef = useRef<HTMLDivElement | null>(null);
+  const directRowRef = useRef<HTMLDivElement | null>(null);
   const rowTriggerRef = useRef<HTMLElement | null>(null);
   const mobileOriginRef = useRef<MobileOrigin | null>(null);
   const restoreOriginRef = useRef<MobileOrigin | null>(null);
@@ -198,6 +202,7 @@ export function InboxDrawer() {
   const loadedPagesRef = useRef(1);
   const mailboxSseConnectedRef = useRef(false);
   const supportsPreviewRef = useRef(false);
+  const handledTargetRef = useRef<typeof inboxTarget>(null);
   const selectedIdRef = useRef<number | null>(null);
   const detailRef = useRef<MailDetail | null>(null);
   const messagesRef = useRef<MailListItem[]>([]);
@@ -414,6 +419,16 @@ export function InboxDrawer() {
         window.matchMedia('(min-width: 768px)').matches) return;
 
     if (!mobileOpen) {
+      if (origin.direct) {
+        // The first list and detail can commit together, with the rail already hidden.
+        // Resolve the live button only after returning, as SSE may have moved the row.
+        const button = directRowRef.current?.querySelector<HTMLElement>('button, [role="button"]');
+        if (selectedId !== null || !button?.getClientRects().length ||
+            button.matches(':disabled, [aria-disabled="true"]')) return;
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        button.focus({ preventScroll: true });
+        return;
+      }
       const { button, viewport, scrollTop } = origin;
       if (selectedId !== null || !drawerFocusRef.current?.contains(button) ||
           !button.getClientRects().length || button.matches(':disabled, [aria-disabled="true"]')) return;
@@ -430,7 +445,7 @@ export function InboxDrawer() {
     // The loading, error and success views each mount their own back button.
     const previous = entryFocusRef.current;
     const active = document.activeElement;
-    if (previous?.isConnected || (active && active !== document.body && active !== origin.button &&
+    if (previous?.isConnected || (active && active !== document.body && (origin.direct || active !== origin.button) &&
         active !== drawerFocusRef.current && !active.matches('[role="dialog"]'))) return;
     const letter = letterRef.current;
     if (!letter?.getClientRects().length) return;
@@ -753,6 +768,13 @@ export function InboxDrawer() {
             });
         if (!isCurrent()) return;
 
+        if (initialMessageId !== undefined && (
+          !('address' in res) || typeof res.address !== 'string' ||
+          !/^[^\s@]+@[^\s@]+$/.test(res.address.trim()) ||
+          normalizeMailAddress(res.address) !== normalizeMailAddress(address)
+        )) {
+          throw new Error('邮件列表与目标邮箱不匹配，请重试');
+        }
         const page = Array.isArray(res.messages) ? res.messages : [];
         let cursor =
           typeof res.next_cursor === 'string' && res.next_cursor && res.next_cursor !== moreCursor
@@ -850,7 +872,30 @@ export function InboxDrawer() {
         setListError('');
 
         const activeSelectedId = selectedIdRef.current;
-        if (
+        // Consume the intent only after a current first page establishes preview support.
+        // A newer selection (including one made during a list retry) always wins.
+        if (initialMessageId !== undefined && activeSelectedId === null &&
+            handledTargetRef.current !== inboxTarget) {
+          handledTargetRef.current = inboxTarget;
+          const present = items.some((item) => item.id === initialMessageId);
+          const mayBeOnLaterPage = canPreview && cursor !== null && !reqState.deletedIds.has(initialMessageId);
+          if (!Number.isSafeInteger(initialMessageId) || initialMessageId <= 0 ||
+              (!present && !mayBeOnLaterPage)) {
+            toast.error('找不到指定邮件，可能已被删除');
+          } else {
+            // A cached detail alone cannot confirm membership beyond the loaded pages.
+            const cached = mailCache.get(address, initialMessageId);
+            if (cached && (!present || cached.detail.id !== initialMessageId ||
+                normalizeMailAddress(cached.detail.address) !== normalizeMailAddress(address))) {
+              mailCache.invalidateMessage(address, initialMessageId);
+            }
+            if (typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches) {
+              mobileOriginRef.current = { direct: true, epoch: addressEpochRef.current };
+              entryFocusRef.current = null;
+            }
+            void loadDetailRef.current(initialMessageId, 'open');
+          }
+        } else if (
           activeSelectedId !== null &&
           (explicitInvalidation || action === 'poll' || !canPreview || cursor === null)
         ) {
@@ -924,6 +969,8 @@ export function InboxDrawer() {
     },
     [
       address,
+      inboxTarget,
+      initialMessageId,
       cancelListRequests,
       clearCompensateTimer,
       handleBackToList,
@@ -1085,6 +1132,12 @@ export function InboxDrawer() {
       } catch (err) {
         if (!signal.aborted && isSessionCurrent(expectedSessionGen)) {
           pendingDetailPerfRef.current = null;
+          if (msgId === initialMessageId && err instanceof ApiError &&
+              (err.status === 404 || err.status === 410)) {
+            handleBackToList();
+            toast.error('找不到指定邮件，可能已被删除');
+            return;
+          }
           const msg = err instanceof Error ? err.message : '读取邮件失败';
           setLegacyOpenFailed(intent === 'open' && !canPreview);
           setDetailError(msg);
@@ -1101,7 +1154,7 @@ export function InboxDrawer() {
         }
       }
     },
-    [address, fetchPreviewContent, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread]
+    [address, fetchPreviewContent, handleBackToList, initialMessageId, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread]
   );
 
   loadDetailRef.current = loadDetail;
@@ -1112,6 +1165,9 @@ export function InboxDrawer() {
   }, []);
 
   const handleSelectMessage = useCallback((id: number) => {
+    // SSE can publish rows before the direct entry's list response has been validated.
+    if (initialMessageId !== undefined && !listLoaded && handledTargetRef.current !== inboxTarget) return;
+    handledTargetRef.current = inboxTarget;
     const button = rowTriggerRef.current;
     rowTriggerRef.current = null;
     if (button && button.getClientRects().length && typeof window.matchMedia === 'function' &&
@@ -1126,7 +1182,7 @@ export function InboxDrawer() {
       entryFocusRef.current = null;
     }
     void loadDetailRef.current(id, 'open');
-  }, []);
+  }, [inboxTarget, initialMessageId, listLoaded]);
 
   const scheduleCompensateRefresh = useCallback(
     (targetAddress: string, action: BackgroundRefresh) => {
@@ -1203,6 +1259,7 @@ export function InboxDrawer() {
 
   // Reset state and load page 1 whenever address changes.
   useLayoutEffect(() => {
+    if (!authenticated || !address) handledTargetRef.current = null;
     mobileOriginRef.current = null;
     restoreOriginRef.current = null;
     rowTriggerRef.current = null;
@@ -1275,7 +1332,7 @@ export function InboxDrawer() {
   ]);
 
   useEffect(() => {
-    if (!authenticated || !address || typeof window.matchMedia !== 'function') return;
+    if (!authenticated || !address || initialMessageId !== undefined || typeof window.matchMedia !== 'function') return;
     const desktop = window.matchMedia('(min-width: 768px)');
     const syncPreview = () => {
       if (mobileOpen || currentAddress.current !== address) return;
@@ -1289,7 +1346,7 @@ export function InboxDrawer() {
     syncPreview();
     desktop.addEventListener('change', syncPreview);
     return () => desktop.removeEventListener('change', syncPreview);
-  }, [authenticated, address, messages, mobileOpen, selectedId, handleBackToList]);
+  }, [authenticated, address, initialMessageId, messages, mobileOpen, selectedId, handleBackToList]);
 
   // Dedicated per-mailbox SSE stream while drawer is open.
   useEffect(() => {
@@ -1811,6 +1868,7 @@ export function InboxDrawer() {
           showCloseButton={false}
           onOpenAutoFocus={(e: Event) => {
             e.preventDefault();
+            if (mobileOriginRef.current?.direct && entryFocusRef.current?.isConnected) return;
             drawerFocusRef.current?.focus({ preventScroll: true });
           }}
           className="inbox-drawer-r51"
@@ -1885,7 +1943,7 @@ export function InboxDrawer() {
                     <>
                       {messages.map((msg, index) => {
                         const copyKey = `list:${address}:${msg.id}`;
-                        return (
+                        const row = (
                           <InboxMessageRow
                             key={copyKey}
                             id={msg.id}
@@ -1907,6 +1965,9 @@ export function InboxDrawer() {
                             onOtpRef={handleOtpButtonRef}
                           />
                         );
+                        return msg.id === initialMessageId ? (
+                          <div key={copyKey} ref={directRowRef} className="contents">{row}</div>
+                        ) : row;
                       })}
 
                       {nextCursor ? (

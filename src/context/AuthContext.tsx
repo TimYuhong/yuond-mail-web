@@ -24,6 +24,7 @@ export interface InboxListPrefetch {
 export interface InboxTarget {
   address: string;
   isVaulted?: boolean;
+  initialMessageId?: number;
   takeFirstPage?: () => InboxListPrefetch | undefined;
   hasContinuousGlobalSse?: () => boolean;
 }
@@ -124,7 +125,7 @@ interface AuthContextValue {
   sendTestDesktopNotification: () => Promise<void>;
   subscribeMail: (listener: MailListener) => () => void;
   inboxTarget: InboxTarget | null;
-  openInbox: (address: string, isVaulted?: boolean) => void;
+  openInbox: (address: string, isVaulted?: boolean, initialMessageId?: number) => void;
   closeInbox: () => void;
   copyWithFeedback: (text: string, label?: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
@@ -167,7 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [arrivalId]);
   const copyWithFeedbackRef = useRef<(text: string, label?: string) => Promise<void>>(async () => {});
-  const openInboxRef = useRef<(address: string, isVaulted?: boolean) => void>(() => {});
+  const openInboxRef = useRef<AuthCore['openInbox']>(() => {});
   const mailListeners = useRef(new Set<MailListener>());
   const subscribeMail = useCallback((listener: MailListener) => {
     mailListeners.current.add(listener);
@@ -775,7 +776,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [resetSessionState]);
 
-  const openInbox = useCallback((address: string, isVaulted = false) => {
+  const openInbox = useCallback((address: string, isVaulted = false, initialMessageId?: number) => {
     inboxPrefetchRef.current?.abort();
     const readyAtPrefetch =
       globalReady.current && esRef.current?.readyState === EventSource.OPEN ? globalReady.current : null;
@@ -807,7 +808,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return first;
     };
     inboxPrefetchRef.current = controller;
-    setInboxTarget({ address, isVaulted, takeFirstPage, hasContinuousGlobalSse });
+    setInboxTarget({ address, isVaulted, initialMessageId, takeFirstPage, hasContinuousGlobalSse });
   }, [subscribeMail]);
   openInboxRef.current = openInbox;
 

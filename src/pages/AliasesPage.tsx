@@ -8,7 +8,8 @@ import {
   Download,
   KeyRound,
   Link2,
-  Mail,
+  Eye,
+  EyeOff,
   MailOpen,
   MoreHorizontal,
   Plus,
@@ -22,7 +23,7 @@ import { toast } from 'sonner';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import MorphIcon from '@/components/MorphIcon';
 import { BlurFade } from '@/components/ui/blur-fade';
-import { BorderBeam } from '@/components/ui/border-beam';
+import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -72,7 +73,7 @@ import {
   isCustomAccount,
   resolveAbsoluteUrl,
 } from '../lib/format';
-import type { Account, AliasItem, MailListItem } from '../lib/types';
+import type { Account, AliasItem } from '../lib/types';
 
 const PAGE_SIZE = 30;
 const ALIASES_TABLE_ID = 'aliases-table-panel';
@@ -102,7 +103,7 @@ export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reducedMotion = usePrefersReducedMotion();
-  const { openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget, sessionGen } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, inboxTarget, sessionGen } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [request, setRequest] = useState<AliasRequest>({ accountId: null, query: '', page: 0 });
@@ -134,16 +135,10 @@ export function AliasesPage() {
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const reqSeq = useRef(0);
   const [expandedAliasId, setExpandedAliasId] = useState<number | null>(null);
-  const [latestPreview, setLatestPreview] = useState<MailListItem | null>(null);
-  const [latestPreviewLoading, setLatestPreviewLoading] = useState(false);
-  const [latestPreviewError, setLatestPreviewError] = useState<string | null>(null);
-  const previewAbortRef = useRef<AbortController | null>(null);
-  const previewSeqRef = useRef(0);
-  const previewAutoCloseRef = useRef<number | null>(null);
+  const [closingPreview, setClosingPreview] = useState<{ id: number; height: number } | null>(null);
+  const previewTrigger = useRef<HTMLElement | null>(null);
   const [copiedAction, setCopiedAction] = useState<string | null>(null);
   const copiedResetRef = useRef<number | null>(null);
-  const [previewCopiedKey, setPreviewCopiedKey] = useState<string | null>(null);
-  const previewCopiedResetRef = useRef<number | null>(null);
 
   const reloadRef = useRef<(() => Promise<void>) | null>(null);
   const [accountError, setAccountError] = useState('');
@@ -403,134 +398,42 @@ export function AliasesPage() {
     [clearCopyFeedback, setCopyIndicator]
   );
 
-  const clearPreviewCopyFeedback = useCallback(() => {
-    setPreviewCopiedKey(null);
-    if (previewCopiedResetRef.current !== null) {
-      window.clearTimeout(previewCopiedResetRef.current);
-      previewCopiedResetRef.current = null;
-    }
+  const closeLatestPreview = useCallback(() => {
+    setExpandedAliasId(null);
+    setClosingPreview(null);
   }, []);
 
-  const copyPreviewWithCheck = useCallback(
-    async (text: string, key: string) => {
-      clearPreviewCopyFeedback();
-      const ok = await copyText(text);
-      if (!ok) {
-        toast.error('复制失败，请手动复制');
-        return false;
-      }
-      setPreviewCopiedKey(key);
-      previewCopiedResetRef.current = window.setTimeout(() => {
-        setPreviewCopiedKey((current) => (current === key ? null : current));
-        previewCopiedResetRef.current = null;
-      }, 1600);
-      return true;
-    },
-    [clearPreviewCopyFeedback]
-  );
-
-  const closeLatestPreview = useCallback(() => {
-    previewSeqRef.current += 1;
-    previewAbortRef.current?.abort();
-    previewAbortRef.current = null;
-    if (previewAutoCloseRef.current !== null) {
-      window.clearTimeout(previewAutoCloseRef.current);
-      previewAutoCloseRef.current = null;
-    }
+  const collapsePreview = useCallback((restoreFocus: boolean) => {
+    if (expandedAliasId === null) return;
+    const row = document.getElementById(`latest-preview-${expandedAliasId}`);
+    const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
+    setClosingPreview(height && !reducedMotion ? { id: expandedAliasId, height } : null);
     setExpandedAliasId(null);
-    setLatestPreview(null);
-    setLatestPreviewError(null);
-    setLatestPreviewLoading(false);
-    clearPreviewCopyFeedback();
-  }, [clearPreviewCopyFeedback]);
+    if (restoreFocus) previewTrigger.current?.focus();
+  }, [expandedAliasId, reducedMotion]);
 
-  const pausePreview = () => {
-    if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
-    previewAutoCloseRef.current = null;
+  const dismissPreview = useCallback(() => collapsePreview(true), [collapsePreview]);
+
+  const toggleLatestPreview = (item: AliasItem, trigger: HTMLElement) => {
+    collapsePreview(false);
+    if (expandedAliasId === item.id) return;
+    previewTrigger.current = trigger;
+    setExpandedAliasId(item.id);
   };
 
-  const resumePreview = useCallback((id: number) => {
-    const row = document.getElementById(`latest-preview-${id}`);
-    if (!row || row.matches(':hover, :focus-within')) return;
-    if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
-    previewAutoCloseRef.current = window.setTimeout(closeLatestPreview, 8000);
-  }, [closeLatestPreview]);
-
-  const toggleLatestPreview = useCallback(
-    async (item: AliasItem, retry = false) => {
-      if (!retry && expandedAliasId === item.id) {
-        closeLatestPreview();
-        return;
-      }
-
-      previewAbortRef.current?.abort();
-      clearPreviewCopyFeedback();
-      if (previewAutoCloseRef.current !== null) {
-        window.clearTimeout(previewAutoCloseRef.current);
-        previewAutoCloseRef.current = null;
-      }
-      const controller = new AbortController();
-      previewAbortRef.current = controller;
-      const seq = ++previewSeqRef.current;
-      setExpandedAliasId(item.id);
-      setLatestPreview(null);
-      setLatestPreviewError(null);
-      setLatestPreviewLoading(true);
-
-      try {
-        const response = await api.listMessages(item.address, { limit: 1, signal: controller.signal });
-        if (controller.signal.aborted || seq !== previewSeqRef.current) return;
-        if (response.address.trim().toLowerCase() !== item.address.trim().toLowerCase()) {
-          setLatestPreviewError('来信地址不匹配，已隐藏预览');
-          return;
-        }
-        setLatestPreview(response.messages?.[0] || null);
-        resumePreview(item.id);
-      } catch (err) {
-        if (controller.signal.aborted || seq !== previewSeqRef.current) return;
-        setLatestPreviewError(err instanceof Error ? err.message : '加载最新来信失败');
-      } finally {
-        if (!controller.signal.aborted && seq === previewSeqRef.current) {
-          setLatestPreviewLoading(false);
-        }
-      }
-    },
-    [clearPreviewCopyFeedback, closeLatestPreview, expandedAliasId, resumePreview]
-  );
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     closeLatestPreview();
-  }, [request, closeLatestPreview, quickFilter]);
+  }, [request, quickFilter, location.key, sessionGen, closeLatestPreview]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
       closeLatestPreview();
     }
   }, [closeLatestPreview, expandedAliasId, visibleItems]);
 
-  useEffect(() => {
-    if (expandedAliasId === null) return undefined;
-    const expandedAddress = items.find((item) => item.id === expandedAliasId)?.address.trim().toLowerCase();
-    return subscribeMail((addresses) => {
-      if (
-        addresses.length > 0 &&
-        expandedAddress &&
-        addresses.some((address) => {
-          const normalized = address.trim().toLowerCase();
-          return normalized.length > 0 && normalized === expandedAddress;
-        })
-      ) {
-        closeLatestPreview();
-      }
-    });
-  }, [closeLatestPreview, expandedAliasId, items, subscribeMail]);
-
   useEffect(
     () => () => {
-      previewAbortRef.current?.abort();
-      if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
       if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
-      if (previewCopiedResetRef.current !== null) window.clearTimeout(previewCopiedResetRef.current);
     },
     []
   );
@@ -580,7 +483,7 @@ export function AliasesPage() {
     }
     if (key === 'o') {
       event.preventDefault();
-      void toggleLatestPreview(item);
+      if (!event.repeat) toggleLatestPreview(item, event.currentTarget);
     }
   };
 
@@ -1316,8 +1219,8 @@ export function AliasesPage() {
                   const imapReady = hasImapCredentials(item);
                   const legacyReady = hasLegacyDirectLink(item);
                   const addressCopied = copiedAction === `address-icon:${item.id}`;
-                  const previewCopyKey = `preview-otp:${item.address.toLowerCase()}:${latestPreview?.id}`;
-                  const previewCopied = previewCopiedKey === previewCopyKey;
+                  const expanded = expandedAliasId === item.id;
+                  const PreviewIcon = expanded ? EyeOff : Eye;
                   return (
                     <Fragment key={item.id}>
                       <TableRow
@@ -1426,15 +1329,16 @@ export function AliasesPage() {
                                 variant="outline"
                                 size="icon-xs"
                                 className="aliases-r51-action size-8"
-                                onClick={() => void toggleLatestPreview(item)}
-                                aria-expanded={expandedAliasId === item.id}
-                                aria-controls={expandedAliasId === item.id ? `latest-preview-${item.id}` : undefined}
-                                aria-label={expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}
+                                id={`alias-preview-trigger-${item.id}`}
+                                onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
+                                aria-expanded={expanded}
+                                aria-controls={expanded ? `latest-preview-${item.id}` : undefined}
+                                aria-label={expanded ? '收起最新来信' : '预览最新来信'}
                               >
-                                <Mail className="size-3.5" strokeWidth={1.7} />
+                                <PreviewIcon className="size-3.5" strokeWidth={1.7} />
                               </Button>
                             </TooltipTrigger>
-                            <TooltipContent>{expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
+                            <TooltipContent>{expanded ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
                           </Tooltip>
 
                           <Button
@@ -1487,15 +1391,19 @@ export function AliasesPage() {
                                 variant="ghost"
                                 size="icon-xs"
                                 className="size-[26px]"
+                                id={`alias-more-${item.id}`}
                                 aria-label={`更多操作 · ${item.address}`}
                               >
                                 <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-44">
-                              <DropdownMenuItem onClick={() => void toggleLatestPreview(item)}>
-                                <Mail className="size-3.5" strokeWidth={1.7} />
-                                {expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}
+                              <DropdownMenuItem onSelect={() => {
+                                const trigger = document.getElementById(`alias-more-${item.id}`);
+                                if (trigger) toggleLatestPreview(item, trigger);
+                              }}>
+                                <PreviewIcon className="size-3.5" strokeWidth={1.7} />
+                                {expanded ? '收起最新来信' : '预览最新来信'}
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
                                 <Copy className="size-3.5" strokeWidth={1.7} />
@@ -1564,75 +1472,26 @@ export function AliasesPage() {
                         </div>
                       </TableCell>
                       </TableRow>
-                      {expandedAliasId === item.id ? (
-                        <TableRow
+                      {expanded ? (
+                        <LatestMailPreview
+                          key={item.address}
+                          address={item.address}
+                          aliasId={item.id}
+                          inboxOpen={Boolean(
+                            inboxTarget && !inboxTarget.isVaulted &&
+                            inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
+                          )}
                           inert={deletingIds?.has(item.id)}
-                          id={`latest-preview-${item.id}`}
-                          onPointerEnter={pausePreview}
-                          onPointerLeave={() => resumePreview(item.id)}
-                          onFocus={pausePreview}
-                          onBlur={(event) => {
-                            if (!event.currentTarget.contains(event.relatedTarget)) {
-                              queueMicrotask(() => resumePreview(item.id));
-                            }
-                          }}
-                          className="aliases-r51-preview-row"
-                          aria-label={`最新来信 ${item.address}`}
-                        >
-                          <TableCell colSpan={8} className="aliases-r51-preview-cell">
-                            <div className="aliases-r51-preview" aria-live="polite">
-                              {!reducedMotion ? (
-                                <BorderBeam
-                                  size={88}
-                                  duration={12}
-                                  borderWidth={1.25}
-                                  colorFrom="var(--op-accent)"
-                                  colorTo="var(--op-border-strong)"
-                                />
-                              ) : null}
-                              {latestPreviewLoading ? (
-                                <span className="aliases-r51-preview__muted">正在读取最新来信…</span>
-                              ) : latestPreviewError ? (
-                                <span className="aliases-r51-preview__error flex flex-wrap items-center gap-2 whitespace-normal break-all" role="alert">
-                                  {latestPreviewError}
-                                  <Button variant="outline" size="xs" onClick={() => void toggleLatestPreview(item, true)}>重试</Button>
-                                </span>
-                              ) : latestPreview ? (
-                                <>
-                                  <Mail className="aliases-r51-preview__icon size-8" aria-hidden="true" />
-                                  <div className="aliases-r51-preview__heading">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      <strong className="max-w-full truncate">{latestPreview.from || '未知发件人'}</strong>
-                                      <span className="truncate">{latestPreview.subject || '无主题'}</span>
-                                    </div>
-                                    <span>{formatShortTime(latestPreview.received_at)}</span>
-                                  </div>
-                                  <div className="aliases-r51-preview__meta">
-                                    {latestPreview.otp?.trim() ? (
-                                      <span className="aliases-r51-preview__otp-wrap">
-                                        <code className="aliases-r51-preview__otp">{latestPreview.otp.trim()}</code>
-                                        <button
-                                          type="button"
-                                          className="aliases-r51-preview__copy"
-                                          onClick={() => void copyPreviewWithCheck(latestPreview.otp.trim(), previewCopyKey)}
-                                          aria-label="复制验证码"
-                                          data-copied={previewCopied}
-                                        >
-                                          <MorphIcon icon={previewCopied ? Check : CopyIcon} size={14} className="size-3.5" />
-                                          <span className="sr-only">{previewCopied ? '验证码已复制' : ''}</span>
-                                        </button>
-                                      </span>
-                                    ) : (
-                                      <span className="aliases-r51-preview__muted">未提取验证码</span>
-                                    )}
-                                  </div>
-                                </>
-                              ) : (
-                                <span className="aliases-r51-preview__muted">暂无最新来信</span>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
+                          reducedMotion={reducedMotion}
+                          onOpen={(messageId) => openInbox(item.address, false, messageId)}
+                          onClose={dismissPreview}
+                        />
+                      ) : closingPreview?.id === item.id ? (
+                        <ClosingPreviewRow
+                          height={closingPreview.height}
+                          reducedMotion={reducedMotion}
+                          onFinish={() => setClosingPreview(null)}
+                        />
                       ) : null}
                     </Fragment>
                   );

@@ -6,6 +6,7 @@ import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import { parseSender } from '../lib/mailSender';
 import { formatShortTime } from '../lib/format';
 import type { MailListItem } from '../lib/types';
 import './inbox-message-row.css';
@@ -24,21 +25,6 @@ type RowProps = Pick<MailListItem, 'id' | 'from' | 'received_at' | 'subject' | '
   onOtpRef: (id: number, el: HTMLButtonElement | null) => void;
 };
 
-function parseSender(raw: string) {
-  const value = (raw || '').trim();
-  if (!value) return { name: '未知发件人', full: '未知发件人', email: '' };
-  if (value.endsWith('>')) {
-    const lt = value.lastIndexOf('<');
-    if (lt > -1) {
-      const email = value.slice(lt + 1, -1).trim();
-      const name = value.slice(0, lt).trim().replace(/^"(.*)"$/, '$1').trim();
-      if (name) return { name, full: value, email };
-      if (email) return { name: email, full: email, email: '' };
-    }
-  }
-  return { name: value, full: value, email: '' };
-}
-
 const ACTIVE_SPRING = { type: 'spring' as const, stiffness: 540, damping: 44, mass: 0.7 };
 
 export const InboxMessageRow = memo(function InboxMessageRow({
@@ -51,6 +37,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
   );
 
   const sender = parseSender(from);
+  const senderLabel = sender.name || sender.email || sender.full || '未知发件人';
   const subjectText = subject?.trim() || '（无主题）';
   const reducedMotion = usePrefersReducedMotion();
   const animateArrival = arriving && !reducedMotion;
@@ -111,10 +98,10 @@ export const InboxMessageRow = memo(function InboxMessageRow({
             {unread ? (
               <span className="inbox-drawer-unread-dot" aria-hidden="true" />
             ) : null}
-            <span className="inbox-drawer-thread-from" title={sender.full}>
-              {sender.name}
+            <span className="inbox-drawer-thread-from" title={sender.full || undefined}>
+              {senderLabel}
             </span>
-            {sender.email ? (
+            {sender.email && sender.email !== senderLabel ? (
               <span className="sr-only">{` ${sender.email}`}</span>
             ) : null}
             <span className="inbox-drawer-thread-time">
@@ -131,7 +118,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
               variant="ghost"
               size="icon-xs"
               onClick={() => onDelete({ id, subject })}
-              aria-label={`删除邮件：${sender.name}，${subjectText}`}
+              aria-label={`删除邮件：${senderLabel}，${subjectText}`}
               className="inbox-drawer-thread-delete"
             >
               <Trash2 className="size-3.5" strokeWidth={1.7} />
