@@ -25,7 +25,7 @@ import { StatusPill } from './MailBadges';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuth, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { copyText, formatBytes, formatShortTime } from '../lib/format';
-import { mailCache, type CachedMailContent } from '../lib/mailCache';
+import { mailCache, normalizeMailAddress, type CachedMailContent } from '../lib/mailCache';
 import {
   appendMailPage,
   hasServerPreviewSupport,
@@ -1657,12 +1657,14 @@ export function InboxDrawer() {
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
   // 刷新后列表可能只回到首屏，已保留的当前详情仍可作为真实删除目标。
+  const normalizedAddress = normalizeMailAddress(address);
+  const normalizedDetailAddress = detail ? normalizeMailAddress(detail.address) : '';
   const detailDeleteTarget: DeleteTarget | null =
     selectedId !== null &&
     detail !== null &&
     selectedId === detail.id &&
-    Boolean(address) &&
-    address === detail.address &&
+    normalizedAddress !== '' &&
+    normalizedAddress === normalizedDetailAddress &&
     isSessionCurrent(sessionGen)
       ? { id: detail.id, subject: detail.subject }
       : null;
