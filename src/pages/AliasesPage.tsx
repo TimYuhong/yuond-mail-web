@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Copy,
   Download,
@@ -74,6 +74,7 @@ interface BatchProgress {
 
 export function AliasesPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { unreadMap, openInbox, copyWithFeedback, refreshUnread } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<AliasItem[]>([]);
@@ -82,7 +83,9 @@ export function AliasesPage() {
   const [hasMore, setHasMore] = useState(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>(
+    location.state?.quickFilter === 'unread' ? 'unread' : 'all'
+  );
   const [queryInput, setQueryInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());

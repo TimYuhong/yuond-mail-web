@@ -145,16 +145,17 @@ function LetterArtwork() {
 }
 
 function MetricCard({
-  to, title, icon, value, children,
+  to, state, title, icon, value, children,
 }: {
   to: string;
+  state?: { quickFilter: 'unread' };
   title: string;
   icon: ReactNode;
   value: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <Link to={to} className="r51-card r51-metric">
+    <Link to={to} state={state} className="r51-card r51-metric">
       <span className="r51-label">
         <span className="r51-icon" aria-hidden="true">
           <svg viewBox="0 0 30 30" fill="currentColor">{icon}</svg>
@@ -396,6 +397,7 @@ export function OverviewPage() {
               <div className="r51-metrics">
                 <MetricCard
                   to="/aliases"
+                  state={{ quickFilter: 'unread' }}
                   title="未读邮件"
                   value={totalUnread}
                   icon={
@@ -406,7 +408,7 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  进入邮箱筛选未读 ›
+                  查看未读邮件 ›
                 </MetricCard>
                 <MetricCard
                   to="/accounts"
