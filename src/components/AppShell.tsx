@@ -968,11 +968,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   dismissArrival();
                 }}
               >
-                <Mail className="size-4 shrink-0" strokeWidth={1.8} />
-                <span className="truncate">
-                  {arrival.sender ? `${arrival.sender} · ` : '新信 · '}
-                  <strong>{arrival.address.split('@')[0]}</strong>
+                <span className="op-arrival-seal" aria-hidden="true">
+                  <Mail size={12} strokeWidth={2} />
                 </span>
+                <strong className="truncate">{arrival.sender || '新邮件'}</strong>
+                <span className="truncate">{arrival.subject || arrival.address}</span>
               </button>
               {arrival.otp && (
                 <>

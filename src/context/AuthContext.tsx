@@ -42,6 +42,7 @@ export interface MailArrival {
   id: string;
   address: string;
   sender?: string;
+  subject?: string;
   otp?: string;
 }
 
@@ -465,7 +466,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (addr === targets[0] && document.visibilityState === 'visible') {
         const sender = from.split('<', 1)[0].trim().replace(/^"|"$/g, '');
         setArrival(current => current?.id === eventId && current.address === addr
-          ? { ...current, sender, otp }
+          ? { ...current, sender, subject, otp }
           : current);
       }
       if (document.visibilityState === 'visible' && document.hasFocus()) continue;

@@ -46,59 +46,55 @@
   background: color-mix(in srgb, var(--op-status-ok) 10%, var(--op-sheet));
 }
 
-/* The island floats independently of the title, actions and sidebar. */
+/* A pale surface in both themes. Keep the wave and halo off the text layer. */
 .op-mail-island {
+  --arrival-edge: #f5bbc1;
+  --arrival-halo: rgb(244 133 149 / 33%);
   position: fixed;
   z-index: var(--ds-z-sticky);
+  isolation: isolate;
   top: 62px;
   left: 50%;
   translate: -50% 0;
+  width: min(872px, calc(100vw - 32px));
+  height: 44px;
+  padding: 0 42px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  max-width: min(390px, calc(100vw - 24px));
-  --arrival-tint: color-mix(in srgb, var(--op-accent) 9%, var(--op-sheet));
-  --arrival-edge: color-mix(in srgb, var(--op-accent) 32%, var(--op-border));
-  --arrival-sheet: color-mix(in srgb, var(--op-sheet) 77%, transparent);
-  --arrival-highlight: #ffffff66;
-  --arrival-shadow: 0 3px 12px color-mix(in srgb, var(--op-accent) 13%, transparent);
-  padding: 4px 6px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 13px;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 22px;
+  font-size: 14px;
+  color: #53505a;
   white-space: nowrap;
 }
 
 .dark .op-mail-island {
-  --arrival-tint: color-mix(in srgb, var(--op-accent) 16%, var(--op-sheet));
-  --arrival-sheet: color-mix(in srgb, var(--op-sheet) 90%, transparent);
-  --arrival-highlight: #ffffff17;
-  --arrival-shadow: 0 4px 14px #0003;
+  --arrival-edge: #ffcbcd;
+  --arrival-halo: rgb(255 150 158 / 46%);
 }
 
 .op-mail-surface {
   position: absolute;
-  inset: -1px;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
+  filter: drop-shadow(0 0 3px var(--arrival-halo)) drop-shadow(0 2px 6px var(--arrival-halo));
 }
+
 .op-mail-surface::before {
   content: '';
   position: absolute;
   inset: 0;
   border: 1px solid var(--arrival-edge);
   border-radius: inherit;
-  background:
-    linear-gradient(110deg, var(--arrival-tint), var(--arrival-sheet)),
-    var(--ds-gradient-mint-sky);
-  box-shadow: inset 0 1px var(--arrival-highlight), var(--arrival-shadow);
+  background: linear-gradient(180deg, #fff2f3, #fffdfd 23%, #fffafa 76%, #ffeef0);
+  box-shadow: inset 0 0 5px #ffdce0;
 }
+
 .op-mail-surface svg { display: none; }
-.op-mail-surface[data-liquid] {
-  filter: drop-shadow(0 3px 6px color-mix(in srgb, var(--op-accent) 13%, transparent));
-}
-.dark .op-mail-surface[data-liquid] { filter: drop-shadow(0 4px 7px #0003); }
+
 .op-mail-surface[data-liquid]::before {
   inset: var(--arrival-bleed);
   border: 0;
@@ -106,6 +102,7 @@
   box-shadow: none;
   clip-path: var(--arrival-shape);
 }
+
 .op-mail-surface[data-liquid] svg {
   display: block;
   position: absolute;
@@ -117,35 +114,45 @@
 }
 
 .op-arrival-open {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 28px;
-  color: color-mix(in srgb, var(--op-accent) 65%, var(--op-text-1));
+  justify-content: center;
+  gap: 9px;
+  height: 100%;
+  color: inherit;
+  cursor: pointer;
 }
 
-.op-arrival-open svg {
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  border-radius: 50%;
-  background: var(--op-accent);
-  color: var(--op-sheet);
+.op-arrival-open strong {
+  flex: none;
+  max-width: 42%;
+  color: #22232b;
+  font-weight: 650;
 }
-.op-arrival-open strong { font-family: var(--ds-font-mono); color: var(--op-text-1); }
+
+.op-arrival-seal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  margin-right: 2px;
+  border: 1.5px solid #86a6e8;
+  border-radius: 50%;
+  color: #222b40;
+  background: #fff;
+  box-shadow: 0 0 0 2px #eff3ff;
+}
+
 .op-arrival-code {
   flex: none;
-  padding: 2px 9px;
-  border-radius: 16px;
-  background: var(--op-sheet);
-  box-shadow: inset 0 0 0 1px var(--arrival-edge);
-  color: var(--op-accent);
-  font: 700 14px var(--ds-font-mono);
-  letter-spacing: .12em;
-  max-width: min(14ch, 36vw);
+  max-width: min(14ch, 34vw);
   overflow: hidden;
   text-overflow: ellipsis;
+  font: 700 15px var(--ds-font-mono);
+  letter-spacing: .1em;
+  color: #352c39;
 }
 
 .op-mail-island .inline-copy,
@@ -156,40 +163,75 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  color: var(--op-text-2);
+  color: #68616e;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
 
+.op-arrival-close {
+  position: absolute;
+  right: 10px;
+  cursor: pointer;
+}
+
 .op-mail-island .inline-copy:hover,
-.op-arrival-close:hover { background: var(--op-recessed-hover); }
+.op-arrival-close:hover { background: #f7e6e9; }
+.op-app-frame-r51 .op-mail-island .inline-copy[data-copied='true'] {
+  background: #e0f5ed;
+  color: #087454;
+}
+
+.op-mail-island button:focus-visible { outline: 2px solid #6585c8; outline-offset: -2px; }
+
+/* Reserve the actual action width and center within the free header space. */
+@container workspace-topbar (min-width: 940px) {
+  [data-r51-shell-topbar] > div:has(+ .op-mail-island[data-compact-header="false"]) {
+    flex: 1 0 176px;
+  }
+  .op-mail-island[data-compact-header="false"] + div {
+    flex: 1 0 auto;
+    justify-content: flex-end;
+  }
+  .op-mail-island[data-compact-header="false"] {
+    position: relative;
+    flex: 0 1 872px;
+    min-width: 0;
+    inset: auto;
+    translate: none;
+  }
+}
+
 @media (min-width: 1024px) {
   .op-app-frame-r51 [data-r51-shell-topbar='true'] { position: relative; z-index: var(--ds-z-sticky); }
 }
-@container workspace-topbar (min-width: 1000px) {
-  .op-mail-island[data-compact-header="false"] {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    translate: -50% -50%;
-    max-width: min(36cqi, 390px);
+
+@media (max-width: 540px) {
+  .op-mail-island {
+    width: calc(100vw - 24px);
+    padding: 0 36px 0 16px;
+    font-size: 13px;
+    gap: 5px;
   }
+  .op-arrival-open { gap: 6px; }
+  .op-arrival-close { right: 6px; }
+  .op-arrival-code { font-size: 13px; }
 }
+
 @media (prefers-reduced-motion: no-preference) {
-  .op-mail-surface[data-liquid] ~ * {
-    animation: mail-arrival 100ms ease-out 115ms backwards;
-  }
+  .op-mail-surface[data-liquid] ~ * { animation: mail-arrival 100ms ease-out 115ms backwards; }
   .op-mail-surface[data-liquid] ~ :focus-visible { animation-delay: -100ms; }
-  .op-mail-surface[data-liquid] use:last-child { animation: mail-glint 940ms ease-out forwards; }
+  .op-mail-surface[data-liquid] .op-arrival-spark { animation: mail-glint 1400ms ease-out forwards; }
 }
+
 @keyframes mail-arrival {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes mail-glint {
-  0%, 18% { opacity: 1; }
-  100% { opacity: 0; }
+  0%, 8% { opacity: 0; }
+  20%, 56% { opacity: 1; }
+  100% { opacity: 0; stroke-dashoffset: -28; }
 }
 
 .op-app-frame-r51 .op-sidebar-sheet-r51 nav a[href],

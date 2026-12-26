@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 
-const DURATION = 1240;
+const DURATION = 1540;
 const BLEED = 8;
 
 function liquidOutline(width: number, height: number, ms: number) {
@@ -12,8 +12,8 @@ function liquidOutline(width: number, height: number, ms: number) {
   const right = left + span;
   const top = BLEED + 0.5;
   const bottom = top + 2 * radius;
-  const amplitude = 5.6 * Math.min(ms / 120, 1) * (1 - ms / DURATION) ** 1.5;
-  const cycles = Math.max(2, span / 82);
+  const amplitude = 5.6 * Math.min(ms / 140, 1) * (1 - ms / DURATION) ** 1.35;
+  const cycles = Math.max(2, span / 61);
   const steps = Math.ceil(cycles * 10);
 
   // Two travelling waves, with a weaker reflection and different phases per rim.
@@ -29,7 +29,9 @@ function liquidOutline(width: number, height: number, ms: number) {
       const angle = 2 * Math.PI * cycles * distance;
       const wave = 0.72 * Math.sin(angle - ms * 0.021 + phase + u * 2)
         + 0.28 * Math.sin(angle * 1.6 + ms * 0.016 + phase);
-      const next = y + amplitude * Math.min(1, i / 3, (steps - 1 - i) / 3) * wave;
+      // Most of the ripple energy collects near the two ends of the island.
+      const strength = 0.58 + 0.6 * Math.abs(2 * u - 1);
+      const next = y + amplitude * strength * Math.min(1, i / 3, (steps - 1 - i) / 3) * wave;
       const x = start + i * dx;
       d += `Q${x} ${previous} ${x + dx / 2} ${(previous + next) / 2}`;
       previous = next;
@@ -99,14 +101,16 @@ export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean })
           <path id={id} ref={outline} />
           <linearGradient id={`${id}-glint`} x2="100%" y2="15%">
             <stop stopColor="white" stopOpacity=".85" />
-            <stop offset=".28" stopColor="var(--op-accent)" stopOpacity=".12" />
+            <stop offset=".28" stopColor="#ffaeb8" stopOpacity=".36" />
             <stop offset=".65" stopColor="white" stopOpacity=".65" />
-            <stop offset=".85" stopColor="var(--op-accent)" stopOpacity=".16" />
+            <stop offset=".85" stopColor="#ffc0c6" stopOpacity=".46" />
             <stop offset="1" stopColor="white" stopOpacity=".85" />
           </linearGradient>
         </defs>
-        <use href={`#${id}`} stroke="var(--arrival-edge)" />
-        <use href={`#${id}`} stroke={`url(#${id}-glint)`} strokeWidth="1.4" />
+        <use href={`#${id}`} stroke="var(--arrival-edge)" strokeWidth="1.5" />
+        <use href={`#${id}`} stroke={`url(#${id}-glint)`} strokeWidth="2" />
+        <use className="op-arrival-spark" href={`#${id}`} stroke="white" strokeWidth="3.6"
+          strokeLinecap="round" strokeDasharray=".1 9 .1 27 .1 96 .1 233" />
       </svg>
     </span>
   );
