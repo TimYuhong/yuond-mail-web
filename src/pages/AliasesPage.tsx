@@ -431,9 +431,12 @@ export function AliasesPage() {
     const expandedAddress = items.find((item) => item.id === expandedAliasId)?.address.trim().toLowerCase();
     return subscribeMail((addresses) => {
       if (
-        addresses.length === 0 ||
-        (expandedAddress &&
-          addresses.some((address) => address.trim().toLowerCase() === expandedAddress))
+        addresses.length > 0 &&
+        expandedAddress &&
+        addresses.some((address) => {
+          const normalized = address.trim().toLowerCase();
+          return normalized.length > 0 && normalized === expandedAddress;
+        })
       ) {
         closeLatestPreview();
       }
@@ -698,9 +701,6 @@ export function AliasesPage() {
     await api.addToVault(movedItem.address, note);
     if (expandedAliasId === movedItem.id) closeLatestPreview();
     setItems((current) => current.filter((item) => item.id !== movedItem.id));
-    if (items.some((item) => item.id === movedItem.id)) {
-      setTotal((current) => Math.max(0, current - 1));
-    }
     setSelectedIds((current) => {
       if (!current.has(movedItem.id)) return current;
       const next = new Set(current);
