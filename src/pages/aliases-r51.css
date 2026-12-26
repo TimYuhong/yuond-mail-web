@@ -178,14 +178,14 @@
   .aliases-page .mail-table .mail-col-address { width: 42%; }
   .aliases-page .mail-table .mail-col-account { display: table-cell; width: 21%; }
   .aliases-page .mail-table .mail-col-latest { width: 13%; }
-  .aliases-page .mail-table .mail-col-status { display: table-cell; width: 10%; }
+  .aliases-page .mail-table .mail-col-status { display: table-cell; width: 108px; }
   .aliases-page .mail-table .mail-col-actions { width: 190px; min-width: 0; padding-right: 16px; }
 }
 @media (min-width: 768px) and (max-width: 1240px) {
   .aliases-page .mail-table .mail-col-address { width: 39%; }
   .aliases-page .mail-table .mail-col-account { width: 21%; }
   .aliases-page .mail-table .mail-col-latest { width: 103px; }
-  .aliases-page .mail-table .mail-col-status { width: 72px; }
+  .aliases-page .mail-table .mail-col-status { padding-inline: 5px; }
   .aliases-page .mail-table .mail-col-actions { width: 176px; padding-right: 10px; }
   .aliases-page .mail-actions { gap: 2px; }
   .aliases-page .mail-address-cell > div { flex-wrap: wrap; }
@@ -194,7 +194,6 @@
   .aliases-page .mail-table .mail-col-address { width: 25%; }
   .aliases-page .mail-table .mail-col-account { width: 15%; }
   .aliases-page .mail-table .mail-col-actions { width: 255px; }
-  .aliases-page .mail-table .mail-col-status { width: 8%; }
   .aliases-page .mail-table .mail-col-time { width: 9.5%; }
 }
 @media (max-width: 767px) {
@@ -224,7 +223,8 @@
   .aliases-page .mail-table .mail-col-address { grid-column: 2 / -1; }
   .aliases-page .mail-table .mail-col-account { grid-column: 2; grid-row: 2; }
   .aliases-page .mail-table .mail-col-latest { grid-column: 3; grid-row: 2; text-align: right; }
-  .aliases-page .mail-table .mail-col-status { grid-column: 2; grid-row: 3; justify-self: start; }
+  .aliases-page .mail-table .mail-col-status { grid-column: 2; grid-row: 3; max-width: calc(100% - 68px); justify-self: start; }
+  .aliases-page .mail-col-status .inline-flex { max-width: 100%; white-space: normal; }
   .aliases-page .mail-table .mail-col-actions { grid-column: 2 / -1; grid-row: 3; justify-self: end; }
   .aliases-page .mail-address-cell button { font-size: 12.5px; }
   .aliases-page .mail-table .aliases-r51-preview-row { display: block; padding: 0; }

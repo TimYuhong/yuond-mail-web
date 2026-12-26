@@ -41,10 +41,9 @@
 }
 
 .op-app-frame-r51 .op-new-mail-capsule {
-  position: absolute;
-  left: 40%;
-  transform: translateX(-50%);
-  max-width: min(26%, 300px);
+  order: -1;
+  max-width: min(24cqi, 290px);
+  margin-right: 8px;
   border-color: color-mix(in srgb, var(--op-accent) 18%, var(--op-border));
   background: color-mix(in srgb, var(--op-accent) 7%, var(--op-sheet));
   box-shadow: 0 1px 2px color-mix(in srgb, var(--op-text-1) 5%, transparent);
@@ -68,13 +67,7 @@
   }
 }
 
-@media (min-width: 1024px) {
-  .op-app-frame-r51 [data-r51-shell-topbar='true'] {
-    position: relative;
-  }
-}
-
-/* Keep the action slots and page title independent of incoming mail. */
+/* Reserve space for the title and the existing controls on compact headers. */
 @container workspace-topbar (max-width: 1060px) {
   .op-app-frame-r51 .op-new-mail-capsule {
     display: none;
