@@ -146,7 +146,7 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.op-app-frame-r51 .op-sidebar-sheet-r51 nav button,
+.op-app-frame-r51 .op-sidebar-sheet-r51 nav a[href],
 .op-app-frame-r51 .op-sidebar-sheet-r51 [role='button'] {
   touch-action: manipulation;
 }

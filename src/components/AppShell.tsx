@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import { motion } from 'motion/react';
 import {
@@ -43,6 +43,38 @@ const THEME_OPTIONS = [
   { id: 'dark', label: '深色模式', icon: Moon },
 ] as const;
 
+function handleThemeKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const count = THEME_OPTIONS.length;
+  let nextIndex: number;
+  switch (event.key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      nextIndex = (index + 1) % count;
+      break;
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      nextIndex = (index + count - 1) % count;
+      break;
+    case 'Home':
+      nextIndex = 0;
+      break;
+    case 'End':
+      nextIndex = count - 1;
+      break;
+    default:
+      return;
+  }
+
+  event.preventDefault();
+  // The desktop sidebar can remain mounted behind the mobile drawer.
+  const group = event.currentTarget.closest('[role="radiogroup"]');
+  const next = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIndex];
+  if (!next || next === event.currentTarget) return;
+  next.focus();
+  next.click();
+}
+
 interface NavItemDef {
   id: string;
   label: string;
@@ -64,6 +96,15 @@ function getFallbackRouteTitle(pathname: string): string {
   if (pathname.startsWith('/audit')) return '操作审计';
   if (pathname.startsWith('/settings')) return '设置与状态';
   return '总览';
+}
+
+type SidebarVariant = 'desktop' | 'collapsed' | 'mobile';
+
+// Keep the previous buttons' Space shortcut alongside native link activation.
+function handleSidebarLinkKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>) {
+  if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.click();
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -236,22 +277,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const handleNavSelect = useCallback(
-    (id: string) => {
-      const map: Record<string, string> = {
-        overview: '/',
-        aliases: '/aliases',
-        vault: '/vault',
-        accounts: '/accounts',
-        logs: '/logs',
-        audit: '/audit',
-        settings: '/settings',
-      };
-      navigate(map[id] || '/');
-      setMobileOpen(false);
-    },
-    [navigate]
-  );
+  const handleMobileLinkClick = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    setMobileOpen(false);
+  }, []);
 
   const handleCommandSelect = useCallback(
     (item: { id: string; label: string; meta?: string }) => {
@@ -380,8 +410,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [currentThemeMode, switchThemeWithTransition]
   );
 
-  const renderQuietSidebarContent = (opts: { isCollapsed: boolean; isMobile?: boolean }) => {
-    const { isCollapsed, isMobile = false } = opts;
+  const renderQuietSidebarContent = (variant: SidebarVariant) => {
+    const isCollapsed = variant === 'collapsed';
+    const isMobile = variant === 'mobile';
+    const onLinkClick = isMobile ? handleMobileLinkClick : undefined;
     const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
 
     return (
@@ -393,9 +425,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }`}
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
-          <button
-            type="button"
-            onClick={() => handleNavSelect('overview')}
+          <Link
+            to="/"
+            onClick={onLinkClick}
+            onKeyDown={handleSidebarLinkKeyDown}
             aria-label="Yuond Mail 返回总览"
             className="flex min-w-0 items-center gap-2.5 rounded-[8px] py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-focus)]"
           >
@@ -413,7 +446,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Yuond Mail
               </span>
             ) : null}
-          </button>
+          </Link>
 
           {!isCollapsed ? (
             <span
@@ -461,7 +494,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               groups={commandGroups}
               placeholder="搜索页面或邮箱…"
               shortcutHint={isMobile ? '' : shortcutHint}
-              enableShortcut={!isMobile && !collapsed}
+              enableShortcut={variant === 'desktop'}
               inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
               ariaLabel={isMobile ? '移动端全局快捷导航' : '全局快捷导航'}
               className="op-sidebar-search w-full"
@@ -505,10 +538,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const isActive = activeId === item.id;
                 const isHovered = !isMobile && hoveredNavId === item.id;
 
-                const button = (
-                  <button
+                const link = (
+                  <Link
                     key={item.id}
-                    type="button"
+                    to={item.id === 'overview' ? '/' : `/${item.id}`}
                     aria-current={isActive ? 'page' : undefined}
                     aria-label={isCollapsed ? item.label : undefined}
                     onPointerEnter={(event) => {
@@ -519,7 +552,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     onFocus={() => {
                       if (!isMobile) setHoveredNavId(item.id);
                     }}
-                    onClick={() => handleNavSelect(item.id)}
+                    onClick={onLinkClick}
+                    onKeyDown={handleSidebarLinkKeyDown}
                     className={`group relative flex items-center rounded-[8px] text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
                       isCollapsed
                         ? 'mx-auto size-9 justify-center'
@@ -600,16 +634,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         aria-hidden="true"
                       />
                     ) : null}
-                  </button>
+                  </Link>
                 );
 
-                if (!isCollapsed) {
-                  return <React.Fragment key={item.id}>{button}</React.Fragment>;
-                }
+                if (!isCollapsed) return link;
 
                 return (
                   <Tooltip key={item.id}>
-                    <TooltipTrigger asChild>{button}</TooltipTrigger>
+                    <TooltipTrigger asChild>{link}</TooltipTrigger>
                     <TooltipContent side="right">
                       {item.badge ? `${item.label} · ${item.badge} 封未读` : item.label}
                     </TooltipContent>
@@ -670,7 +702,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   borderColor: 'var(--op-border)',
                 }}
               >
-                {THEME_OPTIONS.map((opt) => {
+                {THEME_OPTIONS.map((opt, index) => {
                   const OptIcon = opt.icon;
                   const active = currentThemeMode === opt.id;
                   return (
@@ -681,6 +713,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           role="radio"
                           aria-checked={active}
                           aria-label={opt.label}
+                          tabIndex={active ? 0 : -1}
+                          onKeyDown={(event) => handleThemeKeyDown(event, index)}
                           onClick={(e) => switchThemeWithTransition(opt.id, e.currentTarget)}
                           className={`relative grid size-[26px] place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
                             active
@@ -817,7 +851,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
-        {renderQuietSidebarContent({ isCollapsed: collapsed })}
+        {renderQuietSidebarContent(collapsed ? 'collapsed' : 'desktop')}
       </aside>
 
       {/* Mobile Navigation Drawer */}
@@ -837,7 +871,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           <SheetTitle className="sr-only">后台导航菜单</SheetTitle>
-          {renderQuietSidebarContent({ isCollapsed: false, isMobile: true })}
+          {renderQuietSidebarContent('mobile')}
         </SheetContent>
       </Sheet>
 
