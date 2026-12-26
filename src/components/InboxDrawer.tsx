@@ -56,8 +56,7 @@ import './inbox-drawer-r51.css';
 
 const IDLE_PREFETCH_COUNT = 3;
 const HOVER_PREFETCH_DELAY_MS = 80;
-// No history revision is exposed. Even a matching head needs a periodic full check.
-const HISTORY_RECHECK_MS = 30_000;
+const LIST_RETRY_DELAY_MS = 5000;
 
 type IdleScheduleHandle = { kind: 'idle' | 'timeout'; id: number };
 
@@ -71,26 +70,9 @@ type ListAction = BackgroundRefresh | 'initial' | 'manual' | 'more';
 
 function mergeRefresh(current: BackgroundRefresh | null, next: BackgroundRefresh): BackgroundRefresh {
   if (current === 'invalidate' || next === 'invalidate') return 'invalidate';
-  if (current === 'refresh' || next === 'refresh') return 'refresh';
-  return 'poll';
-}
-
-interface CheckedHead extends ServerSnapshot {
-  cursor: string | null;
-  items: MailListItem[];
-  checkedAt: number;
-}
-
-function sameMessage(a: MailListItem, b: MailListItem): boolean {
-  return (
-    a.id === b.id &&
-    a.unread === b.unread &&
-    a.content_state === b.content_state &&
-    a.received_at === b.received_at &&
-    a.from === b.from &&
-    a.subject === b.subject &&
-    a.otp === b.otp
-  );
+  // Polls also reconcile the selected detail after the full list succeeds.
+  if (current === 'poll' || next === 'poll') return 'poll';
+  return 'refresh';
 }
 
 interface PendingListRequest {
@@ -187,7 +169,7 @@ export function InboxDrawer() {
   const pendingRefresh = useRef<BackgroundRefresh | null>(null);
   const pendingMore = useRef(false);
   const cursorRef = useRef<string | null>(null);
-  const checkedHead = useRef<CheckedHead | null>(null);
+  const listRetryTimer = useRef<number | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
   const verifyDetailRequest = useRef<AbortController | null>(null);
   const prefetchControllerRef = useRef<AbortController | null>(null);
@@ -672,11 +654,14 @@ export function InboxDrawer() {
   );
 
   const cancelListRequests = useCallback(() => {
+    if (listRetryTimer.current !== null) {
+      window.clearTimeout(listRetryTimer.current);
+      listRetryTimer.current = null;
+    }
     listRequest.current?.controller.abort();
     listRequest.current = null;
     pendingRefresh.current = null;
     pendingMore.current = false;
-    checkedHead.current = null;
   }, []);
 
   const loadMessages = useCallback(
@@ -691,22 +676,22 @@ export function InboxDrawer() {
       const active = listRequest.current;
       if (foreground) {
         cancelListRequests();
+        clearCompensateTimer();
         setLoadingMore(false);
         setLoadingList(true);
         pendingListPerfRef.current ??= {
           address,
           startedAt: prefetched?.startedAt ?? performance.now(),
         };
-      } else if (active) {
-        if (action === 'more') {
-          if (active.action !== 'more') {
-            pendingMore.current = true;
-            setLoadingMore(true);
-          }
-        } else if (action !== 'poll' || active.action === 'more') {
-          // A running head request already covers this tick. Pagination alone does not.
-          pendingRefresh.current = mergeRefresh(pendingRefresh.current, action);
+      } else if (action === 'more' && active) {
+        if (active.action !== 'more') {
+          pendingMore.current = true;
+          setLoadingMore(true);
         }
+        return;
+      } else if (action !== 'more' && (active || listRetryTimer.current !== null)) {
+        // All ticks and invalidations share one trailing refresh, including during retry delay.
+        pendingRefresh.current = mergeRefresh(pendingRefresh.current, action);
         return;
       }
 
@@ -715,7 +700,6 @@ export function InboxDrawer() {
       if (moreCursor) setLoadingMore(true);
       const targetPages = foreground ? 1 : loadedPagesRef.current;
       const explicitInvalidation = action === 'manual' || action === 'invalidate';
-      if (action !== 'poll' && action !== 'more') checkedHead.current = null;
       if (explicitInvalidation) invalidateAddressDetailState(address);
       const controller = prefetched?.controller ?? new AbortController();
       const reqState: PendingListRequest = {
@@ -760,24 +744,8 @@ export function InboxDrawer() {
         const canPreview = hasServerPreviewSupport(res);
         const authoritativeTotal = Math.max(0, Number(res.total_count ?? page.length));
         const authoritativeMaxId = Math.max(0, Number(res.max_message_id || 0));
-        const previous = checkedHead.current;
-        if (
-          action === 'poll' &&
-          previous &&
-          performance.now() - previous.checkedAt < HISTORY_RECHECK_MS &&
-          previous.maxMessageId === authoritativeMaxId &&
-          previous.totalCount === authoritativeTotal &&
-          previous.cursor === cursor &&
-          supportsPreviewRef.current === canPreview &&
-          previous.items.length === page.length &&
-          page.every((item, index) => sameMessage(item, previous.items[index]))
-        ) {
-          return;
-        }
 
         // Publish only a complete chain. A failed tail must not replace the old rows or cursor.
-        checkedHead.current = null;
-        const firstCursor = cursor;
         let accumulated = page;
         let fetchedPages = 1;
         while (fetchedPages < targetPages && cursor) {
@@ -798,22 +766,13 @@ export function InboxDrawer() {
               : null;
         }
 
-        if (action === 'poll') {
+        if (action === 'poll' && !detailRequest.current && !verifyDetailRequest.current) {
           invalidateAddressDetailState(address);
         } else if (!explicitInvalidation && authoritativeTotal === 0) {
           mailCache.invalidateAddress(address);
         }
         supportsPreviewRef.current = canPreview;
         loadedPagesRef.current = fetchedPages;
-        if (!reqState.livePushes.length && !reqState.deletedIds.size) {
-          checkedHead.current = {
-            items: page,
-            maxMessageId: authoritativeMaxId,
-            totalCount: authoritativeTotal,
-            cursor: firstCursor,
-            checkedAt: performance.now(),
-          };
-        }
 
         const { items } = mergePageOneWithLivePushes(
           accumulated,
@@ -827,6 +786,8 @@ export function InboxDrawer() {
         }
         const adjustedServerTotal = Math.max(0, authoritativeTotal - deletedInSnapshot);
 
+        // Recheck every loaded page, but avoid re-prefetching the same previews on each tick.
+        const shouldPrefetch = action !== 'poll' || items[0]?.id !== messagesRef.current[0]?.id;
         messagesRef.current = items;
         if (authoritativeTotal === 0 && items.length === 0) {
           pendingSseRendersRef.current.clear();
@@ -872,12 +833,12 @@ export function InboxDrawer() {
             }
           } else if (!canPreview || cursor === null) {
             handleBackToList();
-          } else {
+          } else if (!detailRequest.current && !verifyDetailRequest.current) {
             void verifySelectedMessage(address, activeSelectedId, expectedSessionGen);
           }
         }
 
-        if (canPreview && items.length > 0) {
+        if (shouldPrefetch && canPreview && items.length > 0) {
           scheduleIdlePrefetch(address, items);
         }
       } catch (err) {
@@ -900,6 +861,18 @@ export function InboxDrawer() {
           setListLoaded(false);
           setListError(msg);
           toast.error(msg);
+        } else if (action !== 'more') {
+          // A connected mailbox may never emit another change. Retry even without a poll.
+          // An invalidation already cleared the cache. Don't repeatedly abort a slow detail.
+          const retryAction = action === 'invalidate' ? 'poll' : action;
+          pendingRefresh.current = mergeRefresh(pendingRefresh.current, retryAction);
+          listRetryTimer.current = window.setTimeout(() => {
+            listRetryTimer.current = null;
+            if (!isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) return;
+            const retry = pendingRefresh.current;
+            pendingRefresh.current = null;
+            if (retry) void run(retry);
+          }, LIST_RETRY_DELAY_MS);
         }
       } finally {
         if (isCurrent()) {
@@ -911,9 +884,11 @@ export function InboxDrawer() {
             void run('more');
           } else {
             setLoadingMore(false);
-            const refresh = pendingRefresh.current;
-            pendingRefresh.current = null;
-            if (refresh) void run(refresh);
+            if (listRetryTimer.current === null) {
+              const refresh = pendingRefresh.current;
+              pendingRefresh.current = null;
+              if (refresh) void run(refresh);
+            }
           }
         }
       }
@@ -921,6 +896,7 @@ export function InboxDrawer() {
     [
       address,
       cancelListRequests,
+      clearCompensateTimer,
       handleBackToList,
       invalidateAddressDetailState,
       isSessionCurrent,
@@ -1349,7 +1325,6 @@ export function InboxDrawer() {
             pendingSseRendersRef.current.delete(incoming.id);
           }
         }
-        checkedHead.current = null;
         if (listRequest.current) {
           listRequest.current.livePushes.push(incoming);
         }
@@ -1399,13 +1374,14 @@ export function InboxDrawer() {
       nextEs.addEventListener('revoked', onRevoked);
       nextEs.onerror = () => {
         if (closed || es !== nextEs || !isSessionCurrent(expectedSessionGen)) return;
-        if (!disconnected) checkedHead.current = null;
+        if (!disconnected && !detailRequest.current && !verifyDetailRequest.current) {
+          mailCache.invalidateAddress(address);
+        }
         disconnected = true;
         needsRecalibrate = true;
         calibrator.invalidate();
         mailboxSseConnectedRef.current = false;
         setMailboxSseConnected(false);
-        mailCache.invalidateAddress(address);
         if (nextEs.readyState === EventSource.CLOSED) {
           window.clearTimeout(retryTimer);
           retryTimer = window.setTimeout(connect, 5000);
@@ -1660,7 +1636,6 @@ export function InboxDrawer() {
       mailCache.invalidateMessage(targetAddress, target.id);
       if (!isSessionCurrent(expectedSessionGen) || targetAddress !== currentAddress.current) return;
       markedReadIdsRef.current.delete(target.id);
-      checkedHead.current = null;
       if (listRequest.current) {
         listRequest.current.deletedIds.add(target.id);
         // The in-flight count and cursor may be from either side of the deletion.

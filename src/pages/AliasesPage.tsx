@@ -91,7 +91,7 @@ interface BatchProgress {
   label: string;
   completed: number;
   total: number;
-  deleting?: boolean;
+  deleting?: ReadonlySet<number>;
 }
 
 export function AliasesPage() {
@@ -144,7 +144,7 @@ export function AliasesPage() {
   // Each intent owns a distinct request, including A → B → A within the debounce window.
   useLayoutEffect(() => {
     let timer: number | undefined;
-    const load = async () => {
+    const load = async (silent = false) => {
       const seq = ++reqSeq.current;
       try {
         const [aliases, acctList] = await Promise.all([
@@ -169,14 +169,21 @@ export function AliasesPage() {
       } catch (err) {
         if (seq !== reqSeq.current) return;
         const error = err instanceof Error && err.message ? err.message : '加载邮箱列表失败';
-        setResult({ request, error });
-        toast.error(error);
+        setResult((prev) =>
+          silent && prev?.request === request && 'data' in prev ? prev : { request, error }
+        );
+        toast.error(error, silent ? {
+          action: {
+            label: '重试',
+            onClick: () => { if (seq === reqSeq.current) void load(true); },
+          },
+        } : undefined);
       }
     };
 
     const start = () => {
       // Same-condition mutation refreshes keep the committed page until the response arrives.
-      reloadRef.current = load;
+      reloadRef.current = () => void load(true);
       void load();
     };
     if (request.debounce) timer = window.setTimeout(start, 200);
@@ -251,18 +258,22 @@ export function AliasesPage() {
     });
   }, [visibleItems]);
 
-  // Invalidate pending work on page replacement, quick-filter changes or unread membership changes.
+  // Only current-page actions depend on quick-filter membership. Selected targets are snapshots.
   const visibleKey = visibleItems.map((item) => item.id).join(',');
-  const view = useMemo(() => ({ data, quickFilter, visibleKey }), [data, quickFilter, visibleKey]);
+  const view = useMemo(() => ({ request, quickFilter, visibleKey }), [request, quickFilter, visibleKey]);
   const latestView = useRef<typeof view | null>(null);
   useLayoutEffect(() => {
-    latestView.current = view;
     setBusy(false);
     setBatchProgress(null);
+  }, [request]);
+  useLayoutEffect(() => {
+    latestView.current = view;
     setBatchDeleteOpen(false);
     return () => { latestView.current = null; };
   }, [view]);
-  const isCurrent = useCallback(() => view.data !== null && latestView.current === view, [view]);
+  const ready = data !== null;
+  const isCurrent = useCallback(() => ready && latestView.current?.request === request, [ready, request]);
+  const isCurrentPage = useCallback(() => ready && latestView.current === view, [ready, view]);
   const setBusyBatch = useCallback((busy: boolean) => {
     if (isCurrent()) setBusy(busy);
   }, [isCurrent]);
@@ -529,7 +540,7 @@ export function AliasesPage() {
   const handleCopyOtp = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
-      if (!isCurrent()) return;
+      if (!isCurrentPage()) return;
       const shortOtpUrl = link.short_code ? link.short_otp_url : '';
       const otpUrl = shortOtpUrl || resolveAbsoluteUrl(item.otp_url_path);
       if (!otpUrl) {
@@ -538,16 +549,16 @@ export function AliasesPage() {
       }
       await copyWithFeedback(`${item.address}----${otpUrl}`, '已复制取码短链');
     } catch (err) {
-      if (isCurrent()) toast.error(err instanceof Error ? err.message : '获取取码链接失败');
+      if (isCurrentPage()) toast.error(err instanceof Error ? err.message : '获取取码链接失败');
     }
   };
 
   const handleCopyView = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
-      if (isCurrent()) await copyWithFeedback(link.short_view_url, '已复制 view 链接');
+      if (isCurrentPage()) await copyWithFeedback(link.short_view_url, '已复制 view 链接');
     } catch (err) {
-      if (isCurrent()) toast.error(err instanceof Error ? err.message : '获取 view 链接失败');
+      if (isCurrentPage()) toast.error(err instanceof Error ? err.message : '获取 view 链接失败');
     }
   };
 
@@ -561,14 +572,15 @@ export function AliasesPage() {
     scope: 'selected' | 'visible' | 'all',
     exportFile = false
   ): Promise<string | null> => {
-    if (!isCurrent()) return null;
+    const inScope = scope === 'visible' ? isCurrentPage : isCurrent;
+    if (!inScope()) return null;
     const picked = scope === 'selected' ? selectedVisibleItems : scope === 'visible' ? visibleItems : null;
     const ownsBusy = exportFile || scope !== 'selected';
     if (ownsBusy) setBusyBatch(true);
     try {
       const targets =
         picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
-      if (!isCurrent()) return null;
+      if (!inScope()) return null;
       if (targets.length === 0) {
         toast.info(
           scope === 'visible' ? '当前页筛选结果为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
@@ -586,7 +598,7 @@ export function AliasesPage() {
       for (let i = 0; i < targets.length; i += 200) {
         const chunkItems = targets.slice(i, i + 200);
         const res = await api.batchShortLinks(chunkItems.map((x) => x.address));
-        if (!isCurrent()) return null;
+        if (!inScope()) return null;
         const skippedSet = new Set(
           (res.skipped_vault_addresses || []).map((a) => a.toLowerCase())
         );
@@ -639,26 +651,27 @@ export function AliasesPage() {
         await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条${skippedNote}`);
       }
     } catch (err) {
-      if (isCurrent()) toast.error(err instanceof Error ? err.message : '批量获取短链失败');
+      if (inScope()) toast.error(err instanceof Error ? err.message : '批量获取短链失败');
     } finally {
       if (ownsBusy) setBusyBatch(false);
       if (isCurrent()) setBatchProgress(null);
     }
     return null;
-  }, [acctIdNum, activeQuery, copyWithFeedback, isCurrent, selectedVisibleItems, setBusyBatch, visibleItems]);
+  }, [acctIdNum, activeQuery, copyWithFeedback, isCurrent, isCurrentPage, selectedVisibleItems, setBusyBatch, visibleItems]);
 
   const selectedOtpText = useCallback(() => handleBatchCopy('otp', 'selected'), [handleBatchCopy]);
   const selectedViewText = useCallback(() => handleBatchCopy('view', 'selected'), [handleBatchCopy]);
 
   const handleBatchImap = async (scope: 'visible' | 'all') => {
-    if (!isCurrent()) return;
+    const inScope = scope === 'visible' ? isCurrentPage : isCurrent;
+    if (!inScope()) return;
     setBusyBatch(true);
     try {
       const targets =
         scope === 'visible'
           ? visibleItems
           : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
-      if (!isCurrent()) return;
+      if (!inScope()) return;
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
         toast.info(
@@ -673,7 +686,7 @@ export function AliasesPage() {
         `已复制 ${eligible.length} 条 IMAP 凭证`
       );
     } catch (err) {
-      if (isCurrent()) toast.error(err instanceof Error ? err.message : '批量复制 IMAP 失败');
+      if (inScope()) toast.error(err instanceof Error ? err.message : '批量复制 IMAP 失败');
     } finally {
       setBusyBatch(false);
     }
@@ -682,7 +695,7 @@ export function AliasesPage() {
   const removeAliases = (ids: Set<number>) => {
     if (!ids.size) return;
     setResult((prev) => {
-      if (!prev || !('data' in prev)) return prev;
+      if (prev?.request !== request || !('data' in prev)) return prev;
       const remaining = prev.data.items.filter((item) => !ids.has(item.id));
       if (remaining.length === prev.data.items.length) return prev;
       const removed = prev.data.items.length - remaining.length;
@@ -706,7 +719,7 @@ export function AliasesPage() {
     }
     setBusyBatch(true);
     setBatchDeleteOpen(false);
-    const progress = { label: '正在批量删除', deleting: true, total: targets.length };
+    const progress = { label: '正在批量删除', deleting: new Set(targets), total: targets.length };
     setBatchProgress({ ...progress, completed: 0 });
     const deleted = new Set<number>();
     for (const [index, id] of targets.entries()) {
@@ -1226,7 +1239,7 @@ export function AliasesPage() {
                   return (
                     <Fragment key={item.id}>
                       <TableRow
-                        inert={checked && batchProgress?.deleting}
+                        inert={batchProgress?.deleting?.has(item.id)}
                         tabIndex={0}
                         onKeyDown={(event) => handleListKeyDown(event, item)}
                         aria-label={`邮箱 ${item.address}`}
@@ -1462,7 +1475,7 @@ export function AliasesPage() {
                       </TableRow>
                       {expandedAliasId === item.id ? (
                         <TableRow
-                          inert={checked && batchProgress?.deleting}
+                          inert={batchProgress?.deleting?.has(item.id)}
                           className="aliases-r51-preview-row"
                           aria-label={`最新来信 ${item.address}`}
                         >

@@ -2120,6 +2120,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     </label>
                     <Input
                       id="apple-id"
+                      disabled={appleBusy}
                       value={appleId}
                       onChange={(e) => setAppleId(e.target.value)}
                       placeholder="name@example.com"
@@ -2135,6 +2136,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       <JellyRadio
                         compact
                         ariaLabel="Apple 服务区域"
+                        disabled={appleBusy}
                         value={appleRegion}
                         onChange={(v: string | number) =>
                           setAppleRegion(v === 'cn' ? 'cn' : 'global')
@@ -2155,6 +2157,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     </label>
                     <Input
                       id="apple-id-password"
+                      disabled={appleBusy}
                       type="password"
                       value={applePassword}
                       onChange={(e) => setApplePassword(e.target.value)}
@@ -2173,6 +2176,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   </label>
                   <Input
                     id="apple-2fa-code"
+                    disabled={appleBusy}
                     value={appleCode}
                     onChange={(e) => setAppleCode(e.target.value)}
                     placeholder="6 位验证码"
