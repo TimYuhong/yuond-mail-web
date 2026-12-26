@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -44,7 +44,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
-import { useAuth, useMailRefresh } from '../context/AuthContext';
+import { useAuthCore, useMailRefresh } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -93,7 +93,7 @@ function matchesVaultQuery(it: VaultItem, q: string): boolean {
 }
 
 export function VaultPage() {
-  const { openInbox, copyWithFeedback, inboxTarget } = useAuth();
+  const { openInbox, copyWithFeedback, inboxTarget } = useAuthCore();
   const vaultSeq = useRef(0);
   const wasViewingVault = useRef(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -144,7 +144,7 @@ export function VaultPage() {
     wasViewingVault.current = Boolean(inboxTarget?.isVaulted);
   }, [inboxTarget, loadVault]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prevAccountParam = prevAccountParamRef.current;
     if (accountParam) {
       if (!suppressNextResetRef.current) {
@@ -267,6 +267,23 @@ export function VaultPage() {
     clearAccountParam();
   };
 
+  const handleGroupKey = (event: React.KeyboardEvent<HTMLButtonElement>, mode: GroupMode) => {
+    let next: GroupMode;
+    switch (event.key) {
+      case 'Home': next = 'note'; break;
+      case 'End': next = 'account'; break;
+      case 'ArrowRight':
+      case 'ArrowDown':
+      case 'ArrowLeft':
+      case 'ArrowUp': next = mode === 'note' ? 'account' : 'note'; break;
+      default: return;
+    }
+    event.preventDefault();
+    handleGroupModeChange(next);
+    const radios = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    radios?.[next === 'note' ? 0 : 1]?.focus();
+  };
+
   const handleSelectCategory = (next: ActiveCategory) => {
     setSelectedCategory(next);
     setSelectedIds(new Set());
@@ -298,8 +315,23 @@ export function VaultPage() {
     });
   }, [items, selectedCategory, query]);
 
-  useEffect(() => {
+  const filterVersion = useRef(0);
+  useLayoutEffect(() => {
+    setSelectedIds((prev) => prev.size ? new Set() : prev);
+    setBatchDeleteOpen(false);
+    setNoteTarget(null);
+    setUnvaultTarget(null);
+    setPurgeTarget(null);
+    return () => { filterVersion.current++; };
+  }, [query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam]);
+
+  const visibleIds = useRef(new Set<number>());
+  useLayoutEffect(() => {
     const valid = new Set(visibleItems.map((x) => x.id));
+    visibleIds.current = valid;
+    setNoteTarget((target) => target && valid.has(target.id) ? target : null);
+    setUnvaultTarget((target) => target && valid.has(target.id) ? target : null);
+    setPurgeTarget((target) => target && valid.has(target.id) ? target : null);
     setSelectedIds((prev) => {
       let changed = false;
       const next = new Set<number>();
@@ -310,6 +342,10 @@ export function VaultPage() {
       return changed ? next : prev;
     });
   }, [visibleItems]);
+
+  useLayoutEffect(() => {
+    if (!selectedIds.size) setBatchDeleteOpen(false);
+  }, [selectedIds]);
 
   const handleSaveNote = async (note: string) => {
     if (!noteTarget) return;
@@ -323,6 +359,7 @@ export function VaultPage() {
     if (!unvaultTarget) return;
     try {
       await api.removeFromVault(unvaultTarget.id);
+      setItems((prev) => prev.filter((item) => item.id !== unvaultTarget.id));
       toast.success('已移出自用收藏');
       setUnvaultTarget(null);
       loadVault(true);
@@ -332,9 +369,10 @@ export function VaultPage() {
   };
 
   const handlePurge = async () => {
-    if (!purgeTarget) return;
+    if (!purgeTarget || !visibleIds.current.has(purgeTarget.id)) return;
     try {
       await api.purgeVaultedAlias(purgeTarget.id);
+      setItems((prev) => prev.filter((item) => item.id !== purgeTarget.id));
       toast.success('已永久删除自用邮箱');
       setPurgeTarget(null);
       loadVault(true);
@@ -344,8 +382,9 @@ export function VaultPage() {
   };
 
   const handleBatchDelete = async () => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0) return;
+    const version = filterVersion.current;
+    const ids = Array.from(selectedIds).filter((id) => visibleIds.current.has(id));
+    if (!ids.length || busyBatch) return;
     setBusyBatch(true);
     setBatchDeleteOpen(false);
     setBatchProgress({ label: '正在批量永久删除', completed: 0, total: ids.length });
@@ -354,22 +393,28 @@ export function VaultPage() {
       let failed = 0;
       for (let i = 0; i < ids.length; i += 200) {
         const chunk = ids.slice(i, i + 200);
+        if (version !== filterVersion.current || chunk.some((id) => !visibleIds.current.has(id))) {
+          failed += ids.length - i;
+          break;
+        }
         const res = await api.batchDeleteVault(chunk);
         deleted += res.deleted_count;
-        failed += res.failed.length;
+        failed += res.failed.length + res.skipped.length;
+        const removed = new Set(res.deleted_ids);
+        setItems((prev) => prev.filter((item) => !removed.has(item.id)));
         setBatchProgress({
           label: '正在批量永久删除',
           completed: Math.min(i + chunk.length, ids.length),
           total: ids.length,
         });
       }
-      setSelectedIds(new Set());
-      if (failed > 0) toast.warning(`已删除 ${deleted} 个，失败 ${failed} 个`);
+      if (version === filterVersion.current) setSelectedIds(new Set());
+      if (failed > 0) toast.warning(`已删除 ${deleted} 个，跳过/失败 ${failed} 个`);
       else toast.success(`已永久删除 ${deleted} 个自用邮箱`);
-      loadVault(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批量删除失败');
     } finally {
+      void loadVault(true);
       setBusyBatch(false);
       setBatchProgress(null);
     }
@@ -397,11 +442,13 @@ export function VaultPage() {
         }
         actions={
           <>
-            <div className="op-seg-tabs" role="tablist" aria-label="自用分类方式">
+            <div className="op-seg-tabs" role="radiogroup" aria-label="自用分类方式">
               <button
                 type="button"
-                role="tab"
-                aria-selected={groupMode === 'note'}
+                role="radio"
+                aria-checked={groupMode === 'note'}
+                tabIndex={groupMode === 'note' ? 0 : -1}
+                onKeyDown={(event) => handleGroupKey(event, 'note')}
                 aria-controls={VAULT_CATEGORY_PANEL_ID}
                 data-active={groupMode === 'note' ? 'true' : undefined}
                 className="op-seg-tab"
@@ -412,8 +459,10 @@ export function VaultPage() {
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={groupMode === 'account'}
+                role="radio"
+                aria-checked={groupMode === 'account'}
+                tabIndex={groupMode === 'account' ? 0 : -1}
+                onKeyDown={(event) => handleGroupKey(event, 'account')}
                 aria-controls={VAULT_CATEGORY_PANEL_ID}
                 data-active={groupMode === 'account' ? 'true' : undefined}
                 className="op-seg-tab"
@@ -634,6 +683,7 @@ export function VaultPage() {
             <div className="mail-mobile-select">
               <Checkbox
                 checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                disabled={busyBatch || visibleItems.length === 0}
                 onCheckedChange={(v) =>
                   setSelectedIds(v === true ? new Set(visibleItems.map((x) => x.id)) : new Set())
                 }
@@ -649,6 +699,7 @@ export function VaultPage() {
                   <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                     <Checkbox
                       checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                      disabled={busyBatch || visibleItems.length === 0}
                       onCheckedChange={(v) =>
                         setSelectedIds(
                           v === true ? new Set(visibleItems.map((x) => x.id)) : new Set()
@@ -711,6 +762,7 @@ export function VaultPage() {
                         <TableCell className="mail-col-check pl-4 sm:pl-5">
                           <Checkbox
                             checked={checked}
+                            disabled={busyBatch}
                             onCheckedChange={(v) =>
                               setSelectedIds((prev) => {
                                 const next = new Set(prev);
