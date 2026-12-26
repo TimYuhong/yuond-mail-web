@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { CursorFeedbackToast } from '@/design-system/patterns';
+import { DarkCursorGlow } from './components/DarkCursorGlow';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';
 import './index.css';
@@ -16,6 +17,7 @@ createRoot(document.getElementById('root')!).render(
         <TooltipProvider delayDuration={200}>
           <AuthProvider>
             <App />
+            <DarkCursorGlow />
             <CursorFeedbackToast />
             <Toaster position="top-center" richColors />
           </AuthProvider>
