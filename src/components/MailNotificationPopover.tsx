@@ -7,11 +7,12 @@ import './mail-notification-popover.css';
 type Props = {
   items: MailNotification[];
   openInbox: (address: string, isVaulted?: boolean) => void;
+  hideDetails?: boolean;
   reducedMotion: boolean;
 };
 
 export const MailNotificationPopover = memo(function MailNotificationPopover({
-  items, openInbox, reducedMotion,
+  items, openInbox, reducedMotion, hideDetails = false,
 }: Props) {
   const headingId = useId();
   const [open, setOpen] = useState(false);
@@ -29,7 +30,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
     const changed = newestId !== previousId.current;
     previousId.current = newestId;
     if (!changed || !newestId || reducedMotion) return;
-    const ring = bell.current?.animate(
+    const ring = firstRow.current ? undefined : bell.current?.animate(
       { rotate: ['0deg', '-16deg', '12deg', '-6deg', '3deg', '0deg'] },
       { duration: 440, easing: 'ease-out' },
     );
@@ -73,7 +74,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
-        <button type="button" className="op-notice-bell" aria-label={`查看实时新信通知，${unread} 条未读`}>
+        <button type="button" className="op-notice-bell" aria-label={`查看实时新信通知，${unread} 条未看通知`}>
           <Bell ref={bell} size={17} strokeWidth={1.7} aria-hidden="true" />
           {unread > 0 && <span aria-hidden="true">{unread}</span>}
         </button>
@@ -86,15 +87,15 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
         className="op-notices flex flex-col overflow-hidden p-0"
       >
         <div className="op-notices-head">
-          <h2 id={headingId} className="text-sm font-semibold">实时新信推送</h2>
+          <h2 id={headingId} className="text-sm font-semibold">新信通知</h2>
           {items.length > 0 && (
             <>
               <span role="status" className="op-notices-count">
-                {unread ? `${unread} 条未读` : '已全部读完'}
+                {unread ? `${unread} 条未看通知` : '通知已看完'}
               </span>
               <button type="button" onClick={toggleAll} className="op-notices-bulk">
                 {unread ? <CheckCheck size={15} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}
-                {unread ? '全部已读' : '恢复未读'}
+                {unread ? '全部已看' : '恢复未看'}
               </button>
             </>
           )}
@@ -109,9 +110,9 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             {items.map((item, index) => {
               const { id, sender, subject, address, time } = item;
               const read = readIds.includes(id);
-              const title = sender || subject || (!address && item.title) || '新邮件';
-              const detail = sender && subject ? subject : undefined;
-              const action = read ? '标为未读' : '标为已读';
+              const title = hideDetails ? '新邮件（主题已隐藏）' : sender || subject || (!address && item.title) || '新邮件';
+              const detail = !hideDetails && sender && subject ? subject : undefined;
+              const action = read ? '标为未看' : '标为已看';
               return (
                 <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
                   <button
@@ -127,7 +128,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
                       openInbox(address, false);
                     }}
                   >
-                    <span className="sr-only">{read ? '已读通知' : '未读通知'}{address && '，打开收件箱'}</span>
+                    <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
                     <span className="flex items-center gap-2">
                       <bdi className="op-notice-title truncate">{title}</bdi>
                       <span className="ml-auto shrink-0 text-[11px] tabular-nums">{time}</span>

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useModalSubmit } from './useModalSubmit';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -43,13 +44,14 @@ export function AccountModal({
   const [imapUsername, setImapUsername] = useState('');
   const [imapPassword, setImapPassword] = useState('');
   const [enabled, setEnabled] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const { submitting, begin, handleOpenChange } = useModalSubmit(open, editing?.id, onOpenChange);
+  const [invalidField, setInvalidField] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
+    setInvalidField('');
     setError('');
-    setSubmitting(false);
     if (editing) {
       const custom = isCustomAccount(editing);
       setMailboxType(custom ? 'custom' : 'icloud');
@@ -74,7 +76,9 @@ export function AccountModal({
       setImapPassword('');
       setEnabled(true);
     }
-  }, [open, editing]);
+    // Refreshing the same account must not reset a draft or pending request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   useEffect(() => {
     if (open && !submitting && imapHost === null && defaultMailHost) {
@@ -85,33 +89,41 @@ export function AccountModal({
   const handleTypeChange = (val: string | number) => {
     const next = val === 'custom' ? 'custom' : 'icloud';
     setMailboxType(next);
+    setError('');
+    setInvalidField('');
     if (!isEdit) {
       setImapHost(next === 'icloud' ? 'imap.mail.me.com' : null);
       setImapPort('993');
     }
   };
 
+  const fieldProps = (field: string) => ({
+    name: 'imap-' + field,
+    'aria-invalid': invalidField === field,
+    'aria-describedby': invalidField === field ? 'acct-error' : undefined,
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const portNum = Number.parseInt(imapPort.trim(), 10);
-    if (!imapHost?.trim() || !Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
-      setError('请填写有效的 IMAP 主机与端口');
+    const fail = (field: string, message: string) => {
+      setInvalidField(field);
+      setError(message);
+      e.currentTarget.querySelector<HTMLInputElement>('#acct-' + field)?.focus();
+    };
+    if (mailboxType === 'icloud' && !email.trim()) return fail('email', '请填写 iCloud 邮箱地址');
+    if (mailboxType === 'custom' && !emailSuffix.trim().replace(/^@/, '')) return fail('suffix', '请填写自定义域名后缀');
+    if (!imapHost?.trim()) return fail('host', '请填写 IMAP 主机');
+    const portNum = Number(imapPort.trim());
+    if (!/^\d+$/.test(imapPort.trim()) || portNum < 1 || portNum > 65535) {
+      fail('port', '端口请输入 1 到 65535 之间的整数');
       return;
     }
     if (!imapUsername.trim()) {
-      setError('请填写 IMAP 用户名');
+      fail('user', '请填写 IMAP 用户名');
       return;
     }
     if (!isEdit && !imapPassword.trim()) {
-      setError('新增主号必须填写 IMAP 密码 / 专用密码');
-      return;
-    }
-    if (mailboxType === 'custom' && !emailSuffix.trim()) {
-      setError('请填写自定义域名后缀');
-      return;
-    }
-    if (mailboxType === 'icloud' && !email.trim()) {
-      setError('请填写 iCloud 邮箱地址');
+      fail('pass', '新增主号必须填写 IMAP 密码 / 专用密码');
       return;
     }
 
@@ -128,27 +140,33 @@ export function AccountModal({
       ...(isEdit ? { enabled } : {}),
     };
 
-    setSubmitting(true);
+    const attempt = begin();
+    if (!attempt) return;
+    setInvalidField('');
     setError('');
     try {
       if (isEdit && editing) {
         await api.updateAccount(editing.id, payload);
+        if (!attempt.current()) return;
         toast.success('主号已更新');
       } else {
         await api.createAccount(payload);
+        if (!attempt.current()) return;
         toast.success('主号已创建');
       }
       onSuccess();
       onOpenChange(false);
     } catch (err) {
+      if (!attempt.current()) return;
       setError(err instanceof Error ? err.message : '保存失败');
-      setSubmitting(false);
+    } finally {
+      attempt.finish();
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-[500px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="max-h-[88dvh] overflow-y-auto sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle>{isEdit ? '编辑主号' : '添加主号'}</DialogTitle>
           <DialogDescription>
@@ -158,7 +176,8 @@ export function AccountModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
           {!isEdit ? (
             <div className="space-y-1.5">
               <span className="text-xs font-medium" style={{ color: 'var(--ds-text-subtle)' }}>
@@ -210,6 +229,8 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-email"
+                {...fieldProps('email')}
+                type="email" autoComplete="email" disabled={mailboxType !== 'icloud'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@icloud.com"
@@ -226,6 +247,8 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-suffix"
+                {...fieldProps('suffix')}
+                disabled={mailboxType !== 'custom'}
                 value={emailSuffix}
                 onChange={(e) => setEmailSuffix(e.target.value)}
                 placeholder="example.com"
@@ -240,6 +263,7 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-host"
+                {...fieldProps('host')}
                 value={imapHost ?? ''}
                 onChange={(e) => setImapHost(e.target.value)}
                 placeholder="imap.mail.me.com"
@@ -251,6 +275,8 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-port"
+                {...fieldProps('port')}
+                inputMode="numeric"
                 value={imapPort}
                 onChange={(e) => setImapPort(e.target.value)}
                 placeholder="993"
@@ -266,6 +292,8 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-user"
+                {...fieldProps('user')}
+                autoComplete="username"
                 value={imapUsername}
                 onChange={(e) => setImapUsername(e.target.value)}
                 placeholder={mailboxType === 'custom' ? 'inbox@example.com' : 'name@icloud.com'}
@@ -277,6 +305,8 @@ export function AccountModal({
               </label>
               <Input
                 id="acct-pass"
+                {...fieldProps('pass')}
+                autoComplete="current-password"
                 type="password"
                 value={imapPassword}
                 onChange={(e) => setImapPassword(e.target.value)}
@@ -298,7 +328,7 @@ export function AccountModal({
           ) : null}
 
           {error ? (
-            <p role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p id="acct-error" role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
               {error}
             </p>
           ) : null}
@@ -307,16 +337,17 @@ export function AccountModal({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={submitting}
             >
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
-              {isEdit ? '保存修改' : '创建主号'}
+              {submitting ? '正在保存…' : isEdit ? '保存修改' : '创建主号'}
             </Button>
           </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

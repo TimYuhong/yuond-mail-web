@@ -159,12 +159,13 @@ export function PageTopbar({ leading, title, badge, actions, flush = false }: To
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {leading ? <div className="flex shrink-0 items-center">{leading}</div> : null}
           <h1
+            tabIndex={-1}
             title={typeof title === 'string' ? title : undefined}
             className="min-w-0 flex-initial truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]"
           >
             {title}
           </h1>
-          {badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}
+          {badge ? <div className="hidden shrink-0 items-center lg:flex">{badge}</div> : null}
         </div>,
         ctx.leftEl
       )

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { SlidingSegments } from '@/components/SlidingSegments';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -24,6 +33,15 @@ import './console-layout.css';
 
 const PAGE_LIMIT = 40;
 const AUDIT_TABLE_ID = 'audit-table-panel';
+
+interface AuditPageData {
+  page: number;
+  items: AuditEntry[];
+  total: number;
+  hasMore: boolean;
+}
+
+const EMPTY_ITEMS: AuditEntry[] = [];
 
 const RESULT_FILTERS = [
   { value: 'all', label: '全部' },
@@ -95,6 +113,8 @@ const ACTION_LABELS: Record<string, string> = {
   apple_auth_logout: '退出 Apple 登录',
   apple_sync: '同步 Apple 隐藏邮箱',
   sync_apple_aliases: '同步 Apple 隐藏邮箱',
+  sync_hme_aliases: '同步隐藏邮箱',
+  sync_hidden_aliases: '同步隐藏邮箱',
 };
 
 const RESOURCE_LABELS: Record<string, string> = {
@@ -124,7 +144,7 @@ function normalizeKey(raw?: string | null): string {
     .replace(/__+/g, '_');
 }
 
-function actionLabel(action?: string): string {
+function actionLabel(action?: string, resourceType?: string): string {
   const raw = (action || '').trim();
   if (!raw) return '—';
   const key = normalizeKey(raw);
@@ -137,7 +157,56 @@ function actionLabel(action?: string): string {
   for (const candidate of candidates) {
     if (ACTION_LABELS[candidate]) return ACTION_LABELS[candidate];
   }
+  // toggle 不猜启用或停用，仅按资源种类补充上下文。
+  if (key === 'toggle' || key === 'toggle_status' || key === 'switch_status') {
+    const resource = resourceLabel(resourceType);
+    return resource === '—' ? '切换状态' : `切换${resource}状态`;
+  }
   return raw;
+}
+
+function revealAuditFirstRow(panel: HTMLElement | null) {
+  if (!panel) return;
+  const row = panel.querySelector<HTMLElement>(
+    '[data-slot="table-body"] [data-slot="table-row"]:not(.audit-row-state)'
+  );
+  const anchor = row ?? panel;
+  const gap = 8;
+  const bars = document.querySelectorAll<HTMLElement>(
+    '[data-r51-shell-topbar="true"], .console-audit-scope .op-toolbar-strip'
+  );
+
+  let scroller: HTMLElement | null = panel.parentElement;
+  while (scroller) {
+    const style = window.getComputedStyle(scroller);
+    if (/(auto|scroll)/.test(style.overflowY) && scroller.scrollHeight > scroller.clientHeight + 1) break;
+    scroller = scroller.parentElement;
+  }
+
+  if (scroller) {
+    const scrollerRect = scroller.getBoundingClientRect();
+    let stickyTop = 0;
+    bars.forEach((el) => {
+      const style = window.getComputedStyle(el);
+      if (style.position !== 'sticky' && style.position !== 'fixed') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= scrollerRect.top + 2 && rect.bottom > scrollerRect.top) {
+        stickyTop = Math.max(stickyTop, rect.bottom - scrollerRect.top);
+      }
+    });
+    const delta = anchor.getBoundingClientRect().top - (scrollerRect.top + stickyTop + gap);
+    if (Math.abs(delta) > 1) scroller.scrollTop += delta;
+    return;
+  }
+
+  let stickyBottom = 0;
+  bars.forEach((el) => {
+    const style = window.getComputedStyle(el);
+    if (style.position !== 'sticky' && style.position !== 'fixed') return;
+    stickyBottom = Math.max(stickyBottom, el.getBoundingClientRect().bottom);
+  });
+  const delta = anchor.getBoundingClientRect().top - (stickyBottom + gap);
+  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, left: 0, behavior: 'auto' });
 }
 
 function resourceLabel(type?: string): string {
@@ -172,38 +241,75 @@ function resultInfo(result?: string): {
 }
 
 export function AuditPage() {
-  const [items, setItems] = useState<AuditEntry[]>([]);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<AuditPageData | null>(null);
+  const [loadingPage, setLoadingPage] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failedPage, setFailedPage] = useState<number | null>(null);
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
   const [filterText, setFilterText] = useState('');
 
   const reqSeqRef = useRef(0);
+  const pendingRevealRef = useRef(false);
+  const tablePanelRef = useRef<HTMLDivElement | null>(null);
   const filterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const loadAudit = useCallback(async () => {
+  const items = result?.items ?? EMPTY_ITEMS;
+  const committedPage = result?.page ?? 0;
+  const total = result?.total ?? 0;
+  const hasMore = result?.hasMore ?? false;
+  const loading = loadingPage !== null;
+
+  const loadPage = useCallback(async (targetPage: number, reveal = false) => {
     const seq = ++reqSeqRef.current;
-    setLoading(true);
+    setLoadingPage(targetPage);
+    setLoadError(null);
     try {
-      const res = await api.listAudit(PAGE_LIMIT, page * PAGE_LIMIT);
+      const res = await api.listAudit(PAGE_LIMIT, targetPage * PAGE_LIMIT);
       if (seq !== reqSeqRef.current) return;
-      setItems(res.items);
-      setTotal(res.pagination.total || res.items.length);
-      setHasMore(Boolean(res.pagination.has_more));
+      pendingRevealRef.current = reveal;
+      setResult({
+        page: targetPage,
+        items: res.items,
+        total: res.pagination.total || res.items.length,
+        hasMore: Boolean(res.pagination.has_more),
+      });
+      setFailedPage(null);
     } catch (err) {
-      if (seq === reqSeqRef.current) {
-        toast.error(err instanceof Error ? err.message : '加载审计日志失败');
-      }
+      if (seq !== reqSeqRef.current) return;
+      const message = err instanceof Error && err.message ? err.message : '加载审计日志失败';
+      setLoadError(message);
+      setFailedPage(targetPage);
+      toast.error(message);
     } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
+      if (seq === reqSeqRef.current) setLoadingPage(null);
     }
-  }, [page]);
+  }, []);
 
   useEffect(() => {
-    void loadAudit();
-  }, [loadAudit]);
+    void loadPage(0);
+    return () => {
+      reqSeqRef.current++;
+    };
+  }, [loadPage]);
+
+  useLayoutEffect(() => {
+    if (!result || !pendingRevealRef.current) return;
+    pendingRevealRef.current = false;
+    revealAuditFirstRow(tablePanelRef.current);
+  }, [result]);
+
+  const goToPage = (targetPage: number) => {
+    if (loading || !result || targetPage < 0) return;
+    void loadPage(targetPage, targetPage !== result.page);
+  };
+
+  const retryLoad = () => {
+    if (failedPage !== null) {
+      void loadPage(failedPage, failedPage !== committedPage);
+      return;
+    }
+    void loadPage(committedPage);
+  };
 
   const hasLocalFilter = resultFilter !== 'all' || Boolean(filterText.trim());
 
@@ -218,7 +324,7 @@ export function AuditPage() {
       const haystack = [
         row.username,
         row.action,
-        actionLabel(row.action),
+        actionLabel(row.action, row.resource_type),
         formatResource(row),
         row.request_id,
       ]
@@ -251,8 +357,9 @@ export function AuditPage() {
     filterTabRefs.current[nextIndex]?.focus();
   };
 
-  const rangeStart = items.length > 0 ? page * PAGE_LIMIT + 1 : 0;
-  const rangeEnd = items.length > 0 ? page * PAGE_LIMIT + items.length : 0;
+  const rangeStart = items.length > 0 ? committedPage * PAGE_LIMIT + 1 : 0;
+  const rangeEnd = items.length > 0 ? committedPage * PAGE_LIMIT + items.length : 0;
+  const failedPageNumber = (failedPage ?? committedPage) + 1;
 
   return (
     <BlurFade duration={0.25} offset={3} blur="2px" className="console-audit-scope console-flush-page">
@@ -281,7 +388,8 @@ export function AuditPage() {
               variant="outline"
               size="xs"
               className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={() => void loadAudit()}
+              onClick={() => void loadPage(committedPage)}
+              disabled={loading}
               aria-label="刷新审计记录"
             >
               <RefreshCw
@@ -325,7 +433,8 @@ export function AuditPage() {
           </div>
 
           <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-            <div
+            <SlidingSegments
+              selection={resultFilter}
               role="radiogroup"
               aria-label="按本页执行结果筛选"
               className="op-seg-tabs"
@@ -352,7 +461,7 @@ export function AuditPage() {
                   </button>
                 );
               })}
-            </div>
+            </SlidingSegments>
 
             <span
               className="hidden text-[11.5px] tabular-nums lg:inline"
@@ -367,7 +476,12 @@ export function AuditPage() {
       </div>
 
       {/* Full-Bleed High-Density Audit Table */}
-      <div id={AUDIT_TABLE_ID} className="console-audit-table console-flush-table">
+      <div
+        id={AUDIT_TABLE_ID}
+        ref={tablePanelRef}
+        aria-busy={loading}
+        className="console-audit-table console-flush-table"
+      >
         <Table>
           <TableHeader>
             <TableRow>
@@ -380,7 +494,20 @@ export function AuditPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading && items.length === 0 ? (
+            {result === null && loadError ? (
+              <TableRow className="audit-row-state">
+                <TableCell colSpan={6} className="py-16 text-center text-[13px]">
+                  <div className="flex flex-col items-center gap-2">
+                    <span role="alert" className="max-w-full break-all whitespace-normal">
+                      {loadError}
+                    </span>
+                    <Button type="button" variant="outline" size="xs" onClick={retryLoad}>
+                      重试
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ) : result === null ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <TableRow key={i} className="audit-row-state">
                   <TableCell colSpan={6} className="px-5 py-3">
@@ -424,7 +551,7 @@ export function AuditPage() {
                       style={{ color: 'var(--op-text-1)' }}
                       title={row.action || undefined}
                     >
-                      {actionLabel(row.action)}
+                      {actionLabel(row.action, row.resource_type)}
                     </TableCell>
 
                     <TableCell className="audit-col-resource py-2.5 text-[12px] whitespace-nowrap">
@@ -459,7 +586,7 @@ export function AuditPage() {
                               label={`复制请求编号 ${row.request_id}`}
                               text={<span className="min-w-0 break-all">{row.request_id}</span>}
                               variant="link"
-                              className="console-mono inline-flex h-auto max-w-full min-w-0 items-start justify-start gap-1 whitespace-normal p-0 text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
+                              className="console-mono inline-flex h-auto min-h-7 max-w-full min-w-0 items-start justify-start gap-1 py-1 whitespace-normal text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
                             />
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[320px] break-all">
@@ -483,20 +610,47 @@ export function AuditPage() {
         className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px]"
         style={{ color: 'var(--op-text-3)' }}
       >
-        <span className="tabular-nums">
-          {items.length > 0
-            ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
-            : `共 ${total} 条 · 第 ${page + 1} 页`}
-          {hasLocalFilter ? `（本页筛选 ${visibleItems.length} 条）` : ''}
-        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="tabular-nums">
+            {result
+              ? `${items.length > 0 ? `显示 ${rangeStart} - ${rangeEnd} 条，` : ''}共 ${total} 条 · 第 ${committedPage + 1} 页`
+              : loadError
+                ? '加载失败'
+                : '加载中…'}
+            {result && hasLocalFilter ? `（本页筛选 ${visibleItems.length} 条）` : ''}
+            {loadingPage !== null && result
+              ? ` · 正在读取第 ${loadingPage + 1} 页…`
+              : ''}
+          </span>
+          {loadError && result ? (
+            <>
+              <span
+                role="alert"
+                className="break-all"
+                style={{ color: 'var(--op-status-err-text)' }}
+              >
+                读取第 {failedPageNumber} 页失败
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-6 rounded-[6px] px-2 text-[11.5px]"
+                onClick={retryLoad}
+              >
+                重试
+              </Button>
+            </>
+          ) : null}
+        </div>
         <div className="flex items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="xs"
             className="h-7 rounded-[7px] px-2.5 text-[12px]"
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={loading || !result || committedPage === 0}
+            onClick={() => goToPage(committedPage - 1)}
           >
             上一页
           </Button>
@@ -505,8 +659,8 @@ export function AuditPage() {
             variant="outline"
             size="xs"
             className="h-7 rounded-[7px] px-2.5 text-[12px]"
-            disabled={!hasMore}
-            onClick={() => setPage((p) => p + 1)}
+            disabled={loading || !result || !hasMore}
+            onClick={() => goToPage(committedPage + 1)}
           >
             下一页
           </Button>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Globe, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { YuondMark } from '@/components/YuondMark';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
@@ -24,58 +25,58 @@ function LetterArtwork() {
     <svg className="yu-letter" viewBox="0 0 270 210" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="yu-interior" x1=".15" y1="0" x2=".45" y2="1">
-          <stop stopColor="#d5e6ff" />
-          <stop offset=".46" stopColor="#91b1eb" />
-          <stop offset="1" stopColor="#315aa3" />
+          <stop stopColor="#ffe2c4" />
+          <stop offset=".46" stopColor="#ef8f5b" />
+          <stop offset="1" stopColor="#a94522" />
         </linearGradient>
         <linearGradient id="yu-paper" x1=".24" y1=".05" x2=".42" y2="1">
-          <stop stopColor="#fffdfa" />
+          <stop stopColor="#fffdf8" />
           <stop offset=".37" stopColor="#fffefb" />
-          <stop offset=".71" stopColor="#e4eaf6" />
-          <stop offset="1" stopColor="#bbcee8" />
+          <stop offset=".71" stopColor="#f3e7d8" />
+          <stop offset="1" stopColor="#dfc6aa" />
         </linearGradient>
         <linearGradient id="yu-stamp" x1=".23" y1="0" x2=".73" y2="1">
-          <stop stopColor="#ffcc88" />
-          <stop offset=".56" stopColor="#fd9961" />
-          <stop offset="1" stopColor="#ea7553" />
+          <stop stopColor="#bfd2bd" />
+          <stop offset=".56" stopColor="#7ea08a" />
+          <stop offset="1" stopColor="#3c6654" />
         </linearGradient>
         <linearGradient id="yu-base" x1=".25" y1="0" x2=".55" y2="1">
-          <stop stopColor="#9fbff5" />
-          <stop offset=".58" stopColor="#6d9dea" />
-          <stop offset="1" stopColor="#4475c6" />
+          <stop stopColor="#ffbd88" />
+          <stop offset=".58" stopColor="#ef7f4a" />
+          <stop offset="1" stopColor="#bd4a21" />
         </linearGradient>
         <linearGradient id="yu-left" x1=".55" y1=".07" x2=".14" y2=".97">
-          <stop stopColor="#e5f1ff" />
-          <stop offset=".52" stopColor="#b0cffd" />
-          <stop offset="1" stopColor="#78a3ea" />
+          <stop stopColor="#ffe8d1" />
+          <stop offset=".52" stopColor="#ffc595" />
+          <stop offset="1" stopColor="#f19462" />
         </linearGradient>
         <linearGradient id="yu-right" x1=".74" y1=".2" x2=".17" y2=".86">
-          <stop stopColor="#b4d6ff" />
-          <stop offset=".48" stopColor="#7eaaf3" />
-          <stop offset="1" stopColor="#497cda" />
+          <stop stopColor="#ffd0a6" />
+          <stop offset=".48" stopColor="#f59c68" />
+          <stop offset="1" stopColor="#cf5f32" />
         </linearGradient>
         <linearGradient id="yu-fold" x1=".2" y1="1" x2=".58" y2="0">
-          <stop stopColor="#6a95da" />
-          <stop offset=".55" stopColor="#83aeef" />
-          <stop offset="1" stopColor="#96b9ef" />
+          <stop stopColor="#a03d1c" />
+          <stop offset=".55" stopColor="#ba5227" />
+          <stop offset="1" stopColor="#c86031" />
         </linearGradient>
         <linearGradient id="yu-rim" x2=".33" y2="1">
-          <stop stopColor="#fff" />
-          <stop offset="1" stopColor="#c4d9ff" />
+          <stop stopColor="#fff8ef" />
+          <stop offset="1" stopColor="#ffd0ad" />
         </linearGradient>
         <linearGradient id="yu-ink">
-          <stop stopColor="#273d62" />
-          <stop offset="1" stopColor="#51678e" />
+          <stop stopColor="#4a3022" />
+          <stop offset="1" stopColor="#7a5946" />
         </linearGradient>
         <filter id="yu-blur" x="-60%" y="-200%" width="220%" height="500%">
           <feGaussianBlur stdDeviation="6" />
         </filter>
         <filter id="yu-shadow" x="-50%" y="-45%" width="200%" height="215%">
-          <feDropShadow dx="2" dy="8" stdDeviation="9" floodColor="#223f75" floodOpacity=".16" />
-          <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#294477" floodOpacity=".13" />
+          <feDropShadow dx="2" dy="8" stdDeviation="9" floodColor="#7a3418" floodOpacity=".16" />
+          <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#8f3b1b" floodOpacity=".13" />
         </filter>
         <filter id="yu-cast" x="-40%" y="-40%" width="180%" height="190%">
-          <feDropShadow dx="-1" dy="3" stdDeviation="3" floodColor="#1b477b" floodOpacity=".24" />
+          <feDropShadow dx="-1" dy="3" stdDeviation="3" floodColor="#6b2b14" floodOpacity=".24" />
         </filter>
         <path id="yu-pocket" d="M55 81L137 136L219 81V165Q219 178 206 178H68Q55 178 55 165Z" />
         <clipPath id="yu-cut">
@@ -86,27 +87,29 @@ function LetterArtwork() {
           <path d="M0 0H36V40H0Z" stroke="black" strokeWidth="3.3" strokeLinecap="round" strokeDasharray=".03 3.97" />
         </mask>
       </defs>
-      <ellipse className="yu-shadow" cx="137" cy="187" rx="66" ry="6" fill="#335084" fillOpacity=".12" filter="url(#yu-blur)" />
+      <ellipse className="yu-shadow" cx="137" cy="187" rx="66" ry="6" fill="#7a381c" fillOpacity=".12" filter="url(#yu-blur)" />
       <g className="yu-hover">
         <g transform="rotate(-10 137 112)">
           <g filter="url(#yu-shadow)">
-            <path d="M55 83Q55 79 59 76L126 27Q137 18 148 27L215 76Q219 79 219 83V158H55Z" fill="url(#yu-interior)" stroke="#97b8ea" strokeWidth=".8" />
-            <path d="M56 81L129 28Q137 21 145 28L217 80" stroke="#f5faff" strokeOpacity=".75" strokeWidth="1.3" />
+            <path d="M55 83Q55 79 59 76L126 27Q137 18 148 27L215 76Q219 79 219 83V158H55Z" fill="url(#yu-interior)" stroke="#f4ba8e" strokeWidth=".8" />
+            <path d="M56 81L129 28Q137 21 145 28L217 80" stroke="#fff5e8" strokeOpacity=".75" strokeWidth="1.3" />
             <g className="yu-insert">
               <g transform="rotate(5 132 93)">
-                <rect x="67" y="43" width="140" height="112" rx="8" fill="#dae6fa" stroke="#bdcfea" />
+                <rect x="67" y="43" width="140" height="112" rx="8" fill="#f2ddc5" stroke="#e2c3a4" />
                 <rect x="67" y="41" width="140" height="112" rx="8" fill="url(#yu-paper)" stroke="#ffffff" strokeWidth="1.4" />
                 <g transform="translate(161 51)">
                   <g mask="url(#yu-tooth)">
                     <path d="M0 0H36V40H0Z" fill="url(#yu-stamp)" />
-                    <path d="M4 4H32V36H4Z" stroke="#fff7e4" strokeWidth=".75" />
-                    <circle cx="18" cy="20" r="10.5" fill="#fff8dd" fillOpacity=".21" />
-                    <path d="M8 16L26.6 11L17.5 29L16.8 21.4L8 16Z" fill="#fff9ea" />
-                    <path d="M16.8 21.4L26.6 11L12.5 19.7L13.6 24.5Z" fill="#ffd3aa" />
+                    <path d="M4 4H32V36H4Z" stroke="#eef2e4" strokeWidth=".75" />
+                    <circle cx="18" cy="20" r="10.5" fill="#f6f8ec" fillOpacity=".21" />
+                    <path d="M8 16L26.6 11L17.5 29L16.8 21.4L8 16Z" fill="#f4f7e8" />
+                    <path d="M16.8 21.4L26.6 11L12.5 19.7L13.6 24.5Z" fill="#cfe0c8" />
                   </g>
                 </g>
                 <g fill="url(#yu-ink)" transform="translate(80 57)">
-                  <path d="M0 0H5L10 5L15 0H20L12 8V14H8V8Z" />
+                  <g transform="translate(0 -2)" color="#c14720">
+                    <YuondMark size={20} />
+                  </g>
                   <rect y="23" width="48" height="3" rx="1.5" opacity=".28" />
                   <rect y="30" width="34" height="3" rx="1.5" opacity=".23" />
                 </g>
@@ -116,7 +119,7 @@ function LetterArtwork() {
                   <path d="M153 79L159 85L165 79M159 85V90" strokeWidth="1.9" />
                   <path d="M171 78C181 70 188 83 199 76M172 82C182 74 189 87 200 80M172 86C182 78 189 91 200 84" strokeLinecap="round" />
                 </g>
-                <g fill="#879ebf">
+                <g fill="#b79b80">
                   <rect x="100" y="102" width="41" height="5" rx="2.5" />
                   <circle cx="148" cy="104.5" r="2.4" />
                   <circle cx="156" cy="104.5" r="2.4" />
@@ -124,17 +127,17 @@ function LetterArtwork() {
                 </g>
               </g>
             </g>
-            <use href="#yu-pocket" fill="url(#yu-base)" stroke="#5982c2" strokeWidth="1" />
+            <use href="#yu-pocket" fill="url(#yu-base)" stroke="#ad4720" strokeWidth="1" />
             <g clipPath="url(#yu-cut)">
               <path d="M55 81L138 141L219 81V181H55Z" fill="url(#yu-fold)" />
               <path d="M55 178L123 125Q136 114 151 125L219 178" fill="none" stroke="#ffffff" opacity=".3" strokeWidth="1.3" />
               <path d="M53 77L131 130Q136 133 136 143V178H57Q53 178 53 170Z" fill="url(#yu-left)" />
               <path d="M224 76L142 132Q138 136 138 143V180H224Z" fill="url(#yu-right)" />
-              <path d="M53 176L116 125L131 135Q135 137 135 143V178H54Z" fill="#ebf4ff" opacity=".24" />
-              <path d="M221 176L159 123L145 133Q138 136 138 143V178H220Z" fill="#cde3ff" opacity=".22" />
+              <path d="M53 176L116 125L131 135Q135 137 135 143V178H54Z" fill="#fff0da" opacity=".24" />
+              <path d="M221 176L159 123L145 133Q138 136 138 143V178H220Z" fill="#ffd9b8" opacity=".22" />
             </g>
             <path d="M55 81V165Q55 177 68 177H206Q218 177 218 165V81" stroke="url(#yu-rim)" strokeOpacity=".72" strokeWidth="1.25" />
-            <path d="M56 81L128 130Q137 136 146 130L218 81" stroke="#456cc4" strokeOpacity=".38" strokeWidth="5" filter="url(#yu-cast)" />
+            <path d="M56 81L128 130Q137 136 146 130L218 81" stroke="#8a3518" strokeOpacity=".38" strokeWidth="5" filter="url(#yu-cast)" />
             <path d="M55.2 80.3L128 128Q137 134 146 128L218.8 80.3L215 88L146 136Q140 140 140 148V178H134V148Q134 140 128 136L59 88Z" fill="url(#yu-rim)" />
             <path d="M55 81L128 130Q137 136 146 130L219 81" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
           </g>
@@ -145,7 +148,7 @@ function LetterArtwork() {
 }
 
 function MetricCard({
-  to, state, title, icon, value, children,
+  to, state, title, icon, value, children, alert,
 }: {
   to: string;
   state?: { quickFilter: 'unread' };
@@ -153,9 +156,10 @@ function MetricCard({
   icon: ReactNode;
   value: ReactNode;
   children: ReactNode;
+  alert?: 'unread' | 'error';
 }) {
   return (
-    <Link to={to} state={state} className="r51-card r51-metric">
+    <Link to={to} state={state} className="r51-card r51-metric" data-alert={alert}>
       <span className="r51-label">
         <span className="r51-icon" aria-hidden="true">
           <svg viewBox="0 0 30 30" fill="currentColor">{icon}</svg>
@@ -185,22 +189,39 @@ function getAccountStatus(acct: Account): { tone: StatusDotTone; label: string }
   return { tone: 'warn', label: '待同步' };
 }
 
-function UnreadCount() {
+function useUnreadSummary() {
   const unreadMap = useUnreadMap();
-  return useMemo(
-    () => Object.values(unreadMap).reduce((sum, u) => sum + (u?.unread || 0), 0),
-    [unreadMap]
-  );
+  return useMemo(() => {
+    let mails = 0;
+    let mailboxes = 0;
+    for (const entry of Object.values(unreadMap)) {
+      const count =
+        typeof entry?.unread === 'number' && Number.isFinite(entry.unread)
+          ? Math.max(0, entry.unread)
+          : 0;
+      if (count > 0) {
+        mails += count;
+        mailboxes += 1;
+      }
+    }
+    return { mails, mailboxes };
+  }, [unreadMap]);
 }
 
 export function OverviewPage() {
   const reducedMotion = usePrefersReducedMotion();
   const { sseConnected } = useAuthCore();
+  const unread = useUnreadSummary();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[] | null>(null);
   const [mailHost, setMailHost] = useState('');
   const [externalTotal, setExternalTotal] = useState<number | null>(null);
   const [vaultTotal, setVaultTotal] = useState<number | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [externalError, setExternalError] = useState<string | null>(null);
+  const [vaultError, setVaultError] = useState<string | null>(null);
+  const [domainsError, setDomainsError] = useState<string | null>(null);
+  const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [onboardOpen, setOnboardOpen] = useState(false);
@@ -212,38 +233,56 @@ export function OverviewPage() {
   const loadOverview = useCallback(async (silent = false) => {
     const id = ++requestId.current;
     if (!silent) setLoading(true);
-    try {
-      const [accts, aliasRes, vaultRes, domRes] = await Promise.all([
-        api.listAccounts(),
-        api.listAliases({ limit: 1, offset: 0 }),
-        api.listVault().catch((err: unknown) => err instanceof Error ? err : new Error('加载收藏失败')),
-        api.listDomains().catch((err: unknown) => err instanceof Error ? err : new Error('加载域名失败')),
-      ]);
-      if (id !== requestId.current) return;
+    const toError = (message: string) => (err: unknown) =>
+      err instanceof Error ? err : new Error(message);
+    const [accts, aliasRes, vaultRes, domRes] = await Promise.all([
+      api.listAccounts().catch(toError('加载主号失败')),
+      api.listAliases({ limit: 1, offset: 0 }).catch(toError('加载邮箱总数失败')),
+      api.listVault().catch(toError('加载收藏失败')),
+      api.listDomains().catch(toError('加载域名失败')),
+    ]);
+    if (id !== requestId.current) return;
+    const errors: string[] = [];
+    if (accts instanceof Error) {
+      setAccountsError(accts.message);
+      errors.push(accts.message);
+    } else {
       setAccounts(accts);
-      setExternalTotal(aliasRes.pagination.total);
-      if (vaultRes instanceof Error) {
-        setVaultTotal(null);
-        if (!silent) toast.error(vaultRes.message);
-      } else {
-        const count = vaultRes.total_vault_count;
-        setVaultTotal(count == null ? null : Number(count));
-      }
-      if (domRes instanceof Error) {
-        setDomains(null);
-        setMailHost('');
-        if (!silent) toast.error(domRes.message);
-      } else {
-        setDomains(Array.isArray(domRes.domains) ? domRes.domains : null);
-        setMailHost(domRes.mail_host || '');
-      }
-    } catch (err) {
-      if (id === requestId.current && !silent) {
-        toast.error(err instanceof Error ? err.message : '加载总览失败');
-      }
-    } finally {
-      if (id === requestId.current) setLoading(false);
+      setAccountsError(null);
     }
+    if (aliasRes instanceof Error) {
+      setExternalError(aliasRes.message);
+      errors.push(aliasRes.message);
+    } else {
+      setExternalTotal(aliasRes.pagination.total);
+      setExternalError(null);
+    }
+    if (vaultRes instanceof Error) {
+      setVaultError(vaultRes.message);
+      errors.push(vaultRes.message);
+    } else {
+      const raw = vaultRes.total_vault_count;
+      const count = raw == null ? NaN : Number(raw);
+      setVaultTotal(Number.isFinite(count) && count >= 0 ? count : null);
+      setVaultError(null);
+    }
+    if (domRes instanceof Error) {
+      setDomainsError(domRes.message);
+      errors.push(domRes.message);
+    } else if (!Array.isArray(domRes.domains)) {
+      setDomainsError('域名数据异常');
+      errors.push('域名数据异常');
+    } else {
+      setDomains(domRes.domains);
+      setMailHost(domRes.mail_host || '');
+      setDomainsError(null);
+    }
+    if (errors.length === 0) {
+      setLastSuccessAt(Date.now());
+    } else if (!silent) {
+      toast.error(errors[0]);
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -266,26 +305,49 @@ export function OverviewPage() {
     [accounts]
   );
   const peakCount = sortedAccounts[0]?.alias_count || 1;
-  const { customCount, customAliases, cloudAliases } = useMemo(() => {
+  const { customCount, sourceTotals, accountHealth } = useMemo(() => {
     let customCount = 0;
     let customAliases = 0;
     let cloudAliases = 0;
+    let unknownSource = false;
+    let errorCount = 0;
+    let pendingCount = 0;
     for (const account of accounts) {
-      if (isCustomAccount(account)) {
-        customCount++;
-        customAliases += account.alias_count;
-      } else {
-        cloudAliases += account.alias_count;
+      const custom = isCustomAccount(account);
+      if (custom) customCount++;
+      const count =
+        typeof account.alias_count === 'number' && Number.isFinite(account.alias_count)
+          ? Math.max(0, account.alias_count)
+          : null;
+      if (count === null) unknownSource = true;
+      else if (custom) customAliases += count;
+      else cloudAliases += count;
+      if (account.enabled) {
+        if (account.last_sync_status === 'error') errorCount++;
+        else if (account.last_sync_status !== 'ok') pendingCount++;
       }
     }
-    return { customCount, customAliases, cloudAliases };
+    return {
+      customCount,
+      sourceTotals: { custom: customAliases, cloud: cloudAliases, unknown: unknownSource },
+      accountHealth: { errorCount, pendingCount },
+    };
   }, [accounts]);
 
-  const composition = [
-    { label: 'iCloud 隐私', count: cloudAliases, color: '#93b6e8' },
-    { label: '自建域名', count: customAliases, color: '#93c9bf' },
-    { label: '自用隔离', count: vaultTotal, color: '#efbf79' },
-  ];
+  const sourceUnknown =
+    sourceTotals.unknown || (Boolean(accountsError) && accounts.length === 0);
+  const failedLabels = [
+    accountsError && accounts.length === 0 ? '主号' : '',
+    externalError && externalTotal === null ? '外部邮箱总数' : '',
+    vaultError && vaultTotal === null ? '自用收藏' : '',
+    domainsError && domains === null ? '域名状态' : '',
+  ].filter(Boolean);
+  const hasStaleError = Boolean(
+    (accountsError && accounts.length > 0) ||
+    (externalError && externalTotal !== null) ||
+    (vaultError && vaultTotal !== null) ||
+    (domainsError && domains !== null)
+  );
 
   return (
     <>
@@ -316,9 +378,8 @@ export function OverviewPage() {
             </Button>
             <Button
               type="button"
-              variant="outline"
               size="sm"
-              className="r51-action max-sm:size-8 max-sm:px-0"
+              className="r51-action rounded-full max-sm:size-8 max-sm:px-0"
               onClick={() => setAliasOpen(true)}
               aria-label="新建隐私邮箱"
             >
@@ -327,20 +388,42 @@ export function OverviewPage() {
             </Button>
             <Button
               type="button"
+              variant="outline"
               size="sm"
-              className="r51-action rounded-full"
+              className="r51-action max-sm:size-8 max-sm:px-0"
               onClick={() => setOnboardOpen(true)}
               aria-label="接入域名"
             >
               <Globe className="size-3.5" strokeWidth={1.7} />
               <span className="hidden sm:inline">接入域名</span>
-              <span className="sm:hidden">接入</span>
             </Button>
           </>
         }
       />
 
       <div className="r51-overview" data-reduced-motion={reducedMotion} aria-busy={loading}>
+        {(failedLabels.length > 0 || hasStaleError) && (
+          <div className="r51-notice" role="status">
+            <span>
+              {failedLabels.length > 0
+                ? `${failedLabels.join('、')}读取失败`
+                : '部分数据更新失败'}
+              {lastSuccessAt
+                ? `，上次成功于 ${formatShortTime(new Date(lastSuccessAt).toISOString())}`
+                : ''}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => loadOverview(false)}
+              disabled={loading}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+
         <div className="r51-summary">
           {loading ? (
             <>
@@ -363,35 +446,54 @@ export function OverviewPage() {
             <>
               <Link className="r51-card r51-hero" to="/aliases">
                 <span className="r51-label">
-                  活跃外部隐私邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
+                  外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
                   <span className="sr-only">进入全部邮箱</span>
                 </span>
                 <strong className="r51-total" data-long={String(externalTotal ?? '').length > 4}>{externalTotal ?? '—'}</strong>
                 <span className="r51-sub">
-                  {externalTotal === null ? '加载失败，请刷新' : (
+                  {externalTotal === null ? (
+                    <span>{externalError ? '外部邮箱总数加载失败' : '暂无数据'}</span>
+                  ) : (
                     <>
-                      {vaultTotal !== null && <span>总计 {externalTotal + vaultTotal} 个地址</span>}
-                      <span>{accounts.length} 个主号</span>
+                      <span>
+                        {vaultTotal !== null
+                          ? `共 ${externalTotal + vaultTotal} 个地址`
+                          : `外部共 ${externalTotal} 个地址`}
+                      </span>
+                      <span>{vaultTotal !== null ? `自用 ${vaultTotal} 个` : '自用数量未知'}</span>
+                      <span>
+                        {accountsError && accounts.length === 0
+                          ? '主号数量未知'
+                          : `${accounts.length} 个主号`}
+                      </span>
                     </>
                   )}
                 </span>
                 <LetterArtwork />
                 {externalTotal !== null && (
                   <span className="r51-breakdown">
+                    <span className="r51-breakdown-label">全部地址按来源</span>
                     <span className="r51-track" aria-hidden="true">
-                      {vaultTotal !== null && composition.map(({ label, count, color }) =>
-                        count !== null && count > 0 ? (
-                          <span key={label} style={{ flex: count, backgroundColor: color }} />
-                        ) : null
+                      {!sourceUnknown && sourceTotals.cloud + sourceTotals.custom > 0 && (
+                        <>
+                          {sourceTotals.cloud > 0 && (
+                            <span style={{ flex: sourceTotals.cloud, backgroundColor: '#93b6e8' }} />
+                          )}
+                          {sourceTotals.custom > 0 && (
+                            <span style={{ flex: sourceTotals.custom, backgroundColor: '#93c9bf' }} />
+                          )}
+                        </>
                       )}
                     </span>
                     <span className="r51-legend">
-                      {composition.map(({ label, count, color }) => (
-                        <span key={label}>
-                          <i aria-hidden="true" style={{ backgroundColor: color }} />
-                          {label} <b>{count ?? '—'}</b>
-                        </span>
-                      ))}
+                      <span>
+                        <i aria-hidden="true" style={{ backgroundColor: '#93b6e8' }} />
+                        iCloud 隐私 <b>{sourceUnknown ? '—' : sourceTotals.cloud}</b>
+                      </span>
+                      <span>
+                        <i aria-hidden="true" style={{ backgroundColor: '#93c9bf' }} />
+                        自建域名 <b>{sourceUnknown ? '—' : sourceTotals.custom}</b>
+                      </span>
                     </span>
                   </span>
                 )}
@@ -402,7 +504,8 @@ export function OverviewPage() {
                   to="/aliases"
                   state={{ quickFilter: 'unread' }}
                   title="未读邮件"
-                  value={<UnreadCount />}
+                  alert={unread.mails > 0 ? 'unread' : undefined}
+                  value={unread.mails}
                   icon={
                     <>
                       <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />
@@ -411,41 +514,12 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  查看未读邮件 ›
-                </MetricCard>
-                <MetricCard
-                  to="/accounts"
-                  title="已配置主号"
-                  value={externalTotal === null ? '—' : accounts.length}
-                  icon={
-                    <>
-                      <g opacity=".48">
-                        <circle cx="21" cy="10" r="5.6" />
-                        <rect x="13" y="16" width="16" height="9" rx="5" />
-                      </g>
-                      <circle cx="11" cy="10" r="6" />
-                      <path d="M1 24C1 13 21 13 21 24Q21 26 19 26H3Q1 26 1 24" />
-                    </>
-                  }
-                >
-                  {externalTotal === null ? '加载失败' : `${customCount} 自建 + ${accounts.length - customCount} iCloud`}
-                </MetricCard>
-                <MetricCard
-                  to="/vault"
-                  title="自用隔离收藏"
-                  value={vaultTotal ?? '—'}
-                  icon={
-                    <>
-                      <path d="M15 2L19 10L29 12L22 19L23 28L15 24L7 28L8 19L1 12L11 10Z" />
-                      <path d="M15 2V24L7 28L8 19L1 12L11 10Z" fill="white" opacity=".38" />
-                    </>
-                  }
-                >
-                  {vaultTotal === null ? '加载失败' : '查看防误删隔离库 ›'}
+                  封未读 · {unread.mailboxes} 个邮箱
                 </MetricCard>
                 <MetricCard
                   to="/settings"
-                  title="Maddy IDLE 实时通道"
+                  title="域名 IDLE 监听"
+                  alert={domainsError ? 'error' : undefined}
                   value={domains === null ? '—' : (
                     <>{connectedCount}<span className="r51-ratio"> / {activeDomains.length}</span></>
                   )}
@@ -458,14 +532,14 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  {domains === null ? '加载失败' : activeDomains.length === 0 ? '待接入' : (
+                  {domains === null ? (domainsError ? '获取失败' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
                     <>
-                      <span className={activeDomains.length <= 5 && !unknownCount ? 'sr-only' : undefined}>
-                        {
-                          unknownCount > 0
-                            ? `${unknownCount} 个状态未知`
-                            : `${Math.round((connectedCount / activeDomains.length) * 100)}% 在线`
-                        }
+                      <span>
+                        {unknownCount > 0
+                          ? `${unknownCount} 个待确认`
+                          : connectedCount === activeDomains.length
+                            ? '在线'
+                            : `${activeDomains.length - connectedCount} 个未连接`}
                       </span>
                       {activeDomains.length <= 5 && !unknownCount && (
                         <span className="r51-lights" aria-hidden="true">
@@ -476,6 +550,47 @@ export function OverviewPage() {
                       )}
                     </>
                   )}
+                </MetricCard>
+                <MetricCard
+                  to="/accounts"
+                  title="已配置主号"
+                  alert={accountHealth.errorCount > 0 || (Boolean(accountsError) && accounts.length === 0) ? 'error' : undefined}
+                  value={accountsError && accounts.length === 0 ? '—' : accounts.length}
+                  icon={
+                    <>
+                      <g opacity=".48">
+                        <circle cx="21" cy="10" r="5.6" />
+                        <rect x="13" y="16" width="16" height="9" rx="5" />
+                      </g>
+                      <circle cx="11" cy="10" r="6" />
+                      <path d="M1 24C1 13 21 13 21 24Q21 26 19 26H3Q1 26 1 24" />
+                    </>
+                  }
+                >
+                  {accountsError && accounts.length === 0 ? '加载失败' : accounts.length === 0 ? '暂未配置' : (
+                    <>
+                      {customCount} 自建 + {accounts.length - customCount} iCloud
+                      {accountHealth.errorCount > 0
+                        ? ` · ${accountHealth.errorCount} 个同步异常`
+                        : accountHealth.pendingCount > 0
+                          ? ` · ${accountHealth.pendingCount} 个待同步`
+                          : ''}
+                    </>
+                  )}
+                </MetricCard>
+                <MetricCard
+                  to="/vault"
+                  title="自用隔离收藏"
+                  alert={vaultError && vaultTotal === null ? 'error' : undefined}
+                  value={vaultTotal ?? '—'}
+                  icon={
+                    <>
+                      <path d="M15 2L19 10L29 12L22 19L23 28L15 24L7 28L8 19L1 12L11 10Z" />
+                      <path d="M15 2V24L7 28L8 19L1 12L11 10Z" fill="white" opacity=".38" />
+                    </>
+                  }
+                >
+                  {vaultError && vaultTotal === null ? '加载失败' : vaultTotal === null ? '数量未知' : '查看防误删隔离库 ›'}
                 </MetricCard>
               </div>
             </>
@@ -489,8 +604,13 @@ export function OverviewPage() {
               <Plus className="size-3.5" strokeWidth={1.7} /> 添加主号
             </Button>
           </div>
-          {loading ? <TableLoading /> : externalTotal === null ? (
-            <p className="r51-empty">主号加载失败，请刷新重试</p>
+          {loading ? <TableLoading /> : accountsError && accounts.length === 0 ? (
+            <div className="r51-empty">
+              <p>主号加载失败{accountsError ? `：${accountsError}` : ''}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
+                重试
+              </Button>
+            </div>
           ) : sortedAccounts.length === 0 ? (
             <p className="r51-empty">暂无主号，点击右上角「添加主号」开始配置</p>
           ) : (
@@ -557,8 +677,13 @@ export function OverviewPage() {
               <Plus className="size-3.5" strokeWidth={1.7} /> 接入
             </Button>
           </div>
-          {loading ? <TableLoading /> : domains === null ? (
-            <p className="r51-empty">域名加载失败，请刷新重试</p>
+          {loading ? <TableLoading /> : domainsError && domains === null ? (
+            <div className="r51-empty">
+              <p>域名状态获取失败{domainsError ? `：${domainsError}` : ''}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
+                重试域名检查
+              </Button>
+            </div>
           ) : activeDomains.length === 0 ? (
             <p className="r51-empty">暂无活跃自定义域名</p>
           ) : (
@@ -600,7 +725,7 @@ export function OverviewPage() {
                       <td>{account?.alias_count ?? '—'}</td>
                       <td>
                         <span className="r51-state" data-tone={connected == null ? 'muted' : connected ? 'ok' : 'err'}>
-                          {connected == null ? '未知' : connected ? '监听中' : '异常'}
+                          {connected == null ? '待确认' : connected ? '监听中' : '异常'}
                         </span>
                       </td>
                     </tr>

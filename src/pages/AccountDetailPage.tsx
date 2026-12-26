@@ -59,6 +59,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
+import './aliases-r51.css';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -69,6 +70,8 @@ import {
   SyncStatusBadge,
   type StatusDotTone,
 } from '../components/MailBadges';
+import { RotateCredentialDialog, type RotationTarget } from '../components/RotateCredentialDialog';
+import { useAliasMailRefresh } from '../components/useAliasMailRefresh';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
@@ -169,7 +172,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [aliases, setAliases] = useState<AliasItem[]>([]);
   const [appleSession, setAppleSession] = useState<AppleSessionInfo | null>(null);
   const [autoCreation, setAutoCreation] = useState<AutoCreationInfo | null>(null);
-  const [vaultCount, setVaultCount] = useState(0);
+  const [vaultCount, setVaultCount] = useState<number | null>(null);
+  const [vaultError, setVaultError] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [lastUpdate, setLastUpdate] = useState('');
+  const vaultSeq = useRef(0);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -258,21 +265,37 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     return () => window.clearInterval(timer);
   }, [createNowCooldown > 0]);
 
+  const loadVaultCount = useCallback(async () => {
+    const seq = ++vaultSeq.current;
+    try {
+      const res = await api.listVault({ accountId });
+      if (!mountedRef.current || seq !== vaultSeq.current) return;
+      setVaultCount(typeof res.account_vault_count === 'number' ? res.account_vault_count : res.items.length);
+      setVaultError('');
+    } catch (err) {
+      if (!mountedRef.current || seq !== vaultSeq.current) return;
+      setVaultCount(null);
+      setVaultError(err instanceof Error && err.message ? err.message : '读取失败');
+    }
+  }, [accountId]);
+
   const loadDetail = useCallback(
-    async (silent = false) => {
+    async (silent = false, mailOnly = false) => {
       if (!accountId) return;
       const seq = ++reqSeqRef.current;
       if (!silent) setLoading(true);
       try {
-        const [res, vaultRes] = await Promise.all([
-          api.getAccountDetail(accountId),
-          api.listVault({ accountId }).catch(() => null),
-        ]);
+        if (!mailOnly) void loadVaultCount();
+        const res = await api.getAccountDetail(accountId);
         if (!mountedRef.current || seq !== reqSeqRef.current) return;
+        if (res.account.id !== accountId) throw new Error('主号详情与请求不匹配');
+        setDetailError('');
+        setLastUpdate(new Date().toLocaleTimeString());
         setAccount(res.account);
         setAliases(res.aliases);
         setAppleSession(res.apple_session || null);
         setAutoCreation(res.auto_creation || null);
+        if (mailOnly) return;
         if (
           isAutoCreationActive(res.auto_creation || null) &&
           res.auto_creation?.target_count &&
@@ -285,22 +308,23 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             return parsed ? prev : '10';
           });
         }
-        if (vaultRes) {
-          setVaultCount(
-            typeof vaultRes.account_vault_count === 'number'
-              ? vaultRes.account_vault_count
-              : vaultRes.items.length
-          );
-        }
       } catch (err) {
         if (!mountedRef.current || seq !== reqSeqRef.current) return;
-        if (!silent) toast.error(err instanceof Error ? err.message : '加载主号详情失败');
+        if (err instanceof ApiError && err.status === 404) {
+          setAccount(null);
+          setAliases([]);
+          setDetailError('');
+        } else {
+          setDetailError(err instanceof Error && err.message ? err.message : '加载主号详情失败');
+        }
       } finally {
         if (mountedRef.current && seq === reqSeqRef.current) setLoading(false);
       }
     },
-    [accountId]
+    [accountId, loadVaultCount]
   );
+
+  useAliasMailRefresh(aliases, () => loadDetail(true, true));
 
   useEffect(() => {
     loadDetail(false);
@@ -358,6 +382,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     () => filtered.filter((x) => selectedIds.has(x.id)),
     [filtered, selectedIds]
   );
+  const selectionKey = selectedItems.map((item) => item.id).join(',');
+  useEffect(() => { setBatchDeleteOpen(false); }, [selectionKey]);
   const imapEligible = useMemo(() => selectedItems.filter(hasImapCredentials), [selectedItems]);
 
   const custom = isCustomAccount(account);
@@ -601,7 +627,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const copyMenuLink = async (item: AliasItem, kind: 'otp' | 'view') => {
     const value = await getLinkCopyValue(item, kind);
     if (value !== null) {
-      await copyWithFeedback(value, kind === 'otp' ? '已复制取码短链' : '已复制 view 链接');
+      await copyWithFeedback(value, kind === 'otp' ? '已复制取码短链' : '已复制查看链接');
     }
   };
 
@@ -609,7 +635,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     if (!vaultTarget) return;
     await api.addToVault(vaultTarget.address, note);
     toast.success('已移入自用收藏');
-    setVaultTarget(null);
+    setVaultTarget((current) => current === vaultTarget ? null : current);
     refreshUnread();
     loadDetail(true);
   };
@@ -617,8 +643,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const handleLabelSave = async (label: string) => {
     if (!labelTarget) return;
     await api.patchAlias(labelTarget.id, { label });
-    toast.success('备注标签已更新');
-    setLabelTarget(null);
+    toast.success('邮箱标签已更新');
+    setLabelTarget((current) => current === labelTarget ? null : current);
     loadDetail(true);
   };
 
@@ -632,14 +658,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     }
   };
 
-  const handleRotate = async (item: AliasItem, mode: 'key' | 'credentials') => {
-    try {
-      await api.rotateAliasCredential(item.id, mode);
-      toast.success(mode === 'credentials' ? '已轮换整套凭证' : '已轮换 API Key');
-      loadDetail(true);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '轮换失败');
-    }
+  const [rotation, setRotation] = useState<RotationTarget | null>(null);
+  const handleRotate = ({ id, address }: AliasItem, mode: RotationTarget['mode']) => {
+    setRotation({ id, address, mode });
   };
 
   const handleDeleteAlias = async () => {
@@ -667,7 +688,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         ? '正在导出 TXT'
         : kind === 'otp'
           ? '正在批量复制取码'
-          : '正在批量复制 view';
+          : '正在批量复制查看链接';
       setBatchProgress({ label, completed: 0, total: targets.length });
       const lines: string[] = [];
       let skippedVaultCount = 0;
@@ -720,7 +741,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         return null;
       }
       if (lines.length < targets.length) {
-        toast.info(`已获取 ${lines.length} 条${kind === 'otp' ? '取码' : ' view'}${skippedNote}`);
+        toast.info(`已获取 ${lines.length} 条${kind === 'otp' ? '取码' : '查看链接'}${skippedNote}`);
       }
       return lines.join('\n');
     } catch (err) {
@@ -741,7 +762,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   };
 
   const handleBatchDelete = async () => {
-    const ids = Array.from(selectedIds);
+    const ids = selectedItems.map((item) => item.id);
     if (ids.length === 0) return;
     setBatchBusy(true);
     setBatchDeleteOpen(false);
@@ -845,7 +866,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       <>
         <PageTopbar leading={backButton} title="主号详情" />
         <div className="op-card space-y-3 p-6 text-center">
-          <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>
+          {detailError ? (
+            <div role="alert" className="space-y-2 break-all text-[13px]">
+              <p>主号详情加载失败 · {detailError}</p>
+              <Button variant="outline" size="sm" onClick={() => void loadDetail()}>重试</Button>
+            </div>
+          ) : <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>}
           <Button variant="outline" size="sm" asChild>
             <Link to="/accounts">返回主号列表</Link>
           </Button>
@@ -876,6 +902,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const someFilteredSelected = selectedIds.size > 0 && !allFilteredSelected;
   const allGroupsOpen = groups.length > 0 && groups.every((g) => openGroupKeys.has(g.key));
   const hasQuery = Boolean(query.trim());
+  const selectLabel = `${hasQuery ? '全选匹配的' : '全选'} ${filtered.length} 个${allGroupsOpen ? '' : '（含折叠组）'}`;
+  const collapsedCount = groups.reduce((sum, group) => openGroupKeys.has(group.key)
+    ? sum
+    : sum + group.items.filter((item) => selectedIds.has(item.id)).length, 0);
+  const revealSelected = () => {
+    setOpenGroupKeys(new Set(groups.filter((group) =>
+      group.items.some((item) => selectedIds.has(item.id))).map((group) => group.key)));
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('#alias-date-directories [data-state="selected"]')?.focus());
+  };
   const batchPct =
     batchProgress && batchProgress.total > 0
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
@@ -1069,7 +1104,25 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         }
       />
 
-      <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page account-page">
+      <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page account-page">
+        {detailError && (
+          <div role="alert" className="op-card flex flex-wrap items-center gap-2 break-all p-3 text-xs">
+            <span>详情更新失败 · {detailError} · 上次成功于 {lastUpdate}</span>
+            <Button variant="outline" size="xs" onClick={() => void loadDetail(true)}>重试</Button>
+          </div>
+        )}
+        {vaultError && (
+          <div role="alert" className="op-card flex flex-wrap items-center gap-2 break-all p-3 text-xs">
+            <span>自用收藏数量未知 · {vaultError}</span>
+            <Button variant="outline" size="xs" onClick={() => void loadVaultCount()}>重试</Button>
+          </div>
+        )}
+        {mailHostState === 'error' && (
+          <div role="alert" className="op-card flex flex-wrap items-center gap-2 p-3 text-xs">
+            转发配置读取失败
+            <Button variant="outline" size="xs" onClick={refreshMailHost}>重试</Button>
+          </div>
+        )}
         {/* Top 5:7 Asymmetric Command Deck */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           {/* Left 5 Cols: Quiet Recessed Identity & Key Metrics Card */}
@@ -1110,7 +1163,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   <Link to={`/vault?account=${account.id}`}>
                     <Star className="size-3 text-[var(--op-status-warn)]" strokeWidth={1.7} />
                     <span className="tabular-nums">
-                      自用{vaultCount > 0 ? ` (${vaultCount})` : ''}
+                      自用收藏 · {vaultCount ?? '未知'}
                     </span>
                   </Link>
                 </Button>
@@ -1156,10 +1209,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-[var(--op-text-3)]">隐私邮箱数</div>
+                <div className="text-[11px] font-medium text-[var(--op-text-3)]">邮箱总数（含自用）</div>
                 <div className="mt-1 text-[16px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums">
-                  {account.alias_count}{' '}
-                  <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">个</span>
+                  {vaultCount === null ? '未知' : (
+                    <>
+                      {aliases.length + vaultCount}{' '}
+                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">个</span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1289,7 +1346,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                        自动批量创建引擎
+                        自动创建邮箱
                       </h2>
                       <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)] tabular-nums">
                         {autoActive && autoCreation
@@ -1349,7 +1406,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                         className="rounded-[8px] px-3 py-2 text-[12px] leading-relaxed text-[var(--op-text-3)]"
                         style={{ backgroundColor: 'var(--op-recessed)' }}
                       >
-                        当前没有运行中的自动创建任务。填写目标数量启动后台队列，或使用顶栏「立即创建 1 个」。
+                        当前没有自动创建任务。填写目标数量启动队列，或
+                        <span className="sm:hidden">打开「主号更多操作」，选择「立即创建 1 个隐藏邮箱」。</span>
+                        <span className="hidden sm:inline">点击顶栏「立即创建」。</span>
                       </p>
                       {autoCreation?.last_error ? (
                         <p className="mail-error-box">最近错误：{autoCreation.last_error}</p>
@@ -1451,9 +1510,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       </div>
                     </div>
                     <div className="min-w-0 max-sm:col-span-2">
-                      <div className="text-[11px] text-[var(--op-text-3)]">名下自用隔离</div>
+                      <div className="text-[11px] text-[var(--op-text-3)]">自用收藏</div>
                       <div className="mt-0.5 text-[12.5px] font-semibold text-[var(--op-text-1)] tabular-nums">
-                        {vaultCount} 个
+                        {vaultCount === null ? '未知' : `${vaultCount} 个`}
                       </div>
                     </div>
                   </div>
@@ -1518,7 +1577,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                  名下隐私邮箱
+                  外部邮箱（不含自用）
                 </h2>
                 <span className="op-count-badge">{aliases.length}</span>
                 {hasQuery ? (
@@ -1543,14 +1602,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 ) : null}
               </div>
 
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
                   <Search className="mail-search-icon" strokeWidth={1.7} />
                   <Input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="筛选本主号下的邮箱或备注…"
-                    aria-label="筛选当前主号下的隐私邮箱"
+                    placeholder="搜索外部邮箱地址或标签…"
+                    aria-label="搜索本主号的外部邮箱地址或标签"
                     className="mail-search-input"
                   />
                   {query ? (
@@ -1578,10 +1637,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           v === true ? new Set(filtered.map((x) => x.id)) : new Set()
                         )
                       }
-                      aria-label={hasQuery ? '全选搜索结果' : '全选可操作邮箱'}
+                      aria-label={selectLabel}
+                      disabled={batchBusy}
                     />
                     <span className="whitespace-nowrap">
-                      {hasQuery ? '全选匹配' : '全选'}
+                      {selectLabel}
                     </span>
                   </label>
                 ) : null}
@@ -1605,7 +1665,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           {selectedIds.size > 0 ? (
             <div className="mail-batch-bar" role="region" aria-label="批量操作">
               <div className="mail-batch-bar__left">
-                <span className="mail-batch-bar__info">已选 {selectedIds.size} 个</span>
+                <span className="mail-batch-bar__info" role="status">已选 {selectedItems.length} 个{collapsedCount > 0 ? `，含折叠组 ${collapsedCount} 个` : ''}</span>
+                <Button type="button" variant="ghost" size="xs" onClick={revealSelected}>查看已选</Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1616,7 +1677,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   取消选择
                 </Button>
               </div>
-              <div className="mail-batch-bar__actions" key={selectedItems.map((item) => item.id).join(',')}>
+              <div className="mail-batch-bar__actions" key={selectionKey}>
                 <InlineCopyButton
                   variant="outline"
                   className="tabular-nums"
@@ -1642,8 +1703,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   className="tabular-nums"
                   resolveValue={() => prepareBatchLinks('view')}
                   onBusyChange={setBatchBusy}
-                  label={`复制 view (${selectedIds.size})`}
-                  text={`复制 view (${selectedIds.size})`}
+                  label={`复制查看链接 (${selectedIds.size})`}
+                  text={`复制查看链接 (${selectedIds.size})`}
                   disabled={batchBusy}
                 />
                 {imapEligible.length > 0 ? (
@@ -1676,7 +1737,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           <div id="alias-date-directories">
             {filtered.length === 0 ? (
               <p className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
-                {hasQuery ? '没有匹配的隐私邮箱' : '当前主号暂无外部隐私邮箱'}
+                {hasQuery ? (
+                  <>未找到匹配的邮箱 <Button variant="link" size="sm" onClick={() => setQuery('')}>清空搜索</Button></>
+                ) : '当前主号暂无外部邮箱'}
               </p>
             ) : (
               groups.map((group, groupIdx) => {
@@ -1721,6 +1784,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[12px] text-[var(--op-text-3)] select-none">
                         <Checkbox
                           checked={groupChecked}
+                          disabled={batchBusy}
                           onCheckedChange={(v) => toggleGroupSelection(group.items, v === true)}
                           aria-label={`全选 ${group.label}`}
                         />
@@ -1742,7 +1806,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                 <span className="sr-only">选择</span>
                               </TableHead>
                               <TableHead className="mail-col-address">隐私邮箱</TableHead>
-                              <TableHead className="mail-col-note">备注</TableHead>
+                              <TableHead className="mail-col-note">邮箱标签</TableHead>
                               <TableHead className="mail-col-latest">最新来信</TableHead>
                               <TableHead className="mail-col-status">同步状态</TableHead>
                               <TableHead className="mail-col-enabled w-16">启用</TableHead>
@@ -1760,15 +1824,31 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                               return (
                                 <TableRow
                                   key={item.id}
+                                  tabIndex={0}
+                                  aria-label={`邮箱 ${item.address}`}
+                                  onKeyDown={(event) => {
+                                    if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
+                                      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                                    if (event.key === 'Enter') openInbox(item.address, false);
+                                    else if (event.key.toLowerCase() === 'c') void copyWithFeedback(item.address, '邮箱地址已复制');
+                                    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                                      event.preventDefault();
+                                      const rows = Array.from(document.querySelectorAll<HTMLElement>('#alias-date-directories tr[tabindex]'));
+                                      rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                                    }
+                                  }}
                                   data-state={checked ? 'selected' : undefined}
                                   data-unread={unread > 0 ? 'true' : undefined}
                                 >
                                   <TableCell className="mail-col-check pl-4 sm:pl-5">
-                                    <Checkbox
-                                      checked={checked}
-                                      onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                                      aria-label={`选择 ${item.address}`}
-                                    />
+                                    <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
+                                      <Checkbox
+                                        disabled={batchBusy}
+                                        checked={checked}
+                                        onCheckedChange={(v) => toggleOne(item.id, v === true)}
+                                        aria-label={`选择 ${item.address}`}
+                                      />
+                                    </label>
                                   </TableCell>
                                   <TableCell className="mail-col-address">
                                     <div className="mail-address-cell flex min-w-0 flex-col">
@@ -1785,7 +1865,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                                 copyWithFeedback(item.address, '邮箱地址已复制')
                                               }
                                             >
-                                              {item.address}
+                                              <span className="truncate">{item.address}</span>
                                             </Button>
                                           </TooltipTrigger>
                                           <TooltipContent className="max-w-[320px] break-all">
@@ -1797,7 +1877,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                         </Tooltip>
                                         {unread > 0 ? (
                                           <span className="op-unread-pill">
-                                            {unread > 99 ? '99+' : unread} 未读
+                                            {unread > 99 ? '99+' : unread} 封未读
                                           </span>
                                         ) : null}
                                       </div>
@@ -1816,7 +1896,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                     >
                                       <span className="truncate">
                                         {item.label || (
-                                          <span className="text-[var(--op-text-3)]">添加备注</span>
+                                          <span className="text-[var(--op-text-3)]">添加标签</span>
                                         )}
                                       </span>
                                       <Pencil
@@ -1850,7 +1930,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             type="button"
                                             variant={unread > 0 ? 'default' : 'outline'}
                                             size="xs"
-                                            className="h-[26px] gap-1 px-2 text-[11.5px]"
+                                            className="h-9 gap-1 px-2 text-[11.5px] sm:h-[26px]"
                                             onClick={() => openInbox(item.address, false)}
                                             aria-label={
                                               unread > 0
@@ -1868,6 +1948,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             : '查看邮件'}
                                         </TooltipContent>
                                       </Tooltip>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        className="h-9 gap-1 px-2 text-[11.5px] sm:hidden"
+                                        aria-label="复制邮箱地址"
+                                        onClick={() => void copyWithFeedback(item.address, '邮箱地址已复制')}
+                                      >
+                                        <Copy className="size-3" />复制
+                                      </Button>
                                       <InlineCopyButton
                                         variant="outline"
                                         className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
@@ -1879,8 +1969,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                         variant="outline"
                                         className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
                                         resolveValue={() => getLinkCopyValue(item, 'view')}
-                                        label="复制 view"
-                                        text="view"
+                                        label="复制查看链接"
+                                        text="查看链接"
                                       />
                                       {imapReady ? (
                                         <InlineCopyButton
@@ -1906,8 +1996,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                             type="button"
                                             variant="ghost"
                                             size="icon-xs"
-                                            className="size-[26px]"
-                                            aria-label="更多"
+                                            className="size-9 sm:size-[26px]"
+                                            aria-label={`更多操作 · ${item.address}`}
                                           >
                                             <MoreHorizontal
                                               className="size-3.5"
@@ -1922,7 +2012,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                           </DropdownMenuItem>
                                           <DropdownMenuItem onClick={() => copyMenuLink(item, 'view')}>
                                             <Link2 className="size-3.5" strokeWidth={1.7} />
-                                            复制 view
+                                            复制查看链接
                                           </DropdownMenuItem>
                                           <DropdownMenuItem onClick={() => setVaultTarget(item)}>
                                             <Star className="size-3.5" strokeWidth={1.7} />
@@ -1957,7 +2047,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                           ) : null}
                                           <DropdownMenuItem onClick={() => setLabelTarget(item)}>
                                             <Pencil className="size-3.5" strokeWidth={1.7} />
-                                            编辑备注
+                                            编辑邮箱标签
                                           </DropdownMenuItem>
                                           <DropdownMenuCheckboxItem
                                             checked={item.enabled}
@@ -1967,13 +2057,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                           </DropdownMenuCheckboxItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
-                                            onClick={() => handleRotate(item, 'key')}
+                                            onSelect={() => handleRotate(item, 'key')}
                                           >
                                             <KeyRound className="size-3.5" strokeWidth={1.7} />
                                             轮换 API Key
                                           </DropdownMenuItem>
                                           <DropdownMenuItem
-                                            onClick={() => handleRotate(item, 'credentials')}
+                                            onSelect={() => handleRotate(item, 'credentials')}
                                           >
                                             轮换整套凭证
                                           </DropdownMenuItem>
@@ -2018,6 +2108,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           onSuccess={() => loadDetail(true)}
         />
 
+        {rotation && (
+          <RotateCredentialDialog
+            target={rotation}
+            onClose={() => setRotation(null)}
+            onRotated={() => loadDetail(true)}
+          />
+        )}
+
         <NoteModal
           open={Boolean(vaultTarget)}
           onOpenChange={(o) => !o && setVaultTarget(null)}
@@ -2030,10 +2128,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         <NoteModal
           open={Boolean(labelTarget)}
           onOpenChange={(o) => !o && setLabelTarget(null)}
-          title="编辑备注"
+          title="编辑邮箱标签"
+          fieldLabel="邮箱标签（可选）"
+          placeholder="例如：项目通知"
           address={labelTarget?.address || ''}
           initialNote={labelTarget?.label || ''}
-          description="修改当前隐私邮箱的备注标签。"
+          description="标签用于识别外部邮箱，留空可清除。"
           confirmLabel="保存"
           onSubmit={handleLabelSave}
         />
@@ -2059,10 +2159,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         />
 
         <ConfirmDialog
-          open={batchDeleteOpen}
+          open={batchDeleteOpen && selectedItems.length > 0}
           onOpenChange={setBatchDeleteOpen}
-          title={`批量删除 ${selectedIds.size} 个邮箱`}
-          description="此操作将永久删除所选的隐私邮箱及其邮件记录，不可恢复。"
+          title={`批量删除 ${selectedItems.length} 个外部邮箱`}
+          description={`主号：${formatAccountDisplay(account)}\n将永久删除${hasQuery ? '搜索结果中' : '本主号下'}选中的 ${selectedItems.length} 个外部邮箱及邮件记录，其中折叠组内有 ${collapsedCount} 个。操作不可恢复。`}
           confirmLabel="确认删除"
           destructive
           loading={batchBusy}

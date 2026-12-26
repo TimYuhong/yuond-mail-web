@@ -1,0 +1,72 @@
+.ym-login-backdrop {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  --ym-mist: #f1c8ae85;
+  --ym-sage: #cdd8c995;
+  --ym-light: #fffef9eb;
+  --ym-apricot: #efb49178;
+  background: linear-gradient(135deg, #f4efe8, #fcfaf6 48%, #f2efe9);
+}
+
+.dark .ym-login-backdrop {
+  --ym-mist: #69463866;
+  --ym-sage: #49554870;
+  --ym-light: #38332d80;
+  --ym-apricot: #85503359;
+  background: linear-gradient(135deg, #201e1c, #1c1c1b 48%, #171716);
+}
+
+.ym-login-backdrop::before,
+.ym-login-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+}
+
+.ym-login-backdrop::before {
+  background:
+    radial-gradient(ellipse 34% 39% at 81% 23%, var(--ym-sage), transparent 95%),
+    radial-gradient(ellipse 29% 34% at 19% 83%, var(--ym-apricot), transparent),
+    radial-gradient(ellipse 40% 42% at 8% 32%, var(--ym-mist), transparent);
+  animation: ym-login-tide 22s ease-in-out infinite alternate;
+}
+
+.ym-login-backdrop::after {
+  background:
+    radial-gradient(ellipse 34% 53% at 48% 48%, var(--ym-light), transparent),
+    radial-gradient(ellipse 29% 26% at 79% 87%, var(--ym-mist), transparent);
+  animation: ym-login-tide 17s ease-in-out infinite alternate-reverse;
+}
+
+.ym-login-backdrop canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  mask-image: radial-gradient(ellipse min(800px, 58%) min(510px, 64%) at center,
+    transparent 28%, rgb(0 0 0 / 20%) 54%, black 98%);
+}
+
+.dark .ym-login-backdrop canvas { opacity: 0.78; }
+
+@keyframes ym-login-tide {
+  from { transform: translate3d(-4%, 3%, 0) rotate(-3deg); }
+  52% { transform: translate3d(2%, -4%, 0) rotate(2deg) scale(1.05); }
+  to { transform: translate3d(5%, 2%, 0) rotate(4deg); }
+}
+
+.ym-login-backdrop[data-paused]::before,
+.ym-login-backdrop[data-paused]::after {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-login-backdrop::before,
+  .ym-login-backdrop::after { animation: none; }
+}

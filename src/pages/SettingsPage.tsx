@@ -1,3 +1,4 @@
+import { SlidingSegments } from '@/components/SlidingSegments';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BellRing, ExternalLink, Globe, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -50,12 +51,21 @@ export function SettingsPage() {
 
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [domainsStatus, setDomainsStatus] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [domainsError, setDomainsError] = useState<string | null>(null);
+  const [domainsUpdatedAt, setDomainsUpdatedAt] = useState<string | null>(null);
+  const [domainsLoading, setDomainsLoading] = useState(false);
+  const [checkingConn, setCheckingConn] = useState(false);
+  const domainSeqRef = useRef(0);
+  const checkingConnRef = useRef(false);
+  const sessionRefreshRef = useRef(false);
 
   const [currPwd, setCurrPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [pwdInvalidField, setPwdInvalidField] = useState<'curr' | 'new' | 'confirm' | null>(null);
 
   const desktopTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const mobileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -71,33 +81,53 @@ export function SettingsPage() {
     if (fromUrl === 'perf') setPerfMounted(true);
   }, [searchParams]);
 
-  const loadDomains = useCallback(async () => {
-    setLoading(true);
+  const loadDomains = useCallback(async (): Promise<'ok' | 'error' | 'stale'> => {
+    const seq = ++domainSeqRef.current;
+    setDomainsLoading(true);
     try {
       const res = await api.listDomains();
-      setDomains(Array.isArray(res.domains) ? res.domains : []);
-      setMailHost(res.mail_host || '');
-    } catch {
-      // ignore
+      if (seq !== domainSeqRef.current) return 'stale';
+      if (!res || !Array.isArray(res.domains)) {
+        throw new Error('域名状态响应格式异常');
+      }
+      setDomains(res.domains);
+      setMailHost(typeof res.mail_host === 'string' ? res.mail_host : '');
+      setDomainsError(null);
+      setDomainsStatus('ok');
+      setDomainsUpdatedAt(new Date().toISOString());
+      return 'ok';
+    } catch (err) {
+      if (seq !== domainSeqRef.current) return 'stale';
+      setDomainsError(
+        err instanceof Error && err.message ? err.message : '域名状态获取失败'
+      );
+      setDomainsStatus('error');
+      return 'error';
     } finally {
-      setLoading(false);
+      if (seq === domainSeqRef.current) setDomainsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadDomains();
+    return () => {
+      domainSeqRef.current++;
+    };
   }, [loadDomains]);
+
+  const hasDomainData = domainsUpdatedAt !== null;
+  const connBusy = checkingConn || domainsLoading;
 
   const activeDomains = useMemo(
     () =>
       domains.filter(
-        (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || Boolean(d.idle?.connected)
+        (d) => (Array.isArray(d.accounts) && d.accounts.length > 0) || d.idle?.connected === true
       ),
     [domains]
   );
 
   const connectedDomainsCount = useMemo(
-    () => activeDomains.filter((d) => Boolean(d.idle?.connected)).length,
+    () => activeDomains.filter((d) => d.idle?.connected === true).length,
     [activeDomains]
   );
 
@@ -149,13 +179,37 @@ export function SettingsPage() {
   };
 
   const handleCheckConn = async () => {
+    if (checkingConnRef.current) return;
+    checkingConnRef.current = true;
+    setCheckingConn(true);
     try {
-      await refreshSession();
-      await loadDomains();
-      toast.success('连接正常');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '连接失败');
+      try {
+        await refreshSession();
+      } catch (err) {
+        toast.error(err instanceof Error && err.message ? err.message : '会话检查失败');
+        return;
+      }
+      const domainResult = await loadDomains();
+      if (domainResult === 'stale') return;
+      if (domainResult === 'ok') {
+        toast.success(
+          sseConnected
+            ? '会话正常，域名状态已更新'
+            : '会话正常，实时推送重连中，域名状态已更新'
+        );
+      } else {
+        toast.error('会话正常，域名状态获取失败');
+      }
+    } finally {
+      checkingConnRef.current = false;
+      setCheckingConn(false);
     }
+  };
+
+  const handleRetryDomains = async () => {
+    const result = await loadDomains();
+    if (result === 'ok') toast.success('域名状态已更新');
+    else if (result === 'error') toast.error('域名状态获取失败');
   };
 
   const handleTopbarRefresh = () => {
@@ -164,9 +218,14 @@ export function SettingsPage() {
       return;
     }
     if (activeTab === 'security') {
+      if (sessionRefreshRef.current) return;
+      sessionRefreshRef.current = true;
       void refreshSession()
         .then(() => toast.success('会话状态已刷新'))
-        .catch((err) => toast.error(err instanceof Error ? err.message : '刷新会话失败'));
+        .catch((err) => toast.error(err instanceof Error ? err.message : '刷新会话失败'))
+        .finally(() => {
+          sessionRefreshRef.current = false;
+        });
       return;
     }
     void handleCheckConn();
@@ -174,16 +233,33 @@ export function SettingsPage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currPwd || !newPwd || !confirmPwd) {
-      toast.error('请完整填写当前密码、新密码与确认新密码');
+    if (savingPwd) return;
+    setPwdError(null);
+    setPwdInvalidField(null);
+    const fail = (field: 'curr' | 'new' | 'confirm', id: string, message: string) => {
+      setPwdInvalidField(field);
+      setPwdError(message);
+      toast.error(message);
+      document.getElementById(id)?.focus();
+    };
+    if (!currPwd) {
+      fail('curr', 'curr-pwd', '请填写当前密码');
+      return;
+    }
+    if (!newPwd) {
+      fail('new', 'new-pwd', '请填写新密码');
+      return;
+    }
+    if (!confirmPwd) {
+      fail('confirm', 'confirm-pwd', '请再次输入确认新密码');
       return;
     }
     if (!newPwdBytesValid) {
-      toast.error('新密码 UTF-8 长度需为 12–72 字节');
+      fail('new', 'new-pwd', '新密码 UTF-8 长度需为 12–72 字节');
       return;
     }
     if (!pwdMatched) {
-      toast.error('两次输入的新密码不一致');
+      fail('confirm', 'confirm-pwd', '两次输入的新密码不一致');
       return;
     }
     setSavingPwd(true);
@@ -195,7 +271,9 @@ export function SettingsPage() {
       toast.success('管理员密码已更新，请使用新密码重新登录');
       await logout();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '修改失败');
+      const message = err instanceof Error && err.message ? err.message : '修改失败';
+      setPwdError(message);
+      toast.error(message);
     } finally {
       setSavingPwd(false);
     }
@@ -209,14 +287,15 @@ export function SettingsPage() {
           <StatusDot
             pill
             tone={sseConnected ? 'ok' : 'warn'}
-            label={sseConnected ? '在线' : '重连中'}
+            label={sseConnected ? '实时在线' : '实时重连中'}
             className="max-[420px]:hidden"
           />
         }
         actions={
           <>
             {/* Desktop/tablet integrated segmented tabs inside 52px topbar */}
-            <div
+            <SlidingSegments
+              selection={activeTab}
               role="tablist"
               aria-label="设置与状态页签"
               className="op-seg-tabs hidden sm:inline-flex"
@@ -244,7 +323,7 @@ export function SettingsPage() {
                   </button>
                 );
               })}
-            </div>
+            </SlidingSegments>
 
             <Button
               type="button"
@@ -252,10 +331,11 @@ export function SettingsPage() {
               size="xs"
               className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
               onClick={handleTopbarRefresh}
+              disabled={activeTab === 'status' && connBusy}
               aria-label="刷新当前页签状态"
             >
               <RefreshCw
-                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
+                className={`size-3.5 ${activeTab === 'status' && connBusy ? 'animate-spin' : ''}`}
                 strokeWidth={1.7}
               />
               <span className="hidden md:inline">刷新</span>
@@ -266,7 +346,8 @@ export function SettingsPage() {
 
       {/* Mobile compact tab strip (keeps 52px mobile topbar uncrowded) */}
       <div className="sm:hidden">
-        <div
+        <SlidingSegments
+          selection={activeTab}
           role="tablist"
           aria-label="设置与状态页签"
           className="op-seg-tabs grid w-full grid-cols-3"
@@ -294,7 +375,7 @@ export function SettingsPage() {
               </button>
             );
           })}
-        </div>
+        </SlidingSegments>
       </div>
 
       {/* Tab 1: System Status (Asymmetric 7:5 Layout) */}
@@ -325,9 +406,10 @@ export function SettingsPage() {
                 size="xs"
                 className="h-7 rounded-[7px] px-2.5 text-[12px]"
                 onClick={() => void handleCheckConn()}
+                disabled={connBusy}
               >
                 <RefreshCw
-                  className={`size-3 ${loading ? 'animate-spin' : ''}`}
+                  className={`size-3 ${connBusy ? 'animate-spin' : ''}`}
                   strokeWidth={1.7}
                 />
                 检测连接
@@ -356,10 +438,48 @@ export function SettingsPage() {
                 </span>
               </div>
               <div className="console-kv-row items-center">
-                <span className="console-kv-key">SSE 推送</span>
+                <span className="console-kv-key">会话</span>
+                <StatusDot
+                  tone={session ? 'ok' : 'warn'}
+                  label={session ? '会话有效' : '待确认'}
+                  className="text-[12px]"
+                />
+              </div>
+              <div className="console-kv-row items-center">
+                <span className="console-kv-key">实时推送</span>
                 <StatusDot
                   tone={sseConnected ? 'ok' : 'warn'}
                   label={sseConnected ? '实时在线' : '等待重连'}
+                  className="text-[12px]"
+                />
+              </div>
+              <div className="console-kv-row items-center">
+                <span className="console-kv-key">域名监听</span>
+                <StatusDot
+                  tone={
+                    domainsStatus === 'error'
+                      ? 'warn'
+                      : domainsStatus === 'ok' && hasDomainData
+                        ? activeDomains.length === 0
+                          ? 'muted'
+                          : connectedDomainsCount === activeDomains.length
+                            ? 'ok'
+                            : 'warn'
+                        : 'muted'
+                  }
+                  label={
+                    domainsStatus === 'error'
+                      ? hasDomainData
+                        ? `获取失败 · 上次 ${connectedDomainsCount} / ${activeDomains.length} 在线`
+                        : '获取失败 · 待确认'
+                      : domainsStatus === 'loading' && !hasDomainData
+                        ? '域名状态读取中'
+                        : hasDomainData
+                          ? activeDomains.length === 0
+                            ? '暂无监听域名'
+                            : `${connectedDomainsCount} / ${activeDomains.length} 在线`
+                          : '待确认'
+                  }
                   className="text-[12px]"
                 />
               </div>
@@ -462,13 +582,86 @@ export function SettingsPage() {
                 <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
                   已关联主号或正在监听的 Maddy 中转域名
                 </p>
+                {hasDomainData && domainsUpdatedAt ? (
+                  <p className="mt-0.5 text-[11px]" style={{ color: 'var(--op-text-3)' }}>
+                    {domainsStatus === 'error'
+                      ? `上次 ${connectedDomainsCount} / ${activeDomains.length} 在线 · 上次成功于 ${formatShortTime(domainsUpdatedAt)}`
+                      : `更新于 ${formatShortTime(domainsUpdatedAt)}`}
+                  </p>
+                ) : null}
               </div>
               <span className="console-topbar-count shrink-0">
-                {connectedDomainsCount} / {activeDomains.length} 在线
+                {domainsStatus === 'error'
+                  ? '获取失败'
+                  : hasDomainData
+                    ? `${connectedDomainsCount} / ${activeDomains.length} 在线`
+                    : '读取中…'}
               </span>
             </div>
 
-            {activeDomains.length === 0 ? (
+            {domainsStatus === 'error' && hasDomainData ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border px-3 py-2 text-[12px]"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--op-status-warn) 32%, var(--op-border))',
+                  backgroundColor: 'var(--op-recessed)',
+                  color: 'var(--op-text-2)',
+                }}
+              >
+                <span className="min-w-0 break-words">
+                  {`更新失败 · 上次 ${connectedDomainsCount} / ${activeDomains.length} 在线 · 上次成功于 ${formatShortTime(domainsUpdatedAt)}`}
+                  {domainsError ? `（${domainsError}）` : ''}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                  onClick={() => void handleRetryDomains()}
+                  disabled={domainsLoading}
+                >
+                  重试域名检查
+                </Button>
+              </div>
+            ) : null}
+
+            {!hasDomainData && domainsStatus === 'loading' ? (
+              <div className="op-card-recessed flex flex-1 items-center justify-center gap-2 px-4 py-10 text-center">
+                <Loader2
+                  className="size-3.5 animate-spin"
+                  strokeWidth={1.7}
+                  style={{ color: 'var(--op-text-3)' }}
+                />
+                <p className="text-[12.5px]" style={{ color: 'var(--op-text-3)' }}>
+                  正在读取域名监听状态…
+                </p>
+              </div>
+            ) : !hasDomainData && domainsStatus === 'error' ? (
+              <div
+                className="op-card-recessed flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center"
+                role="alert"
+              >
+                <Globe
+                  className="size-4"
+                  strokeWidth={1.7}
+                  style={{ color: 'var(--op-text-3)' }}
+                />
+                <p className="text-[12.5px]" style={{ color: 'var(--op-text-3)' }}>
+                  域名状态获取失败，当前无法确认监听状态
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                  onClick={() => void handleRetryDomains()}
+                  disabled={domainsLoading}
+                >
+                  重试域名检查
+                </Button>
+              </div>
+            ) : activeDomains.length === 0 ? (
               <div className="op-card-recessed flex flex-1 flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
                 <Globe
                   className="size-4"
@@ -482,15 +675,27 @@ export function SettingsPage() {
             ) : (
               <div className="console-domain-list flex-1">
                 {activeDomains.map((d) => {
-                  const connected = Boolean(d.idle?.connected);
+                  const idleState =
+                    d.idle?.connected === true
+                      ? 'connected'
+                      : d.idle?.connected === false
+                        ? 'disconnected'
+                        : 'unknown';
+                  const connected = idleState === 'connected';
                   const aliasCount = d.accounts?.reduce(
                     (sum, acc) => sum + (acc.alias_count || 0),
                     0
                   );
                   const dotNode = (
                     <StatusDot
-                      tone={connected ? 'ok' : 'err'}
-                      label={connected ? '实时监听中' : '未连接'}
+                      tone={connected ? 'ok' : idleState === 'disconnected' ? 'err' : 'muted'}
+                      label={
+                        connected
+                          ? '实时监听中'
+                          : idleState === 'disconnected'
+                            ? '未连接'
+                            : '待确认'
+                      }
                       className="text-[11.5px]"
                     />
                   );
@@ -585,7 +790,21 @@ export function SettingsPage() {
               </div>
             </div>
 
-            <form onSubmit={handleChangePassword} className="space-y-3.5">
+            <form
+              onSubmit={handleChangePassword}
+              className="space-y-3.5"
+              aria-label="修改管理员密码"
+            >
+              <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                value={session?.admin?.username || 'admin'}
+                readOnly
+                tabIndex={-1}
+                aria-hidden="true"
+                className="sr-only"
+              />
               <div className="space-y-1.5">
                 <label
                   htmlFor="curr-pwd"
@@ -596,10 +815,17 @@ export function SettingsPage() {
                 </label>
                 <Input
                   id="curr-pwd"
+                  name="current-password"
                   type="password"
                   value={currPwd}
-                  onChange={(e) => setCurrPwd(e.target.value)}
+                  onChange={(e) => {
+                    setCurrPwd(e.target.value);
+                    setPwdError(null);
+                    setPwdInvalidField(null);
+                  }}
                   autoComplete="current-password"
+                  aria-invalid={pwdInvalidField === 'curr' || undefined}
+                  aria-describedby={pwdInvalidField === 'curr' ? 'pwd-form-error' : undefined}
                   className="h-9 text-[13px]"
                 />
               </div>
@@ -628,13 +854,23 @@ export function SettingsPage() {
                 </div>
                 <Input
                   id="new-pwd"
+                  name="new-password"
                   type="password"
                   value={newPwd}
-                  onChange={(e) => setNewPwd(e.target.value)}
+                  onChange={(e) => {
+                    setNewPwd(e.target.value);
+                    setPwdError(null);
+                    setPwdInvalidField(null);
+                  }}
                   autoComplete="new-password"
+                  aria-invalid={pwdInvalidField === 'new' || undefined}
+                  aria-describedby={
+                    pwdInvalidField === 'new' ? 'pwd-new-hint pwd-form-error' : 'pwd-new-hint'
+                  }
                   className="h-9 text-[13px]"
                 />
                 <p
+                  id="pwd-new-hint"
                   className="text-[11.5px] tabular-nums"
                   style={{
                     color: !newPwd
@@ -658,14 +894,30 @@ export function SettingsPage() {
                 </label>
                 <Input
                   id="confirm-pwd"
+                  name="confirm-password"
                   type="password"
                   value={confirmPwd}
-                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPwd(e.target.value);
+                    setPwdError(null);
+                    setPwdInvalidField(null);
+                  }}
                   autoComplete="new-password"
+                  aria-invalid={
+                    pwdInvalidField === 'confirm' || (Boolean(confirmPwd) && !pwdMatched) || undefined
+                  }
+                  aria-describedby={
+                    pwdInvalidField === 'confirm'
+                      ? 'pwd-confirm-error pwd-form-error'
+                      : confirmPwd && !pwdMatched
+                        ? 'pwd-confirm-error'
+                        : undefined
+                  }
                   className="h-9 text-[13px]"
                 />
                 {confirmPwd && !pwdMatched ? (
                   <p
+                    id="pwd-confirm-error"
                     className="text-[11.5px]"
                     style={{ color: 'var(--op-status-err-text)' }}
                   >
@@ -673,6 +925,17 @@ export function SettingsPage() {
                   </p>
                 ) : null}
               </div>
+
+              {pwdError ? (
+                <p
+                  id="pwd-form-error"
+                  role="alert"
+                  className="text-[11.5px] break-words"
+                  style={{ color: 'var(--op-status-err-text)' }}
+                >
+                  {pwdError}
+                </p>
+              ) : null}
 
               <div
                 className="flex flex-wrap items-center justify-between gap-2 border-t pt-3.5"

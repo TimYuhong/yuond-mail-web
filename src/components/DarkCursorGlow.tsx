@@ -15,10 +15,17 @@ export function DarkCursorGlow() {
     let frame = 0;
     let x = 0;
     let y = 0;
+    let painted = false;
+    let lastX = -1;
+    let lastY = -1;
 
     const hide = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (!painted) return;
+      painted = false;
       glow.style.opacity = '0';
     };
 
@@ -29,8 +36,14 @@ export function DarkCursorGlow() {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if (painted && x === lastX && y === lastY) return;
+        lastX = x;
+        lastY = y;
         glow.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-        glow.style.opacity = '1';
+        if (!painted) {
+          painted = true;
+          glow.style.opacity = '1';
+        }
       });
     };
 

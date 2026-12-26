@@ -1,62 +1,52 @@
 "use client";
 import { useRef } from "react"
-import { AnimatePresence, motion, useInView } from "motion/react";
-
-const getFilter = (v) =>
-  typeof v === "function" ? undefined : v.filter
+import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
 
 export function BlurFade({
   children,
   className,
   variant,
-  duration = 0.4,
+  duration = 0.14,
   delay = 0,
-  offset = 6,
+  offset = 0,
   direction = "down",
   inView = false,
   inViewMargin = "-50px",
-  blur = "6px",
+  blur,
   ...props
 }) {
+  const reduce = useReducedMotion()
   const ref = useRef(null)
   const inViewResult = useInView(ref, { once: true, margin: inViewMargin })
   const isInView = !inView || inViewResult
-  const defaultVariants = {
+  // Keep explicit effects for custom in-view reveals. Page entries only fade.
+  const axis = direction === "left" || direction === "right" ? "x" : "y"
+  const distance = direction === "right" || direction === "down" ? -offset : offset
+  const combinedVariants = variant ?? {
     hidden: {
-      [direction === "left" || direction === "right" ? "x" : "y"]:
-        direction === "right" || direction === "down" ? -offset : offset,
       opacity: 0,
-      filter: `blur(${blur})`,
+      ...(inView && offset ? { [axis]: distance } : {}),
+      ...(inView && blur ? { filter: `blur(${blur})` } : {}),
     },
     visible: {
-      [direction === "left" || direction === "right" ? "x" : "y"]: 0,
       opacity: 1,
-      filter: `blur(0px)`,
+      ...(inView && offset ? { [axis]: 0 } : {}),
+      ...(inView && blur ? { filter: "blur(0px)" } : {}),
     },
   }
-  const combinedVariants = variant ?? defaultVariants
-
-  const hiddenFilter = getFilter(combinedVariants.hidden)
-  const visibleFilter = getFilter(combinedVariants.visible)
-
-  const shouldTransitionFilter =
-    hiddenFilter != null &&
-    visibleFilter != null &&
-    hiddenFilter !== visibleFilter
 
   return (
     <AnimatePresence>
       <motion.div
         ref={ref}
-        initial="hidden"
-        animate={isInView ? "visible" : "hidden"}
-        exit="hidden"
+        initial={reduce ? false : "hidden"}
+        animate={reduce || isInView ? "visible" : "hidden"}
+        exit={reduce ? undefined : "hidden"}
         variants={combinedVariants}
-        transition={{
-          delay: 0.04 + delay,
-          duration,
+        transition={reduce ? { duration: 0 } : {
+          delay,
+          duration: inView || variant ? duration : Math.min(duration, 0.16),
           ease: "easeOut",
-          ...(shouldTransitionFilter ? { filter: { duration } } : {}),
         }}
         className={className}
         {...props}

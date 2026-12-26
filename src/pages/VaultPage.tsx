@@ -1,7 +1,9 @@
+import { SlidingSegments } from '@/components/SlidingSegments';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ChevronDown,
   Copy,
   Folder,
   FolderOpen,
@@ -102,6 +104,8 @@ export function VaultPage() {
   const suppressNextResetRef = useRef(false);
   const [items, setItems] = useState<VaultItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [groupMode, setGroupMode] = useState<GroupMode>(() => (accountParam ? 'account' : 'note'));
   const [selectedCategory, setSelectedCategory] = useState<ActiveCategory>(() =>
     accountParam
@@ -126,10 +130,12 @@ export function VaultPage() {
       const res = await api.listVault();
       if (seq !== vaultSeq.current) return;
       setItems(Array.isArray(res.items) ? res.items : []);
+      setLoadError('');
     } catch (err) {
-      if (!silent && seq === vaultSeq.current) {
-        toast.error(err instanceof Error ? err.message : '加载自用收藏失败');
-      }
+      if (seq !== vaultSeq.current) return;
+      const msg = err instanceof Error ? err.message : '加载自用收藏失败';
+      setLoadError(msg);
+      if (!silent) toast.error(msg);
     } finally {
       if (seq === vaultSeq.current) setLoading(false);
     }
@@ -265,6 +271,7 @@ export function VaultPage() {
     setGroupMode(nextMode);
     setSelectedCategory(ALL_CATEGORY);
     setSelectedIds(new Set());
+    setCategoriesOpen(false);
     clearAccountParam();
   };
 
@@ -288,6 +295,7 @@ export function VaultPage() {
   const handleSelectCategory = (next: ActiveCategory) => {
     setSelectedCategory(next);
     setSelectedIds(new Set());
+    setCategoriesOpen(false);
     if (next.mode !== 'account' || next.key !== accountParam) {
       clearAccountParam();
     }
@@ -429,50 +437,56 @@ export function VaultPage() {
   const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
   const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
 
+  const renderGroupTabs = () => (
+    <SlidingSegments selection={groupMode} className="op-seg-tabs" role="radiogroup" aria-label="自用分类方式">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={groupMode === 'note'}
+        tabIndex={groupMode === 'note' ? 0 : -1}
+        onKeyDown={(event) => handleGroupKey(event, 'note')}
+        aria-controls={VAULT_CATEGORY_PANEL_ID}
+        data-active={groupMode === 'note' ? 'true' : undefined}
+        className="op-seg-tab"
+        onClick={() => handleGroupModeChange('note')}
+      >
+        <span className="hidden sm:inline">按用途目录</span>
+        <span className="sm:hidden">按用途</span>
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={groupMode === 'account'}
+        tabIndex={groupMode === 'account' ? 0 : -1}
+        onKeyDown={(event) => handleGroupKey(event, 'account')}
+        aria-controls={VAULT_CATEGORY_PANEL_ID}
+        data-active={groupMode === 'account' ? 'true' : undefined}
+        className="op-seg-tab"
+        onClick={() => handleGroupModeChange('account')}
+      >
+        <span className="hidden sm:inline">按主号目录</span>
+        <span className="sm:hidden">按主号</span>
+      </button>
+    </SlidingSegments>
+  );
+
   return (
     <>
       <PageTopbar
         title="自用收藏"
         badge={
-          <StatusDot
-            pill
-            tone="ok"
-            label={`防误删隔离 · ${items.length} 个`}
-            className="max-sm:hidden"
-          />
+          loadError && items.length === 0 ? null : (
+            <StatusDot
+              pill
+              tone="ok"
+              label={`防误删隔离 · ${items.length} 个`}
+              className="max-sm:hidden"
+            />
+          )
         }
         actions={
           <>
-            <div className="op-seg-tabs" role="radiogroup" aria-label="自用分类方式">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={groupMode === 'note'}
-                tabIndex={groupMode === 'note' ? 0 : -1}
-                onKeyDown={(event) => handleGroupKey(event, 'note')}
-                aria-controls={VAULT_CATEGORY_PANEL_ID}
-                data-active={groupMode === 'note' ? 'true' : undefined}
-                className="op-seg-tab"
-                onClick={() => handleGroupModeChange('note')}
-              >
-                <span className="hidden sm:inline">按用途目录</span>
-                <span className="sm:hidden">按用途</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={groupMode === 'account'}
-                tabIndex={groupMode === 'account' ? 0 : -1}
-                onKeyDown={(event) => handleGroupKey(event, 'account')}
-                aria-controls={VAULT_CATEGORY_PANEL_ID}
-                data-active={groupMode === 'account' ? 'true' : undefined}
-                className="op-seg-tab"
-                onClick={() => handleGroupModeChange('account')}
-              >
-                <span className="hidden sm:inline">按主号目录</span>
-                <span className="sm:hidden">按主号</span>
-              </button>
-            </div>
+            <div className="vault-topbar-groups">{renderGroupTabs()}</div>
 
             <Button
               type="button"
@@ -490,6 +504,7 @@ export function VaultPage() {
       />
 
       <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page vault-page">
+        <div className="vault-mobile-groups">{renderGroupTabs()}</div>
         {/* Top Responsive 4-Column Folder Grid (1 -> 2 -> 3 -> 4 via Container Query) */}
         <div id={VAULT_CATEGORY_PANEL_ID} className="vault-category-panel">
           {loading && items.length === 0 ? (
@@ -505,13 +520,54 @@ export function VaultPage() {
                 </div>
               ))}
             </div>
+          ) : loadError && items.length === 0 ? (
+            <div className="op-card vault-load-state" role="alert">
+              <p>自用收藏加载失败：{loadError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={loading}
+                onClick={() => loadVault(false)}
+              >
+                <RefreshCw
+                  className={`size-3 ${loading ? 'animate-spin' : ''}`}
+                  strokeWidth={1.7}
+                />
+                重试
+              </Button>
+            </div>
           ) : items.length === 0 ? (
             <div className="op-card flex flex-col items-center justify-center gap-2 py-16 text-center text-[13px] text-[var(--op-text-3)]">
               <Star className="size-6 opacity-40" strokeWidth={1.7} />
               <p>暂无自用收藏，可在「全部邮箱」点击星标移入防误删隔离库</p>
             </div>
           ) : (
-            <div className="vault-folder-grid">
+            <>
+              <div className="vault-folder-toggle-row">
+                <button
+                  type="button"
+                  className="vault-folder-toggle"
+                  aria-expanded={categoriesOpen}
+                  aria-controls={`${VAULT_CATEGORY_PANEL_ID}-grid`}
+                  onClick={() => setCategoriesOpen((open) => !open)}
+                >
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="vault-folder-toggle-meta">
+                      {groupMode === 'note' ? '按用途' : '按主号'} · {categories.length + 1} 个目录
+                    </span>
+                  </span>
+                  <span className="vault-folder-toggle-action">
+                    {categoriesOpen ? '收起目录' : '切换目录'}
+                    <ChevronDown className="size-3.5" strokeWidth={1.7} />
+                  </span>
+                </button>
+              </div>
+              <div
+                id={`${VAULT_CATEGORY_PANEL_ID}-grid`}
+                className="vault-folder-grid"
+                data-mobile-open={categoriesOpen ? 'true' : 'false'}
+              >
               {/* Direct "All Vault" Folder Tile */}
               <button
                 type="button"
@@ -577,13 +633,32 @@ export function VaultPage() {
                   </button>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
         </div>
 
         {/* Bottom Seamless .op-card Displaying Current Folder's Vault Table */}
         {items.length > 0 || loading ? (
-          <section className="op-card overflow-hidden">
+          <section className="op-card overflow-hidden vault-table-panel">
+            {loadError && items.length > 0 ? (
+              <div className="vault-load-banner" role="alert">
+                <span>更新失败：{loadError}（当前显示的是上次结果）</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={loading}
+                  onClick={() => loadVault(false)}
+                >
+                  <RefreshCw
+                    className={`size-3 ${loading ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                  重试
+                </Button>
+              </div>
+            ) : null}
             <div className="op-toolbar-strip space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -777,7 +852,7 @@ export function VaultPage() {
                           />
                         </TableCell>
                         <TableCell className="mail-col-address">
-                          <div className="mail-address-cell flex min-w-0 flex-col">
+                          <div className="mail-address-cell vault-address-cell flex min-w-0 flex-col">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -785,13 +860,21 @@ export function VaultPage() {
                                     type="button"
                                     variant="link"
                                     size="xs"
-                                    className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
+                                    className="vault-address-btn text-left font-semibold text-[var(--op-text-1)]"
                                     style={{ fontFamily: 'var(--ds-font-mono)' }}
+                                    title={item.address}
                                     onClick={() =>
                                       copyWithFeedback(item.address, '邮箱地址已复制')
                                     }
                                   >
-                                    {item.address}
+                                    {item.address.lastIndexOf('@') > 0 ? (
+                                      <>
+                                        {item.address.slice(0, item.address.lastIndexOf('@'))}
+                                        <wbr />@{item.address.slice(item.address.lastIndexOf('@') + 1)}
+                                      </>
+                                    ) : (
+                                      item.address
+                                    )}
                                   </Button>
                                 </TooltipTrigger>
                                 <TooltipContent className="max-w-[320px] break-all">
@@ -807,11 +890,22 @@ export function VaultPage() {
                                 </span>
                               ) : null}
                             </div>
-                            {item.label ? (
-                              <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)]">
-                                {item.label}
+                            <div className="vault-address-meta">
+                              <span className="vault-meta-item vault-meta-item--note">
+                                <span className="vault-meta-label">用途：</span>
+                                <span className="vault-meta-value" title={item.note || undefined}>
+                                  {item.note || '未填写'}
+                                </span>
                               </span>
-                            ) : null}
+                              {item.label ? (
+                                <span className="vault-meta-item vault-meta-item--label">
+                                  <span className="vault-meta-label">标签：</span>
+                                  <span className="vault-meta-value" title={item.label}>
+                                    {item.label}
+                                  </span>
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
                         </TableCell>
                         <TableCell className="mail-col-note">
@@ -819,6 +913,7 @@ export function VaultPage() {
                             type="button"
                             disabled={deleting}
                             onClick={() => setNoteTarget(item)}
+                            title={item.note || undefined}
                             className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
                           >
                             <span className="truncate">
@@ -890,17 +985,6 @@ export function VaultPage() {
                               className="vault-row-action vault-otp-action"
                             />
 
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              className="vault-row-action mail-action-wide"
-                              disabled={deleting}
-                              onClick={() => setUnvaultTarget(item)}
-                            >
-                              移出收藏
-                            </Button>
-
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button
@@ -933,11 +1017,11 @@ export function VaultPage() {
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
                                   onClick={() =>
-                                    copyWithFeedback(item.short_view_url, '已复制 view 链接')
+                                    copyWithFeedback(item.short_view_url, '已复制查看链接')
                                   }
                                 >
                                   <Link2 className="size-3.5" strokeWidth={1.7} />
-                                  复制 view
+                                  复制查看链接
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>

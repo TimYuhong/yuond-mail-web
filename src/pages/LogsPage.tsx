@@ -1,3 +1,4 @@
+import { SlidingSegments } from '@/components/SlidingSegments';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -84,6 +85,31 @@ function levelInfo(level?: string): {
   };
 }
 
+function getLocalTimeZoneLabel(): string {
+  const offset = -new Date().getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  const abs = Math.abs(offset);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  const offsetLabel = `UTC${sign}${hh}:${mm}`;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return zone ? `${zone}（${offsetLabel}）` : offsetLabel;
+}
+
+function formatLocalDateTime(value?: string | null): string {
+  if (!value) return '—';
+  const raw = String(value).trim();
+  if (!raw) return '—';
+  const dt = new Date(raw.includes('T') ? raw : raw.replace(' ', 'T'));
+  if (Number.isNaN(dt.getTime())) return raw;
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mi = String(dt.getMinutes()).padStart(2, '0');
+  const ss = String(dt.getSeconds()).padStart(2, '0');
+  return `${dt.getFullYear()}-${mm}-${dd} ${hh}:${mi}:${ss}`;
+}
+
 function formatLogSummary(attrs?: Record<string, unknown> | null): string {
   if (!attrs || typeof attrs !== 'object') return '';
   const parts: string[] = [];
@@ -140,10 +166,14 @@ export function LogsPage() {
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [lastSuccessAt, setLastSuccessAt] = useState<string | null>(null);
   const pendingQuery = queryInput.trim() !== activeQuery;
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
   const reqSeq = useRef(0);
+  const loadedRef = useRef(false);
   const levelTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
 
   const acctIdNum = accountId === 'all' ? null : Number(accountId);
   const hasActiveFilters =
@@ -183,13 +213,26 @@ export function LogsPage() {
           offset: page * PAGE_SIZE,
         });
         if (seq !== reqSeq.current) return;
+        loadedRef.current = true;
         setLoadError(null);
+        setRefreshError(null);
+        setLastSuccessAt(new Date().toISOString());
         setItems(res.items);
         setTotal(res.pagination.total || res.items.length);
         setHasMore(Boolean(res.pagination.has_more));
       } catch (err) {
-        if (seq !== reqSeq.current || silent) return;
+        if (seq !== reqSeq.current) return;
         const error = err instanceof Error && err.message ? err.message : '加载日志失败';
+        if (silent) {
+          if (loadedRef.current) setRefreshError(error);
+          return;
+        }
+        if (loadedRef.current) {
+          // 保留已提交的结果和阅读位置，只标记更新失败。
+          setRefreshError(error);
+          toast.error(error);
+          return;
+        }
         setLoadError(error);
         setItems([]);
         setHasMore(false);
@@ -203,11 +246,14 @@ export function LogsPage() {
   );
 
   useLayoutEffect(() => {
+    loadedRef.current = false;
     setItems([]);
     setHasMore(false);
     setTotal(0);
     setLoading(true);
     setLoadError(null);
+    setRefreshError(null);
+    setLastSuccessAt(null);
     setDetailTarget(null);
     void loadLogs(false);
     return () => { reqSeq.current++; };
@@ -291,7 +337,11 @@ export function LogsPage() {
 
   const detailMeta = detailTarget
     ? [
-        { label: '时间', value: detailTarget.created_at || '—', mono: true },
+        {
+          label: '时间',
+          value: `${formatLocalDateTime(detailTarget.created_at)} · ${tzLabel}`,
+          mono: true,
+        },
         { label: '级别', value: levelInfo(detailTarget.level).label, mono: true },
         { label: '来源', value: detailTarget.source || '—', mono: true },
         { label: '主号', value: detailAccountLabel, mono: false },
@@ -304,10 +354,16 @@ export function LogsPage() {
       ]
     : [];
 
+  const detailJson = detailTarget
+    ? {
+        ...(detailTarget.attributes && typeof detailTarget.attributes === 'object'
+          ? detailTarget.attributes
+          : {}),
+        ...(detailTarget.created_at ? { created_at: detailTarget.created_at } : {}),
+      }
+    : null;
   const attributesJson =
-    detailTarget?.attributes && Object.keys(detailTarget.attributes).length > 0
-      ? JSON.stringify(detailTarget.attributes, null, 2)
-      : '';
+    detailJson && Object.keys(detailJson).length > 0 ? JSON.stringify(detailJson, null, 2) : '';
 
   const rangeStart = items.length > 0 ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = items.length > 0 ? page * PAGE_SIZE + items.length : 0;
@@ -322,14 +378,16 @@ export function LogsPage() {
         )}
         actions={
           <>
-            <label className="console-topbar-switch" title="自动刷新 (5s)">
-              <Switch
-                checked={autoRefresh}
-                onCheckedChange={setAutoRefresh}
-                aria-label="自动刷新日志"
-              />
-              <span className="hidden sm:inline">自动 5s</span>
-            </label>
+            <div className="hidden sm:flex">
+              <label className="console-topbar-switch" title="自动刷新 (5s)">
+                <Switch
+                  checked={autoRefresh}
+                  onCheckedChange={setAutoRefresh}
+                  aria-label="自动刷新日志"
+                />
+                <span>自动 5s</span>
+              </label>
+            </div>
 
             {hasActiveFilters ? (
               <Button
@@ -415,7 +473,8 @@ export function LogsPage() {
           </div>
 
           <div className="console-logs-levels flex flex-wrap items-center justify-between gap-2">
-            <div
+            <SlidingSegments
+              selection={level}
               role="radiogroup"
               aria-label="按日志级别筛选"
               className="op-seg-tabs overflow-x-auto"
@@ -445,6 +504,17 @@ export function LogsPage() {
                   </button>
                 );
               })}
+            </SlidingSegments>
+
+            <div className="sm:hidden">
+              <label className="console-topbar-switch" title="自动刷新 (5s)">
+                <Switch
+                  checked={autoRefresh}
+                  onCheckedChange={setAutoRefresh}
+                  aria-label="自动刷新日志"
+                />
+                <span>自动刷新 · 5 秒</span>
+              </label>
             </div>
 
             <span
@@ -462,7 +532,12 @@ export function LogsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="logs-col-time whitespace-nowrap">时间</TableHead>
+              <TableHead
+                className="logs-col-time whitespace-nowrap"
+                title={`本地时间 · ${tzLabel}`}
+              >
+                时间
+              </TableHead>
               <TableHead className="logs-col-level whitespace-nowrap">级别</TableHead>
               <TableHead className="logs-col-source whitespace-nowrap">来源</TableHead>
               <TableHead className="logs-col-target whitespace-nowrap">主号 / 邮箱</TableHead>
@@ -633,11 +708,34 @@ export function LogsPage() {
         className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px]"
         style={{ color: 'var(--op-text-3)' }}
       >
-        <span className="tabular-nums">
-          {loading && !items.length ? '加载中…' : loadError ? '加载失败' : items.length > 0
-            ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
-            : `共 ${total} 条 · 第 ${page + 1} 页`}
-        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="tabular-nums">
+            {loading && !items.length ? '加载中…' : loadError ? '加载失败' : items.length > 0
+              ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
+              : `共 ${total} 条 · 第 ${page + 1} 页`}
+          </span>
+          {refreshError ? (
+            <>
+              <span
+                role="alert"
+                className="break-all"
+                title={refreshError}
+                style={{ color: 'var(--op-status-err-text)' }}
+              >
+                更新失败{lastSuccessAt ? `，上次成功于 ${formatShortTime(lastSuccessAt)}` : ''}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-6 rounded-[6px] px-2 text-[11.5px]"
+                onClick={() => void loadLogs(false)}
+              >
+                重试
+              </Button>
+            </>
+          ) : null}
+        </div>
         <div className="flex items-center gap-1.5">
           <Button
             type="button"
@@ -667,7 +765,7 @@ export function LogsPage() {
           <DialogHeader className="gap-1 pr-7 text-left">
             <DialogTitle className="text-[15px] leading-snug font-semibold">日志详情</DialogTitle>
             <DialogDescription className="text-[12px] leading-relaxed">
-              完整的日志元数据与结构化属性。
+              完整的日志元数据与结构化属性，时间按本地时区显示，原始值保留在 JSON 中。
             </DialogDescription>
           </DialogHeader>
           {detailTarget ? (
@@ -682,7 +780,7 @@ export function LogsPage() {
                       {meta.label}
                     </span>
                     <span
-                      className={`min-w-0 break-all text-right ${meta.mono ? 'console-mono' : ''}`}
+                      className={`min-w-0 break-words text-right ${meta.mono ? 'console-mono' : ''}`}
                       style={{ color: 'var(--op-text-1)' }}
                     >
                       {meta.value}

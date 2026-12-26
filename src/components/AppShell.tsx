@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
-import { motion } from 'motion/react';
+import { animate, motion, useMotionValue } from 'motion/react';
 import {
+  EyeOff,
   FileText,
   Layers,
   LayoutDashboard,
@@ -21,11 +22,12 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { rememberOverlayTrigger } from './ui/use-overlay-focus';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CommandCombobox } from '@/design-system/patterns';
 import { MailNotificationPopover } from './MailNotificationPopover';
+import { YuondMark } from './YuondMark';
 import { InlineCopyButton } from './InlineCopyButton';
 import { MailIslandSurface } from './MailIslandSurface';
 import { StatusDot } from './MailBadges';
@@ -34,6 +36,7 @@ import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import './app-shell-r51.css';
 
+const PRIVACY_KEY = 'yuond_mail_hide_notification_details';
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
 const NAV_ACTIVE_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.45 };
@@ -102,6 +105,21 @@ function getFallbackRouteTitle(pathname: string): string {
 
 type SidebarVariant = 'desktop' | 'collapsed' | 'mobile';
 
+interface SidebarNavProps {
+  navGroups: NavGroupDef[];
+  activeId: string;
+  variant: SidebarVariant;
+  reducedMotion: boolean;
+  onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>;
+}
+
+interface NavPillGeometry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 // Keep the previous buttons' Space shortcut alongside native link activation.
 function handleSidebarLinkKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>) {
   if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -109,12 +127,304 @@ function handleSidebarLinkKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>)
   if (!event.repeat) event.currentTarget.click();
 }
 
+const SidebarNav = React.memo(function SidebarNav({
+  navGroups,
+  activeId,
+  variant,
+  reducedMotion,
+  onLinkClick,
+}: SidebarNavProps) {
+  const isCollapsed = variant === 'collapsed';
+  const isMobile = variant === 'mobile';
+  const navRef = useRef<HTMLElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
+  const geometryRef = useRef(new Map<string, NavPillGeometry>());
+  const hoveredIdRef = useRef<string | null>(null);
+  const pillVisibleRef = useRef(false);
+  const hoverX = useMotionValue(0);
+  const hoverY = useMotionValue(0);
+  const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
+
+  const measureGeometry = useCallback(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const navRect = nav.getBoundingClientRect();
+    const next = new Map<string, NavPillGeometry>();
+    itemRefs.current.forEach((el, id) => {
+      const rect = el.getBoundingClientRect();
+      next.set(id, {
+        x: rect.left - navRect.left + nav.scrollLeft,
+        y: rect.top - navRect.top + nav.scrollTop,
+        width: rect.width,
+        height: rect.height,
+      });
+    });
+    geometryRef.current = next;
+
+    const hoveredId = hoveredIdRef.current;
+    const pill = pillRef.current;
+    if (!hoveredId || !pillVisibleRef.current || !pill) return;
+    const geometry = next.get(hoveredId);
+    if (!geometry) return;
+    const width = `${geometry.width}px`;
+    const height = `${geometry.height}px`;
+    if (pill.style.width !== width) pill.style.width = width;
+    if (pill.style.height !== height) pill.style.height = height;
+    hoverX.jump(geometry.x);
+    hoverY.jump(geometry.y);
+  }, [hoverX, hoverY]);
+
+  useLayoutEffect(() => {
+    measureGeometry();
+    const nav = navRef.current;
+    if (!nav) return undefined;
+
+    const onGeometryChange = () => measureGeometry();
+    window.addEventListener('resize', onGeometryChange);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onGeometryChange) : null;
+    observer?.observe(nav);
+
+    let cancelled = false;
+    document.fonts?.ready
+      .then(() => {
+        if (!cancelled) measureGeometry();
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', onGeometryChange);
+      observer?.disconnect();
+    };
+  }, [variant, navGroups, measureGeometry]);
+
+  useLayoutEffect(() => {
+    if (hoveredIdRef.current !== activeId) return;
+    hoveredIdRef.current = null;
+    pillVisibleRef.current = false;
+    hoverX.stop();
+    hoverY.stop();
+    if (pillRef.current) pillRef.current.style.opacity = '0';
+  }, [activeId, hoverX, hoverY]);
+
+  useEffect(() => {
+    if (!reducedMotion) return;
+    const hoveredId = hoveredIdRef.current;
+    if (!hoveredId || !pillVisibleRef.current) return;
+    const geometry = geometryRef.current.get(hoveredId);
+    if (!geometry) return;
+    hoverX.jump(geometry.x);
+    hoverY.jump(geometry.y);
+  }, [reducedMotion, hoverX, hoverY]);
+
+  const hideHover = () => {
+    hoveredIdRef.current = null;
+    if (!pillVisibleRef.current) return;
+    pillVisibleRef.current = false;
+    hoverX.stop();
+    hoverY.stop();
+    if (pillRef.current) pillRef.current.style.opacity = '0';
+  };
+
+  const showHover = (id: string) => {
+    if (isMobile || id === activeId) {
+      hideHover();
+      return;
+    }
+    if (pillVisibleRef.current && hoveredIdRef.current === id) return;
+
+    let geometry = geometryRef.current.get(id);
+    if (!geometry) {
+      measureGeometry();
+      geometry = geometryRef.current.get(id);
+    }
+    const pill = pillRef.current;
+    if (!geometry || !pill) return;
+
+    const wasVisible = pillVisibleRef.current;
+    hoveredIdRef.current = id;
+    const width = `${geometry.width}px`;
+    const height = `${geometry.height}px`;
+    if (pill.style.width !== width) pill.style.width = width;
+    if (pill.style.height !== height) pill.style.height = height;
+
+    if (!wasVisible || reducedMotion) {
+      hoverX.jump(geometry.x);
+      hoverY.jump(geometry.y);
+    } else {
+      animate(hoverX, geometry.x, NAV_HOVER_SPRING);
+      animate(hoverY, geometry.y, NAV_HOVER_SPRING);
+    }
+    if (!wasVisible) {
+      pillVisibleRef.current = true;
+      pill.style.opacity = '1';
+    }
+  };
+
+  return (
+    <nav
+      ref={navRef}
+      aria-label={isMobile ? '移动端导航' : '后台主导航'}
+      className={`relative flex-1 min-h-0 overflow-y-auto ${
+        isCollapsed ? 'px-2 py-1' : 'px-2.5 py-1'
+      }`}
+      onPointerLeave={hideHover}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          hideHover();
+        }
+      }}
+    >
+      {!isMobile ? (
+        <motion.span
+          ref={pillRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[8px] opacity-0 will-change-transform"
+          style={{
+            backgroundColor: 'var(--op-nav-hover-bg)',
+            x: hoverX,
+            y: hoverY,
+          }}
+        />
+      ) : null}
+
+      <div className={isCollapsed ? 'space-y-2' : 'space-y-3.5'}>
+      {navGroups.map((group, groupIndex) => (
+        <div key={group.label} className="space-y-0.5">
+          {!isCollapsed ? (
+            <div
+              className="px-2.5 pt-1 pb-1 text-[11px] font-medium"
+              style={{ color: 'var(--op-text-3)' }}
+            >
+              {group.label}
+            </div>
+          ) : groupIndex > 0 ? (
+            <div
+              className="mx-2 my-2 h-px"
+              style={{ backgroundColor: 'var(--op-border-subtle)' }}
+              aria-hidden="true"
+            />
+          ) : null}
+
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeId === item.id;
+
+            const link = (
+              <Link
+                key={item.id}
+                to={item.id === 'overview' ? '/' : `/${item.id}`}
+                ref={(el) => {
+                  if (el) itemRefs.current.set(item.id, el);
+                  else itemRefs.current.delete(item.id);
+                }}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={isCollapsed ? item.label : undefined}
+                onPointerEnter={(event) => {
+                  if (!isMobile && event.pointerType === 'mouse') showHover(item.id);
+                }}
+                onFocus={() => {
+                  if (!isMobile) showHover(item.id);
+                }}
+                onClick={onLinkClick}
+                onKeyDown={handleSidebarLinkKeyDown}
+                className={`group relative flex items-center rounded-[8px] text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
+                  isCollapsed
+                    ? 'mx-auto size-9 justify-center'
+                    : 'h-[33px] w-full gap-2.5 px-2.5 text-[13px]'
+                } ${
+                  isActive
+                    ? 'font-semibold text-[var(--op-text-1)]'
+                    : `font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]${
+                        isMobile ? '' : ' focus:text-[var(--op-text-1)]'
+                      }`
+                }`}
+              >
+                {/* Smooth spring active pill with subtle left hairline marker */}
+                {isActive ? (
+                  <motion.span
+                    aria-hidden="true"
+                    layoutId={`${navScope}-active-pill`}
+                    transition={reducedMotion ? { duration: 0 } : NAV_ACTIVE_SPRING}
+                    className="pointer-events-none absolute inset-0 rounded-[8px] border"
+                    style={{
+                      backgroundColor: 'var(--op-nav-active-bg)',
+                      borderColor: 'var(--op-nav-active-border)',
+                      boxShadow: 'var(--op-nav-active-shadow)',
+                    }}
+                  >
+                    {!isCollapsed ? (
+                      <span
+                        className="absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
+                        style={{ backgroundColor: 'var(--op-text-1)' }}
+                      />
+                    ) : null}
+                  </motion.span>
+                ) : null}
+
+                <Icon
+                  className={`relative z-10 size-[15px] shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-[var(--op-text-1)]'
+                      : `text-[var(--op-text-3)] group-hover:text-[var(--op-text-1)]${
+                          isMobile ? '' : ' group-focus:text-[var(--op-text-1)]'
+                        }`
+                  }`}
+                  strokeWidth={isActive ? 1.9 : 1.7}
+                />
+                {!isCollapsed ? (
+                  <>
+                    <span className="relative z-10 min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.badge ? (
+                      <span
+                        className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
+                        style={{
+                          backgroundColor: 'var(--op-text-1)',
+                          color: 'var(--op-sheet)',
+                        }}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </>
+                ) : item.badge ? (
+                  <span
+                    className="absolute top-1.5 right-1.5 z-10 size-[7px] rounded-full border"
+                    style={{
+                      backgroundColor: 'var(--op-text-1)',
+                      borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
+                    }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </Link>
+            );
+
+            if (!isCollapsed) return link;
+
+            return (
+              <Tooltip key={item.id}>
+                <TooltipTrigger asChild>{link}</TooltipTrigger>
+                <TooltipContent side="right">
+                  {item.badge ? `${item.label} · ${item.badge} 封未读邮件` : item.label}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </div>
+      ))}
+      </div>
+    </nav>
+  );
+});
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
-  const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
   const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
@@ -123,9 +433,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mobileSearchRef = useRef<HTMLInputElement | null>(null);
   const pendingDesktopSearchFocusRef = useRef(false);
   const pendingMobileSearchFocusRef = useRef(false);
+  const themeRequest = useRef(0);
   const themeTransitioningRef = useRef(false);
   const themeAnimRef = useRef<Animation | null>(null);
 
+  const [hideDetails, setHideDetails] = useState(() => {
+    try {
+      return localStorage.getItem(PRIVACY_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -315,6 +633,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const switchThemeWithTransition = useCallback(
     (nextMode: 'system' | 'light' | 'dark', triggerEl: HTMLElement | null) => {
       const root = document.documentElement;
+      const request = ++themeRequest.current;
       const nextIsDark =
         nextMode === 'dark'
           ? true
@@ -377,7 +696,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       themeTransitioningRef.current = true;
       const transition = docWithVt.startViewTransition(() => {
-        flushSync(apply);
+        if (themeRequest.current === request) flushSync(apply);
       });
       if (typeof transition?.finished?.finally === 'function') {
         transition.finished.finally(cleanup).catch(() => {});
@@ -387,6 +706,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (transition?.ready && typeof transition.ready.then === 'function') {
         transition.ready
           .then(() => {
+            if (themeRequest.current !== request) return;
             themeAnimRef.current = root.animate(
               { clipPath },
               {
@@ -434,17 +754,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="Yuond Mail 返回总览"
             className="flex min-w-0 items-center gap-2.5 rounded-[8px] py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-focus)]"
           >
-            <span
-              className="grid size-7 shrink-0 place-items-center rounded-[8px] shadow-[0_1px_2px_rgba(15,17,21,0.16)]"
-              style={{
-                backgroundColor: 'var(--op-text-1)',
-                color: 'var(--op-sheet)',
-              }}
-            >
-              <Mail className="size-3.5" strokeWidth={1.85} />
-            </span>
+            <YuondMark size={28} className="shrink-0 text-[var(--op-brand-mark)]" />
             {!isCollapsed ? (
-              <span className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--op-text-1)]">
+              <span translate="no" className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--op-text-1)]">
                 Yuond Mail
               </span>
             ) : null}
@@ -474,7 +786,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  aria-label="搜索页面或邮箱"
+                  aria-label="跳转到页面"
                   onClick={() => {
                     pendingDesktopSearchFocusRef.current = true;
                     handleCollapsedChange(false);
@@ -489,16 +801,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Search className="size-4" strokeWidth={1.75} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right">搜索页面或邮箱 ({shortcutHint})</TooltipContent>
+              <TooltipContent side="right">跳转到页面 ({shortcutHint})</TooltipContent>
             </Tooltip>
           ) : (
             <CommandCombobox
               groups={commandGroups}
-              placeholder="搜索页面或邮箱…"
+              placeholder="跳转到页面…"
               shortcutHint={isMobile ? '' : shortcutHint}
               enableShortcut={variant === 'desktop'}
               inputRef={isMobile ? mobileSearchRef : desktopSearchRef}
-              ariaLabel={isMobile ? '移动端全局快捷导航' : '全局快捷导航'}
+              ariaLabel={isMobile ? '移动端页面快捷导航' : '页面快捷导航'}
               className="op-sidebar-search w-full"
               onSelect={handleCommandSelect}
             />
@@ -506,153 +818,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Grouped Navigation (with smooth spring hover & active sliding pills, zero panel jelly) */}
-        <nav
-          aria-label={isMobile ? '移动端导航' : '后台主导航'}
-          className={`flex-1 min-h-0 overflow-y-auto ${
-            isCollapsed ? 'space-y-2 px-2 py-1' : 'space-y-3.5 px-2.5 py-1'
-          }`}
-          onPointerLeave={() => setHoveredNavId(null)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) {
-              setHoveredNavId(null);
+        <SidebarNav
+          navGroups={navGroups}
+          activeId={activeId}
+          variant={variant}
+          reducedMotion={reducedMotion}
+          onLinkClick={onLinkClick}
+        />
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={hideDetails}
+          aria-label="隐藏新信主题和验证码"
+          title="共享屏幕时隐藏新信主题和验证码"
+          className={`flex min-h-9 shrink-0 items-center gap-2 px-3.5 text-xs text-[var(--op-text-2)] hover:bg-[var(--op-recessed)] aria-checked:bg-[var(--op-recessed)] ${isCollapsed ? 'justify-center' : ''}`}
+          onClick={() => {
+            setHideDetails(!hideDetails);
+            try {
+              localStorage.setItem(PRIVACY_KEY, hideDetails ? '0' : '1');
+            } catch {
+              // Storage unavailable. Keep the preference for this session.
             }
           }}
         >
-          {navGroups.map((group, groupIndex) => (
-            <div key={group.label} className="space-y-0.5">
-              {!isCollapsed ? (
-                <div
-                  className="px-2.5 pt-1 pb-1 text-[11px] font-medium"
-                  style={{ color: 'var(--op-text-3)' }}
-                >
-                  {group.label}
-                </div>
-              ) : groupIndex > 0 ? (
-                <div
-                  className="mx-2 my-2 h-px"
-                  style={{ backgroundColor: 'var(--op-border-subtle)' }}
-                  aria-hidden="true"
-                />
-              ) : null}
-
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeId === item.id;
-                const isHovered = !isMobile && hoveredNavId === item.id;
-
-                const link = (
-                  <Link
-                    key={item.id}
-                    to={item.id === 'overview' ? '/' : `/${item.id}`}
-                    aria-current={isActive ? 'page' : undefined}
-                    aria-label={isCollapsed ? item.label : undefined}
-                    onPointerEnter={(event) => {
-                      if (!isMobile && event.pointerType === 'mouse') {
-                        setHoveredNavId(item.id);
-                      }
-                    }}
-                    onFocus={() => {
-                      if (!isMobile) setHoveredNavId(item.id);
-                    }}
-                    onClick={onLinkClick}
-                    onKeyDown={handleSidebarLinkKeyDown}
-                    className={`group relative flex items-center rounded-[8px] text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
-                      isCollapsed
-                        ? 'mx-auto size-9 justify-center'
-                        : 'h-[33px] w-full gap-2.5 px-2.5 text-[13px]'
-                    } ${
-                      isActive
-                        ? 'font-semibold text-[var(--op-text-1)]'
-                        : isHovered
-                          ? 'font-medium text-[var(--op-text-1)]'
-                          : 'font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]'
-                    }`}
-                  >
-                    {/* Smooth spring hover glide pill */}
-                    {isHovered && !isActive ? (
-                      <motion.span
-                        aria-hidden="true"
-                        layoutId={`${navScope}-hover-pill`}
-                        transition={reducedMotion ? { duration: 0 } : NAV_HOVER_SPRING}
-                        className="pointer-events-none absolute inset-0 rounded-[8px]"
-                        style={{
-                          backgroundColor: 'var(--op-nav-hover-bg)',
-                        }}
-                      />
-                    ) : null}
-
-                    {/* Smooth spring active pill with subtle left hairline marker */}
-                    {isActive ? (
-                      <motion.span
-                        aria-hidden="true"
-                        layoutId={`${navScope}-active-pill`}
-                        transition={reducedMotion ? { duration: 0 } : NAV_ACTIVE_SPRING}
-                        className="pointer-events-none absolute inset-0 rounded-[8px] border"
-                        style={{
-                          backgroundColor: 'var(--op-nav-active-bg)',
-                          borderColor: 'var(--op-nav-active-border)',
-                          boxShadow: 'var(--op-nav-active-shadow)',
-                        }}
-                      >
-                        {!isCollapsed ? (
-                          <span
-                            className="absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
-                            style={{ backgroundColor: 'var(--op-text-1)' }}
-                          />
-                        ) : null}
-                      </motion.span>
-                    ) : null}
-
-                    <Icon
-                      className={`relative z-10 size-[15px] shrink-0 transition-colors ${
-                        isActive || isHovered
-                          ? 'text-[var(--op-text-1)]'
-                          : 'text-[var(--op-text-3)] group-hover:text-[var(--op-text-1)]'
-                      }`}
-                      strokeWidth={isActive ? 1.9 : 1.7}
-                    />
-                    {!isCollapsed ? (
-                      <>
-                        <span className="relative z-10 min-w-0 flex-1 truncate">{item.label}</span>
-                        {item.badge ? (
-                          <span
-                            className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
-                            style={{
-                              backgroundColor: 'var(--op-text-1)',
-                              color: 'var(--op-sheet)',
-                            }}
-                          >
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </>
-                    ) : item.badge ? (
-                      <span
-                        className="absolute top-1.5 right-1.5 z-10 size-[7px] rounded-full border"
-                        style={{
-                          backgroundColor: 'var(--op-text-1)',
-                          borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
-                        }}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </Link>
-                );
-
-                if (!isCollapsed) return link;
-
-                return (
-                  <Tooltip key={item.id}>
-                    <TooltipTrigger asChild>{link}</TooltipTrigger>
-                    <TooltipContent side="right">
-                      {item.badge ? `${item.label} · ${item.badge} 封未读` : item.label}
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+          <EyeOff size={15} aria-hidden="true" />
+          {!isCollapsed && <>隐藏新信主题和验证码<span className="ml-auto">{hideDetails ? '开' : '关'}</span></>}
+        </button>
 
         {/* Appearance 3-State Theme Switcher (System / Light / Dark) */}
         <div
@@ -846,7 +1038,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="op-app-frame op-app-frame-r51">
+    <div className="op-app-frame op-app-frame-r51" onClickCapture={rememberOverlayTrigger}>
       {/* Desktop Static Floating Sidebar Sheet (symmetric with right .op-sheet, zero jelly motion) */}
       <aside
         className={`op-sidebar-sheet op-sidebar-sheet-r51 hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
@@ -864,6 +1056,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onOpenAutoFocus={(event) => {
             if (!pendingMobileSearchFocusRef.current) {
               event.preventDefault();
+              (event.currentTarget as HTMLElement).focus({ preventScroll: true });
             }
           }}
           className="w-[264px] max-w-[85vw] p-0"
@@ -889,7 +1082,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           {/* Left: Toggle + Divider + PageTopbar Slot (or Fallback Title) */}
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2.5">
             {/* Desktop Sidebar Collapse Toggle */}
             <Tooltip>
               <TooltipTrigger asChild>
@@ -921,7 +1114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Button>
 
             <span
-              className="h-4 w-px shrink-0"
+              className="hidden h-4 w-px shrink-0 sm:block"
               style={{ backgroundColor: 'var(--op-border)' }}
               aria-hidden="true"
             />
@@ -972,10 +1165,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="op-arrival-seal" aria-hidden="true">
                     <Mail size={12} strokeWidth={2} />
                   </span>
-                  <strong className="truncate">{arrival.sender || '新邮件'}</strong>
-                  <span className="truncate">{arrival.subject || arrival.address}</span>
+                  <strong className="truncate">{hideDetails ? '新邮件' : arrival.sender || '新邮件'}</strong>
+                  <span className="truncate">{hideDetails ? '主题已隐藏' : arrival.subject || arrival.address}</span>
                 </button>
-                {arrival.otp && (
+                {!hideDetails && arrival.otp && (
                   <>
                     <span className="op-arrival-code">{arrival.otp}</span>
                     <InlineCopyButton value={arrival.otp} label="复制验证码" />
@@ -988,7 +1181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell + Theme Toggle */}
+          {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell */}
           <div className="flex shrink-0 items-center gap-1.5">
             <div
               ref={setActionsSlot}
@@ -997,7 +1190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {hasActions ? (
               <span
-                className="mx-0.5 h-4 w-px shrink-0"
+                className="mx-0.5 hidden h-4 w-px shrink-0 sm:block"
                 style={{ backgroundColor: 'var(--op-border)' }}
                 aria-hidden="true"
               />
@@ -1007,40 +1200,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <MailNotificationPopover
                 key={sessionGen}
                 items={notifications}
+                hideDetails={hideDetails}
                 openInbox={openInbox}
                 reducedMotion={reducedMotion}
               />
 
-              <div className="lg:hidden">
-                {reducedMotion ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                        aria-label="切换明暗主题"
-                      >
-                        {resolvedTheme === 'dark' ? (
-                          <Sun className="size-4" strokeWidth={1.7} />
-                        ) : (
-                          <Moon className="size-4" strokeWidth={1.7} />
-                        )}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>切换明暗主题</TooltipContent>
-                  </Tooltip>
-                ) : (
-                  <AnimatedThemeToggler
-                    theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-                    onThemeChange={(next) => setTheme(next)}
-                    aria-label="切换明暗主题"
-                    title="切换明暗主题"
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[7px] border border-transparent text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
-                  />
-                )}
-              </div>
+
             </div>
           </div>
         </header>

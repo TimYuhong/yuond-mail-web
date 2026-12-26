@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, Globe, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
+import { useModalSubmit } from './useModalSubmit';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -30,7 +31,7 @@ export function DomainOnboardModal({
   const [name, setName] = useState('');
   const [checking, setChecking] = useState(false);
   const mxSequence = useRef(0);
-  const [submitting, setSubmitting] = useState(false);
+  const { submitting, begin, handleOpenChange } = useModalSubmit(open, undefined, onOpenChange);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusTone, setStatusTone] = useState<'neutral' | 'ok' | 'warn' | 'err'>('neutral');
 
@@ -39,7 +40,6 @@ export function DomainOnboardModal({
       setDomain('');
       setName('');
       setChecking(false);
-      setSubmitting(false);
       setStatusMsg('');
       setStatusTone('neutral');
     }
@@ -101,24 +101,27 @@ export function DomainOnboardModal({
       setStatusMsg('请先输入域名');
       return;
     }
-    setSubmitting(true);
+    const attempt = begin();
+    if (!attempt) return;
     setStatusTone('neutral');
     setStatusMsg('正在配置 Maddy 中转箱并自动创建主号…');
     try {
       const res = await api.createDomain(dom, name.trim());
+      if (!attempt.current()) return;
       if (res.ok && res.maddy_ok && res.account_ok) {
         toast.success(`已接入 ${res.mailbox}`);
         onSuccess();
         onOpenChange(false);
       } else {
         setStatusTone('warn');
-        setStatusMsg(`部分步骤未完成：${res.mailbox}`);
-        setSubmitting(false);
+        setStatusMsg(`接入未完成：中转箱${res.maddy_ok ? "已配置" : "未确认"}，主号${res.account_ok ? "已创建" : "未确认"}（${res.mailbox}）`);
       }
     } catch (err) {
+      if (!attempt.current()) return;
       setStatusTone('err');
       setStatusMsg(`接入失败：${err instanceof Error ? err.message : '未知错误'}`);
-      setSubmitting(false);
+    } finally {
+      attempt.finish();
     }
   };
 
@@ -146,8 +149,8 @@ export function DomainOnboardModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Globe className="size-4" strokeWidth={1.7} style={{ color: 'var(--ds-accent-teal)' }} />
@@ -159,7 +162,8 @@ export function DomainOnboardModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
           <div className="space-y-1.5">
             <label
               htmlFor="onboard-domain"
@@ -181,7 +185,8 @@ export function DomainOnboardModal({
                   }
                 }}
                 placeholder="example.com"
-                autoFocus
+                required
+                aria-describedby={statusMsg ? 'domain-status' : undefined}
               />
               <Button
                 type="button"
@@ -217,6 +222,7 @@ export function DomainOnboardModal({
 
           {statusMsg ? (
             <div
+              id="domain-status"
               role="status"
               aria-live="polite"
               className="rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-relaxed"
@@ -230,7 +236,7 @@ export function DomainOnboardModal({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={submitting}
             >
               取消
@@ -241,9 +247,10 @@ export function DomainOnboardModal({
               ) : (
                 <CheckCircle2 className="size-4" strokeWidth={1.7} />
               )}
-              立即接入
+              {submitting ? '正在接入…' : '立即接入'}
             </Button>
           </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

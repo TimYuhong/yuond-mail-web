@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useModalSubmit } from './useModalSubmit';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,6 +17,8 @@ interface NoteModalProps {
   title: string;
   address: string;
   description?: string;
+  fieldLabel?: string;
+  placeholder?: string;
   initialNote?: string;
   confirmLabel?: string;
   onOpenChange: (open: boolean) => void;
@@ -27,39 +30,45 @@ export function NoteModal({
   title,
   address,
   description,
+  fieldLabel = '用途备注（可选）',
+  placeholder = '例如：GitHub、codex、主号绑定',
   initialNote = '',
   confirmLabel = '保存',
   onOpenChange,
   onSubmit,
 }: NoteModalProps) {
   const [note, setNote] = useState(initialNote);
-  const [submitting, setSubmitting] = useState(false);
+  const { submitting, begin, handleOpenChange } = useModalSubmit(open, JSON.stringify([address, title]), onOpenChange);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setNote(initialNote);
       setError('');
-      setSubmitting(false);
     }
-  }, [open, initialNote]);
+    // A parent refresh can publish the saved value before onSubmit resolves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, address, title]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
+    const attempt = begin();
+    if (!attempt) return;
     setError('');
     try {
       await onSubmit(note.trim());
-      onOpenChange(false);
+      if (attempt.current()) onOpenChange(false);
     } catch (err) {
+      if (!attempt.current()) return;
       setError(err instanceof Error ? err.message : '操作失败');
-      setSubmitting(false);
+    } finally {
+      attempt.finish();
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[440px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -67,7 +76,8 @@ export function NoteModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={submitting} className="min-w-0 space-y-3">
           <div
             className="truncate rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs font-semibold"
             style={{
@@ -85,20 +95,21 @@ export function NoteModal({
               className="text-xs font-medium"
               style={{ color: 'var(--ds-text-subtle)' }}
             >
-              用途备注（可选）
+              {fieldLabel}
             </label>
             <Input
               id="vault-note-input"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="例如：GitHub、codex、主号绑定"
+              placeholder={placeholder}
               maxLength={120}
-              autoFocus
+              aria-invalid={!!error}
+              aria-describedby={error ? 'note-error' : undefined}
             />
           </div>
 
           {error ? (
-            <p role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p id="note-error" role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
               {error}
             </p>
           ) : null}
@@ -107,16 +118,17 @@ export function NoteModal({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={submitting}
             >
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
-              {confirmLabel}
+              {submitting ? '正在保存…' : confirmLabel}
             </Button>
           </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

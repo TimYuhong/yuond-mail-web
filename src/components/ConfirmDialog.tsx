@@ -57,7 +57,7 @@ export function ConfirmDialog({
     try {
       await onConfirm();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      if (pending.current === attempt) toast.error(err instanceof Error ? err.message : '操作失败');
     } finally {
       if (pending.current === attempt) {
         pending.current = null;
@@ -91,7 +91,7 @@ export function ConfirmDialog({
             disabled={busy}
           >
             {busy ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
-            {confirmLabel}
+            {busy ? '正在处理…' : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

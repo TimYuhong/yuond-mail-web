@@ -105,12 +105,17 @@ export default function PerformanceCharts({
     [metrics]
   );
 
+  const multiSampleMetrics = useMemo(
+    () => activeMetrics.filter((m) => m.stats.count > 1),
+    [activeMetrics]
+  );
+
   const latencyRows = useMemo(
     () =>
-      [...activeMetrics]
+      [...multiSampleMetrics]
         .sort((a, b) => b.stats.p95 - a.stats.p95 || b.stats.p99 - a.stats.p99)
         .slice(0, 10),
-    [activeMetrics]
+    [multiSampleMetrics]
   );
 
   const latencyHeight = Math.max(250, Math.min(440, latencyRows.length * 36 + 64));
@@ -246,7 +251,10 @@ export default function PerformanceCharts({
 
   const sampleData = useMemo(() => {
     const sorted = [...activeMetrics].sort((a, b) => b.stats.count - a.stats.count);
-    const top = sorted.slice(0, 5).map((m) => ({ name: m.label, value: m.stats.count }));
+    const top = sorted.slice(0, 5).map((m) => ({
+      name: m.stats.count === 1 ? `${m.label}（仅 1 次）` : m.label,
+      value: m.stats.count,
+    }));
     const rest = sorted.slice(5);
     if (rest.length > 0) {
       const restSum = rest.reduce((sum, m) => sum + m.stats.count, 0);
@@ -270,7 +278,7 @@ export default function PerformanceCharts({
       },
       title: {
         text: totalSamples.toLocaleString('en-US'),
-        subtext: '总样本',
+        subtext: '全部指标样本',
         left: 'center',
         top: '32%',
         itemGap: 3,
@@ -386,25 +394,36 @@ export default function PerformanceCharts({
 
       {activeMetrics.length > 0 ? (
         <div className="console-perf-charts-grid">
-          <EChartCard
-            title="延迟分位数对比"
-            subtitle={
-              activeMetrics.length > latencyRows.length
-                ? `按 P95 降序 · 展示前 ${latencyRows.length} 项（共 ${activeMetrics.length} 项）`
-                : `按 P95 降序 · 窗口 ${activeWindowLabel}`
-            }
-            option={latencyOption}
-            height={latencyHeight}
-            footerNote="单位：毫秒 (ms) · 悬停查看精确样本数与分位数"
-            className="op-card min-w-0 p-4 sm:p-5"
-          />
+          {latencyRows.length > 0 ? (
+            <EChartCard
+              title="延迟分位数对比"
+              subtitle={
+                multiSampleMetrics.length > latencyRows.length
+                  ? `按 P95 降序 · 展示前 ${latencyRows.length} 项（共 ${multiSampleMetrics.length} 项多次采样指标）`
+                  : `按 P95 降序 · 窗口 ${activeWindowLabel}`
+              }
+              option={latencyOption}
+              height={latencyHeight}
+              footerNote="单位：毫秒 (ms) · 悬停查看精确样本数与分位数 · 单次采样不参与分位数对比"
+              className="op-card min-w-0 p-4 sm:p-5"
+            />
+          ) : (
+            <div className="op-card flex min-w-0 flex-col items-center justify-center gap-1.5 p-4 text-center sm:p-5">
+              <p className="text-[13px] font-semibold" style={{ color: 'var(--op-text-1)' }}>
+                延迟分位数对比
+              </p>
+              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--op-text-3)' }}>
+                当前窗口内各指标均只有 1 次采样，至少 2 次采样后才展示分位数对比。
+              </p>
+            </div>
+          )}
 
           <EChartCard
             title="样本分布"
-            subtitle={`窗口 ${activeWindowLabel} 内各指标占比`}
+            subtitle={`窗口 ${activeWindowLabel} 内全部指标样本占比`}
             option={distributionOption}
             height={latencyHeight}
-            footerNote="低样本指标易受单次抖动影响，建议结合时间窗口判断"
+            footerNote="单次采样在图中标注为“仅 1 次”，低样本指标易受单次抖动影响"
             className="op-card min-w-0 p-4 sm:p-5"
           />
         </div>

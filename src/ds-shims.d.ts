@@ -77,7 +77,11 @@ declare module '@/components/ui/dialog' {
   export const DialogClose: React.ComponentType<{ asChild?: boolean; children?: React.ReactNode }>;
   export const DialogOverlay: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const DialogContent: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & { showCloseButton?: boolean }
+    React.HTMLAttributes<HTMLDivElement> & {
+      showCloseButton?: boolean;
+      onOpenAutoFocus?: (event: Event) => void;
+      onCloseAutoFocus?: (event: Event) => void;
+    }
   >;
   export const DialogHeader: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
   export const DialogFooter: React.ComponentType<

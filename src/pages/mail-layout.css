@@ -701,7 +701,7 @@ button.ov-list-row:focus-visible {
   }
 
   .mail-page .vault-table .mail-col-actions {
-    width: 268px;
+    width: 192px;
     padding-right: 20px;
   }
 }
@@ -742,7 +742,7 @@ button.ov-list-row:focus-visible {
   }
 
   .mail-page .vault-table .mail-col-actions {
-    width: 332px;
+    width: 264px;
   }
 }
 
@@ -933,6 +933,35 @@ button.ov-list-row:focus-visible {
  * 6. Vault Folder Grid (.vault-*)
  * -------------------------------------------------------------------------- */
 
+.vault-topbar-groups {
+  display: flex;
+  align-items: center;
+}
+
+.vault-mobile-groups {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .vault-topbar-groups {
+    display: none;
+  }
+
+  .vault-mobile-groups {
+    display: block;
+  }
+
+  .vault-mobile-groups .op-seg-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .vault-mobile-groups .op-seg-tab {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
 .vault-page .vault-category-panel {
   container-type: inline-size;
 }
@@ -1050,10 +1079,6 @@ button.ov-list-row:focus-visible {
   font-size: 11.5px;
 }
 
-.vault-table .vault-row-action.mail-action-wide {
-  width: 66px;
-}
-
 @media (width < 1620px) {
   .vault-table .vault-otp-action {
     display: none;
@@ -1087,4 +1112,184 @@ button.ov-list-row:focus-visible {
   .mail-page .vault-table .mail-col-actions {
     grid-column: 1 / -1;
   }
+}
+
+/* Vault folder switcher: compact on mobile, full grid on desktop */
+.vault-folder-toggle-row {
+  display: none;
+}
+
+.vault-folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--op-border);
+  background-color: var(--op-sheet);
+  box-shadow: var(--op-shadow-card);
+  text-align: left;
+}
+
+.vault-folder-toggle-meta {
+  display: block;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--op-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-folder-toggle-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--op-text-2);
+}
+
+.vault-folder-toggle-action svg {
+  transition: transform 150ms ease;
+}
+
+.vault-folder-toggle[aria-expanded="true"] .vault-folder-toggle-action svg {
+  transform: rotate(180deg);
+}
+
+.vault-folder-toggle:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .vault-folder-toggle-row {
+    display: block;
+    margin-bottom: 10px;
+  }
+
+  .vault-page .vault-folder-grid[data-mobile-open="false"] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-folder-toggle-action svg {
+    transition: none;
+  }
+}
+
+/* Vault table switches columns by its own available width */
+.vault-page .vault-table-panel {
+  container-type: inline-size;
+}
+
+.vault-table-panel .vault-table .vault-address-cell {
+  min-width: 0;
+  width: 100%;
+}
+
+.vault-table-panel .vault-table .vault-address-btn {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 2px;
+  overflow: visible;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  border: 0;
+  background: transparent;
+}
+
+.vault-address-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 3px;
+}
+
+.vault-meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--op-text-3);
+}
+
+.vault-meta-label {
+  flex: none;
+}
+
+.vault-meta-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-meta-item--note .vault-meta-value {
+  color: var(--op-text-2);
+}
+
+@container (max-width: 1119px) {
+  .vault-table-panel .vault-table .mail-col-note,
+  .vault-table-panel .vault-table .mail-col-account {
+    display: none;
+  }
+}
+
+@container (min-width: 1120px) {
+  .vault-table-panel .vault-table .vault-meta-item--note {
+    display: none;
+  }
+}
+
+.vault-load-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--op-text-3);
+}
+
+.vault-load-state p {
+  max-width: 420px;
+  color: var(--op-text-2);
+  overflow-wrap: anywhere;
+}
+
+.vault-load-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--op-border-subtle);
+  background-color: color-mix(in srgb, var(--op-status-warn-text) 8%, transparent);
+  font-size: 12px;
+  color: var(--op-text-2);
+}
+
+.vault-load-banner span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

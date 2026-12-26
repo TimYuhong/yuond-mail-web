@@ -1,11 +1,14 @@
+import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, Copy as CopyIcon } from 'lucide';
 import {
+  ChevronDown,
   Copy,
   Download,
   KeyRound,
   Link2,
+  Mail,
   MailOpen,
   MoreHorizontal,
   Plus,
@@ -51,6 +54,8 @@ import './aliases-r51.css';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SyncStatusBadge } from '../components/MailBadges';
+import { RotateCredentialDialog, type RotationTarget } from '../components/RotateCredentialDialog';
+import { useAliasMailRefresh } from '../components/useAliasMailRefresh';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
@@ -97,7 +102,7 @@ export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reducedMotion = usePrefersReducedMotion();
-  const { openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget, sessionGen } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [request, setRequest] = useState<AliasRequest>({ accountId: null, query: '', page: 0 });
@@ -124,6 +129,7 @@ export function AliasesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
+  const [rotation, setRotation] = useState<RotationTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AliasItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const reqSeq = useRef(0);
@@ -139,9 +145,37 @@ export function AliasesPage() {
   const [previewCopiedKey, setPreviewCopiedKey] = useState<string | null>(null);
   const previewCopiedResetRef = useRef<number | null>(null);
 
-  const reloadRef = useRef<(() => void) | null>(null);
+  const reloadRef = useRef<(() => Promise<void>) | null>(null);
+  const [accountError, setAccountError] = useState('');
+  const [accountRevision, setAccountRevision] = useState(0);
+  const [refreshError, setRefreshError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void api.listAccounts().then((list) => {
+      if (!active) return;
+      setAccounts(list);
+      setAccountError('');
+    }).catch((err) => {
+      if (active) setAccountError(err instanceof Error && err.message ? err.message : '主号列表加载失败');
+    });
+    const onFocus = () => setAccountRevision((n) => n + 1);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [sessionGen, accountRevision]);
+
+  useAliasMailRefresh(items, async () => { await reloadRef.current?.(); });
   const reloadLatest = () => reloadRef.current?.();
-  const refresh = () => setRequest({ accountId: acctIdNum, query: activeQuery, page });
+  const refresh = () => {
+    setAccountRevision((n) => n + 1);
+    void refreshUnread();
+    if (data) void reloadLatest();
+    else setRequest({ accountId: acctIdNum, query: activeQuery, page });
+  };
 
   // Each intent owns a distinct request, including A → B → A within the debounce window.
   useLayoutEffect(() => {
@@ -149,17 +183,15 @@ export function AliasesPage() {
     const load = async (silent = false) => {
       const seq = ++reqSeq.current;
       try {
-        const [aliases, acctList] = await Promise.all([
-          api.listAliases({
-            accountId: request.accountId,
-            query: request.query,
-            limit: PAGE_SIZE,
-            offset: request.page * PAGE_SIZE,
-          }),
-          api.listAccounts().catch(() => null),
-        ]);
+        setRefreshing(silent);
+        const aliases = await api.listAliases({
+          accountId: request.accountId,
+          query: request.query,
+          limit: PAGE_SIZE,
+          offset: request.page * PAGE_SIZE,
+        });
         if (seq !== reqSeq.current) return;
-        if (acctList) setAccounts(acctList);
+        setRefreshError('');
         if (request.page > 0 && aliases.items.length === 0) {
           const lastPage = Math.max(0, Math.ceil(aliases.pagination.total / PAGE_SIZE) - 1);
           setRequest((prev) => prev === request
@@ -174,18 +206,15 @@ export function AliasesPage() {
         setResult((prev) =>
           silent && prev?.request === request && 'data' in prev ? prev : { request, error }
         );
-        toast.error(error, silent ? {
-          action: {
-            label: '重试',
-            onClick: () => { if (seq === reqSeq.current) void load(true); },
-          },
-        } : undefined);
+        if (silent) setRefreshError(error);
+      } finally {
+        if (seq === reqSeq.current) setRefreshing(false);
       }
     };
 
     const start = () => {
       // Same-condition mutation refreshes keep the committed page until the response arrives.
-      reloadRef.current = () => void load(true);
+      reloadRef.current = () => load(true);
       void load();
     };
     if (request.debounce) timer = window.setTimeout(start, 200);
@@ -195,7 +224,7 @@ export function AliasesPage() {
       window.clearTimeout(timer);
       reloadRef.current = null;
     };
-  }, [request]);
+  }, [request, sessionGen]);
 
   const changeQuery = (input: string) => {
     setQueryInput(input);
@@ -226,6 +255,10 @@ export function AliasesPage() {
     },
     [accountMap]
   );
+
+  const globalUnread = useMemo(() => quickFilter === 'unread'
+    ? Object.entries(unreadMap).filter(([, entry]) => entry.unread > 0)
+    : [], [quickFilter, unreadMap]);
 
   const unreadPageCount = useMemo(
     () =>
@@ -411,9 +444,21 @@ export function AliasesPage() {
     clearPreviewCopyFeedback();
   }, [clearPreviewCopyFeedback]);
 
+  const pausePreview = () => {
+    if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
+    previewAutoCloseRef.current = null;
+  };
+
+  const resumePreview = useCallback((id: number) => {
+    const row = document.getElementById(`latest-preview-${id}`);
+    if (!row || row.matches(':hover, :focus-within')) return;
+    if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
+    previewAutoCloseRef.current = window.setTimeout(closeLatestPreview, 8000);
+  }, [closeLatestPreview]);
+
   const toggleLatestPreview = useCallback(
-    async (item: AliasItem) => {
-      if (expandedAliasId === item.id) {
+    async (item: AliasItem, retry = false) => {
+      if (!retry && expandedAliasId === item.id) {
         closeLatestPreview();
         return;
       }
@@ -440,9 +485,7 @@ export function AliasesPage() {
           return;
         }
         setLatestPreview(response.messages?.[0] || null);
-        previewAutoCloseRef.current = window.setTimeout(() => {
-          if (seq === previewSeqRef.current) closeLatestPreview();
-        }, 8000);
+        resumePreview(item.id);
       } catch (err) {
         if (controller.signal.aborted || seq !== previewSeqRef.current) return;
         setLatestPreviewError(err instanceof Error ? err.message : '加载最新来信失败');
@@ -452,7 +495,7 @@ export function AliasesPage() {
         }
       }
     },
-    [clearPreviewCopyFeedback, closeLatestPreview, expandedAliasId]
+    [clearPreviewCopyFeedback, closeLatestPreview, expandedAliasId, resumePreview]
   );
 
   useEffect(() => {
@@ -560,9 +603,9 @@ export function AliasesPage() {
   const handleCopyView = async (item: AliasItem) => {
     try {
       const link = await api.getViewLink(item.address);
-      if (isCurrentPage()) await copyWithFeedback(link.short_view_url, '已复制 view 链接');
+      if (isCurrentPage()) await copyWithFeedback(link.short_view_url, '已复制查看链接');
     } catch (err) {
-      if (isCurrentPage()) toast.error(err instanceof Error ? err.message : '获取 view 链接失败');
+      if (isCurrentPage()) toast.error(err instanceof Error ? err.message : '获取查看链接失败');
     }
   };
 
@@ -595,7 +638,7 @@ export function AliasesPage() {
         ? '正在导出 TXT'
         : kind === 'otp'
           ? '正在批量复制取码'
-          : '正在批量复制 view';
+          : '正在批量复制查看链接';
       setBatchProgress({ label, completed: 0, total: targets.length });
       const lines: string[] = [];
       let skippedVaultCount = 0;
@@ -777,8 +820,8 @@ export function AliasesPage() {
     await api.addToVault(movedItem.address, note);
     if (expandedAliasId === movedItem.id) closeLatestPreview();
     removeAliases(new Set([movedItem.id]));
-    toast.success('已移入自用收藏隔离库');
-    setVaultTarget(null);
+    toast.success('已移入自用收藏');
+    setVaultTarget((current) => current === vaultTarget ? null : current);
     refreshUnread();
     reloadLatest();
   };
@@ -786,8 +829,8 @@ export function AliasesPage() {
   const handleLabelSave = async (label: string) => {
     if (!labelTarget || !isCurrent() || !isVisible(labelTarget)) return;
     await api.patchAlias(labelTarget.id, { label });
-    toast.success('备注标签已更新');
-    setLabelTarget(null);
+    toast.success('邮箱标签已更新');
+    setLabelTarget((current) => current === labelTarget ? null : current);
     reloadLatest();
   };
 
@@ -801,19 +844,13 @@ export function AliasesPage() {
     }
   };
 
-  const handleRotate = async (item: AliasItem, mode: 'key' | 'credentials') => {
-    try {
-      await api.rotateAliasCredential(item.id, mode);
-      toast.success(mode === 'credentials' ? '已轮换整套凭证' : '已轮换 API Key');
-      reloadLatest();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '轮换失败');
-    }
+  const handleRotate = ({ id, address }: AliasItem, mode: RotationTarget['mode']) => {
+    setRotation({ id, address, mode });
   };
 
   const filterItems = useMemo(
     () => [
-      { value: 'all', label: accounts.length > 0 ? `全部主号 (${accounts.length})` : '全部主号' },
+      { value: 'all', label: '全部主号' },
       ...(acctIdNum !== null && !accountMap.has(acctIdNum)
         ? [{ value: String(acctIdNum), label: `主号 #${acctIdNum}` }]
         : []),
@@ -828,8 +865,8 @@ export function AliasesPage() {
       : 0;
 
   const quickOptions = [
-    { id: 'all', label: '全部' },
-    { id: 'unread', label: unreadPageCount > 0 ? `有未读 ${unreadPageCount}` : '有未读' },
+    { id: 'all', label: '本页全部' },
+    { id: 'unread', label: data ? `有未读 ${unreadPageCount} 个` : '有未读' },
     { id: 'custom', label: '自建域名' },
     { id: 'icloud', label: 'iCloud' },
   ] as const;
@@ -869,9 +906,10 @@ export function AliasesPage() {
               size="sm"
               className="op-topbar-btn aliases-refresh"
               onClick={refresh}
+              disabled={refreshing}
               aria-label="刷新列表"
             >
-              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+              <RefreshCw className={`size-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} strokeWidth={1.7} />
               <span className="hidden sm:inline">刷新</span>
             </Button>
 
@@ -925,7 +963,7 @@ export function AliasesPage() {
                       onClick={() => handleBatchCopy('view', 'visible', false)}
                     >
                       <Link2 className="size-3.5" strokeWidth={1.7} />
-                      当前页筛选 view ({visibleItems.length})
+                      当前页筛选查看链接 ({visibleItems.length})
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={visibleItems.length === 0}
@@ -950,7 +988,7 @@ export function AliasesPage() {
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
                       <Link2 className="size-3.5" strokeWidth={1.7} />
-                      跨页全部 view（不含当前页快捷筛选）
+                      跨页全部查看链接（不含当前页快捷筛选）
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
                       <Download className="size-3.5" strokeWidth={1.7} />
@@ -969,7 +1007,7 @@ export function AliasesPage() {
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
                       <Link2 className="size-3.5" strokeWidth={1.7} />
-                      全部 view
+                      全部查看链接
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
@@ -984,7 +1022,7 @@ export function AliasesPage() {
         }
       />
 
-      <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page aliases-page aliases-flush-page">
+      <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page aliases-page aliases-flush-page">
         {/* Seamless Full-Bleed Toolbar Strip */}
         <div className="op-toolbar-strip space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -999,8 +1037,8 @@ export function AliasesPage() {
               <Input
                 value={queryInput}
                 onChange={(e) => changeQuery(e.target.value)}
-                placeholder="搜索邮箱地址、备注标签或主号…"
-                aria-label="搜索邮箱地址或备注标签"
+                placeholder="搜索邮箱…"
+                aria-label="搜索邮箱地址、邮箱标签或主号"
                 className="mail-search-input"
               />
               {queryInput ? (
@@ -1031,7 +1069,8 @@ export function AliasesPage() {
               />
             ) : null}
 
-            <div
+            <SlidingSegments
+              selection={quickFilter}
               className="op-seg-tabs max-w-full overflow-x-auto"
               role="radiogroup"
               aria-label="当前页快速筛选"
@@ -1053,9 +1092,9 @@ export function AliasesPage() {
                   {tab.label}
                 </button>
               ))}
-            </div>
+            </SlidingSegments>
 
-            <div className="ml-auto hidden items-center gap-2 text-[11.5px] text-[var(--op-text-3)] xl:flex">
+            <div className="ml-auto hidden w-[176px] shrink-0 items-center justify-end gap-2 text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:flex">
               {quickFilter !== 'all' ? (
                 <>
                   <span className="tabular-nums" hidden={!data}>
@@ -1070,18 +1109,46 @@ export function AliasesPage() {
                   </button>
                 </>
               ) : (
-                <span className="min-[1340px]:hidden">与自用收藏自动隔离 · 实时刷新</span>
+                <span>仅外部邮箱 · 未读数实时更新</span>
               )}
             </div>
-            <div className="hidden items-center gap-2 text-[12px] text-[var(--op-text-3)] min-[1340px]:flex">
+            <div className="aliases-filter-shortcuts hidden shrink-0 items-center gap-2 text-[12px] whitespace-nowrap text-[var(--op-text-3)]">
               <span>↑↓ 导航</span>
               <span>Enter 读信</span>
               <span>C 复制</span>
               <span>O 预览</span>
-              <span className="hidden 2xl:inline">Ctrl/Cmd K 搜索</span>
+              <span className="hidden">Ctrl/Cmd K 快捷导航</span>
             </div>
           </div>
 
+          {quickFilter === 'unread' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--op-text-2)]">
+              <span>全部主号跨页未读 · {globalUnread.reduce((sum, [, entry]) => sum + entry.unread, 0)} 封 · {globalUnread.length} 个邮箱</span>
+              {globalUnread.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm">选择未读邮箱读信<ChevronDown className="size-3.5" /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-80 max-w-[90vw] overflow-y-auto">
+                    {globalUnread.map(([address, entry]) => (
+                      <DropdownMenuItem key={address} onSelect={() => openInbox(address, false)}>
+                        <span className="min-w-0 flex-1 break-all">{address}</span>
+                        <span className="shrink-0">{entry.unread} 封</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <span>下表仅筛选本页，翻页后继续筛选</span>
+            </div>
+          )}
+          {(accountError || (data && refreshError)) && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 break-all text-xs">
+              {accountError && <span>主号更新失败 · {accountError}</span>}
+              {data && refreshError && <span>邮箱更新失败，当前显示上次结果 · {refreshError}</span>}
+              <Button variant="outline" size="xs" onClick={refresh} disabled={refreshing}>重试</Button>
+            </div>
+          )}
           {data && batchProgress ? (
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
@@ -1136,8 +1203,8 @@ export function AliasesPage() {
                 className="tabular-nums"
                 resolveValue={selectedViewText}
                 onBusyChange={setBusyBatch}
-                label={`复制勾选 view 链接 (${selectedVisibleIds.length})`}
-                text={`勾选 view (${selectedVisibleIds.length})`}
+                label={`复制勾选查看链接 (${selectedVisibleIds.length})`}
+                text={`勾选查看链接 (${selectedVisibleIds.length})`}
                 disabled={busyBatch}
               />
               <Button
@@ -1179,7 +1246,7 @@ export function AliasesPage() {
                     aria-label="全选当前页"
                   />
                 </TableHead>
-                <TableHead className="mail-col-address">隐私邮箱 / 备注</TableHead>
+                <TableHead className="mail-col-address">外部邮箱 / 标签</TableHead>
                 <TableHead className="mail-col-account">所属主号</TableHead>
                 <TableHead className="mail-col-created">创建时间</TableHead>
                 <TableHead className="mail-col-accessed">最近调用</TableHead>
@@ -1212,11 +1279,19 @@ export function AliasesPage() {
                     <div className="flex flex-col items-center justify-center gap-2">
                       <span>
                         {quickFilter !== 'all' && items.length > 0
-                          ? '当前页没有符合该快捷筛选条件的隐私邮箱'
+                          ? '本页没有符合快捷筛选条件的邮箱'
                           : activeQuery
-                            ? '没有匹配的隐私邮箱'
+                            ? '未找到匹配的邮箱'
                             : '暂无外部隐私邮箱'}
                       </span>
+                      {activeQuery && !items.length && (
+                        <Button variant="outline" size="xs" onClick={clearQuery}>清空搜索</Button>
+                      )}
+                      {hasMore && (
+                        <Button variant="outline" size="xs" onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })}>
+                          查看下一页
+                        </Button>
+                      )}
                       {quickFilter !== 'all' && items.length > 0 ? (
                         <Button
                           type="button"
@@ -1255,12 +1330,14 @@ export function AliasesPage() {
                         data-unread={unread > 0 ? 'true' : undefined}
                       >
                       <TableCell className="mail-col-check pl-4 sm:pl-5">
-                        <Checkbox
-                          checked={checked}
-                          disabled={busyBatch}
-                          onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                          aria-label={`选择 ${item.address}`}
-                        />
+                        <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
+                          <Checkbox
+                            checked={checked}
+                            disabled={busyBatch}
+                            onCheckedChange={(v) => toggleOne(item.id, v === true)}
+                            aria-label={`选择 ${item.address}`}
+                          />
+                        </label>
                       </TableCell>
                       <TableCell className="mail-col-address">
                         <div className="mail-address-cell relative flex min-w-0 flex-col">
@@ -1334,7 +1411,7 @@ export function AliasesPage() {
                                 }
                               >
                                 <MailOpen className="size-3" strokeWidth={1.75} />
-                                <span className="sr-only">读信</span>
+                                <span className="md:sr-only">读信</span>
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>
@@ -1342,17 +1419,23 @@ export function AliasesPage() {
                             </TooltipContent>
                           </Tooltip>
 
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-xs"
-                            className="aliases-r51-action size-8"
-                            onClick={() => void toggleLatestPreview(item)}
-                            aria-label={expandedAliasId === item.id ? '收起最新来信' : '展开最新来信'}
-                          >
-                            <KeyRound className="size-3.5" strokeWidth={1.7} />
-                            <span className="sr-only">最新来信</span>
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-xs"
+                                className="aliases-r51-action size-8"
+                                onClick={() => void toggleLatestPreview(item)}
+                                aria-expanded={expandedAliasId === item.id}
+                                aria-controls={expandedAliasId === item.id ? `latest-preview-${item.id}` : undefined}
+                                aria-label={expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}
+                              >
+                                <Mail className="size-3.5" strokeWidth={1.7} />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
+                          </Tooltip>
 
                           <Button
                             type="button"
@@ -1364,6 +1447,7 @@ export function AliasesPage() {
                             data-copied={addressCopied}
                           >
                             <MorphIcon icon={addressCopied ? Check : CopyIcon} size={15} className="size-[15px]" />
+                            <span className="md:hidden">复制</span>
                             <span className="sr-only" role="status">{addressCopied ? '邮箱地址已复制' : ''}</span>
                           </Button>
 
@@ -1403,15 +1487,15 @@ export function AliasesPage() {
                                 variant="ghost"
                                 size="icon-xs"
                                 className="size-[26px]"
-                                aria-label="更多操作"
+                                aria-label={`更多操作 · ${item.address}`}
                               >
                                 <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-44">
                               <DropdownMenuItem onClick={() => void toggleLatestPreview(item)}>
-                                <MailOpen className="size-3.5" strokeWidth={1.7} />
-                                {expandedAliasId === item.id ? '收起最新来信' : '展开最新来信'}
+                                <Mail className="size-3.5" strokeWidth={1.7} />
+                                {expandedAliasId === item.id ? '收起最新来信' : '预览最新来信'}
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
                                 <Copy className="size-3.5" strokeWidth={1.7} />
@@ -1419,7 +1503,7 @@ export function AliasesPage() {
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleCopyView(item)}>
                                 <Link2 className="size-3.5" strokeWidth={1.7} />
-                                复制 view
+                                复制查看链接
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => setVaultTarget(item)}>
                                 <Star className="size-3.5" strokeWidth={1.7} />
@@ -1446,7 +1530,7 @@ export function AliasesPage() {
                                 </DropdownMenuItem>
                               ) : null}
                               <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                                编辑备注标签
+                                编辑邮箱标签
                               </DropdownMenuItem>
                               <DropdownMenuCheckboxItem
                                 checked={item.enabled}
@@ -1460,11 +1544,11 @@ export function AliasesPage() {
                                 管理所属主号
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
-                              <DropdownMenuItem onClick={() => handleRotate(item, 'key')}>
+                              <DropdownMenuItem onSelect={() => handleRotate(item, 'key')}>
                                 <KeyRound className="size-3.5" strokeWidth={1.7} />
                                 轮换 API Key
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleRotate(item, 'credentials')}>
+                              <DropdownMenuItem onSelect={() => handleRotate(item, 'credentials')}>
                                 轮换整套凭证
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
@@ -1483,6 +1567,15 @@ export function AliasesPage() {
                       {expandedAliasId === item.id ? (
                         <TableRow
                           inert={deletingIds?.has(item.id)}
+                          id={`latest-preview-${item.id}`}
+                          onPointerEnter={pausePreview}
+                          onPointerLeave={() => resumePreview(item.id)}
+                          onFocus={pausePreview}
+                          onBlur={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) {
+                              queueMicrotask(() => resumePreview(item.id));
+                            }
+                          }}
                           className="aliases-r51-preview-row"
                           aria-label={`最新来信 ${item.address}`}
                         >
@@ -1500,10 +1593,13 @@ export function AliasesPage() {
                               {latestPreviewLoading ? (
                                 <span className="aliases-r51-preview__muted">正在读取最新来信…</span>
                               ) : latestPreviewError ? (
-                                <span className="aliases-r51-preview__error">{latestPreviewError}</span>
+                                <span className="aliases-r51-preview__error flex flex-wrap items-center gap-2 whitespace-normal break-all" role="alert">
+                                  {latestPreviewError}
+                                  <Button variant="outline" size="xs" onClick={() => void toggleLatestPreview(item, true)}>重试</Button>
+                                </span>
                               ) : latestPreview ? (
                                 <>
-                                  <KeyRound className="aliases-r51-preview__icon size-8" aria-hidden="true" />
+                                  <Mail className="aliases-r51-preview__icon size-8" aria-hidden="true" />
                                   <div className="aliases-r51-preview__heading">
                                     <div className="flex min-w-0 items-center gap-2">
                                       <strong className="max-w-full truncate">{latestPreview.from || '未知发件人'}</strong>
@@ -1548,12 +1644,13 @@ export function AliasesPage() {
           {/* Sticky Bottom Table Footer */}
           <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
             <span className="tabular-nums">
+              {data && `第 ${page + 1} 页 · `}
               {!data ? (loading ? '加载中…' : '加载失败') : !hasPageItems
                 ? `共 ${total} 条`
                 : hasExactTotal
                   ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`
                   : `显示第 ${rangeStart} - ${rangeEnd} 条`}
-              {data && quickFilter !== 'all' ? ` · 当前页筛出 ${visibleItems.length} 条` : ''}
+              {data && quickFilter !== 'all' ? ` · 筛出 ${visibleItems.length} 个` : ''}
             </span>
             <div className="flex items-center gap-1.5">
               <Button
@@ -1588,6 +1685,14 @@ export function AliasesPage() {
           onSuccess={() => reloadLatest()}
         />
 
+        {rotation && (
+          <RotateCredentialDialog
+            target={rotation}
+            onClose={() => setRotation(null)}
+            onRotated={() => reloadLatest()}
+          />
+        )}
+
         <NoteModal
           open={Boolean(vaultTarget)}
           onOpenChange={(o) => !o && setVaultTarget(null)}
@@ -1601,10 +1706,12 @@ export function AliasesPage() {
         <NoteModal
           open={Boolean(labelTarget)}
           onOpenChange={(o) => !o && setLabelTarget(null)}
-          title="编辑备注标签"
+          title="编辑邮箱标签"
+          fieldLabel="邮箱标签（可选）"
+          placeholder="例如：项目通知"
           address={labelTarget?.address || ''}
           initialNote={labelTarget?.label || ''}
-          description="修改当前外部邮箱的标签备注。"
+          description="标签用于识别外部邮箱，留空可清除。"
           confirmLabel="保存"
           onSubmit={handleLabelSave}
         />

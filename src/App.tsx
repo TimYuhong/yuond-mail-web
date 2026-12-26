@@ -4,7 +4,9 @@ import {
   lazy,
   Suspense,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useRef,
   type ComponentType,
   type ErrorInfo,
   type LazyExoticComponent,
@@ -16,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
@@ -205,7 +208,7 @@ function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => v
   const { inboxTarget, closeInbox } = useAuthCore();
   return (
     <Sheet open={Boolean(inboxTarget)} onOpenChange={(open) => !open && closeInbox()}>
-      <SheetContent>
+      <SheetContent data-inbox-fallback="">
         <SheetHeader>
           <SheetTitle>{retry ? '收件箱资源加载失败' : '正在加载收件箱…'}</SheetTitle>
           <SheetDescription>
@@ -227,17 +230,23 @@ function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => v
 
 function LazyInboxDrawer() {
   const { inboxTarget } = useAuthCore();
+  const trigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!inboxTarget) trigger.current = null;
+  }, [inboxTarget]);
   return (
-    <RouteErrorBoundary
-      resetKey={inboxTarget ? 'open' : 'closed'}
-      renderError={(retry, reload) => <InboxFallback retry={retry} reload={reload} />}
-    >
-      <Suspense fallback={<InboxFallback />}>
-        <InboxDrawerScope>
-          <LazyRoute loader={loadInboxDrawer} />
-        </InboxDrawerScope>
-      </Suspense>
-    </RouteErrorBoundary>
+    <InboxFocusContext.Provider value={trigger}>
+      <RouteErrorBoundary
+        resetKey={inboxTarget ? 'open' : 'closed'}
+        renderError={(retry, reload) => <InboxFallback retry={retry} reload={reload} />}
+      >
+        <Suspense fallback={<InboxFallback />}>
+          <InboxDrawerScope>
+            <LazyRoute loader={loadInboxDrawer} />
+          </InboxDrawerScope>
+        </Suspense>
+      </RouteErrorBoundary>
+    </InboxFocusContext.Provider>
   );
 }
 

@@ -1,3 +1,4 @@
+import { SlidingSegments } from '@/components/SlidingSegments';
 import {
   Suspense,
   lazy,
@@ -761,7 +762,8 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
       {/* Control Strip: Time Window Segmented Switch + Updated Meta + Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div
+          <SlidingSegments
+            selection={windowSec}
             role="radiogroup"
             aria-label="性能统计时间窗口"
             className="op-seg-tabs"
@@ -787,7 +789,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                 </button>
               );
             })}
-          </div>
+          </SlidingSegments>
 
           {updatedAt ? (
             <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
@@ -884,15 +886,9 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                 className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-medium text-[var(--op-text-2)]">
-                      核心延迟遥测
-                    </span>
-                    <span className="op-hero-pill tabular-nums">
-                      <span className="op-status-dot is-ok" aria-hidden="true" />
-                      {totalSamples.toLocaleString('en-US')} 样本
-                    </span>
-                  </div>
+                  <span className="text-[12px] font-medium text-[var(--op-text-2)]">
+                    核心延迟遥测
+                  </span>
                   <span className="console-mono text-[11px] text-[var(--op-text-3)]">
                     窗口 {activeWindowLabel} · 分位数估算
                   </span>
@@ -905,38 +901,54 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                         <p className="truncate text-[12px] text-[var(--op-text-2)]">
                           {getMetricLabel(primaryHighlight[0])}
                         </p>
-                        <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                          <div className="flex items-baseline gap-1.5">
-                            <span
-                              className="text-[11px] font-semibold tracking-[0.04em]"
-                              style={{ color: 'var(--op-status-ok-text)' }}
-                            >
-                              P50
+                        {primaryHighlight[1].count === 1 ? (
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                            <span className="text-[13px] font-semibold text-[var(--op-text-1)]">
+                              仅 1 次
                             </span>
-                            <span className="console-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--op-text-1)] sm:text-[34px]">
+                            <span className="text-[11.5px] text-[var(--op-text-3)]">·</span>
+                            <span className="console-mono text-[26px] leading-none font-semibold tracking-[-0.02em] text-[var(--op-text-1)] sm:text-[30px]">
                               {formatLatencyMs(primaryHighlight[1].p50)}
                             </span>
                           </div>
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-[11px] font-medium tracking-[0.04em] text-[var(--op-text-3)]">
-                              P95
-                            </span>
-                            <span className="console-mono text-[22px] leading-none font-semibold text-[var(--op-text-1)] sm:text-[24px]">
-                              {formatLatencyMs(primaryHighlight[1].p95)}
-                            </span>
-                          </div>
-                        </div>
+                        ) : (
+                          <>
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                              <div className="flex items-baseline gap-1.5">
+                                <span
+                                  className="text-[11px] font-semibold tracking-[0.04em]"
+                                  style={{ color: 'var(--op-status-ok-text)' }}
+                                >
+                                  P50
+                                </span>
+                                <span className="console-mono text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--op-text-1)] sm:text-[34px]">
+                                  {formatLatencyMs(primaryHighlight[1].p50)}
+                                </span>
+                              </div>
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="text-[11px] font-medium tracking-[0.04em] text-[var(--op-text-3)]">
+                                  P95
+                                </span>
+                                <span className="console-mono text-[22px] leading-none font-semibold text-[var(--op-text-1)] sm:text-[24px]">
+                                  {formatLatencyMs(primaryHighlight[1].p95)}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="console-mono mt-1.5 text-[11px] text-[var(--op-text-3)]">
+                              本指标 {primaryHighlight[1].count.toLocaleString('en-US')} 样本
+                            </p>
+                          </>
+                        )}
                       </div>
 
-                      <div className="text-right">
-                        <span className="block text-[11px] text-[var(--op-text-3)]">P99 尾延迟</span>
-                        <span className="console-mono text-[14px] font-semibold text-[var(--op-text-1)]">
-                          {formatLatencyMs(primaryHighlight[1].p99)}
-                        </span>
-                        <span className="console-mono mt-0.5 block text-[11px] text-[var(--op-text-3)]">
-                          {primaryHighlight[1].count.toLocaleString('en-US')} 样本
-                        </span>
-                      </div>
+                      {primaryHighlight[1].count > 1 ? (
+                        <div className="text-right">
+                          <span className="block text-[11px] text-[var(--op-text-3)]">P99 尾延迟</span>
+                          <span className="console-mono text-[14px] font-semibold text-[var(--op-text-1)]">
+                            {formatLatencyMs(primaryHighlight[1].p99)}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
 
                     {secondaryHighlights.length > 0 ? (
@@ -950,12 +962,20 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                               {getMetricLabel(name)}
                             </p>
                             <div className="mt-1 flex items-baseline justify-between gap-2">
-                              <span className="console-mono text-[13px] font-semibold text-[var(--op-text-1)]">
-                                P95 {formatLatencyMs(stats.p95)}
-                              </span>
-                              <span className="console-mono shrink-0 text-[10.5px] text-[var(--op-text-3)]">
-                                P50 {formatLatencyMs(stats.p50)}
-                              </span>
+                              {stats.count === 1 ? (
+                                <span className="console-mono text-[11.5px] font-semibold text-[var(--op-text-1)]">
+                                  仅 1 次 · {formatLatencyMs(stats.p50)}
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="console-mono text-[13px] font-semibold text-[var(--op-text-1)]">
+                                    P95 {formatLatencyMs(stats.p95)}
+                                  </span>
+                                  <span className="console-mono shrink-0 text-[10.5px] text-[var(--op-text-3)]">
+                                    P50 {formatLatencyMs(stats.p50)}
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -980,7 +1000,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                   className="text-[13px] font-semibold tracking-[-0.01em]"
                   style={{ color: 'var(--op-text-1)' }}
                 >
-                  运行资源静默舱
+                  运行资源
                 </h3>
                 <span className="console-topbar-count">{resourceEntries.length} 项指标</span>
               </div>
@@ -1105,8 +1125,12 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                       const label = getMetricLabel(name);
                       const note = getMetricNote(name);
                       const emptyRow = stats.count <= 0;
+                      const singleSample = stats.count === 1;
                       return (
-                        <TableRow key={name} className={emptyRow ? 'perf-row-empty' : undefined}>
+                        <TableRow
+                          key={name}
+                          className={emptyRow || singleSample ? 'perf-row-empty' : undefined}
+                        >
                           <TableCell
                             className="perf-col-name py-2.5 pl-4 font-medium whitespace-normal sm:pl-5"
                             style={{ color: 'var(--op-text-1)' }}
@@ -1125,7 +1149,8 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                             className="perf-col-count console-mono py-2.5 text-right text-[12px]"
                             style={{ color: 'var(--op-text-2)' }}
                           >
-                            {stats.count.toLocaleString('en-US')}
+                            <span className="perf-stat-label">样本数</span>
+                            <span>{stats.count.toLocaleString('en-US')}</span>
                           </TableCell>
                           {emptyRow ? (
                             <TableCell
@@ -1134,6 +1159,14 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                               style={{ color: 'var(--op-text-3)' }}
                             >
                               暂无样本
+                            </TableCell>
+                          ) : singleSample ? (
+                            <TableCell
+                              colSpan={3}
+                              className="perf-col-empty py-2.5 pr-4 text-right text-[12px] sm:pr-5"
+                              style={{ color: 'var(--op-text-3)' }}
+                            >
+                              仅 1 次 · {formatLatencyMs(stats.p50)}
                             </TableCell>
                           ) : (
                             <>

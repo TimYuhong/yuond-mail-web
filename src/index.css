@@ -26,6 +26,7 @@
   --op-text-2: #4b5262;
   --op-text-3: #5f6778;
   --op-accent: #0f766e;
+  --op-brand-mark: #d35128;
   --op-status-ok: #10b981;
   --op-status-warn: #d97706;
   --op-status-err: #dc2626;
@@ -101,6 +102,7 @@
   --op-text-2: #a1a8b8;
   --op-text-3: #949cad;
   --op-accent: #2dd4bf;
+  --op-brand-mark: #ff986f;
   --op-status-ok: #34d399;
   --op-status-warn: #fbbf24;
   --op-status-err: #f87171;
@@ -449,6 +451,28 @@
   }
 }
 
+/* Partially selected checkbox: neutral surface, border and short dash. */
+.op-app-frame [data-slot="checkbox"][data-state="indeterminate"],
+.ds-overlay-surface [data-slot="checkbox"][data-state="indeterminate"],
+[data-slot="dialog-content"] [data-slot="checkbox"][data-state="indeterminate"] {
+  border-color: var(--op-text-1);
+  background-color: var(--op-sheet);
+  color: var(--op-text-1);
+}
+
+[data-slot="checkbox"][data-state="indeterminate"] [data-slot="checkbox-indicator"] svg {
+  display: none;
+}
+
+[data-slot="checkbox"][data-state="indeterminate"] [data-slot="checkbox-indicator"]::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background-color: currentColor;
+}
+
 /* ==========================================================================
  * Quiet Sidebar CommandCombobox & Topbar Utilities Harmonization
  * (Zero edits to protected CommandCombobox.jsx / NotificationPopover.jsx)
@@ -552,11 +576,18 @@
   aspect-ratio: 1;
   pointer-events: none;
   opacity: 0;
+  contain: layout style paint;
   transition: opacity 150ms ease-out;
 }
 
 .dark .op-cursor-glow {
   background: radial-gradient(circle closest-side, rgb(201 213 235 / 7%), rgb(186 199 222 / 3%) 45%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .dark .op-cursor-glow {
+    will-change: transform, opacity;
+  }
 }
 
 /* Center each pill independently, leaving Sonner's vertical and swipe transforms intact. */

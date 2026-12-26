@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Cloud,
   Globe,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -13,6 +14,12 @@ import {
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AccountModal } from '../components/AccountModal';
@@ -25,12 +32,17 @@ import { api } from '../lib/api';
 import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
 import type { Account, DomainEntry } from '../lib/types';
 import './console-layout.css';
+import './accounts-r51.css';
 
 export function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [domainsError, setDomainsError] = useState<string | null>(null);
+  const [accountsSuccessAt, setAccountsSuccessAt] = useState<number | null>(null);
+  const [domainsSuccessAt, setDomainsSuccessAt] = useState<number | null>(null);
   const syncingRef = useRef(new Set<number>());
   const [syncingIds, setSyncingIds] = useState<ReadonlySet<number>>(() => new Set<number>());
   const [deleting, setDeleting] = useState(false);
@@ -61,23 +73,33 @@ export function AccountsPage() {
     if (!mountedRef.current) return;
     const sequence = ++loadSequence.current;
     if (!silent) setLoading(true);
-    try {
-      const [list, domRes] = await Promise.all([
-        api.listAccounts(),
-        api.listDomains().catch(() => null),
-      ]);
-      if (sequence !== loadSequence.current) return;
-      setAccounts(list);
-      if (domRes) {
-        setDomains(Array.isArray(domRes.domains) ? domRes.domains : []);
-        setMailHost(domRes.mail_host || '');
-      }
-    } catch (err) {
-      if (sequence !== loadSequence.current) return;
-      if (!silent) toast.error(err instanceof Error ? err.message : '加载主号失败');
-    } finally {
-      if (sequence === loadSequence.current) setLoading(false);
+    const toError = (message: string) => (err: unknown) =>
+      err instanceof Error ? err : new Error(message);
+    const [listRes, domRes] = await Promise.all([
+      api.listAccounts().catch(toError('加载主号失败')),
+      api.listDomains().catch(toError('加载域名失败')),
+    ]);
+    if (sequence !== loadSequence.current) return;
+    if (listRes instanceof Error) {
+      setListError(listRes.message);
+      if (!silent) toast.error(listRes.message);
+    } else {
+      setAccounts(listRes);
+      setListError(null);
+      setAccountsSuccessAt(Date.now());
     }
+    if (domRes instanceof Error) {
+      setDomainsError(domRes.message);
+      if (!silent) toast.error(domRes.message);
+    } else if (!Array.isArray(domRes.domains)) {
+      setDomainsError('域名数据异常');
+    } else {
+      setDomains(domRes.domains);
+      setMailHost(domRes.mail_host || '');
+      setDomainsError(null);
+      setDomainsSuccessAt(Date.now());
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -145,6 +167,7 @@ export function AccountsPage() {
     let disabledCount = 0;
     let enabledCount = 0;
     let totalAliases = 0;
+    let aliasesUnknown = false;
 
     for (const acct of accounts) {
       if (isCustomAccount(acct)) customCount += 1;
@@ -157,8 +180,15 @@ export function AccountsPage() {
         else if (acct.last_sync_status === 'error') errorCount += 1;
         else pendingCount += 1;
       }
-      const count = Math.max(0, acct.alias_count || 0);
-      totalAliases += count;
+      if (
+        typeof acct.alias_count === 'number' &&
+        Number.isFinite(acct.alias_count) &&
+        acct.alias_count >= 0
+      ) {
+        totalAliases += acct.alias_count;
+      } else {
+        aliasesUnknown = true;
+      }
     }
 
     return {
@@ -170,7 +200,7 @@ export function AccountsPage() {
       pendingCount,
       disabledCount,
       enabledCount,
-      totalAliases,
+      totalAliases: aliasesUnknown ? null : totalAliases,
     };
   }, [accounts]);
 
@@ -195,19 +225,34 @@ export function AccountsPage() {
   }, [summary]);
 
   const normalizedMailHost = mailHost.trim().toLowerCase();
+  const formatStamp = (ts: number | null) =>
+    ts ? formatShortTime(new Date(ts).toISOString()) : null;
+  const failedMessages: string[] = [];
+  if (listError && accounts.length > 0) {
+    const stamp = formatStamp(accountsSuccessAt);
+    failedMessages.push(`主号列表更新失败${stamp ? `，上次成功于 ${stamp}` : ''}`);
+  }
+  if (domainsError) {
+    const stamp = formatStamp(domainsSuccessAt);
+    failedMessages.push(
+      `域名状态获取失败，通道绑定待确认${stamp ? `，上次成功于 ${stamp}` : ''}`
+    );
+  }
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="console-accounts-scope space-y-4">
+    <BlurFade duration={0.16} offset={2} blur="0px" className="console-accounts-scope space-y-4">
       <PageTopbar
         title="主号管理"
-        badge={<span className="console-topbar-count">{accounts.length} 个主号</span>}
+        badge={listError && accounts.length === 0 ? null : (
+          <span className="console-topbar-count max-sm:hidden">{accounts.length} 个主号</span>
+        )}
         actions={
           <>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
               onClick={() => void loadAccounts(false)}
               aria-label="刷新主号列表"
             >
@@ -221,7 +266,7 @@ export function AccountsPage() {
               type="button"
               variant="outline"
               size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
               onClick={() => {
                 setEditingAccount(null);
                 setAccountModalOpen(true);
@@ -234,18 +279,76 @@ export function AccountsPage() {
             <Button
               type="button"
               size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
+              className="h-[30px] rounded-[7px] px-2.5 text-[12px] max-sm:w-[30px] max-sm:px-0"
               onClick={() => setOnboardOpen(true)}
+              aria-label="一键接入域名"
             >
               <Globe className="size-3.5" strokeWidth={1.7} />
               <span className="hidden sm:inline">一键接入域名</span>
-              <span className="sm:hidden">接入域名</span>
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  className="size-[30px] rounded-[7px] sm:hidden"
+                  aria-label="更多主号操作"
+                >
+                  <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => void loadAccounts(false)} disabled={loading}>
+                  <RefreshCw
+                    className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                  刷新主号列表
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setEditingAccount(null);
+                    setAccountModalOpen(true);
+                  }}
+                >
+                  <Plus className="size-3.5" strokeWidth={1.75} />
+                  添加主号
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
 
+      {failedMessages.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-[12px]"
+          style={{
+            backgroundColor: 'var(--op-recessed)',
+            borderColor: domainsError
+              ? 'color-mix(in srgb, var(--op-status-warn) 34%, var(--op-border))'
+              : 'var(--op-border)',
+            color: 'var(--op-text-2)',
+          }}
+        >
+          <span>{failedMessages.join('；')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            onClick={() => void loadAccounts(false)}
+            disabled={loading}
+          >
+            重试
+          </Button>
+        </div>
+      )}
+
       {/* Compact Recessed Summary Strip */}
+      {accounts.length > 0 && (
       <section aria-label="主号概览统计" className="op-card-recessed console-accounts-summary">
         <div className="console-accounts-summary-cell">
           <span className="text-[11px] font-medium" style={{ color: 'var(--op-text-3)' }}>
@@ -259,7 +362,7 @@ export function AccountsPage() {
               {summary.total}
             </span>
             <span className="text-[11px] tabular-nums" style={{ color: 'var(--op-text-3)' }}>
-              已启用 {summary.enabledCount} · 外部 {summary.totalAliases} 邮箱
+              已启用 {summary.enabledCount} · 地址总数 {summary.totalAliases ?? '—'}
             </span>
           </div>
         </div>
@@ -320,6 +423,7 @@ export function AccountsPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Account Command Cards */}
       {loading && accounts.length === 0 ? (
@@ -338,6 +442,30 @@ export function AccountsPage() {
             </div>
           ))}
         </div>
+      ) : listError && accounts.length === 0 ? (
+        <div className="op-card flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <span className="console-account-icon size-10">
+            <Globe className="size-4" strokeWidth={1.7} />
+          </span>
+          <div className="space-y-1">
+            <p className="text-[13.5px] font-medium" style={{ color: 'var(--op-text-1)' }}>
+              主号列表加载失败
+            </p>
+            <p className="text-[12px]" style={{ color: 'var(--op-text-3)' }}>
+              {listError}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 rounded-[7px] px-2.5 text-[12px]"
+            onClick={() => void loadAccounts(false)}
+            disabled={loading}
+          >
+            重试
+          </Button>
+        </div>
       ) : accounts.length === 0 ? (
         <div className="op-card flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
           <span className="console-account-icon size-10">
@@ -348,7 +476,7 @@ export function AccountsPage() {
               暂未配置主号
             </p>
             <p className="text-[12px]" style={{ color: 'var(--op-text-3)' }}>
-              点击顶栏「一键接入域名」或「添加主号」开始统一管理收件通道
+              点击「一键接入域名」或「添加主号」开始统一管理收件通道
             </p>
           </div>
         </div>
@@ -375,20 +503,39 @@ export function AccountsPage() {
                 acct.imap_host.trim().toLowerCase() === normalizedMailHost
             );
 
+            const connected = domainEntry?.idle?.connected;
             const channelState: { tone: 'ok' | 'warn' | 'err' | 'muted'; label: string } = custom
-              ? domainEntry?.idle?.connected
-                ? { tone: 'ok', label: 'IDLE 在线' }
-                : domainEntry?.in_maddy
-                  ? { tone: 'warn', label: 'IDLE 未连' }
-                  : { tone: 'muted', label: 'IMAP 中转' }
-              : maddyBound
-                ? { tone: 'ok', label: 'Maddy 转发' }
-                : { tone: 'muted', label: 'iCloud 直连' };
+              ? domainsError
+                ? { tone: 'warn', label: '待确认' }
+                : connected === true
+                  ? { tone: 'ok', label: 'IDLE 在线' }
+                  : connected === false
+                    ? { tone: 'err', label: 'IDLE 未连' }
+                    : domainEntry?.in_maddy
+                      ? { tone: 'warn', label: 'IDLE 待确认' }
+                      : domainEntry
+                        ? { tone: 'muted', label: 'IMAP 中转' }
+                        : { tone: 'warn', label: '待确认' }
+              : domainsError
+                ? { tone: 'warn', label: '绑定待确认' }
+                : maddyBound
+                  ? { tone: 'ok', label: 'Maddy 转发' }
+                  : !acct.imap_host?.trim() || !normalizedMailHost
+                    ? { tone: 'warn', label: '待确认' }
+                    : { tone: 'muted', label: 'iCloud 直连' };
 
+            const aliasCount =
+              typeof acct.alias_count === 'number' &&
+              Number.isFinite(acct.alias_count) &&
+              acct.alias_count >= 0
+                ? acct.alias_count
+                : null;
             const sharePercent =
-              summary.totalAliases > 0
-                ? Math.round((Math.max(0, acct.alias_count) / summary.totalAliases) * 100)
-                : 0;
+              aliasCount === null || summary.totalAliases === null
+                ? null
+                : summary.totalAliases > 0
+                  ? Math.round((aliasCount / summary.totalAliases) * 100)
+                  : 0;
 
             const secondaryIdentity = (() => {
               const parts: string[] = [];
@@ -473,18 +620,20 @@ export function AccountsPage() {
                         className="block text-[11px] leading-tight"
                         style={{ color: 'var(--op-text-3)' }}
                       >
-                        隐私邮箱
+                        地址总数
                       </span>
                       <div className="mt-1 flex items-baseline gap-1">
                         <span
                           className="console-mono text-[14px] leading-none font-semibold"
                           style={{ color: 'var(--op-text-1)' }}
                         >
-                          {acct.alias_count}
+                          {aliasCount ?? '—'}
                         </span>
-                        <span className="text-[11px]" style={{ color: 'var(--op-text-3)' }}>
-                          个
-                        </span>
+                        {aliasCount !== null && (
+                          <span className="text-[11px]" style={{ color: 'var(--op-text-3)' }}>
+                            个
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -524,15 +673,15 @@ export function AccountsPage() {
                   {/* Proportional Share Bar */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px] tabular-nums">
-                      <span style={{ color: 'var(--op-text-3)' }}>外部邮箱占比</span>
+                      <span style={{ color: 'var(--op-text-3)' }}>占全部地址</span>
                       <span className="console-mono" style={{ color: 'var(--op-text-2)' }}>
-                        {sharePercent}%
+                        {sharePercent === null ? '—' : `${sharePercent}%`}
                       </span>
                     </div>
                     <div className="console-account-share-track" aria-hidden="true">
                       <div
                         className="console-account-share-fill"
-                        style={{ width: `${sharePercent}%` }}
+                        style={{ width: `${sharePercent ?? 0}%`, opacity: sharePercent === null ? 0 : 1 }}
                       />
                     </div>
                   </div>

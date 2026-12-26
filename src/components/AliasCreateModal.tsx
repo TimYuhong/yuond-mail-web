@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useModalSubmit } from './useModalSubmit';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -40,17 +41,16 @@ export function AliasCreateModal({
   const [label, setLabel] = useState('');
   const [randomCount, setRandomCount] = useState('5');
   const [mode, setMode] = useState<'single' | 'random'>('single');
-  const [submitting, setSubmitting] = useState(false);
+  const { submitting, begin, handleOpenChange } = useModalSubmit(open, `${fixedAccountId}:${defaultAccountId}`, onOpenChange);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setAddress('');
     setLabel('');
     setRandomCount('5');
     setMode('single');
     setError('');
-    setSubmitting(false);
     const initialId = fixedAccountId ?? defaultAccountId;
     if (initialId != null) {
       setAccountId(String(initialId));
@@ -73,38 +73,41 @@ export function AliasCreateModal({
       setError('请选择所属主号');
       return;
     }
-    setSubmitting(true);
+    const attempt = begin();
+    if (!attempt) return;
     setError('');
     try {
       if (mode === 'random' && allowRandom) {
         const count = parseStrictPositiveInt(randomCount, 1, 1000);
         if (count === null) {
           setError('数量请输入 1 到 1000 之间的整数');
-          setSubmitting(false);
           return;
         }
         const created = await api.createRandomAliases(selectedAccount.id, count);
+        if (!attempt.current()) return;
         toast.success(`已随机生成 ${created} 个邮箱`);
       } else {
         if (!address.trim() || !address.includes('@')) {
           setError('请输入完整的邮箱地址');
-          setSubmitting(false);
           return;
         }
         await api.createAlias(selectedAccount.id, address.trim(), label.trim());
+        if (!attempt.current()) return;
         toast.success('已创建隐私邮箱');
       }
       onSuccess();
       onOpenChange(false);
     } catch (err) {
+      if (!attempt.current()) return;
       setError(err instanceof Error ? err.message : '创建失败');
-      setSubmitting(false);
+    } finally {
+      attempt.finish();
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[460px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[460px]">
         <DialogHeader>
           <DialogTitle>新建隐私邮箱</DialogTitle>
           <DialogDescription>
@@ -112,7 +115,8 @@ export function AliasCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit}>
+          <fieldset disabled={submitting} className="min-w-0 space-y-4">
           {fixedAccountId === undefined ? (
             <SearchableSelect
               label="所属主号"
@@ -145,6 +149,8 @@ export function AliasCreateModal({
                 </label>
                 <Input
                   id="alias-addr"
+                  type="email"
+                  required
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder={
@@ -198,16 +204,17 @@ export function AliasCreateModal({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={submitting}
             >
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
-              {mode === 'random' && allowRandom ? '批量生成' : '创建'}
+              {submitting ? '正在创建…' : mode === 'random' && allowRandom ? '批量生成' : '创建'}
             </Button>
           </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>
