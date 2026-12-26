@@ -1399,7 +1399,7 @@ export function AliasesPage() {
                                   <div className="aliases-r51-preview__heading">
                                     <div className="flex min-w-0 items-center gap-2">
                                       <strong className="max-w-full truncate">{latestPreview.from || '未知发件人'}</strong>
-                                      <span className="hidden truncate md:inline">{latestPreview.subject || '无主题'}</span>
+                                      <span className="truncate">{latestPreview.subject || '无主题'}</span>
                                     </div>
                                     <span>{formatShortTime(latestPreview.received_at)}</span>
                                   </div>

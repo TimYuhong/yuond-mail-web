@@ -68,6 +68,12 @@
   }
 }
 
+@media (min-width: 1024px) {
+  .op-app-frame-r51 [data-r51-shell-topbar='true'] {
+    position: relative;
+  }
+}
+
 /* Keep the action slots and page title independent of incoming mail. */
 @container workspace-topbar (max-width: 1060px) {
   .op-app-frame-r51 .op-new-mail-capsule {
