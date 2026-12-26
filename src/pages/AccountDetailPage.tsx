@@ -644,7 +644,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       toast.info('请先选择邮箱');
       return null;
     }
-    setBatchBusy(true);
+    if (exportFile) setBatchBusy(true);
     try {
       const label = exportFile
         ? '正在导出 TXT'
@@ -710,7 +710,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       toast.error(err instanceof Error ? err.message : '批量获取短链失败');
       return null;
     } finally {
-      setBatchBusy(false);
+      if (exportFile) setBatchBusy(false);
       setBatchProgress(null);
     }
   };
@@ -1599,11 +1599,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   取消选择
                 </Button>
               </div>
-              <div className="mail-batch-bar__actions">
+              <div className="mail-batch-bar__actions" key={selectedItems.map((item) => item.id).join(',')}>
                 <InlineCopyButton
                   variant="outline"
                   className="tabular-nums"
                   value={() => prepareBatchLinks('otp')}
+                  onBusyChange={setBatchBusy}
                   label={`复制取码 (${selectedIds.size})`}
                   text={`复制取码 (${selectedIds.size})`}
                   disabled={batchBusy}
@@ -1623,6 +1624,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   variant="outline"
                   className="tabular-nums"
                   value={() => prepareBatchLinks('view')}
+                  onBusyChange={setBatchBusy}
                   label={`复制 view (${selectedIds.size})`}
                   text={`复制 view (${selectedIds.size})`}
                   disabled={batchBusy}
@@ -1632,6 +1634,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     variant="outline"
                     className="tabular-nums"
                     value={getBatchImapValue}
+                    onBusyChange={setBatchBusy}
                     label={`复制 IMAP (${imapEligible.length})`}
                     text={`复制 IMAP (${imapEligible.length})`}
                     disabled={batchBusy}

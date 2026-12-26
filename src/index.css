@@ -585,6 +585,12 @@
   --toast-svg-margin-start: 0;
 }
 
+[data-sonner-toaster][data-y-position="top"][data-x-position="center"]
+  > [data-sonner-toast][data-front="false"][data-expanded="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Ensure CursorFeedbackToast uses the standard sans-serif font stack */
 [aria-live="polite"] > div[style*="Maple Medium"] {
   font-family: var(--ds-font-sans) !important;

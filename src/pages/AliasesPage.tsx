@@ -547,7 +547,8 @@ export function AliasesPage() {
     exportFile = false
   ): Promise<string | null> => {
     const picked = scope === 'selected' ? selectedVisibleItems : scope === 'visible' ? visibleItems : null;
-    setBusyBatch(true);
+    const ownsBusy = exportFile || scope !== 'selected';
+    if (ownsBusy) setBusyBatch(true);
     try {
       const targets =
         picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
@@ -622,7 +623,7 @@ export function AliasesPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批量获取短链失败');
     } finally {
-      setBusyBatch(false);
+      if (ownsBusy) setBusyBatch(false);
       setBatchProgress(null);
     }
     return null;
@@ -1030,11 +1031,12 @@ export function AliasesPage() {
                 取消选择
               </Button>
             </div>
-            <div className="mail-batch-bar__actions">
+            <div className="mail-batch-bar__actions" key={selectedVisibleIds.join(',')}>
               <InlineCopyButton
                 variant="outline"
                 className="tabular-nums"
                 value={selectedOtpText}
+                onBusyChange={setBusyBatch}
                 label={`复制勾选取码 (${selectedVisibleIds.length})`}
                 text={`勾选取码 (${selectedVisibleIds.length})`}
                 disabled={busyBatch}
@@ -1044,6 +1046,7 @@ export function AliasesPage() {
                   variant="outline"
                   className="tabular-nums"
                   value={selectedImapText}
+                  onBusyChange={setBusyBatch}
                   label={`复制勾选 IMAP 凭证 (${selectedImapEligible.length})`}
                   text={`勾选 IMAP (${selectedImapEligible.length})`}
                   disabled={busyBatch}
@@ -1053,6 +1056,7 @@ export function AliasesPage() {
                 variant="outline"
                 className="tabular-nums"
                 value={selectedViewText}
+                onBusyChange={setBusyBatch}
                 label={`复制勾选 view 链接 (${selectedVisibleIds.length})`}
                 text={`勾选 view (${selectedVisibleIds.length})`}
                 disabled={busyBatch}

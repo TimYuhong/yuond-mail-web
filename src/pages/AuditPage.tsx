@@ -455,6 +455,7 @@ export function AuditPage() {
                           <TooltipTrigger asChild>
                             <InlineCopyButton
                               value={row.request_id}
+                              title=""
                               label={`复制请求编号 ${row.request_id}`}
                               text={<span className="min-w-0 break-all">{row.request_id}</span>}
                               variant="link"

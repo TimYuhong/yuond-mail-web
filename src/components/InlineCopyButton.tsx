@@ -8,21 +8,25 @@ import { copyText } from '../lib/format';
 interface InlineCopyButtonProps {
   value: string | (() => Promise<string | null>);
   label: string;
+  title?: string;
   text?: ReactNode;
   className?: string;
   disabled?: boolean;
   variant?: 'outline' | 'ghost' | 'default' | 'link';
   onClick?: MouseEventHandler<HTMLButtonElement>;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export function InlineCopyButton({
   value,
   label,
+  title = label,
   text,
   className,
   disabled,
   variant = 'outline',
   onClick,
+  onBusyChange,
   ...triggerProps
 }: InlineCopyButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -42,27 +46,28 @@ export function InlineCopyButton({
 
   async function copy() {
     const attempt = ++sequence.current;
-    let content: string | null;
+    onBusyChange?.(true);
     try {
-      content = typeof value === 'string' ? value : await value();
+      const content = typeof value === 'string' ? value : await value();
+      if (attempt !== sequence.current || content === null) return;
+      if (!content) {
+        toast.error('没有可复制的内容');
+        return;
+      }
+      const ok = await copyText(content);
+      if (attempt !== sequence.current) return;
+      window.clearTimeout(reset.current);
+      setCopied(ok);
+      if (!ok) {
+        toast.error('复制失败，请手动复制');
+        return;
+      }
+      reset.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
       if (attempt === sequence.current) toast.error('复制失败，请手动复制');
-      return;
+    } finally {
+      onBusyChange?.(false);
     }
-    if (attempt !== sequence.current || content === null) return;
-    if (!content) {
-      toast.error('没有可复制的内容');
-      return;
-    }
-    const ok = await copyText(content);
-    if (attempt !== sequence.current) return;
-    window.clearTimeout(reset.current);
-    setCopied(ok);
-    if (!ok) {
-      toast.error('复制失败，请手动复制');
-      return;
-    }
-    reset.current = window.setTimeout(() => setCopied(false), 1500);
   }
 
   return (
@@ -74,7 +79,7 @@ export function InlineCopyButton({
       disabled={disabled}
       className={`inline-copy shrink-0 ${hasText ? 'h-[26px] px-2 has-[>svg]:px-2' : 'size-[28px] p-0'} ${className ?? ''}`}
       aria-label={label}
-      title={label}
+      title={title}
       data-copied={copied}
       onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
         onClick?.(event);

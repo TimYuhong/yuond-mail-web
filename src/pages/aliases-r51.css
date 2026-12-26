@@ -141,6 +141,12 @@
     var(--op-sheet)
   );
 }
+.aliases-page .aliases-r51-preview > .mask-intersect {
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  mask-composite: exclude;
+}
 .aliases-page .aliases-r51-preview__icon {
   padding: 8px;
   color: var(--op-accent);
