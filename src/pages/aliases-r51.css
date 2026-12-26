@@ -154,23 +154,6 @@
   border-color: var(--op-border);
 }
 
-.aliases-page .aliases-r51-copy-float {
-  position: absolute;
-  top: -22px;
-  left: min(65%, 220px);
-  z-index: 2;
-  pointer-events: none;
-  padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--op-status-ok) 24%, var(--op-border));
-  border-radius: 8px;
-  background: var(--op-sheet);
-  color: var(--op-status-ok-text);
-  box-shadow: var(--op-shadow-card);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .aliases-page .aliases-r51-preview {
   display: flex;
   flex-direction: column;
@@ -181,6 +164,19 @@
   border-radius: 11px;
   background: color-mix(in srgb, var(--op-status-warn) 5%, var(--op-sheet));
   color: var(--op-text-1);
+}
+
+.aliases-page .mail-table .aliases-r51-preview-row {
+  background: transparent;
+}
+
+.aliases-page .mail-table .aliases-r51-preview-row:hover {
+  background: transparent;
+}
+
+.aliases-page .mail-table .aliases-r51-preview-cell {
+  padding: 0 20px 14px;
+  border-bottom-color: var(--op-border-subtle);
 }
 
 .aliases-page .aliases-r51-preview__heading,
@@ -320,11 +316,6 @@
     width: 11%;
   }
 
-  .aliases-page .aliases-r51-preview {
-    grid-column: 1 / -1;
-    margin-top: 8px;
-  }
-
   .aliases-page .mail-table .mail-col-actions {
     width: 220px;
     min-width: 220px;
@@ -405,6 +396,17 @@
   .aliases-page .mail-table [data-slot='table-row'] {
     padding: 14px 12px;
     gap: 9px;
+  }
+
+  .aliases-page .mail-table .aliases-r51-preview-row {
+    display: block;
+    padding: 0;
+  }
+
+  .aliases-page .mail-table .aliases-r51-preview-row [data-slot='table-cell'] {
+    display: block;
+    width: 100%;
+    padding: 0 12px 12px;
   }
 
   .aliases-page .mail-table .mail-col-address {
