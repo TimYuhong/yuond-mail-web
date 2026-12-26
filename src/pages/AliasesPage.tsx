@@ -78,7 +78,7 @@ interface BatchProgress {
 export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { unreadMap, openInbox, copyWithFeedback, refreshUnread } = useAuth();
+  const { unreadMap, openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<AliasItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -111,6 +111,8 @@ export function AliasesPage() {
   const previewAutoCloseRef = useRef<number | null>(null);
   const [copiedAction, setCopiedAction] = useState<string | null>(null);
   const copiedResetRef = useRef<number | null>(null);
+  const [previewCopiedKey, setPreviewCopiedKey] = useState<string | null>(null);
+  const previewCopiedResetRef = useRef<number | null>(null);
 
   const acctIdNum = selectedAccountId === 'all' ? null : Number(selectedAccountId);
   const latestFilterRef = useRef({ acctIdNum, query: activeQuery, page });
@@ -329,7 +331,34 @@ export function AliasesPage() {
     [clearCopyFeedback, setCopyIndicator]
   );
 
+  const clearPreviewCopyFeedback = useCallback(() => {
+    setPreviewCopiedKey(null);
+    if (previewCopiedResetRef.current !== null) {
+      window.clearTimeout(previewCopiedResetRef.current);
+      previewCopiedResetRef.current = null;
+    }
+  }, []);
+
+  const copyPreviewWithCheck = useCallback(
+    async (text: string, key: string) => {
+      clearPreviewCopyFeedback();
+      const ok = await copyText(text);
+      if (!ok) {
+        toast.error('复制失败，请手动复制');
+        return false;
+      }
+      setPreviewCopiedKey(key);
+      previewCopiedResetRef.current = window.setTimeout(() => {
+        setPreviewCopiedKey((current) => (current === key ? null : current));
+        previewCopiedResetRef.current = null;
+      }, 1600);
+      return true;
+    },
+    [clearPreviewCopyFeedback]
+  );
+
   const closeLatestPreview = useCallback(() => {
+    previewSeqRef.current += 1;
     previewAbortRef.current?.abort();
     previewAbortRef.current = null;
     if (previewAutoCloseRef.current !== null) {
@@ -340,7 +369,8 @@ export function AliasesPage() {
     setLatestPreview(null);
     setLatestPreviewError(null);
     setLatestPreviewLoading(false);
-  }, []);
+    clearPreviewCopyFeedback();
+  }, [clearPreviewCopyFeedback]);
 
   const toggleLatestPreview = useCallback(
     async (item: AliasItem) => {
@@ -350,6 +380,7 @@ export function AliasesPage() {
       }
 
       previewAbortRef.current?.abort();
+      clearPreviewCopyFeedback();
       if (previewAutoCloseRef.current !== null) {
         window.clearTimeout(previewAutoCloseRef.current);
         previewAutoCloseRef.current = null;
@@ -382,7 +413,7 @@ export function AliasesPage() {
         }
       }
     },
-    [closeLatestPreview, expandedAliasId]
+    [clearPreviewCopyFeedback, closeLatestPreview, expandedAliasId]
   );
 
   useEffect(() => {
@@ -395,16 +426,32 @@ export function AliasesPage() {
     }
   }, [closeLatestPreview, expandedAliasId, visibleItems]);
 
+  useEffect(() => {
+    if (expandedAliasId === null) return undefined;
+    const expandedAddress = items.find((item) => item.id === expandedAliasId)?.address.trim().toLowerCase();
+    return subscribeMail((addresses) => {
+      if (
+        addresses.length === 0 ||
+        (expandedAddress &&
+          addresses.some((address) => address.trim().toLowerCase() === expandedAddress))
+      ) {
+        closeLatestPreview();
+      }
+    });
+  }, [closeLatestPreview, expandedAliasId, items, subscribeMail]);
+
   useEffect(
     () => () => {
       previewAbortRef.current?.abort();
       if (previewAutoCloseRef.current !== null) window.clearTimeout(previewAutoCloseRef.current);
       if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
+      if (previewCopiedResetRef.current !== null) window.clearTimeout(previewCopiedResetRef.current);
     },
     []
   );
 
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => {
+    if (inboxTarget) return;
     const target = event.target as HTMLElement;
     if (
       event.nativeEvent.isComposing ||
@@ -647,7 +694,19 @@ export function AliasesPage() {
 
   const handleVaultAdd = async (note: string) => {
     if (!vaultTarget) return;
-    await api.addToVault(vaultTarget.address, note);
+    const movedItem = vaultTarget;
+    await api.addToVault(movedItem.address, note);
+    if (expandedAliasId === movedItem.id) closeLatestPreview();
+    setItems((current) => current.filter((item) => item.id !== movedItem.id));
+    if (items.some((item) => item.id === movedItem.id)) {
+      setTotal((current) => Math.max(0, current - 1));
+    }
+    setSelectedIds((current) => {
+      if (!current.has(movedItem.id)) return current;
+      const next = new Set(current);
+      next.delete(movedItem.id);
+      return next;
+    });
     toast.success('已移入自用收藏隔离库');
     setVaultTarget(null);
     refreshUnread();
@@ -1352,14 +1411,14 @@ export function AliasesPage() {
                                           type="button"
                                           className="aliases-r51-preview__copy"
                                           onClick={() =>
-                                            void copyWithCheck(
+                                            void copyPreviewWithCheck(
                                               latestPreview.otp.trim(),
-                                              `preview-otp:${item.id}`
+                                              `preview-otp:${item.address.toLowerCase()}:${latestPreview.id}`
                                             )
                                           }
                                           aria-label="复制验证码"
                                         >
-                                          {copiedAction === `preview-otp:${item.id}` ? (
+                                          {previewCopiedKey === `preview-otp:${item.address.toLowerCase()}:${latestPreview.id}` ? (
                                             <Check className="size-3.5" strokeWidth={2} />
                                           ) : (
                                             <Copy className="size-3.5" strokeWidth={1.7} />

@@ -82,6 +82,11 @@ interface PendingDetailPerf {
   startedAt: number;
 }
 
+interface DeleteTarget {
+  id: number;
+  subject: string;
+}
+
 function scheduleIdleWork(fn: () => void): IdleScheduleHandle {
   if (typeof window.requestIdleCallback === 'function') {
     return {
@@ -145,7 +150,7 @@ export function InboxDrawer() {
     maxMessageId: number;
     totalCount: number;
   } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<MailListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const listRequest = useRef<PendingListRequest | null>(null);
   const loadMoreRequest = useRef<AbortController | null>(null);
@@ -156,6 +161,7 @@ export function InboxDrawer() {
   const hoverTimerRef = useRef<number | null>(null);
   const compensateTimerRef = useRef<number | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
+  const drawerFocusRef = useRef<HTMLDivElement | null>(null);
 
   const authenticatedRef = useRef(authenticated);
   const sessionGenRef = useRef(sessionGen);
@@ -1650,6 +1656,21 @@ export function InboxDrawer() {
   const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
+  // 刷新后列表可能只回到首屏，已保留的当前详情仍可作为真实删除目标。
+  const detailDeleteTarget: DeleteTarget | null =
+    selectedId !== null &&
+    detail !== null &&
+    selectedId === detail.id &&
+    Boolean(address) &&
+    address === detail.address &&
+    isSessionCurrent(sessionGen)
+      ? { id: detail.id, subject: detail.subject }
+      : null;
+  const deleteDetailTarget: DeleteTarget | null =
+    detailDeleteTarget ??
+    (selectedListItem
+      ? { id: selectedListItem.id, subject: selectedListItem.subject }
+      : null);
   const showingHtml = viewMode === 'html' && Boolean(html);
   const addressCopyKey = `address:${address}`;
 
@@ -1659,7 +1680,10 @@ export function InboxDrawer() {
         <SheetContent
           side="right"
           showCloseButton={false}
-          onOpenAutoFocus={(e: Event) => e.preventDefault()}
+          onOpenAutoFocus={(e: Event) => {
+            e.preventDefault();
+            drawerFocusRef.current?.focus({ preventScroll: true });
+          }}
           className="inbox-drawer-r51"
         >
           {/* Compact address + action bar: stacked on mobile, single row on sm+ */}
@@ -1794,7 +1818,7 @@ export function InboxDrawer() {
           </SheetHeader>
 
           {/* Two-column reading layout on md+, single-pane toggle on mobile */}
-          <div className="inbox-drawer-reader">
+          <div className="inbox-drawer-reader" ref={drawerFocusRef} tabIndex={-1}>
             <div
               className={`inbox-drawer-rail${selectedId ? ' is-hidden-mobile' : ''}`}
             >
@@ -1858,7 +1882,9 @@ export function InboxDrawer() {
                                     type="button"
                                     variant="ghost"
                                     size="icon-xs"
-                                    onClick={() => setDeleteTarget(msg)}
+                                    onClick={() =>
+                                      setDeleteTarget({ id: msg.id, subject: msg.subject })
+                                    }
                                     aria-label="删除邮件"
                                     className="relative z-10 inbox-drawer-thread-delete"
                                   >
@@ -2169,8 +2195,8 @@ export function InboxDrawer() {
                       variant="ghost"
                       size="xs"
                       className="inbox-drawer-delete-detail"
-                      disabled={!selectedListItem}
-                      onClick={() => selectedListItem && setDeleteTarget(selectedListItem)}
+                      disabled={!deleteDetailTarget}
+                      onClick={() => deleteDetailTarget && setDeleteTarget(deleteDetailTarget)}
                     >
                       <Trash2 className="size-3.5" strokeWidth={1.7} />
                       删除邮件
