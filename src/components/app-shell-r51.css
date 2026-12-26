@@ -18,6 +18,8 @@
 
 .op-app-frame-r51 [data-r51-shell-topbar='true'] {
   min-height: 52px;
+  container-type: inline-size;
+  container-name: workspace-topbar;
   background: color-mix(in srgb, var(--op-sheet) 94%, transparent);
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--op-border) 72%, transparent);
 }
@@ -39,6 +41,10 @@
 }
 
 .op-app-frame-r51 .op-new-mail-capsule {
+  position: absolute;
+  left: 40%;
+  transform: translateX(-50%);
+  max-width: min(26%, 300px);
   border-color: color-mix(in srgb, var(--op-accent) 18%, var(--op-border));
   background: color-mix(in srgb, var(--op-accent) 7%, var(--op-sheet));
   box-shadow: 0 1px 2px color-mix(in srgb, var(--op-text-1) 5%, transparent);
@@ -59,5 +65,18 @@
 @media (prefers-reduced-motion: reduce) {
   .op-app-frame-r51 [data-r51-shell-topbar='true'] {
     transition: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .op-app-frame-r51 [data-r51-shell-topbar='true'] {
+    position: relative;
+  }
+}
+
+/* Keep the action slots and page title independent of incoming mail. */
+@container workspace-topbar (max-width: 1060px) {
+  .op-app-frame-r51 .op-new-mail-capsule {
+    display: none;
   }
 }
