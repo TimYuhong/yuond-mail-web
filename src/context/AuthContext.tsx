@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
+import { matchesMailboxAddress } from '../lib/mailEvents';
 import { dsFeedbackToast } from '@/design-system/patterns';
 import type {
   MailListItem,
@@ -678,14 +679,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // The drawer handles the original rejection. Closing before mount may leave it unclaimed.
     void response.catch(() => {});
     let pending: InboxListPrefetch | undefined = { startedAt, controller, response };
+    // During lazy loading the drawer cannot observe pushes yet. Discard a stale
+    // page once and let its normal initial load fetch the replacement.
+    const unsubscribe = subscribeMail((addresses) => {
+      if (pending && matchesMailboxAddress(addresses, address)) controller.abort();
+    });
+    const release = () => {
+      pending = undefined;
+      unsubscribe();
+      controller.signal.removeEventListener('abort', release);
+      if (inboxPrefetchRef.current === controller) inboxPrefetchRef.current = null;
+    };
+    controller.signal.addEventListener('abort', release);
     const takeFirstPage = () => {
       const first = pending;
-      pending = undefined;
-      return first?.controller.signal.aborted ? undefined : first;
+      if (first) release();
+      return first;
     };
     inboxPrefetchRef.current = controller;
     setInboxTarget({ address, isVaulted, takeFirstPage });
-  }, []);
+  }, [subscribeMail]);
   openInboxRef.current = openInbox;
 
   const closeInbox = useCallback(() => {
