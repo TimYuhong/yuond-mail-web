@@ -1653,6 +1653,7 @@ export function InboxDrawer() {
   const selectedListItem =
     selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
   const showingHtml = viewMode === 'html' && Boolean(html);
+  const addressCopyKey = `address:${address}`;
 
   return (
     <>
@@ -1682,14 +1683,14 @@ export function InboxDrawer() {
                     variant="ghost"
                     size="icon-xs"
                     className="inbox-drawer-copy-address"
-                    onClick={() => void handleCopyWithCheck('address', address, '邮箱地址已复制')}
+                    onClick={() => void handleCopyWithCheck(addressCopyKey, address, '邮箱地址已复制')}
                     aria-label="复制邮箱地址"
                   >
                     <span
-                      className={`inbox-drawer-copy-icon${copiedKey === 'address' ? ' is-done' : ''}`}
+                      className={`inbox-drawer-copy-icon${copiedKey === addressCopyKey ? ' is-done' : ''}`}
                       aria-hidden="true"
                     >
-                      {copiedKey === 'address' ? (
+                      {copiedKey === addressCopyKey ? (
                         <Check className="size-3.5" strokeWidth={1.8} />
                       ) : (
                         <Copy className="size-3.5" strokeWidth={1.7} />
@@ -1882,18 +1883,18 @@ export function InboxDrawer() {
                                 className="inbox-drawer-otp-badge tabular-nums"
                                 onClick={() =>
                                   void handleCopyWithCheck(
-                                    `list-${msg.id}`,
+                                    `list:${address}:${msg.id}`,
                                     msg.otp,
-                                    `验证码 ${msg.otp} 已复制`
+                                    '验证码已复制'
                                   )
                                 }
                               >
                                 验证码 {msg.otp}
                                 <span
-                                  className={`inbox-drawer-copy-icon is-small${copiedKey === `list-${msg.id}` ? ' is-done' : ''}`}
+                                  className={`inbox-drawer-copy-icon is-small${copiedKey === `list:${address}:${msg.id}` ? ' is-done' : ''}`}
                                   aria-hidden="true"
                                 >
-                                  {copiedKey === `list-${msg.id}` ? (
+                                  {copiedKey === `list:${address}:${msg.id}` ? (
                                     <Check className="size-3" strokeWidth={1.8} />
                                   ) : (
                                     <Copy className="size-3" strokeWidth={1.7} />
@@ -2097,18 +2098,18 @@ export function InboxDrawer() {
                             aria-label={`复制验证码 ${detail.otp}`}
                             onClick={() =>
                               void handleCopyWithCheck(
-                                `detail-${detail.id}`,
+                                `detail:${address}:${detail.id}`,
                                 detail.otp,
-                                `验证码 ${detail.otp} 已复制`
+                                '验证码已复制'
                               )
                             }
                           >
                             <span>{detail.otp}</span>
                             <span
-                              className={`inbox-drawer-copy-icon${copiedKey === `detail-${detail.id}` ? ' is-done' : ''}`}
+                              className={`inbox-drawer-copy-icon${copiedKey === `detail:${address}:${detail.id}` ? ' is-done' : ''}`}
                               aria-hidden="true"
                             >
-                              {copiedKey === `detail-${detail.id}` ? (
+                              {copiedKey === `detail:${address}:${detail.id}` ? (
                                 <Check className="size-3.5" strokeWidth={1.8} />
                               ) : (
                                 <Copy className="size-3.5" strokeWidth={1.7} />

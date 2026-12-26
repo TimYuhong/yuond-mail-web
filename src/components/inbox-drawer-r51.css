@@ -539,10 +539,13 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background-color: var(--in-bg);
   background-image: var(--in-letter-glow);
   background-repeat: no-repeat;
+  background-attachment: local;
 }
 
 .inbox-drawer-r51 .inbox-drawer-back {
@@ -686,7 +689,7 @@
 .inbox-drawer-body {
   position: relative;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: min(220px, 32dvh);
   margin: 4px 30px 0;
   overflow: hidden;
   border: 1px solid var(--in-line);
@@ -698,7 +701,7 @@
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  min-height: 0;
+  min-height: min(96px, 16dvh);
 }
 
 .inbox-drawer-body [hidden] {
@@ -968,7 +971,12 @@
   }
 
   .inbox-drawer-body {
+    min-height: min(180px, 28dvh);
     margin: 2px 13px 0;
+  }
+
+  .inbox-drawer-body.is-text {
+    min-height: min(96px, 16dvh);
   }
 
   .inbox-drawer-pre {
