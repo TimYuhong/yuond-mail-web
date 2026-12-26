@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { Check, Copy as CopyIcon } from 'lucide';
 import {
   Copy,
-  Check,
   Download,
   KeyRound,
   Link2,
@@ -16,7 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { InlineCopyButton } from '@/components/InlineCopyButton';
+import MorphIcon from '@/components/MorphIcon';
 import { BlurFade } from '@/components/ui/blur-fade';
+import { BorderBeam } from '@/components/ui/border-beam';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -41,6 +44,8 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SearchableSelect } from '@/design-system/patterns';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import { accountDotStyle } from './accountDotStyle';
 import './mail-layout.css';
 import './aliases-r51.css';
 import { AliasCreateModal } from '../components/AliasCreateModal';
@@ -78,6 +83,7 @@ interface BatchProgress {
 export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const reducedMotion = usePrefersReducedMotion();
   const { unreadMap, openInbox, copyWithFeedback, refreshUnread, subscribeMail, inboxTarget } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<AliasItem[]>([]);
@@ -277,6 +283,10 @@ export function AliasesPage() {
   const selectedImapEligible = useMemo(
     () => selectedVisibleItems.filter(hasImapCredentials),
     [selectedVisibleItems]
+  );
+  const selectedImapText = useCallback(
+    async () => selectedImapEligible.map(formatImapExportLine).join('\n'),
+    [selectedImapEligible]
   );
 
   useEffect(() => {
@@ -531,17 +541,12 @@ export function AliasesPage() {
     await copyWithFeedback(formatImapExportLine(item), '已复制 IMAP 凭证');
   };
 
-  const handleBatchCopy = async (
+  const handleBatchCopy = useCallback(async (
     kind: 'otp' | 'view',
     scope: 'selected' | 'visible' | 'all',
     exportFile = false
-  ) => {
-    const picked =
-      scope === 'selected'
-        ? visibleItems.filter((x) => selectedIds.has(x.id))
-        : scope === 'visible'
-          ? visibleItems
-          : null;
+  ): Promise<string | null> => {
+    const picked = scope === 'selected' ? selectedVisibleItems : scope === 'visible' ? visibleItems : null;
     setBusyBatch(true);
     try {
       const targets =
@@ -550,7 +555,7 @@ export function AliasesPage() {
         toast.info(
           scope === 'visible' ? '当前页筛选结果为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
         );
-        return;
+        return null;
       }
       const label = exportFile
         ? '正在导出 TXT'
@@ -598,7 +603,7 @@ export function AliasesPage() {
         } else {
           toast.info('未获取到可用短链');
         }
-        return;
+        return null;
       }
       if (exportFile) {
         downloadTextFile(
@@ -606,6 +611,11 @@ export function AliasesPage() {
           lines.join('\n')
         );
         toast.success(`已导出 ${lines.length} 条${skippedNote}`);
+      } else if (scope === 'selected') {
+        if (lines.length < targets.length) {
+          toast.info(`已获取 ${lines.length} 条短链${skippedNote}`);
+        }
+        return lines.join('\n');
       } else {
         await copyWithFeedback(lines.join('\n'), `已复制 ${lines.length} 条${skippedNote}`);
       }
@@ -615,25 +625,25 @@ export function AliasesPage() {
       setBusyBatch(false);
       setBatchProgress(null);
     }
-  };
+    return null;
+  }, [acctIdNum, activeQuery, copyWithFeedback, selectedVisibleItems, visibleItems]);
 
-  const handleBatchImap = async (scope: 'selected' | 'visible' | 'all') => {
+  const selectedOtpText = useCallback(() => handleBatchCopy('otp', 'selected'), [handleBatchCopy]);
+  const selectedViewText = useCallback(() => handleBatchCopy('view', 'selected'), [handleBatchCopy]);
+
+  const handleBatchImap = async (scope: 'visible' | 'all') => {
     setBusyBatch(true);
     try {
       const targets =
-        scope === 'selected'
-          ? visibleItems.filter((x) => selectedIds.has(x.id))
-          : scope === 'visible'
-            ? visibleItems
-            : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
+        scope === 'visible'
+          ? visibleItems
+          : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
         toast.info(
-          scope === 'selected'
-            ? '所选邮箱没有完整 IMAP 凭证'
-            : scope === 'visible'
-              ? '当前页筛选结果没有完整 IMAP 凭证'
-              : '当前没有可导出的 IMAP 凭证'
+          scope === 'visible'
+            ? '当前页筛选结果没有完整 IMAP 凭证'
+            : '当前没有可导出的 IMAP 凭证'
         );
         return;
       }
@@ -1021,41 +1031,32 @@ export function AliasesPage() {
               </Button>
             </div>
             <div className="mail-batch-bar__actions">
-              <Button
-                type="button"
+              <InlineCopyButton
                 variant="outline"
-                size="xs"
                 className="tabular-nums"
-                onClick={() => handleBatchCopy('otp', 'selected', false)}
+                value={selectedOtpText}
+                label={`复制勾选取码 (${selectedVisibleIds.length})`}
+                text={`勾选取码 (${selectedVisibleIds.length})`}
                 disabled={busyBatch}
-              >
-                <Copy className="size-3.5" strokeWidth={1.7} />
-                勾选取码 ({selectedVisibleIds.length})
-              </Button>
+              />
               {selectedImapEligible.length > 0 ? (
-                <Button
-                  type="button"
+                <InlineCopyButton
                   variant="outline"
-                  size="xs"
                   className="tabular-nums"
-                  onClick={() => handleBatchImap('selected')}
+                  value={selectedImapText}
+                  label={`复制勾选 IMAP 凭证 (${selectedImapEligible.length})`}
+                  text={`勾选 IMAP (${selectedImapEligible.length})`}
                   disabled={busyBatch}
-                >
-                  <KeyRound className="size-3.5" strokeWidth={1.7} />
-                  勾选 IMAP ({selectedImapEligible.length})
-                </Button>
+                />
               ) : null}
-              <Button
-                type="button"
+              <InlineCopyButton
                 variant="outline"
-                size="xs"
                 className="tabular-nums"
-                onClick={() => handleBatchCopy('view', 'selected', false)}
+                value={selectedViewText}
+                label={`复制勾选 view 链接 (${selectedVisibleIds.length})`}
+                text={`勾选 view (${selectedVisibleIds.length})`}
                 disabled={busyBatch}
-              >
-                <Link2 className="size-3.5" strokeWidth={1.7} />
-                勾选 view ({selectedVisibleIds.length})
-              </Button>
+              />
               <Button
                 type="button"
                 variant="destructive"
@@ -1145,6 +1146,9 @@ export function AliasesPage() {
                   );
                   const imapReady = hasImapCredentials(item);
                   const legacyReady = hasLegacyDirectLink(item);
+                  const addressCopied = copiedAction === `address-icon:${item.id}`;
+                  const previewCopyKey = `preview-otp:${item.address.toLowerCase()}:${latestPreview?.id}`;
+                  const previewCopied = previewCopiedKey === previewCopyKey;
                   return (
                     <Fragment key={item.id}>
                       <TableRow
@@ -1199,7 +1203,7 @@ export function AliasesPage() {
                         </div>
                       </TableCell>
                       <TableCell className="mail-col-account">
-                        <span className="op-account-chip" title={acctLabel} data-custom={isAliasCustom(item)}>
+                        <span className="op-account-chip" title={acctLabel} style={accountDotStyle(item.account_id)}>
                           {acctLabel}
                         </span>
                       </TableCell>
@@ -1261,25 +1265,20 @@ export function AliasesPage() {
                             className="aliases-r51-action size-8"
                             onClick={() => void copyWithCheck(item.address, `address-icon:${item.id}`)}
                             aria-label="复制邮箱地址"
+                            data-copied={addressCopied}
                           >
-                            {copiedAction === `address-icon:${item.id}` ? (
-                              <Check className="size-3.5 text-[var(--op-status-ok-text)]" strokeWidth={2} />
-                            ) : (
-                              <Copy className="size-3.5" strokeWidth={1.7} />
-                            )}
-                            <span className="sr-only">复制地址</span>
+                            <MorphIcon icon={addressCopied ? Check : CopyIcon} size={15} className="size-[15px]" />
+                            <span className="sr-only" role="status">{addressCopied ? '邮箱地址已复制' : ''}</span>
                           </Button>
 
                           {imapReady ? (
-                            <Button
-                              type="button"
+                            <InlineCopyButton
                               variant="outline"
-                              size="xs"
-                              className="hidden h-[26px] px-2 text-[11.5px] min-[1620px]:inline-flex"
-                              onClick={() => handleCopyImap(item)}
-                            >
-                              IMAP
-                            </Button>
+                              className="hidden h-[26px] gap-1 px-1.5 text-[11.5px] min-[1620px]:inline-flex"
+                              value={async () => formatImapExportLine(item)}
+                              label="复制 IMAP 凭证"
+                              text="IMAP"
+                            />
                           ) : null}
 
                           <Tooltip>
@@ -1389,6 +1388,15 @@ export function AliasesPage() {
                         <TableRow className="aliases-r51-preview-row" aria-label={`最新来信 ${item.address}`}>
                           <TableCell colSpan={8} className="aliases-r51-preview-cell">
                             <div className="aliases-r51-preview" aria-live="polite">
+                              {!reducedMotion ? (
+                                <BorderBeam
+                                  size={88}
+                                  duration={12}
+                                  borderWidth={1.25}
+                                  colorFrom="var(--op-accent)"
+                                  colorTo="var(--op-border-strong)"
+                                />
+                              ) : null}
                               {latestPreviewLoading ? (
                                 <span className="aliases-r51-preview__muted">正在读取最新来信…</span>
                               ) : latestPreviewError ? (
@@ -1410,19 +1418,12 @@ export function AliasesPage() {
                                         <button
                                           type="button"
                                           className="aliases-r51-preview__copy"
-                                          onClick={() =>
-                                            void copyPreviewWithCheck(
-                                              latestPreview.otp.trim(),
-                                              `preview-otp:${item.address.toLowerCase()}:${latestPreview.id}`
-                                            )
-                                          }
+                                          onClick={() => void copyPreviewWithCheck(latestPreview.otp.trim(), previewCopyKey)}
                                           aria-label="复制验证码"
+                                          data-copied={previewCopied}
                                         >
-                                          {previewCopiedKey === `preview-otp:${item.address.toLowerCase()}:${latestPreview.id}` ? (
-                                            <Check className="size-3.5" strokeWidth={2} />
-                                          ) : (
-                                            <Copy className="size-3.5" strokeWidth={1.7} />
-                                          )}
+                                          <MorphIcon icon={previewCopied ? Check : CopyIcon} size={14} className="size-3.5" />
+                                          <span className="sr-only">{previewCopied ? '验证码已复制' : ''}</span>
                                         </button>
                                       </span>
                                     ) : (
