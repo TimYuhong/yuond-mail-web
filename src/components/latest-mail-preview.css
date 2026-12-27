@@ -137,67 +137,51 @@
 }
 
 .mail-page .latest-mail-otp {
-  position: relative;
-  gap: 6px;
-  overflow: hidden;
+  gap: 8px;
+  min-height: 36px;
   border: 1px solid var(--op-border);
-  background: var(--op-sheet);
-  color: var(--op-text-1);
-  font-family: var(--ds-font-mono);
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  font-variant-numeric: tabular-nums;
+  background: var(--op-recessed);
+  color: var(--op-text-2);
+  font-size: 12px;
 }
 
 .mail-page .latest-mail-otp code {
   min-width: 0;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
+  color: var(--op-text-1);
+  font-family: var(--ds-font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  font-variant-numeric: tabular-nums;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.mail-page .latest-mail-otp > svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-
-.mail-page .latest-mail-otp > span {
-  position: absolute;
-  inset: 0;
-  display: flex;
+.mail-page .latest-mail-otp-action {
+  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  padding: 0 6px;
-  overflow: hidden;
-  background: inherit;
-  color: var(--op-text-3);
-  font-family: var(--ds-font-sans);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  justify-content: flex-end;
+  gap: 5px;
+  /* Reserve the width of 已复制 so the code and icon stay put. */
+  min-width: calc(3em + 30px);
+  min-height: 16px;
+  padding-left: 10px;
+  border-left: 1px solid var(--op-border-strong);
 }
 
-.mail-page .latest-mail-otp > span:empty { display: none; }
+.mail-page .latest-mail-otp[data-copy-state="failed"] .latest-mail-otp-action {
+  color: var(--op-status-err-text);
+}
 
 .mail-page .latest-mail-otp:hover {
   border-color: var(--op-border-strong);
   background: var(--op-recessed-hover);
 }
 
-.mail-page .latest-mail-otp[data-copied="true"] {
-  border-color: color-mix(in srgb, var(--op-status-ok) 32%, var(--op-border));
-  background: color-mix(in srgb, var(--op-status-ok) 8%, var(--op-sheet));
+.mail-page .latest-mail-otp[data-copy-state="copied"] .latest-mail-otp-action {
   color: var(--op-status-ok-text);
 }
-
-.mail-page .latest-mail-otp[data-copied="true"] > span { color: var(--op-status-ok-text); }
 
 .mail-page .latest-mail-open {
   border: 1px solid transparent;
@@ -319,7 +303,21 @@
     padding-inline: 10px;
   }
 
-  .mail-page .latest-mail-otp { font-size: 14px; }
+  .mail-page .latest-mail-preview:has(.latest-mail-otp) {
+    grid-template-areas: "info close" "actions actions";
+  }
+
+  .mail-page .latest-mail-preview:has(.latest-mail-otp) .latest-mail-actions {
+    justify-content: space-between;
+  }
+
+  .mail-page .latest-mail-otp { gap: 6px; padding-inline: 8px; }
+  .mail-page .latest-mail-open { padding-inline: 5px; }
+}
+
+@media (max-width: 374px) {
+  .mail-page .latest-mail-otp-label { display: none; }
+  .mail-page .latest-mail-otp code { font-size: 14px; }
 }
 
 /* Vault card rows use the generic mail-table mobile layout below 640px. */

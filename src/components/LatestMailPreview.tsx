@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide';
+import { Check, CircleAlert, Copy } from 'lucide';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import MorphIcon from '@/components/MorphIcon';
@@ -54,10 +54,11 @@ function revealPreview(panel: HTMLElement) {
 }
 
 function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
   const currentId = useRef<number | null>(null);
   const reset = useRef<number | undefined>(undefined);
-  const copied = feedback === '已复制';
+  const icon = feedback === 'copied' ? Check : feedback === 'failed' ? CircleAlert : Copy;
+  const action = feedback === 'copied' ? '已复制' : feedback === 'failed' ? '重试' : '复制';
 
   useLayoutEffect(() => {
     currentId.current = messageId;
@@ -71,8 +72,8 @@ function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
     const ok = await copyText(code);
     if (currentId.current !== messageId) return;
     window.clearTimeout(reset.current);
-    setFeedback(ok ? '已复制' : '复制失败');
-    reset.current = window.setTimeout(() => setFeedback(''), 1800);
+    setFeedback(ok ? 'copied' : 'failed');
+    reset.current = window.setTimeout(() => setFeedback('idle'), 1800);
   };
 
   return (
@@ -81,15 +82,19 @@ function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
         type="button"
         className="latest-mail-otp"
         onClick={copy}
-        data-copied={copied}
+        data-copy-state={feedback}
+        title={feedback === 'failed' ? '复制失败，请重试' : undefined}
         aria-label={`复制验证码 ${code}`}
       >
+        <span className="latest-mail-otp-label">验证码</span>
         <code>{code}</code>
-        <MorphIcon icon={copied ? Check : Copy} size={14} className="size-3.5" />
-        <span aria-hidden="true">{feedback}</span>
+        <span className="latest-mail-otp-action" aria-hidden="true">
+          {action}
+          <MorphIcon icon={icon} size={14} className="size-3.5" />
+        </span>
       </button>
       <span className="sr-only" role="status" aria-live="polite">
-        {feedback && `验证码${feedback}`}
+        {feedback === 'copied' ? '验证码已复制' : feedback === 'failed' ? '验证码复制失败' : ''}
       </span>
     </>
   );
