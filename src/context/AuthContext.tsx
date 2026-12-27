@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
+import { fetchLatest, invalidateLatest, resetLatestSession } from '../lib/latestPreview';
 import { MAIL_FRESH_MS, matchesMailboxAddress, parseMailListItem, parseServerTimestampMs } from '../lib/mailEvents';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
 import type { VaultUnread } from '../lib/vaultUnread';
@@ -220,6 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const sessionIdentityRef = useRef('');
 
   const resetVault = useCallback(() => {
+    resetLatestSession();
     vaultTracker.current?.dispose();
     vaultTracker.current = null;
     setVaultUnread(null);
@@ -590,17 +592,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     for (const [addrKey, addr] of needed) {
+      if (!authenticatedRef.current || authGenRef.current !== gen) return;
+      if (!isVaulted && latestEventByAddressRef.current.get(addrKey) !== eventId) continue;
       const usedDirectMessage = Boolean(eventUsable && addrKey === firstKey);
       let msg: MailListItem | null = null;
       if (usedDirectMessage) {
         msg = eventUsable;
       } else if (!isVaulted) {
         try {
-          const res = await api.listMessages(addr, 1);
-          if (res.address?.trim().toLowerCase() === addrKey) {
-            msg = res.messages?.[0] || null;
-          }
-        } catch {
+          msg = await fetchLatest(addr, undefined, gen);
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') return;
           msg = null;
         }
       }
@@ -762,20 +764,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void handleNewMailPreview([address], order, message, true);
     }, (summary) => {
       if (active()) setVaultUnread(summary);
-    });
+    }, sessionGen);
     vaultTracker.current = tracker;
     const revalidate = () => {
       if (document.hidden || !active()) return;
       scheduleUnreadRefresh();
       mailListeners.current.forEach((listener) => listener([]));
     };
-    const onVisible = () => {
+    const onVisible = (event: Event) => {
       if (document.hidden || !active()) return;
+      // Focus alone does not break SSE continuity or invalidate warmed rows.
+      if (event.type === 'pageshow' || (event.type === 'visibilitychange' &&
+          (!globalReady.current || esRef.current?.readyState !== EventSource.OPEN))) {
+        invalidateLatest();
+      }
       revalidate();
       void tracker.refreshUnread();
     };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) onVisible();
+      if (event.persisted) onVisible(event);
     };
 
     const onReady = () => {
@@ -784,6 +791,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSseConnected(true);
       // The server does not replay events missed while the stream was down.
       if (disconnected) {
+        invalidateLatest();
         revalidate();
         if (connectedOnce) tracker.reconnect(++notifSeqRef.current);
         else void tracker.refreshUnread();
@@ -807,6 +815,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Without reliable routing data, refresh all open views.
       }
+      if (addresses.length) addresses.forEach((address) => invalidateLatest(address));
+      else invalidateLatest();
       mailListeners.current.forEach((listener) => listener(addresses));
       scheduleUnreadRefresh();
       void handleNewMailPreview(addresses, order, eventMessage);
@@ -841,6 +851,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       es.onerror = () => {
         if (!active() || esRef.current !== es) return;
+        invalidateLatest();
         globalReady.current = null;
         disconnected = true;
         setSseConnected(false);
@@ -858,6 +869,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       disposed = true;
+      resetLatestSession();
       tracker.dispose();
       vaultTracker.current = null;
       window.clearTimeout(retryTimer);
@@ -889,6 +901,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string) => {
+      resetLatestSession();
       mailCache.clearAll();
       const gen = authGenRef.current;
       const sess = await api.login(username, password);
@@ -951,6 +964,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   openInboxRef.current = openInbox;
 
   const closeInbox = useCallback(() => {
+    if (inboxTarget) invalidateLatest(inboxTarget.address);
     inboxPrefetchRef.current?.abort();
     inboxPrefetchRef.current = null;
     setInboxTarget(null);

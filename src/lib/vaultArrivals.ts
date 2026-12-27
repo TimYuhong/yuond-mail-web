@@ -1,4 +1,5 @@
 import { api } from './api';
+import { confirmVaultLatest, fetchVaultLatest, latestRevision, seedLatest, suspendVaultLatest } from './latestPreview';
 import { normalizeMailAddress } from './mailCache';
 import { parseServerTimestampMs as timestamp, MAIL_FRESH_MS as FRESH_MS, parseMailListItem } from './mailEvents';
 import type { MailListItem, VaultItem } from './types';
@@ -37,13 +38,16 @@ function snapshot(items: VaultItem[], previous: ReadonlyMap<number, Mailbox>) {
 
 export function createVaultArrivalTracker(
   onArrival: (address: string, message: MailListItem, order: number) => void,
-  onUnread?: (summary: VaultUnread | null) => void
+  onUnread?: (summary: VaultUnread | null) => void,
+  sessionGen?: number
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   const seen = new Map<string, number>();
   const deferred = new Map<number, Mailbox & { order: number }>();
   let previous = new Map<number, Mailbox>();
+  let knownAddresses = new Set<string>();
+  let eventRevision = 0;
   // Server timestamps may have only second precision.
   const sessionStart = Math.floor(Date.now() / 1000) * 1000;
   let since = sessionStart;
@@ -56,6 +60,7 @@ export function createVaultArrivalTracker(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function reconcile(batch: Batch | null) {
+    const revision = latestRevision();
     const started = Math.floor(Date.now() / 1000) * 1000;
     const { items, total_vault_count } = await api.listVault({ signal });
     if (signal.aborted) return;
@@ -66,11 +71,22 @@ export function createVaultArrivalTracker(
       if (!unreadSuperseded) onUnread?.(summarizeVaultUnread(items, total_vault_count));
       settleRefresh();
     }
+    const next = snapshot(items, previous);
+    if (!unreadSuperseded) knownAddresses = new Set(Array.from(next.values(), box => box.address));
     if (!batch) return;
-    return detectArrivals(batch, snapshot(items, previous), started);
+    if (batch.count && !pending && sessionGen !== undefined) {
+      for (const [id, box] of next) {
+        const old = previous.get(id);
+        // snapshot retains the previous object for malformed rows. It proves nothing.
+        const unchanged = old !== box && old?.address === box.address &&
+          old.total === box.total && old.latest === box.latest;
+        confirmVaultLatest(box.address, id, sessionGen, box.total, box.latest, unchanged, eventRevision);
+      }
+    }
+    return detectArrivals(batch, next, started, revision);
   }
 
-  async function detectArrivals(batch: Batch, next: Map<number, Mailbox>, started: number) {
+  async function detectArrivals(batch: Batch, next: Map<number, Mailbox>, started: number, revision: number) {
     if (!batch.count) {
       // The initial response may already include a push received while it was in flight.
       // Leave only those possible arrivals unbaselined for the queued change.
@@ -108,25 +124,37 @@ export function createVaultArrivalTracker(
       const delta = old ? Math.max(1, box.total - old.total) : Math.min(box.total, batch.count);
       const limit = Math.min(delta, MAX_CANDIDATES);
       try {
-        const page = await api.listMessages(box.address, { limit, signal });
+        const single = limit === 1 && sessionGen !== undefined;
+        const page = single
+          ? await fetchVaultLatest(box.address, id, sessionGen, box.total, box.latest, signal)
+          : await api.listMessages(box.address, { limit, signal });
         if (signal.aborted) return;
         if (page.alias_id !== id || typeof page.address !== 'string' ||
             normalizeMailAddress(page.address) !== box.address ||
             !Array.isArray(page.messages) || !page.messages.length ||
-            (page.total_count !== undefined && page.total_count !== box.total)) {
+            ((single || page.total_count !== undefined) && page.total_count !== box.total)) {
           throw new Error('Inconsistent vault message list');
         }
         const candidates: Arrival[] = [];
+        let first: MailListItem | undefined;
         for (const raw of page.messages.slice(0, limit)) {
           const message = parseMailListItem(raw);
           if (!message || !Number.isSafeInteger(message.id)) throw new Error('Invalid mail item');
+          first ??= message;
           const time = timestamp(message.received_at);
           if (!Number.isFinite(time)) throw new Error('Invalid mail timestamp');
-          if (Math.floor(time / 1000) > Math.floor(box.latest / 1000)) {
+          const seconds = Math.floor(time / 1000);
+          const latestSeconds = Math.floor(box.latest / 1000);
+          if (seconds > latestSeconds || (single && seconds !== latestSeconds)) {
             throw new Error('Vault snapshot superseded');
           }
           if (time < earliest || Math.abs(Date.now() - time) > FRESH_MS) continue;
           candidates.push({ address: box.address, message, time, order });
+        }
+        if (sessionGen !== undefined && revision === latestRevision() && page.total_count === box.total &&
+            first && candidates[0]?.message === first &&
+            Math.floor(candidates[0].time / 1000) === Math.floor(box.latest / 1000)) {
+          seedLatest(box.address, id, sessionGen, first, box.total);
         }
         arrivals.push(...candidates);
       } catch {
@@ -200,8 +228,13 @@ export function createVaultArrivalTracker(
     }
   }
 
-  function changed(order: number) {
+  function changed(order: number, redacted = true) {
     if (signal.aborted) return;
+    if (redacted && sessionGen !== undefined) {
+      const addresses = new Set(knownAddresses);
+      for (const box of previous.values()) addresses.add(box.address);
+      eventRevision = suspendVaultLatest(addresses);
+    }
     if (pending?.retry) {
       clearTimeout(timer);
       timer = undefined;
@@ -213,11 +246,13 @@ export function createVaultArrivalTracker(
   void run({ order: 0, count: 0, retry: false });
   return {
     changed,
-    reconnect: changed,
+    reconnect: (order: number) => changed(order, false),
     publishUnread(items: readonly VaultItem[], totalVaultCount?: number) {
       if (signal.aborted) return;
       const summary = summarizeVaultUnread(items, totalVaultCount);
       if (!summary) return;
+      knownAddresses = new Set(items.flatMap(item =>
+        typeof item.address === 'string' ? [normalizeMailAddress(item.address)] : []));
       // Only one tracker request runs at a time. Keep processing its arrivals,
       // but neither its counts nor a late failure may replace this publication.
       unreadSuperseded = true;
@@ -238,6 +273,7 @@ export function createVaultArrivalTracker(
       refreshPending = false;
       settleRefresh();
       previous.clear();
+      knownAddresses.clear();
       deferred.clear();
       seen.clear();
     },

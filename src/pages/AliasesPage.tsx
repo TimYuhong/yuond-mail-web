@@ -56,6 +56,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SyncStatusBadge } from '../components/MailBadges';
 import { RotateCredentialDialog, type RotationTarget } from '../components/RotateCredentialDialog';
 import { useAliasMailRefresh } from '../components/useAliasMailRefresh';
+import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
@@ -90,6 +91,7 @@ type AliasResult =
   | { request: AliasRequest; error: string };
 
 const EMPTY_ITEMS: AliasItem[] = [];
+const warmupAliasId = (item: AliasItem) => item.id;
 
 interface BatchProgress {
   label: string;
@@ -360,6 +362,12 @@ export function AliasesPage() {
       return next;
     });
   };
+
+  const warmupUnread = useCallback(
+    (item: AliasItem) => unreadMap[item.address.toLowerCase()]?.unread || 0,
+    [unreadMap]
+  );
+  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
 
   const {
     expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,

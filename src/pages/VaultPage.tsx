@@ -51,6 +51,7 @@ import './vault-unread.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
+import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useMailRefresh, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
@@ -109,6 +110,7 @@ function vaultItemUnread(it: VaultItem, byAlias?: Record<number, number>): numbe
 }
 
 // Keep empty notes in their own namespace so a literal note cannot collide with them.
+const warmupAliasId = (item: VaultItem) => item.alias_id;
 const EMPTY_NOTE_KEY = 'empty:';
 const NOTE_KEY_PREFIX = 'note:';
 function vaultNoteKey(note: string | undefined): string {
@@ -380,6 +382,12 @@ export function VaultPage() {
     () => (unreadOnly ? scopedItems.filter((it) => vaultItemUnread(it, byAlias) > 0) : scopedItems),
     [scopedItems, unreadOnly, byAlias]
   );
+
+  const warmupUnread = useCallback(
+    (item: VaultItem) => vaultItemUnread(item, byAlias),
+    [byAlias]
+  );
+  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
 
   const {
     expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,

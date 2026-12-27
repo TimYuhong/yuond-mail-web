@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Copy } from 'lucide';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useMatch } from 'react-router-dom';
 import MorphIcon from '@/components/MorphIcon';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { copyText, formatShortTime } from '@/lib/format';
@@ -100,10 +101,20 @@ function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   );
 }
 
+function DelayedLoadingHint() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 160);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return visible ? '正在读取最新来信…' : null;
+}
+
 export function LatestMailPreview({
   address, aliasId, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
 }: PreviewProps) {
-  const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId);
+  const vaulted = Boolean(useMatch('/vault'));
+  const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
   const panel = useRef<HTMLDivElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(inboxOpen);
@@ -121,8 +132,8 @@ export function LatestMailPreview({
     if (!closed) return;
     restoreFocus.current = openedHere.current;
     openedHere.current = false;
-    // Manual refresh clears the cached row before paint, even if SSE missed a deletion.
-    refresh();
+    // Auth already invalidated this address when closing the drawer.
+    refresh('drawer');
   }, [inboxOpen, refresh]);
 
   useEffect(() => {
@@ -201,7 +212,7 @@ export function LatestMailPreview({
           className="latest-preview-motion overflow-hidden"
           initial={reducedMotion ? false : { height: 0 }}
           animate={{ height: 'auto' }}
-          transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
+          transition={{ duration: reducedMotion ? 0 : 0.12, ease: 'easeOut' }}
           onAnimationComplete={() => setExpanded(true)}
         >
           <div className="latest-mail-preview" ref={panel}>
@@ -221,8 +232,8 @@ export function LatestMailPreview({
                 </span>
               </div>
             ) : (
-              <div className="latest-mail-status" role={error ? 'alert' : 'status'}>
-                {error || (loading ? '正在读取最新来信…' : '暂无来信')}
+              <div className="latest-mail-status" role={error ? 'alert' : 'status'} aria-busy={loading}>
+                {error || (loading ? <DelayedLoadingHint /> : '暂无来信')}
                 {!error && !loading && (sseConnected ? ' · 实时接收中' : ' · 实时连接未建立')}
               </div>
             )}

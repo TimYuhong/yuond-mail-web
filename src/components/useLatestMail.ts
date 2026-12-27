@@ -1,13 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useAuthCore } from '@/context/AuthContext';
-import { api } from '@/lib/api';
-import { parseMailListItem } from '@/lib/mailEvents';
+import { fetchLatest, invalidateLatest, latestNeedsRevalidation, peekLatest } from '@/lib/latestPreview';
 import { normalizeMailAddress } from '@/lib/mailCache';
 import type { MailListItem } from '@/lib/types';
 
-const HIT_DEBOUNCE_MS = 100;
-
-type FetchMode = 'initial' | 'manual' | 'hit' | 'silent';
+type FetchMode = 'manual' | 'hit' | 'silent' | 'vault';
 
 type LatestState = {
   key: string;
@@ -16,7 +13,7 @@ type LatestState = {
   error: string | null;
 };
 
-export function useLatestMail(address: string, aliasId: number) {
+export function useLatestMail(address: string, aliasId: number, vaulted = false) {
   const { subscribeMail, sseConnected, sessionGen } = useAuthCore();
   const targetAddress = address.trim();
   const normalizedAddress = normalizeMailAddress(address);
@@ -28,19 +25,22 @@ export function useLatestMail(address: string, aliasId: number) {
       ? '邮箱标识无效，无法读取最新来信'
       : '邮箱地址无效，无法读取最新来信';
 
-  const [state, setState] = useState<LatestState>(() => ({
-    key: targetKey,
-    message: null,
-    loading: validTarget,
-    error: invalidError,
-  }));
+  const initialState = useCallback((): LatestState => {
+    const message = validTarget ? peekLatest(targetAddress, aliasId, sessionGen) : null;
+    return { key: targetKey, message, loading: validTarget && !message, error: invalidError };
+  }, [validTarget, targetAddress, aliasId, sessionGen, targetKey, invalidError]);
+  const [state, setState] = useState(initialState);
+  const committed = useRef(state);
+  useLayoutEffect(() => {
+    committed.current = state;
+  }, [state]);
 
-  const refreshRef = useRef<(() => void) | null>(null);
-  const refresh = useCallback(() => {
-    refreshRef.current?.();
+  const refreshRef = useRef<((mode: FetchMode) => void) | null>(null);
+  const refresh = useCallback((reason: 'manual' | 'drawer' = 'manual') => {
+    refreshRef.current?.(reason === 'manual' ? 'manual' : 'hit');
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!validTarget) {
       refreshRef.current = null;
       return undefined;
@@ -49,48 +49,28 @@ export function useLatestMail(address: string, aliasId: number) {
     let active = true;
     let seq = 0;
     let controller: AbortController | null = null;
-    let activeMode: FetchMode | null = null;
-    let hitTimer: number | null = null;
 
     const run = async (mode: FetchMode) => {
-      if (mode === 'silent' && (controller || hitTimer !== null)) return;
-      if (mode === 'manual' && activeMode !== null && activeMode !== 'silent') return;
-
-      if (hitTimer !== null) {
-        window.clearTimeout(hitTimer);
-        hitTimer = null;
-      }
-      controller?.abort();
+      const previousController = controller;
+      if (mode === 'manual') invalidateLatest(targetAddress);
       controller = new AbortController();
-      activeMode = mode;
       const requestController = controller;
       const requestSeq = ++seq;
 
-      if (mode !== 'silent') {
+      if (mode === 'vault') {
+        setState((prev) => prev.key === targetKey && prev.message?.otp
+          ? { ...prev, message: { ...prev.message, otp: '' } }
+          : prev);
+      } else if (mode === 'manual' || mode === 'hit') {
         setState({ key: targetKey, message: null, loading: true, error: null });
       }
 
       try {
-        const response = await api.listMessages(targetAddress, {
-          limit: 1,
-          signal: requestController.signal,
-        });
+        // Join first so repeated focus events cannot cancel the last consumer.
+        const pending = fetchLatest(targetAddress, aliasId, sessionGen, requestController.signal);
+        previousController?.abort();
+        const nextMessage = await pending;
         if (!active || requestController.signal.aborted || requestSeq !== seq) return;
-        if (!response || typeof response.address !== 'string' || !Array.isArray(response.messages)) {
-          throw new Error('最新来信响应异常，已隐藏预览');
-        }
-        if (normalizeMailAddress(response.address) !== normalizedAddress) {
-          throw new Error('来信地址不匹配，已隐藏预览');
-        }
-        if (response.alias_id !== aliasId) {
-          throw new Error('邮箱标识不匹配，已隐藏预览');
-        }
-
-        let nextMessage: MailListItem | null = null;
-        if (response.messages.length > 0) {
-          nextMessage = parseMailListItem(response.messages[0]);
-          if (!nextMessage) throw new Error('最新来信消息无效，已隐藏预览');
-        }
 
         setState((prev) => {
           if (
@@ -119,30 +99,11 @@ export function useLatestMail(address: string, aliasId: number) {
       } finally {
         if (controller === requestController) {
           controller = null;
-          activeMode = null;
         }
       }
     };
 
-    const invalidateAndSchedule = () => {
-      // Drop the old OTP immediately; coalesce arrival bursts into one refresh.
-      setState((prev) =>
-        prev.key === targetKey && prev.message === null && prev.error === null && prev.loading
-          ? prev
-          : { key: targetKey, message: null, loading: true, error: null }
-      );
-      controller?.abort();
-      controller = null;
-      activeMode = null;
-      ++seq;
-      if (hitTimer !== null) window.clearTimeout(hitTimer);
-      hitTimer = window.setTimeout(() => {
-        hitTimer = null;
-        void run('hit');
-      }, HIT_DEBOUNCE_MS);
-    };
-
-    refreshRef.current = () => void run('manual');
+    refreshRef.current = run;
 
     const unsubscribe = subscribeMail((addresses, source) => {
       if (
@@ -152,32 +113,48 @@ export function useLatestMail(address: string, aliasId: number) {
         return;
       }
       if (source === 'poll') {
-        void run('silent');
+        if (!controller) void run('silent');
         return;
       }
-      if (addresses.length > 0) {
-        invalidateAndSchedule();
+      if (addresses.length) {
+        void run('hit');
         return;
       }
-      // Focus, visibility, reconnect and SSE recovery revalidate quietly in place.
-      void run('silent');
+      // Focus can preserve a warm entry. A hidden vault change can evict it.
+      const cached = peekLatest(targetAddress, aliasId, sessionGen);
+      if (cached && !latestNeedsRevalidation(targetAddress, aliasId, sessionGen)) {
+        controller?.abort();
+        controller = null;
+        if (committed.current.message !== cached) {
+          setState({ key: targetKey, message: cached, loading: false, error: null });
+        }
+        return;
+      }
+      const changed = !cached || cached.id !== committed.current.message?.id ||
+        cached.otp !== committed.current.message?.otp;
+      void run(vaulted && changed ? 'vault' : 'silent');
     });
 
-    void run('initial');
+    // A prefetch may have completed or been invalidated between render and commit.
+    const snapshot = initialState();
+    const previous = committed.current;
+    if (previous.key !== targetKey || previous.message !== snapshot.message || previous.loading !== snapshot.loading) {
+      setState(snapshot);
+    }
+    if (!snapshot.message || latestNeedsRevalidation(targetAddress, aliasId, sessionGen)) {
+      void run('silent');
+    }
 
     return () => {
       active = false;
       refreshRef.current = null;
       unsubscribe();
-      if (hitTimer !== null) window.clearTimeout(hitTimer);
       controller?.abort();
       ++seq;
     };
-  }, [validTarget, targetKey, targetAddress, normalizedAddress, aliasId, subscribeMail]);
+  }, [validTarget, targetKey, targetAddress, normalizedAddress, aliasId, sessionGen, subscribeMail, initialState, vaulted]);
 
-  const current = state.key === targetKey
-    ? state
-    : { key: targetKey, message: null, loading: validTarget, error: invalidError };
+  const current = state.key === targetKey ? state : initialState();
 
   return {
     message: current.message,
