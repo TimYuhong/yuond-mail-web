@@ -1,6 +1,17 @@
 import { normalizeMailAddress } from './mailCache';
 import type { MailListItem, MailListResponse } from './types';
 
+export const MAIL_FRESH_MS = 5 * 60_000;
+
+export function parseServerTimestampMs(raw: string): number {
+  if (typeof raw !== 'string') return NaN;
+  const trimmed = raw.trim();
+  if (!trimmed) return NaN;
+  const iso = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+  const hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(iso);
+  return Date.parse(hasTz ? iso : `${iso}+08:00`);
+}
+
 export type MailboxNewMailPayload =
   | { kind: 'message'; message: MailListItem }
   | { kind: 'addresses'; addresses: string[] }

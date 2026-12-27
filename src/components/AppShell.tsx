@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import { animate, motion, useMotionValue } from 'motion/react';
 import {
-  EyeOff,
   FileText,
   Layers,
   LayoutDashboard,
@@ -36,7 +35,6 @@ import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import './app-shell-r51.css';
 
-const PRIVACY_KEY = 'yuond_mail_hide_notification_details';
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
 const NAV_ACTIVE_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.45 };
@@ -425,7 +423,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen } = useAuth();
+  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen, hideDetails } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   const mainRef = useRef<HTMLElement | null>(null);
@@ -437,13 +435,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeTransitioningRef = useRef(false);
   const themeAnimRef = useRef<Animation | null>(null);
 
-  const [hideDetails, setHideDetails] = useState(() => {
-    try {
-      return localStorage.getItem(PRIVACY_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -826,26 +817,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onLinkClick={onLinkClick}
         />
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={hideDetails}
-          aria-label="隐藏新信主题和验证码"
-          title="共享屏幕时隐藏新信主题和验证码"
-          className={`flex min-h-9 shrink-0 items-center gap-2 px-3.5 text-xs text-[var(--op-text-2)] hover:bg-[var(--op-recessed)] aria-checked:bg-[var(--op-recessed)] ${isCollapsed ? 'justify-center' : ''}`}
-          onClick={() => {
-            setHideDetails(!hideDetails);
-            try {
-              localStorage.setItem(PRIVACY_KEY, hideDetails ? '0' : '1');
-            } catch {
-              // Storage unavailable. Keep the preference for this session.
-            }
-          }}
-        >
-          <EyeOff size={15} aria-hidden="true" />
-          {!isCollapsed && <>隐藏新信主题和验证码<span className="ml-auto">{hideDetails ? '开' : '关'}</span></>}
-        </button>
-
         {/* Appearance 3-State Theme Switcher (System / Light / Dark) */}
         <div
           className={`shrink-0 border-t ${
@@ -1155,10 +1126,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   className="op-arrival-open"
-                  title={arrival.address}
-                  aria-label={`查看 ${arrival.address} 的新邮件`}
+                  title={hideDetails ? '新邮件通知' : arrival.address}
+                  aria-label={hideDetails ? '查看新邮件' : `查看 ${arrival.address} 的新邮件`}
                   onClick={() => {
-                    openInbox(arrival.address);
+                    openInbox(arrival.address, Boolean(arrival.isVaulted));
                     dismissArrival();
                   }}
                 >
@@ -1166,7 +1137,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Mail size={12} strokeWidth={2} />
                   </span>
                   <strong className="truncate">{hideDetails ? '新邮件' : arrival.sender || '新邮件'}</strong>
-                  <span className="truncate">{hideDetails ? '主题已隐藏' : arrival.subject || arrival.address}</span>
+                  {!hideDetails && arrival.isVaulted ? (
+                    <span className="op-arrival-tag">自用</span>
+                  ) : null}
+                  <span className="op-arrival-subject truncate">{hideDetails ? '内容已隐藏' : arrival.subject || arrival.address}</span>
                 </button>
                 {!hideDetails && arrival.otp && (
                   <>
@@ -1200,7 +1174,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <MailNotificationPopover
                 key={sessionGen}
                 items={notifications}
-                hideDetails={hideDetails}
                 openInbox={openInbox}
                 reducedMotion={reducedMotion}
               />

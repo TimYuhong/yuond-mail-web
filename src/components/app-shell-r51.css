@@ -129,6 +129,19 @@
   font-weight: 650;
 }
 
+.op-arrival-tag {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid #ecd9dd;
+  border-radius: 999px;
+  background: #fffdfd;
+  color: #6d6371;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .02em;
+}
+
 .op-arrival-seal {
   display: grid;
   place-items: center;
@@ -223,6 +236,25 @@
   .op-arrival-open { gap: 6px; }
   .op-arrival-close { right: 6px; }
   .op-arrival-code { font-size: 13px; }
+}
+
+/* Only the narrowest phones, when a vault tag and an OTP both need room, drop the subject
+   and give the sender the remaining line so it stays readable. */
+@media (max-width: 359px) {
+  .op-mail-island:has(.op-arrival-tag):has(.op-arrival-code) .op-arrival-open {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .op-mail-island:has(.op-arrival-tag):has(.op-arrival-code) .op-arrival-open strong {
+    flex: 1 1 auto;
+    max-width: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .op-mail-island:has(.op-arrival-tag):has(.op-arrival-code) .op-arrival-subject {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

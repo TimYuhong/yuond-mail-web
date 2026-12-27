@@ -928,12 +928,14 @@ class MailWebApi {
   }
 
   // ---------- Self-Use Vault ----------
-  async listVault(params: { accountId?: number | null; query?: string } = {}): Promise<VaultListResponse> {
+  async listVault(params: { accountId?: number | null; query?: string; signal?: AbortSignal } = {}): Promise<VaultListResponse> {
     const qs = new URLSearchParams();
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
     const q = qs.toString();
-    return this.requestJson<VaultListResponse>(`${getMailBoxBase()}/vault${q ? `?${q}` : ''}`);
+    return this.requestJson<VaultListResponse>(`${getMailBoxBase()}/vault${q ? `?${q}` : ''}`, {
+      signal: params.signal,
+    });
   }
 
   async addToVault(address: string, note = ''): Promise<void> {

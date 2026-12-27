@@ -1,20 +1,23 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
-import { Bell, CheckCheck, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
+import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { MailNotification } from '../context/AuthContext';
+import { Switch } from '@/components/ui/switch';
+import { useAuthCore, type MailNotification } from '../context/AuthContext';
 import './mail-notification-popover.css';
 
 type Props = {
   items: MailNotification[];
   openInbox: (address: string, isVaulted?: boolean) => void;
-  hideDetails?: boolean;
   reducedMotion: boolean;
 };
 
 export const MailNotificationPopover = memo(function MailNotificationPopover({
-  items, openInbox, reducedMotion, hideDetails = false,
+  items, openInbox, reducedMotion,
 }: Props) {
+  const { hideDetails, setHideDetails } = useAuthCore();
   const headingId = useId();
+  const prefId = useId();
+  const prefDescId = useId();
   const [open, setOpen] = useState(false);
   const [readIds, setReadIds] = useState<string[]>([]);
   const [beforeAll, setBeforeAll] = useState<string[] | null>(null);
@@ -108,35 +111,42 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
         ) : (
           <ul className="op-notices-list min-h-0 overflow-y-auto overscroll-contain">
             {items.map((item, index) => {
-              const { id, sender, subject, address, time } = item;
+              const { id, sender, subject, address, time, isVaulted } = item;
               const read = readIds.includes(id);
-              const title = hideDetails ? '新邮件（主题已隐藏）' : sender || subject || (!address && item.title) || '新邮件';
+              const vaulted = Boolean(isVaulted);
+              const title = hideDetails ? '新邮件' : sender || subject || (!address && item.title) || '新邮件';
               const detail = !hideDetails && sender && subject ? subject : undefined;
               const action = read ? '标为未看' : '标为已看';
+              const tooltip = hideDetails
+                ? '新邮件，内容已隐藏'
+                : [title, detail, address].filter(Boolean).join('\n');
               return (
                 <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
                   <button
                     type="button"
                     disabled={!address}
                     className="op-notice-open"
-                    title={[title, detail, address].filter(Boolean).join('\n')}
+                    title={tooltip}
                     onClick={() => {
                       if (!address) return;
                       if (!read) mark(id, true);
                       openingInbox.current = true;
                       setOpen(false);
-                      openInbox(address, false);
+                      openInbox(address, Boolean(item.isVaulted));
                     }}
                   >
                     <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
                     <span className="flex items-center gap-2">
                       <bdi className="op-notice-title truncate">{title}</bdi>
-                      <span className="ml-auto shrink-0 text-[11px] tabular-nums">{time}</span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                        {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
+                        <span className="text-[11px] tabular-nums">{time}</span>
+                      </span>
                     </span>
                     {detail && <bdi className="op-notice-detail truncate">{detail}</bdi>}
                     <span className="flex items-center gap-1 text-[11.5px]">
                       <Inbox size={12} className="shrink-0" aria-hidden="true" />
-                      <bdi className="truncate">{address || '未提供收件地址'}</bdi>
+                      <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
                     </span>
                   </button>
                   <button
@@ -153,6 +163,31 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             })}
           </ul>
         )}
+        <div className="op-notices-pref">
+          <label
+            htmlFor={prefId}
+            className="op-notices-pref-row"
+            data-checked={hideDetails}
+          >
+            <span className="op-notices-pref-icon" aria-hidden="true">
+              <EyeOff size={15} strokeWidth={1.7} />
+            </span>
+            <span className="op-notices-pref-copy">
+              <span className="op-notices-pref-title">隐藏通知详情</span>
+              <span id={prefDescId} className="op-notices-pref-desc">
+                网页和桌面提醒会隐藏主题和验证码
+              </span>
+            </span>
+            <Switch
+              id={prefId}
+              checked={hideDetails}
+              onCheckedChange={(checked) => setHideDetails(Boolean(checked))}
+              className="op-notices-switch"
+              aria-label="隐藏通知详情"
+              aria-describedby={prefDescId}
+            />
+          </label>
+        </div>
       </PopoverContent>
     </Popover>
   );
