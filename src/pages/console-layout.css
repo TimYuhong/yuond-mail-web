@@ -149,91 +149,6 @@
   container-type: inline-size;
 }
 
-.console-accounts-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: hidden;
-}
-
-.console-accounts-summary-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 11px 14px;
-  min-width: 0;
-  border-bottom: 1px solid var(--op-border-subtle);
-}
-
-.console-accounts-summary-cell:nth-child(odd) {
-  border-right: 1px solid var(--op-border-subtle);
-}
-
-.console-accounts-summary-cell:nth-last-child(-n + 2) {
-  border-bottom: 0;
-}
-
-@container (min-width: 640px) {
-  .console-accounts-summary {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .console-accounts-summary-cell {
-    padding: 12px 18px;
-    border-bottom: 0;
-    border-right: 1px solid var(--op-border-subtle);
-  }
-
-  .console-accounts-summary-cell:last-child {
-    border-right: 0;
-  }
-}
-
-.console-accounts-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 14px;
-}
-
-@container (min-width: 660px) {
-  .console-accounts-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-}
-
-.console-account-card {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 16px 18px;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.console-account-card:hover {
-  border-color: var(--op-border-strong);
-  box-shadow: var(--ds-shadow-card-hover);
-}
-
-.console-account-card.is-error {
-  border-color: color-mix(in srgb, var(--op-status-err) 34%, var(--op-border));
-}
-
-.console-account-card.is-error:hover {
-  border-color: color-mix(in srgb, var(--op-status-err) 52%, var(--op-border));
-}
-
-.console-account-card.is-warn {
-  border-color: color-mix(in srgb, var(--op-status-warn) 34%, var(--op-border));
-}
-
-.console-account-card.is-disabled {
-  opacity: 0.82;
-}
-
 .console-account-icon {
   display: grid;
   place-items: center;
@@ -244,35 +159,6 @@
   border: 1px solid var(--op-border-subtle);
   background-color: var(--op-recessed);
   color: var(--op-text-2);
-}
-
-.console-account-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--op-border-subtle);
-  background-color: var(--op-recessed);
-}
-
-.console-account-share-track {
-  height: 3px;
-  width: 100%;
-  overflow: hidden;
-  border-radius: 999px;
-  background-color: var(--op-recessed-hover);
-}
-
-.console-account-share-fill {
-  height: 100%;
-  border-radius: 999px;
-  background-color: var(--op-text-1);
-  transition: width 260ms ease;
-}
-
-.console-account-card.is-error .console-account-share-fill {
-  background-color: var(--op-status-err);
 }
 
 /* --- LogsPage --- */

@@ -301,7 +301,7 @@ export function OverviewPage() {
   const connectedCount = activeDomains.filter((d) => d.idle?.connected).length;
   const unknownCount = activeDomains.filter((d) => d.idle?.connected == null).length;
   const sortedAccounts = useMemo(
-    () => [...accounts].sort((a, b) => b.alias_count - a.alias_count),
+    () => [...accounts].sort((a, b) => (b.alias_count ?? -1) - (a.alias_count ?? -1)),
     [accounts]
   );
   const peakCount = sortedAccounts[0]?.alias_count || 1;
@@ -315,10 +315,7 @@ export function OverviewPage() {
     for (const account of accounts) {
       const custom = isCustomAccount(account);
       if (custom) customCount++;
-      const count =
-        typeof account.alias_count === 'number' && Number.isFinite(account.alias_count)
-          ? Math.max(0, account.alias_count)
-          : null;
+      const count = account.alias_count;
       if (count === null) unknownSource = true;
       else if (custom) customAliases += count;
       else cloudAliases += count;
@@ -642,10 +639,12 @@ export function OverviewPage() {
                         </th>
                         <td>
                           <span className="r51-quantity">
-                            <span className="r51-meter" aria-hidden="true">
-                              <span style={{ width: `${(acct.alias_count / peakCount) * 100}%` }} />
-                            </span>
-                            {acct.alias_count}
+                            {acct.alias_count !== null && (
+                              <span className="r51-meter" aria-hidden="true">
+                                <span style={{ width: `${(acct.alias_count / peakCount) * 100}%` }} />
+                              </span>
+                            )}
+                            {acct.alias_count ?? '—'}
                           </span>
                         </td>
                         <td><span className="r51-state" data-tone={status.tone}>{status.label}</span></td>

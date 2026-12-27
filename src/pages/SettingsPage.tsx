@@ -682,8 +682,8 @@ export function SettingsPage() {
                         ? 'disconnected'
                         : 'unknown';
                   const connected = idleState === 'connected';
-                  const aliasCount = d.accounts?.reduce(
-                    (sum, acc) => sum + (acc.alias_count || 0),
+                  const aliasCount = d.accounts.reduce<number | null>(
+                    (sum, acc) => sum === null || acc.alias_count === null ? null : sum + acc.alias_count,
                     0
                   );
                   const dotNode = (
@@ -724,12 +724,12 @@ export function SettingsPage() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2.5">
-                        {aliasCount > 0 ? (
+                        {aliasCount !== 0 ? (
                           <span
                             className="console-mono hidden text-[11.5px] sm:inline"
                             style={{ color: 'var(--op-text-3)' }}
                           >
-                            {aliasCount} 邮箱
+                            {aliasCount ?? '—'} 邮箱
                           </span>
                         ) : null}
                         {!connected && d.idle?.last_error ? (

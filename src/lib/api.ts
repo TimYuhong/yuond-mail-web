@@ -82,6 +82,20 @@ function pickBoolean(rec: RawRecord, fallback: boolean, ...keys: string[]): bool
   return fallback;
 }
 
+function normalizeAliasCount(value: unknown): number | null {
+  const count = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
+function checkAccountResponse(payload: unknown) {
+  const result = asRecord(payload);
+  if (result.ok !== false && result.success !== false && !result.error) return;
+  const error = asRecord(result.error);
+  throw new Error(
+    pickString(error, 'message') || pickString(result, 'detail', 'message', 'error') || '请求失败'
+  );
+}
+
 function normalizeAccount(raw: unknown): Account {
   const rec = asRecord(raw);
   return {
@@ -98,7 +112,7 @@ function normalizeAccount(raw: unknown): Account {
     last_sync_status: pickString(rec, 'last_sync_status', 'lastSyncStatus') ?? '',
     last_sync_error: pickString(rec, 'last_sync_error', 'lastSyncError'),
     last_synced_at: pickNullableString(rec, 'last_synced_at', 'lastSyncedAt'),
-    alias_count: pickNumber(rec, 'alias_count', 'aliasCount') ?? 0,
+    alias_count: normalizeAliasCount(pickValue(rec, 'alias_count', 'aliasCount')),
   };
 }
 
@@ -434,21 +448,28 @@ class MailWebApi {
   }
 
   // ---------- Accounts ----------
-  async listAccounts(): Promise<Account[]> {
+  async listAccounts(signal?: AbortSignal): Promise<Account[]> {
     const all: Account[] = [];
     let offset = 0;
     const limit = 200;
     for (let i = 0; i < 1000; i += 1) {
       const raw = await this.requestJson<unknown>(
-        `${getApiBase()}/accounts?limit=${limit}&offset=${offset}`
+        `${getApiBase()}/accounts?limit=${limit}&offset=${offset}`,
+        { signal }
       );
+      checkAccountResponse(raw);
       const data = asRecord(this.unwrapData<unknown>(raw));
+      checkAccountResponse(data);
       const list = Array.isArray(data.items)
         ? data.items
         : Array.isArray(data.accounts)
           ? data.accounts
-          : [];
+          : null;
+      if (!list) throw new Error('主号列表数据异常');
       const pageItems = list.map(normalizeAccount);
+      if (pageItems.some(({ id }) => !Number.isSafeInteger(id) || id <= 0)) {
+        throw new Error('主号数据异常');
+      }
       all.push(...pageItems);
       const pag = asRecord(data.pagination);
       const total =
@@ -460,10 +481,11 @@ class MailWebApi {
           ? hasMoreRaw
           : pageItems.length > 0 && offset + pageItems.length < total;
       const nextOffset = offset + pageItems.length;
-      if (!hasMore || pageItems.length === 0 || nextOffset <= offset) break;
+      if (!pageItems.length && (hasMore || offset < total)) throw new Error('主号列表数据不完整');
+      if (!hasMore) return all;
       offset = nextOffset;
     }
-    return all;
+    throw new Error('主号列表分页异常');
   }
 
   async getAccountDetail(accountId: number): Promise<AccountDetailResponse> {
@@ -512,11 +534,12 @@ class MailWebApi {
     });
   }
 
-  async syncAccount(accountId: number): Promise<void> {
-    await this.requestJson(
+  async syncAccount(accountId: number, signal?: AbortSignal): Promise<void> {
+    const result = await this.requestJson(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/sync`,
-      { method: 'POST', isWrite: true }
+      { method: 'POST', isWrite: true, signal }
     );
+    checkAccountResponse(result);
   }
 
   async startAppleAuth(
@@ -980,8 +1003,29 @@ class MailWebApi {
   }
 
   // ---------- Domains ----------
-  async listDomains(): Promise<DomainsResponse> {
-    return this.requestJson<DomainsResponse>(`${getMailBoxBase()}/domains`);
+  async listDomains(signal?: AbortSignal): Promise<DomainsResponse> {
+    const data = await this.requestJson<DomainsResponse>(`${getMailBoxBase()}/domains`, { signal });
+    checkAccountResponse(data);
+    if (!Array.isArray(data?.domains) ||
+        (data.mail_host != null && typeof data.mail_host !== 'string')) {
+      throw new Error('域名数据异常');
+    }
+    for (const entry of data.domains) {
+      if (typeof entry?.domain !== 'string' || !entry.domain.trim() ||
+          (entry.idle?.connected != null && typeof entry.idle.connected !== 'boolean') ||
+          (entry.idle?.last_error != null && typeof entry.idle.last_error !== 'string') ||
+          (entry.accounts != null && !Array.isArray(entry.accounts))) {
+        throw new Error('域名数据异常');
+      }
+      entry.accounts ??= [];
+      for (const account of entry.accounts) {
+        if (!Number.isSafeInteger(account?.account_id) || account.account_id <= 0) {
+          throw new Error('域名主号数据异常');
+        }
+        account.alias_count = normalizeAliasCount(account.alias_count);
+      }
+    }
+    return data;
   }
 
   async checkDomainMx(domain: string): Promise<DomainCheckMxResponse> {

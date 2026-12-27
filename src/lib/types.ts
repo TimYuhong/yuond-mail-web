@@ -28,7 +28,7 @@ export interface Account {
   last_sync_status: string;
   last_sync_error?: string;
   last_synced_at?: string | null;
-  alias_count: number;
+  alias_count: number | null;
 }
 
 export interface AliasSyncProgress {
@@ -236,7 +236,7 @@ export interface DomainEntry {
     account_id: number;
     name: string;
     email: string;
-    alias_count: number;
+    alias_count: number | null;
     last_sync_status: string;
     enabled: boolean;
   }>;

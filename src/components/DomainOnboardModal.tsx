@@ -1,6 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { CheckCircle2, Globe, Loader2, Search } from 'lucide-react';
-import { toast } from 'sonner';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Globe, Loader2, RefreshCw, Search } from 'lucide-react';
 import { useModalSubmit } from './useModalSubmit';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,12 +12,77 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { api } from '../lib/api';
+import type { DomainCreateResponse, MxRecord } from '../lib/types';
+import './account-modals.css';
 
 interface DomainOnboardModalProps {
   open: boolean;
   mailHost?: string;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+}
+
+type Tone = 'neutral' | 'ok' | 'warn' | 'err';
+
+interface MxState {
+  tone: 'neutral' | 'ok' | 'warn';
+  message: string;
+}
+
+function formatRecords(records?: MxRecord[] | null): string {
+  const list = Array.isArray(records) ? records : [];
+  return list.map((r) => `${r.priority} ${r.exchange}`).join(', ') || '无记录';
+}
+
+function interpretMx({
+  mxOk,
+  mxStatus,
+  records,
+  expected,
+  error,
+}: {
+  mxOk: boolean;
+  mxStatus: string;
+  records?: MxRecord[] | null;
+  expected?: string;
+  error?: string;
+}): { tone: 'ok' | 'warn'; message: string } {
+  const list = formatRecords(records);
+  const expectedText = expected?.trim();
+  const target = expectedText ? `指向 ${expectedText}` : '指向本机邮局';
+  if (mxStatus === 'shared_priority') {
+    return {
+      tone: 'warn',
+      message: `MX 记录待确认：与其他记录共享优先级（${list}）`,
+    };
+  }
+  if (mxStatus === 'backup_only') {
+    return {
+      tone: 'warn',
+      message: `MX 记录待确认：仅检测到备用优先级（${list}）`,
+    };
+  }
+  if (mxOk) {
+    return {
+      tone: 'ok',
+      message: `MX 已${target}（${list}）`,
+    };
+  }
+  if (mxStatus === 'primary_ok') {
+    return {
+      tone: 'warn',
+      message: `MX 状态待确认（当前：${list}）`,
+    };
+  }
+  const reason = error?.trim();
+  return {
+    tone: 'warn',
+    message: reason
+      ? `MX 查询异常：${reason}（当前：${list}）`
+      : expectedText
+        ? `MX 待确认：未检测到指向 ${expectedText} 的 MX（当前：${list}）`
+        : `MX 待确认：未检测到指向本机邮局的 MX（当前：${list}）`,
+  };
 }
 
 export function DomainOnboardModal({
@@ -32,21 +96,34 @@ export function DomainOnboardModal({
   const [checking, setChecking] = useState(false);
   const mxSequence = useRef(0);
   const { submitting, begin, handleOpenChange } = useModalSubmit(open, undefined, onOpenChange);
-  const [statusMsg, setStatusMsg] = useState('');
-  const [statusTone, setStatusTone] = useState<'neutral' | 'ok' | 'warn' | 'err'>('neutral');
+  const [mxResult, setMxResult] = useState<MxState | null>(null);
+  const [createResult, setCreateResult] = useState<DomainCreateResponse | null>(null);
+  const [createError, setCreateError] = useState('');
+  const checkButtonRef = useRef<HTMLButtonElement>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
+
+  const resourcesReady = Boolean(createResult?.maddy_ok && createResult?.account_ok);
 
   useLayoutEffect(() => {
     if (open) {
       setDomain('');
       setName('');
       setChecking(false);
-      setStatusMsg('');
-      setStatusTone('neutral');
+      setMxResult(null);
+      setCreateResult(null);
+      setCreateError('');
     }
     return () => {
       mxSequence.current++;
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !resourcesReady) return;
+    const timer = window.setTimeout(() => doneButtonRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [open, resourcesReady]);
 
   const invalidateMx = () => {
     mxSequence.current++;
@@ -57,199 +134,338 @@ export function DomainOnboardModal({
     if (!open || submitting || checking) return;
     const dom = domain.trim();
     if (!dom) {
-      setStatusTone('err');
-      setStatusMsg('请先输入域名');
+      setMxResult({ tone: 'warn', message: '请先输入域名' });
+      document.getElementById('onboard-domain')?.focus();
       return;
     }
     const sequence = ++mxSequence.current;
     setChecking(true);
-    setStatusTone('neutral');
-    setStatusMsg('正在检测 MX 解析…');
+    setMxResult({ tone: 'neutral', message: '正在检测 MX…' });
     try {
       const res = await api.checkDomainMx(dom);
       if (sequence !== mxSequence.current) return;
-      const recs = res.records.map((r) => `${r.priority} ${r.exchange}`).join(', ') || '无记录';
-      if (res.mx_status === 'primary_ok') {
-        setStatusTone('ok');
-        setStatusMsg(`MX 主优先级已指向 ${res.expected}（${recs}）`);
-      } else if (res.mx_status === 'shared_priority') {
-        setStatusTone('warn');
-        setStatusMsg(`与其他 MX 共享优先级（${recs}），可能分流收信`);
-      } else if (res.mx_status === 'backup_only') {
-        setStatusTone('warn');
-        setStatusMsg(`仅作备用 MX（${recs}），优先级偏低可能漏收`);
-      } else {
-        setStatusTone('err');
-        setStatusMsg(`未检测到指向 ${res.expected} 的 MX（当前：${recs}）`);
-      }
+      setMxResult(
+        interpretMx({
+          mxOk: res.mx_ok,
+          mxStatus: res.mx_status,
+          records: res.records,
+          expected: res.expected || mailHost,
+          error: res.error,
+        })
+      );
     } catch (err) {
       if (sequence !== mxSequence.current) return;
-      setStatusTone('err');
-      setStatusMsg(`检测失败：${err instanceof Error ? err.message : '未知错误'}`);
+      setMxResult({
+        tone: 'warn',
+        message: `MX 查询异常：${err instanceof Error ? err.message : '未知错误'}`,
+      });
     } finally {
-      if (sequence === mxSequence.current) setChecking(false);
+      if (sequence === mxSequence.current) {
+        setChecking(false);
+        window.setTimeout(() => checkButtonRef.current?.focus(), 0);
+      }
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!open || submitting) return;
-    invalidateMx();
+    if (!open || submitting || resourcesReady) return;
     const dom = domain.trim();
     if (!dom) {
-      setStatusTone('err');
-      setStatusMsg('请先输入域名');
+      setMxResult({ tone: 'warn', message: '请先输入域名' });
+      document.getElementById('onboard-domain')?.focus();
       return;
     }
+    invalidateMx();
     const attempt = begin();
     if (!attempt) return;
-    setStatusTone('neutral');
-    setStatusMsg('正在配置 Maddy 中转箱并自动创建主号…');
+    setCreateError('');
+    setCreateResult(null);
     try {
       const res = await api.createDomain(dom, name.trim());
       if (!attempt.current()) return;
-      if (res.ok && res.maddy_ok && res.account_ok) {
-        toast.success(`已接入 ${res.mailbox}`);
+      setCreateResult(res);
+      setMxResult(
+        interpretMx({
+          mxOk: res.mx_ok,
+          mxStatus: res.mx_status,
+          records: res.mx_records,
+          expected: mailHost,
+        })
+      );
+      if (res.ok || res.maddy_ok || res.account_ok || res.already_existed || res.account_id) {
         onSuccess();
-        onOpenChange(false);
-      } else {
-        setStatusTone('warn');
-        setStatusMsg(`接入未完成：中转箱${res.maddy_ok ? "已配置" : "未确认"}，主号${res.account_ok ? "已创建" : "未确认"}（${res.mailbox}）`);
+      }
+      if (!(res.maddy_ok && res.account_ok)) {
+        window.setTimeout(() => submitButtonRef.current?.focus(), 0);
       }
     } catch (err) {
       if (!attempt.current()) return;
-      setStatusTone('err');
-      setStatusMsg(`接入失败：${err instanceof Error ? err.message : '未知错误'}`);
+      setCreateError(`接入失败：${err instanceof Error ? err.message : '未知错误'}`);
+      window.setTimeout(() => submitButtonRef.current?.focus(), 0);
     } finally {
       attempt.finish();
     }
   };
 
-  const toneStyle: Record<string, React.CSSProperties> = {
-    neutral: {
-      backgroundColor: 'var(--ds-surface-soft)',
-      borderColor: 'var(--ds-border-default)',
-      color: 'var(--ds-text-subtle)',
-    },
-    ok: {
-      backgroundColor: 'var(--ds-status-success-bg)',
-      borderColor: 'var(--ds-status-success-border)',
-      color: 'var(--ds-status-success-text)',
-    },
-    warn: {
-      backgroundColor: 'var(--ds-status-warning-bg)',
-      borderColor: 'var(--ds-status-warning-border)',
-      color: 'var(--ds-status-warning-text)',
-    },
-    err: {
-      backgroundColor: 'var(--ds-status-danger-soft)',
-      borderColor: 'var(--ds-status-danger-border)',
-      color: 'var(--ds-status-danger-text)',
-    },
-  };
+  const completed = Boolean(createResult?.ok && resourcesReady);
+
+  const renderRow = (
+    key: string,
+    label: string,
+    detail: string,
+    tone: Tone,
+    loading = false
+  ) => (
+    <li key={key} className="domain-check-row" data-tone={tone}>
+      <span className="domain-check-icon" aria-hidden="true">
+        {loading ? (
+          <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+        ) : tone === 'ok' ? (
+          <CheckCircle2 className="size-3.5" strokeWidth={1.7} />
+        ) : tone === 'neutral' ? (
+          <span className="size-1.5 rounded-full" style={{ backgroundColor: 'var(--op-text-3)' }} />
+        ) : (
+          <AlertTriangle className="size-3.5" strokeWidth={1.7} />
+        )}
+      </span>
+      <div className="domain-check-body">
+        <span className="domain-check-label">{label}</span>
+        <span className="domain-check-detail">{detail}</span>
+      </div>
+    </li>
+  );
+
+  const rows: React.ReactNode[] = [];
+  if (submitting && !createResult) {
+    rows.push(
+      renderRow('mailbox', 'Maddy 中转箱', '正在配置…', 'neutral', true),
+      renderRow('account', '主号', '正在创建…', 'neutral', true)
+    );
+  }
+  if (createError) {
+    rows.push(renderRow('error', '接入请求', createError, 'err'));
+  }
+  if (createResult) {
+    rows.push(
+      renderRow(
+        'mailbox',
+        'Maddy 中转箱',
+        createResult.maddy_ok
+          ? `${createResult.already_existed ? '已存在' : '已配置'}${
+              createResult.mailbox ? `（${createResult.mailbox}）` : ''
+            }`
+          : '未确认',
+        createResult.maddy_ok ? 'ok' : 'err'
+      ),
+      renderRow(
+        'account',
+        '主号',
+        createResult.account_ok
+          ? createResult.already_existed
+            ? '已存在'
+            : '已创建'
+          : '未确认',
+        createResult.account_ok ? 'ok' : 'err'
+      )
+    );
+  }
+  if (mxResult) {
+    rows.push(
+      renderRow(
+        'mx',
+        'MX 记录',
+        mxResult.message,
+        mxResult.tone,
+        mxResult.tone === 'neutral'
+      )
+    );
+  }
+  if (createResult) {
+    rows.push(
+      renderRow(
+        'listener',
+        '实时监听',
+        createResult.idle_triggered
+          ? '已请求启动监听'
+          : '实时监听待确认，请到主号页刷新',
+        'warn'
+      )
+    );
+  }
+
+  const describedBy = rows.length > 0 ? 'domain-status' : undefined;
+  const mxConfirmed = !checking && mxResult?.tone === 'ok';
+  const mxPendingNote = createResult?.already_existed
+    ? '请核对 DNS 后重新检测 MX，无需重复创建。'
+    : '主号已创建。请核对 DNS 后重新检测 MX，无需重复创建。';
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[480px]">
+      <DialogContent
+        showCloseButton={!submitting}
+        aria-busy={submitting}
+        className="max-h-[88dvh] overflow-y-auto sm:max-w-[480px]"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Globe className="size-4" strokeWidth={1.7} style={{ color: 'var(--ds-accent-teal)' }} />
-            一键接入自定义域名
+            接入域名
           </DialogTitle>
           <DialogDescription>
-            自动创建 Maddy 中转箱与主号，并即时接入 IMAP IDLE 实时监听。
-            {mailHost ? ` 请先确保 MX 指向 ${mailHost}。` : ''}
+            为域名创建 Maddy 中转箱与主号。
+            {mailHost ? ` 请将 MX 指向 ${mailHost}。` : ''}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit}>
           <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="onboard-domain"
-              className="text-xs font-medium"
-              style={{ color: 'var(--ds-text-subtle)' }}
-            >
-              域名
-            </label>
-            <div className="flex gap-2">
-              <Input
-                id="onboard-domain"
-                value={domain}
-                onChange={(e) => {
-                  invalidateMx();
-                  setDomain(e.target.value);
-                  if (!submitting) {
-                    setStatusTone('neutral');
-                    setStatusMsg('');
-                  }
-                }}
-                placeholder="example.com"
-                required
-                aria-describedby={statusMsg ? 'domain-status' : undefined}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCheckMx}
-                disabled={checking || submitting}
+            {!resourcesReady ? (
+              <>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="onboard-domain"
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--ds-text-subtle)' }}
+                  >
+                    域名
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="onboard-domain"
+                      value={domain}
+                      onChange={(e) => {
+                        invalidateMx();
+                        setDomain(e.target.value);
+                        if (!submitting) {
+                          setMxResult(null);
+                          setCreateResult(null);
+                          setCreateError('');
+                        }
+                      }}
+                      placeholder="example.com"
+                      required
+                      aria-describedby={describedBy}
+                    />
+                    <Button
+                      ref={checkButtonRef}
+                      type="button"
+                      variant="outline"
+                      onClick={handleCheckMx}
+                      disabled={checking || submitting}
+                    >
+                      {checking ? (
+                        <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                      ) : mxResult ? (
+                        <RefreshCw className="size-4" strokeWidth={1.7} />
+                      ) : (
+                        <Search className="size-4" strokeWidth={1.7} />
+                      )}
+                      {checking ? '检测中…' : mxResult ? '重新检测 MX' : '检测 MX'}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="onboard-name"
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--ds-text-subtle)' }}
+                  >
+                    显示备注（可选）
+                  </label>
+                  <Input
+                    id="onboard-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="默认使用域名本身"
+                  />
+                </div>
+              </>
+            ) : null}
+
+            {rows.length > 0 ? (
+              <div
+                id="domain-status"
+                role="status"
+                aria-live="polite"
+                className="domain-check-panel"
               >
-                {checking ? (
-                  <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
-                ) : (
-                  <Search className="size-4" strokeWidth={1.7} />
-                )}
-                测 MX
-              </Button>
-            </div>
-          </div>
+                <ul className="domain-checklist" aria-busy={submitting || checking}>
+                  {rows}
+                </ul>
+                {createResult?.already_existed ? (
+                  <p className="domain-check-note">该域名与主号此前已存在，本次未重复创建。</p>
+                ) : null}
+                {resourcesReady ? (
+                  <p className="domain-check-note">
+                    {!mxConfirmed
+                      ? mxPendingNote
+                      : completed
+                        ? createResult?.idle_triggered
+                          ? '配置已完成，请在主号列表查看监听状态。'
+                          : '配置已完成，实时监听待确认；请到主号页刷新查看监听状态。'
+                        : '资源已创建，接入状态请在主号列表确认。'}
+                  </p>
+                ) : createResult ? (
+                  <p className="domain-check-note">接入未完成，请重试。</p>
+                ) : null}
+                {resourcesReady ? (
+                  <div className="domain-check-actions">
+                    <Button
+                      ref={checkButtonRef}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleCheckMx}
+                      disabled={checking || submitting}
+                    >
+                      {checking ? (
+                        <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                      ) : (
+                        <RefreshCw className="size-3.5" strokeWidth={1.7} />
+                      )}
+                      {checking ? '检测中…' : '重新检测 MX'}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="onboard-name"
-              className="text-xs font-medium"
-              style={{ color: 'var(--ds-text-subtle)' }}
-            >
-              显示备注（可选）
-            </label>
-            <Input
-              id="onboard-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="默认使用域名本身"
-            />
-          </div>
-
-          {statusMsg ? (
-            <div
-              id="domain-status"
-              role="status"
-              aria-live="polite"
-              className="rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs leading-relaxed"
-              style={toneStyle[statusTone]}
-            >
-              {statusMsg}
-            </div>
-          ) : null}
-
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-              disabled={submitting}
-            >
-              取消
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? (
-                <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+            <DialogFooter className="pt-2">
+              {resourcesReady ? (
+                <Button
+                  ref={doneButtonRef}
+                  type="button"
+                  onClick={() => handleOpenChange(false)}
+                >
+                  完成
+                </Button>
               ) : (
-                <CheckCircle2 className="size-4" strokeWidth={1.7} />
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleOpenChange(false)}
+                    disabled={submitting}
+                  >
+                    取消
+                  </Button>
+                  <Button ref={submitButtonRef} type="submit" disabled={submitting}>
+                    {submitting ? (
+                      <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                    ) : (
+                      <CheckCircle2 className="size-4" strokeWidth={1.7} />
+                    )}
+                    {submitting
+                      ? '正在接入…'
+                      : createResult || createError
+                        ? '重试接入'
+                        : '接入域名'}
+                  </Button>
+                </>
               )}
-              {submitting ? '正在接入…' : '立即接入'}
-            </Button>
-          </DialogFooter>
+            </DialogFooter>
           </fieldset>
         </form>
       </DialogContent>
