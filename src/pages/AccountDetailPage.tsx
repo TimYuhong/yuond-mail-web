@@ -73,7 +73,7 @@ import {
 import { RotateCredentialDialog, type RotationTarget } from '../components/RotateCredentialDialog';
 import { useAliasMailRefresh } from '../components/useAliasMailRefresh';
 import { NoteModal } from '../components/NoteModal';
-import { useAuthCore, useUnreadMap } from '../context/AuthContext';
+import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api, ApiError } from '../lib/api';
 import {
@@ -165,8 +165,9 @@ export function AccountDetailPage() {
 
 function AccountDetailContent({ accountId }: { accountId: number }) {
   const navigate = useNavigate();
-  const { openInbox, copyWithFeedback, refreshUnread } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread } = useAuthCore();
   const unreadMap = useUnreadMap();
+  const vaultUnread = useVaultUnread();
 
   const [account, setAccount] = useState<Account | null>(null);
   const [aliases, setAliases] = useState<AliasItem[]>([]);
@@ -406,6 +407,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     return { tone: 'muted' as const, label: 'iCloud 直连' };
   }, [maddyConnected, mailHostState, mailHost]);
 
+  const refreshUnreadNow = () => {
+    void refreshUnread();
+    void refreshVaultUnread();
+  };
+
   const handleSync = async () => {
     if (!account) return;
     setSyncing(true);
@@ -416,6 +422,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       syncTimerRef.current = window.setTimeout(() => {
         syncTimerRef.current = null;
         loadDetail(true);
+        refreshUnreadNow();
       }, 600);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '同步失败');
@@ -637,6 +644,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     toast.success('已移入自用收藏');
     setVaultTarget((current) => current === vaultTarget ? null : current);
     refreshUnread();
+    refreshVaultUnread();
     loadDetail(true);
   };
 
@@ -916,6 +924,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
+  const externalUnread = aliases.reduce(
+    (sum, item) => sum + (unreadMap[item.address.toLowerCase()]?.unread || 0),
+    0
+  );
+  const rawVaultUnread = vaultUnread?.byAccount[accountId];
+  const vaultAccountUnread =
+    vaultUnread === null ? null : typeof rawVaultUnread === 'number' ? rawVaultUnread : 0;
+  const totalUnread =
+    vaultAccountUnread === null ? null : externalUnread + vaultAccountUnread;
+
   const syncState: { tone: StatusDotTone; label: string } =
     account.last_sync_status === 'ok'
       ? { tone: 'ok', label: '同步正常' }
@@ -1108,7 +1126,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         {detailError && (
           <div role="alert" className="op-card flex flex-wrap items-center gap-2 break-all p-3 text-xs">
             <span>详情更新失败 · {detailError} · 上次成功于 {lastUpdate}</span>
-            <Button variant="outline" size="xs" onClick={() => void loadDetail(true)}>重试</Button>
+            <Button variant="outline" size="xs" onClick={() => { void loadDetail(true); refreshUnreadNow(); }}>重试</Button>
           </div>
         )}
         {vaultError && (
@@ -1242,6 +1260,56 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       tone={appleAuthenticated ? 'ok' : 'muted'}
                       label={appleAuthenticated ? `已登录 · ${appleRegionLabel}` : '未登录'}
                     />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="grid grid-cols-3 gap-2 border-t pt-3 sm:gap-3"
+              style={{ borderColor: 'var(--op-border-subtle)' }}
+              aria-label="本主号未读概览"
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">外部未读</div>
+                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                  {externalUnread}{' '}
+                  <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">自用未读</div>
+                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                  {vaultAccountUnread === null ? (
+                    '未知'
+                  ) : vaultAccountUnread > 0 ? (
+                    <Link
+                      to={`/vault?account=${account.id}&unread=1`}
+                      className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
+                      aria-label={`查看本主号自用未读（${vaultAccountUnread} 封）`}
+                    >
+                      {vaultAccountUnread}{' '}
+                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
+                      <ChevronRight className="size-3.5 shrink-0" strokeWidth={1.7} />
+                    </Link>
+                  ) : (
+                    <>
+                      0{' '}
+                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">未读合计</div>
+                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                  {totalUnread === null ? (
+                    '未知'
+                  ) : (
+                    <>
+                      {totalUnread}{' '}
+                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
+                    </>
                   )}
                 </div>
               </div>

@@ -30,7 +30,7 @@ import { YuondMark } from './YuondMark';
 import { InlineCopyButton } from './InlineCopyButton';
 import { MailIslandSurface } from './MailIslandSurface';
 import { StatusDot } from './MailBadges';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import './app-shell-r51.css';
@@ -76,6 +76,10 @@ function handleThemeKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index
   if (!next || next === event.currentTarget) return;
   next.focus();
   next.click();
+}
+
+function unreadBadge(count: number) {
+  return count > 99 ? '99+' : count > 0 ? String(count) : undefined;
 }
 
 interface NavItemDef {
@@ -300,6 +304,7 @@ const SidebarNav = React.memo(function SidebarNav({
           {group.items.map((item) => {
             const Icon = item.icon;
             const isActive = activeId === item.id;
+            const navLabel = item.badge ? `${item.label} · ${item.badge} 封未读邮件` : item.label;
 
             const link = (
               <Link
@@ -310,7 +315,7 @@ const SidebarNav = React.memo(function SidebarNav({
                   else itemRefs.current.delete(item.id);
                 }}
                 aria-current={isActive ? 'page' : undefined}
-                aria-label={isCollapsed ? item.label : undefined}
+                aria-label={navLabel}
                 onPointerEnter={(event) => {
                   if (!isMobile && event.pointerType === 'mouse') showHover(item.id);
                 }}
@@ -397,7 +402,7 @@ const SidebarNav = React.memo(function SidebarNav({
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>{link}</TooltipTrigger>
                 <TooltipContent side="right">
-                  {item.badge ? `${item.label} · ${item.badge} 封未读邮件` : item.label}
+                  {navLabel}
                 </TooltipContent>
               </Tooltip>
             );
@@ -512,7 +517,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [collapsed, handleCollapsedChange, mobileOpen]);
 
-  const totalUnread = useMemo(
+  const vaultUnread = useVaultUnread()?.mails ?? 0;
+  const externalUnread = useMemo(
     () => Object.values(unreadMap).reduce((sum, entry) => sum + (entry?.unread || 0), 0),
     [unreadMap]
   );
@@ -543,9 +549,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             id: 'aliases',
             label: '全部邮箱',
             icon: Mail,
-            badge: totalUnread > 0 ? (totalUnread > 99 ? '99+' : String(totalUnread)) : undefined,
+            badge: unreadBadge(externalUnread),
           },
-          { id: 'vault', label: '自用收藏', icon: Star },
+          { id: 'vault', label: '自用收藏', icon: Star, badge: unreadBadge(vaultUnread) },
           { id: 'accounts', label: '主号管理', icon: Layers },
         ],
       },
@@ -558,7 +564,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ],
       },
     ],
-    [totalUnread]
+    [externalUnread, vaultUnread]
   );
 
   const commandGroups = useMemo(

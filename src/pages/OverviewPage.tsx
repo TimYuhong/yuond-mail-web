@@ -14,9 +14,9 @@ import { DomainOnboardModal } from '../components/DomainOnboardModal';
 import { StatusDot } from '../components/MailBadges';
 import { OverviewDistribution } from '../components/OverviewDistribution';
 import { OverviewTrend } from '../components/OverviewTrend';
-import { useAuthCore, useUnreadMap } from '../context/AuthContext';
+import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
-import { api, normalizeAliasCount } from '../lib/api';
+import { api } from '../lib/api';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
 
@@ -150,7 +150,7 @@ function LetterArtwork() {
 function MetricCard({
   to, state, title, icon, value, children, alert,
 }: {
-  to: string;
+  to?: string;
   state?: { quickFilter: 'unread' };
   title: string;
   icon: ReactNode;
@@ -158,8 +158,8 @@ function MetricCard({
   children: ReactNode;
   alert?: 'unread' | 'error';
 }) {
-  return (
-    <Link to={to} state={state} className="r51-card r51-metric" data-alert={alert}>
+  const content = (
+    <>
       <span className="r51-label">
         <span className="r51-icon" aria-hidden="true">
           <svg viewBox="0 0 30 30" fill="currentColor">{icon}</svg>
@@ -170,7 +170,12 @@ function MetricCard({
         <strong>{value}</strong>
         <small>{children}</small>
       </span>
-    </Link>
+    </>
+  );
+  return to ? (
+    <Link to={to} state={state} className="r51-card r51-metric" data-alert={alert}>{content}</Link>
+  ) : (
+    <div className="r51-card r51-metric" data-alert={alert}>{content}</div>
   );
 }
 
@@ -290,17 +295,21 @@ function useArrivalTrend() {
 
 export function OverviewPage() {
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected } = useAuthCore();
+  const { sseConnected, refreshUnread, refreshVaultUnread } = useAuthCore();
   const unread = useUnreadSummary();
+  const vaultUnread = useVaultUnread();
+  const vaultTotal = vaultUnread?.totalVaultCount ?? null;
+  const hasExternal = unread.mails > 0;
+  const hasVault = vaultUnread !== null && vaultUnread.mails > 0;
+  const showUnreadLinks = hasExternal && hasVault;
+  const unreadTarget = hasVault ? '/vault?unread=1' : '/aliases';
   const trend = useArrivalTrend();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[] | null>(null);
   const [mailHost, setMailHost] = useState('');
   const [externalTotal, setExternalTotal] = useState<number | null>(null);
-  const [vaultTotal, setVaultTotal] = useState<number | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [externalError, setExternalError] = useState<string | null>(null);
-  const [vaultError, setVaultError] = useState<string | null>(null);
   const [domainsError, setDomainsError] = useState<string | null>(null);
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
   const [loadState, setLoadState] = useState<'initial' | 'refreshing' | 'idle'>('initial');
@@ -313,7 +322,8 @@ export function OverviewPage() {
 
   const overviewRequest = useRef<AbortController | null>(null);
 
-  const loadOverview = useCallback(async (silent = false) => {
+  const loadOverview = useCallback(async (mode: 'initial' | 'refresh' | 'silent' = 'refresh') => {
+    const silent = mode === 'silent';
     overviewRequest.current?.abort();
     const controller = new AbortController();
     overviewRequest.current = controller;
@@ -321,11 +331,12 @@ export function OverviewPage() {
     if (!silent) setLoadState((state) => state === 'initial' ? state : 'refreshing');
     const toError = (message: string) => (err: unknown) =>
       err instanceof Error ? err : new Error(message);
-    const [accts, aliasRes, vaultRes, domRes] = await Promise.all([
+    const [accts, aliasRes, domRes] = await Promise.all([
       api.listAccounts(signal).catch(toError('加载主号失败')),
       api.listAliases({ limit: 1, offset: 0, signal, requireTotal: true }).catch(toError('加载邮箱总数失败')),
-      api.listVault({ signal }).catch(toError('加载收藏失败')),
       api.listDomains(signal).catch(toError('加载域名失败')),
+      mode === 'refresh' && refreshUnread(),
+      mode === 'refresh' && refreshVaultUnread(),
     ]);
     if (signal.aborted) return;
     const errors: string[] = [];
@@ -342,13 +353,6 @@ export function OverviewPage() {
     } else {
       setExternalTotal(aliasRes.pagination.total);
       setExternalError(null);
-    }
-    if (vaultRes instanceof Error) {
-      setVaultError(vaultRes.message);
-      errors.push(vaultRes.message);
-    } else {
-      setVaultTotal(normalizeAliasCount(vaultRes?.total_vault_count));
-      setVaultError(null);
     }
     if (domRes instanceof Error) {
       setDomainsError(domRes.message);
@@ -367,10 +371,10 @@ export function OverviewPage() {
       toast.error(errors[0]);
     }
     setLoadState('idle');
-  }, []);
+  }, [refreshUnread, refreshVaultUnread]);
 
   useEffect(() => {
-    loadOverview();
+    void loadOverview('initial');
     return () => {
       overviewRequest.current?.abort();
     };
@@ -416,13 +420,11 @@ export function OverviewPage() {
   const failedLabels = [
     accountsError && accounts.length === 0 ? '主号' : '',
     externalError && externalTotal === null ? '外部邮箱总数' : '',
-    vaultError && vaultTotal === null ? '自用收藏' : '',
     domainsError && domains === null ? '域名状态' : '',
   ].filter(Boolean);
   const hasStaleError = Boolean(
     (accountsError && accounts.length > 0) ||
     (externalError && externalTotal !== null) ||
-    (vaultError && vaultTotal !== null) ||
     (domainsError && domains !== null)
   );
 
@@ -447,7 +449,7 @@ export function OverviewPage() {
               size="sm"
               className="r51-action max-sm:size-8 max-sm:px-0"
               onClick={() => {
-                void loadOverview(false);
+                void loadOverview();
                 trend.onRetry();
               }}
               disabled={loading}
@@ -496,7 +498,7 @@ export function OverviewPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => loadOverview(false)}
+              onClick={() => loadOverview()}
               disabled={loading}
             >
               重试
@@ -581,11 +583,11 @@ export function OverviewPage() {
 
               <div className="r51-metrics">
                 <MetricCard
-                  to="/aliases"
-                  state={{ quickFilter: 'unread' }}
+                  to={showUnreadLinks ? undefined : unreadTarget}
+                  state={unreadTarget === '/aliases' ? { quickFilter: 'unread' } : undefined}
                   title="未读邮件"
-                  alert={unread.mails > 0 ? 'unread' : undefined}
-                  value={unread.mails}
+                  alert={hasExternal || hasVault ? 'unread' : undefined}
+                  value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
                   icon={
                     <>
                       <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />
@@ -594,7 +596,22 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  封未读 · {unread.mailboxes} 个邮箱
+                  <span className="sr-only">
+                    {vaultUnread ? `${unread.mailboxes + vaultUnread.mailboxes} 个邮箱有未读邮件` : '自用未读未知，暂无合计'}
+                  </span>
+                  <span className="r51-unread-split">
+                    {showUnreadLinks ? (
+                      <Link to="/aliases" state={{ quickFilter: 'unread' }} aria-label={`查看外部 ${unread.mails} 封未读邮件`}>
+                        外部 {unread.mails}
+                      </Link>
+                    ) : <span>外部 {unread.mails}</span>}
+                    <span aria-hidden="true">·</span>
+                    {showUnreadLinks ? (
+                      <Link to="/vault?unread=1" aria-label={`查看自用 ${vaultUnread.mails} 封未读邮件`}>
+                        自用 {vaultUnread.mails}
+                      </Link>
+                    ) : <span>自用 {vaultUnread?.mails ?? '—'}</span>}
+                  </span>
                 </MetricCard>
                 <MetricCard
                   to="/settings"
@@ -660,8 +677,7 @@ export function OverviewPage() {
                 </MetricCard>
                 <MetricCard
                   to="/vault"
-                  title="自用隔离收藏"
-                  alert={vaultError && vaultTotal === null ? 'error' : undefined}
+                  title="自用收藏"
                   value={vaultTotal ?? '—'}
                   icon={
                     <>
@@ -670,7 +686,7 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  {vaultError && vaultTotal === null ? '加载失败' : vaultTotal === null ? '数量未知' : '查看防误删隔离库 ›'}
+                  {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? `${vaultUnread.mails} 封未读` : '未读未知'}
                 </MetricCard>
               </div>
             </>
@@ -681,7 +697,7 @@ export function OverviewPage() {
           <OverviewTrend {...trend} />
           <OverviewDistribution
             external={externalError !== null ? null : externalTotal}
-            vault={vaultError !== null ? null : vaultTotal}
+            vault={vaultTotal}
             cloud={sourceUnavailable ? null : sourceTotals.cloud}
             custom={sourceUnavailable ? null : sourceTotals.custom}
             loading={initialLoading}
@@ -709,7 +725,7 @@ export function OverviewPage() {
           {initialLoading ? <TableLoading /> : domainsError && domains === null ? (
             <div className="r51-empty">
               <p>域名状态获取失败{domainsError ? `：${domainsError}` : ''}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => loadOverview()}>
                 重试域名检查
               </Button>
             </div>
@@ -777,19 +793,19 @@ export function OverviewPage() {
         open={onboardOpen}
         mailHost={mailHost}
         onOpenChange={setOnboardOpen}
-        onSuccess={() => loadOverview(true)}
+        onSuccess={() => loadOverview('silent')}
       />
       <AccountModal
         open={accountOpen}
         defaultMailHost={mailHost}
         onOpenChange={setAccountOpen}
-        onSuccess={() => loadOverview(true)}
+        onSuccess={() => loadOverview('silent')}
       />
       <AliasCreateModal
         open={aliasOpen}
         accounts={accounts}
         onOpenChange={setAliasOpen}
-        onSuccess={() => loadOverview(true)}
+        onSuccess={() => loadOverview('silent')}
       />
     </>
   );

@@ -5,6 +5,7 @@ import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
 import { MAIL_FRESH_MS, matchesMailboxAddress, parseMailListItem, parseServerTimestampMs } from '../lib/mailEvents';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
+import type { VaultUnread } from '../lib/vaultUnread';
 import { dsFeedbackToast } from '@/design-system/patterns';
 import type {
   MailListItem,
@@ -12,6 +13,7 @@ import type {
   NewMailEvent,
   SessionInfo,
   UnreadEntry,
+  VaultItem,
 } from '../lib/types';
 
 export const INBOX_PAGE_SIZE = 20;
@@ -146,6 +148,9 @@ interface AuthContextValue {
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUnread: () => Promise<void>;
+  refreshVaultUnread: () => Promise<void>;
+  // Only pass an unfiltered listVault response, before any client-side filtering.
+  publishVaultUnread: (items: readonly VaultItem[], totalVaultCount?: number) => void;
   refreshSession: () => Promise<void>;
   handleSessionRevoked: () => void;
 }
@@ -155,6 +160,7 @@ type MailAlerts = Pick<AuthContextValue, 'notifications' | 'arrival'>;
 
 const AuthCoreContext = createContext<AuthCore | null>(null);
 const UnreadContext = createContext<AuthContextValue['unreadMap'] | null>(null);
+const VaultUnreadContext = createContext<VaultUnread | null>(null);
 const MailAlertsContext = createContext<MailAlerts | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -163,6 +169,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [unreadMap, setUnreadMap] = useState<Record<string, UnreadEntry>>({});
+  const [vaultUnread, setVaultUnread] = useState<VaultUnread | null>(null);
+  const vaultTracker = useRef<ReturnType<typeof createVaultArrivalTracker> | null>(null);
   const [notifications, setNotifications] = useState<(MailNotification & ArrivalPosition)[]>([]);
   const [hideDetails, setHideDetailsState] = useState(readHideDetails);
   const hideDetailsRef = useRef(hideDetails);
@@ -211,6 +219,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authenticatedRef = useRef(false);
   const sessionIdentityRef = useRef('');
 
+  const resetVault = useCallback(() => {
+    vaultTracker.current?.dispose();
+    vaultTracker.current = null;
+    setVaultUnread(null);
+  }, []);
+
+  const refreshVaultUnread = useCallback(async () => {
+    if (!authenticatedRef.current || authGenRef.current !== sessionGen) return;
+    await vaultTracker.current?.refreshUnread();
+  }, [sessionGen]);
+
+  const publishVaultUnread = useCallback((items: readonly VaultItem[], totalVaultCount?: number) => {
+    if (!authenticatedRef.current || authGenRef.current !== sessionGen) return;
+    vaultTracker.current?.publishUnread(items, totalVaultCount);
+  }, [sessionGen]);
+
   const closeDesktopNotifications = useCallback(() => {
     activeNotificationsRef.current.forEach((notification) => {
       notification.onclick = null;
@@ -255,6 +279,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (sess: SessionInfo) => {
       const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
       if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
+        resetVault();
         mailCache.clearAll();
         inboxPrefetchRef.current?.abort();
         inboxPrefetchRef.current = null;
@@ -272,13 +297,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(sess);
       setAuthenticated(true);
     },
-    [closeActiveNotifications]
+    [closeActiveNotifications, resetVault]
   );
 
   const resetSessionState = useCallback(() => {
     authGenRef.current += 1;
     setSessionGen(authGenRef.current);
     authenticatedRef.current = false;
+    resetVault();
     sessionIdentityRef.current = '';
     inboxPrefetchRef.current?.abort();
     inboxPrefetchRef.current = null;
@@ -303,7 +329,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     latestMessageIdRef.current.clear();
     latestEventByAddressRef.current.clear();
     seenMessages.current.clear();
-  }, [closeActiveNotifications]);
+  }, [closeActiveNotifications, resetVault]);
 
   useEffect(() => {
     return () => {
@@ -734,11 +760,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const tracker = createVaultArrivalTracker((address, message, order) => {
       if (!active()) return;
       void handleNewMailPreview([address], order, message, true);
+    }, (summary) => {
+      if (active()) setVaultUnread(summary);
     });
+    vaultTracker.current = tracker;
     const revalidate = () => {
       if (document.hidden || !active()) return;
       scheduleUnreadRefresh();
       mailListeners.current.forEach((listener) => listener([]));
+    };
+    const onVisible = () => {
+      if (document.hidden || !active()) return;
+      revalidate();
+      void tracker.refreshUnread();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) onVisible();
     };
 
     const onReady = () => {
@@ -749,6 +786,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (disconnected) {
         revalidate();
         if (connectedOnce) tracker.reconnect(++notifSeqRef.current);
+        else void tracker.refreshUnread();
       }
       connectedOnce = true;
       disconnected = false;
@@ -814,15 +852,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     connect();
 
-    window.addEventListener('focus', revalidate);
-    document.addEventListener('visibilitychange', revalidate);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       disposed = true;
       tracker.dispose();
+      vaultTracker.current = null;
       window.clearTimeout(retryTimer);
-      window.removeEventListener('focus', revalidate);
-      document.removeEventListener('visibilitychange', revalidate);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisible);
       if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
       unreadTimerRef.current = null;
       globalReady.current = null;
@@ -920,19 +961,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     booting, authenticated, sessionGen, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
     desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
     sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
-    copyWithFeedback, login, logout, refreshUnread, refreshSession, handleSessionRevoked,
+    copyWithFeedback, login, logout, refreshUnread, refreshVaultUnread, publishVaultUnread, refreshSession, handleSessionRevoked,
   }), [
     booting, authenticated, sessionGen, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
     desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
     sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
-    copyWithFeedback, login, logout, refreshUnread, refreshSession, handleSessionRevoked,
+    copyWithFeedback, login, logout, refreshUnread, refreshVaultUnread, publishVaultUnread, refreshSession, handleSessionRevoked,
   ]);
   const alerts = useMemo(() => ({ notifications, arrival }), [notifications, arrival]);
 
   return (
     <AuthCoreContext.Provider value={core}>
       <UnreadContext.Provider value={unreadMap}>
-        <MailAlertsContext.Provider value={alerts}>{children}</MailAlertsContext.Provider>
+        <VaultUnreadContext.Provider value={vaultUnread}>
+          <MailAlertsContext.Provider value={alerts}>{children}</MailAlertsContext.Provider>
+        </VaultUnreadContext.Provider>
       </UnreadContext.Provider>
     </AuthCoreContext.Provider>
   );
@@ -942,6 +985,10 @@ export function useAuthCore() {
   const ctx = useContext(AuthCoreContext);
   if (!ctx) throw new Error('useAuthCore must be used inside AuthProvider');
   return ctx;
+}
+
+export function useVaultUnread() {
+  return useContext(VaultUnreadContext);
 }
 
 export function useUnreadMap() {

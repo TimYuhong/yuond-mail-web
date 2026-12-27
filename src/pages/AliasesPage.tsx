@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
-import { useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
@@ -101,7 +101,7 @@ export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reducedMotion = usePrefersReducedMotion();
-  const { openInbox, copyWithFeedback, refreshUnread, inboxTarget, sessionGen } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [request, setRequest] = useState<AliasRequest>({ accountId: null, query: '', page: 0 });
@@ -681,6 +681,7 @@ export function AliasesPage() {
     removeAliases(new Set([movedItem.id]));
     toast.success('已移入自用收藏');
     setVaultTarget((current) => current === vaultTarget ? null : current);
+    void refreshVaultUnread();
     refreshUnread();
     reloadLatest();
   };
@@ -1182,8 +1183,14 @@ export function AliasesPage() {
                         inert={deletingIds?.has(item.id)}
                         tabIndex={0}
                         onKeyDown={(event) => handleListKeyDown(event, item)}
+                        onClick={(event) => {
+                          if (busyBatch || !shouldToggleMailPreview(event)) return;
+                          event.currentTarget.focus({ preventScroll: true });
+                          toggleLatestPreview(item, event.currentTarget);
+                        }}
                         aria-label={`邮箱 ${item.address}`}
                         data-alias-row={item.id}
+                        data-preview-disabled={!deletingIds?.has(item.id) && busyBatch ? 'true' : undefined}
                         data-state={checked ? 'selected' : undefined}
                         data-unread={unread > 0 ? 'true' : undefined}
                       >

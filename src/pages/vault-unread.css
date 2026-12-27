@@ -1,0 +1,78 @@
+/* Vault unread hints, totals and unread-only filter. */
+.vault-page .vault-folder-meta {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vault-page .vault-folder-unread {
+  color: var(--op-status-warn-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-page .vault-unread-summary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  color: var(--op-text-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-page .vault-unread-summary strong {
+  color: var(--op-status-warn-text);
+  font-weight: 600;
+}
+
+.vault-page .vault-unread-toggle {
+  height: 26px;
+  padding-inline: 8px;
+  border-color: var(--op-border);
+  background-color: var(--op-sheet);
+  color: var(--op-text-2);
+  box-shadow: var(--op-shadow-card);
+  font-size: 11.5px;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.vault-page .vault-unread-toggle:hover {
+  background-color: var(--op-recessed-hover);
+  color: var(--op-text-1);
+}
+
+.vault-page .vault-unread-toggle[data-active="true"] {
+  border-color: color-mix(in srgb, var(--op-status-warn) 45%, var(--op-border));
+  background-color: color-mix(in srgb, var(--op-status-warn) 10%, var(--op-sheet));
+  color: var(--op-status-warn-text);
+}
+
+.vault-page .vault-unread-toggle[data-active="true"]:hover {
+  background-color: color-mix(in srgb, var(--op-status-warn) 15%, var(--op-sheet));
+}
+
+.vault-page .vault-unread-toggle:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .vault-page .vault-unread-toggle {
+    height: 32px;
+    padding-inline: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-page .vault-unread-toggle {
+    transition: none;
+  }
+}

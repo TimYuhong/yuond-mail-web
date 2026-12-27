@@ -130,6 +130,7 @@ export function InboxDrawer() {
     inboxTarget,
     closeInbox,
     refreshUnread,
+    refreshVaultUnread,
     subscribeMail,
     handleSessionRevoked,
   } = useAuthCore();
@@ -619,7 +620,8 @@ export function InboxDrawer() {
         .markMessageRead(msgId, targetAddress)
         .then(() => {
           if (!isSessionCurrent(expectedSessionGen)) return;
-          if (!isVaulted) refreshUnread();
+          if (isVaulted) refreshVaultUnread();
+          else refreshUnread();
         })
         .catch(() => {
           if (!isSessionCurrent(expectedSessionGen)) return;
@@ -635,7 +637,7 @@ export function InboxDrawer() {
           toast.error('标记已读失败，请刷新重试');
         });
     },
-    [isSessionCurrent, isVaulted, refreshUnread]
+    [isSessionCurrent, isVaulted, refreshUnread, refreshVaultUnread]
   );
 
   const verifySelectedMessage = useCallback(
@@ -1104,7 +1106,8 @@ export function InboxDrawer() {
           m.id === msgId ? { ...m, unread: false } : m
         );
         setMessages(messagesRef.current);
-        if (!isVaulted) refreshUnread();
+        if (isVaulted) refreshVaultUnread();
+        else refreshUnread();
 
         const fetchedHtml = await preview;
         if (
@@ -1154,7 +1157,7 @@ export function InboxDrawer() {
         }
       }
     },
-    [address, fetchPreviewContent, handleBackToList, initialMessageId, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread]
+    [address, fetchPreviewContent, handleBackToList, initialMessageId, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread, refreshVaultUnread]
   );
 
   loadDetailRef.current = loadDetail;
@@ -1712,7 +1715,8 @@ export function InboxDrawer() {
           markedReadIdsRef.current.add(item.id);
         }
       }
-      if (!isVaulted) refreshUnread();
+      if (isVaulted) refreshVaultUnread();
+      else refreshUnread();
       toast.success('已全部标为已读');
     } catch (err) {
       if (isSessionCurrent(expectedSessionGen)) {
@@ -1763,7 +1767,8 @@ export function InboxDrawer() {
       setNextCursor(null);
       setListLoaded(false);
       void loadMessages('manual');
-      if (!isVaulted) refreshUnread();
+      if (isVaulted) refreshVaultUnread();
+      else refreshUnread();
       toast.success('已清空邮件');
     } catch (err) {
       if (isSessionCurrent(expectedSessionGen)) {
@@ -1805,7 +1810,8 @@ export function InboxDrawer() {
         handleBackToList();
       }
       setDeleteTarget(null);
-      if (!isVaulted) refreshUnread();
+      if (isVaulted) refreshVaultUnread();
+      else refreshUnread();
       toast.success('已删除邮件');
     } catch (err) {
       if (isSessionCurrent(expectedSessionGen)) {

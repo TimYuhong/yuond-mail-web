@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
-import { useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -47,11 +47,12 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './mail-layout.css';
+import './vault-unread.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
 import { NoteModal } from '../components/NoteModal';
-import { useAuthCore, useMailRefresh } from '../context/AuthContext';
+import { useAuthCore, useMailRefresh, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
@@ -71,6 +72,7 @@ interface FolderEntry {
   title: string;
   preview: string;
   count: number;
+  unread: number;
   empty: boolean;
 }
 
@@ -99,13 +101,33 @@ function matchesVaultQuery(it: VaultItem, q: string): boolean {
   );
 }
 
+// byAlias is the realtime override; a missing key means unknown, so keep the vault row value.
+function vaultItemUnread(it: VaultItem, byAlias?: Record<number, number>): number {
+  const live = byAlias?.[it.alias_id];
+  const value = typeof live === 'number' && Number.isFinite(live) ? live : it.unread;
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+// Keep empty notes in their own namespace so a literal note cannot collide with them.
+const EMPTY_NOTE_KEY = 'empty:';
+const NOTE_KEY_PREFIX = 'note:';
+function vaultNoteKey(note: string | undefined): string {
+  const raw = (note || '').trim();
+  return raw ? `${NOTE_KEY_PREFIX}${raw.toLowerCase()}` : EMPTY_NOTE_KEY;
+}
+
 export function VaultPage() {
-  const { openInbox, copyWithFeedback, inboxTarget, authenticated, sessionGen } = useAuthCore();
+  const {
+    openInbox, copyWithFeedback, refreshUnread, publishVaultUnread, inboxTarget, authenticated, sessionGen,
+  } = useAuthCore();
+  const vaultUnread = useVaultUnread();
+  const byAlias = vaultUnread?.byAlias;
   const reducedMotion = usePrefersReducedMotion();
   const vaultSeq = useRef(0);
   const wasViewingVault = useRef(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const accountParam = searchParams.get('account');
+  const unreadOnly = searchParams.get('unread') === '1';
   const prevAccountParamRef = useRef<string | null>(accountParam);
   const suppressNextResetRef = useRef(false);
   const [items, setItems] = useState<VaultItem[]>([]);
@@ -135,7 +157,16 @@ export function VaultPage() {
     try {
       const res = await api.listVault();
       if (seq !== vaultSeq.current) return;
-      setItems(Array.isArray(res.items) ? res.items : []);
+      const list = Array.isArray(res.items) ? res.items : null;
+      const total = typeof res.total_vault_count === 'number' && Number.isFinite(res.total_vault_count)
+        ? res.total_vault_count
+        : undefined;
+      // api.listVault() here is always the unfiltered full list; never publish a malformed/empty partial response.
+      if (!list || (list.length === 0 && (total ?? 0) > 0)) {
+        throw new Error('自用收藏列表数据不完整');
+      }
+      setItems(list);
+      publishVaultUnread(list, total);
       setLoadError('');
     } catch (err) {
       if (seq !== vaultSeq.current) return;
@@ -145,10 +176,11 @@ export function VaultPage() {
     } finally {
       if (seq === vaultSeq.current) setLoading(false);
     }
-  }, []);
+  }, [publishVaultUnread]);
 
   useEffect(() => {
     loadVault(false);
+    return () => { vaultSeq.current++; };
   }, [loadVault]);
 
   useMailRefresh(loadVault);
@@ -188,16 +220,20 @@ export function VaultPage() {
     if (groupMode === 'note') {
       const map = new Map<
         string,
-        { key: string; title: string; count: number; empty: boolean; samples: Set<string> }
+        {
+          key: string; title: string; count: number; unread: number; empty: boolean; samples: Set<string>;
+        }
       >();
       for (const it of items) {
         const raw = (it.note || '').trim();
         const isEmpty = !raw;
-        const key = isEmpty ? '__uncategorized__' : raw.toLowerCase();
+        const key = vaultNoteKey(it.note);
         const sample = (it.label || it.account_name || it.account_email || '').trim();
+        const unread = vaultItemUnread(it, byAlias);
         const ex = map.get(key);
         if (ex) {
           ex.count += 1;
+          ex.unread += unread;
           if (sample && ex.samples.size < 3) ex.samples.add(sample);
         } else {
           const samples = new Set<string>();
@@ -206,6 +242,7 @@ export function VaultPage() {
             key,
             title: isEmpty ? '未分类' : raw,
             count: 1,
+            unread,
             empty: isEmpty,
             samples,
           });
@@ -221,6 +258,7 @@ export function VaultPage() {
           key: entry.key,
           title: entry.title,
           count: entry.count,
+          unread: entry.unread,
           empty: entry.empty,
           preview:
             entry.samples.size > 0
@@ -233,20 +271,24 @@ export function VaultPage() {
 
     const map = new Map<
       string,
-      { key: string; title: string; count: number; empty: boolean; samples: Set<string> }
+      {
+        key: string; title: string; count: number; unread: number; empty: boolean; samples: Set<string>;
+      }
     >();
     for (const it of items) {
       const key = String(it.account_id);
       const title = it.account_name || it.account_email || `主号 #${it.account_id}`;
       const sample = (it.note || it.label || '').trim();
+      const unread = vaultItemUnread(it, byAlias);
       const ex = map.get(key);
       if (ex) {
         ex.count += 1;
+        ex.unread += unread;
         if (sample && ex.samples.size < 3) ex.samples.add(sample);
       } else {
         const samples = new Set<string>();
         if (sample) samples.add(sample);
-        map.set(key, { key, title, count: 1, empty: false, samples });
+        map.set(key, { key, title, count: 1, unread, empty: false, samples });
       }
     }
     return Array.from(map.values())
@@ -258,11 +300,12 @@ export function VaultPage() {
         key: entry.key,
         title: entry.title,
         count: entry.count,
+        unread: entry.unread,
         empty: entry.empty,
         preview:
           entry.samples.size > 0 ? Array.from(entry.samples).join(' / ') : '按所属主号归类',
       }));
-  }, [items, groupMode]);
+  }, [items, groupMode, byAlias]);
 
   const clearAccountParam = useCallback(() => {
     if (!accountParam) return;
@@ -309,20 +352,23 @@ export function VaultPage() {
 
   const query = queryInput.trim().toLowerCase();
 
+  const vaultUnreadMails = useMemo(() => {
+    if (vaultUnread && Number.isFinite(vaultUnread.mails)) return Math.max(0, vaultUnread.mails);
+    return items.reduce((sum, it) => sum + vaultItemUnread(it, byAlias), 0);
+  }, [items, vaultUnread, byAlias]);
+
   const globalMatchCount = useMemo(
-    () => (query ? items.filter((it) => matchesVaultQuery(it, query)).length : items.length),
-    [items, query]
+    () =>
+      items.filter(
+        (it) => matchesVaultQuery(it, query) && (!unreadOnly || vaultItemUnread(it, byAlias) > 0)
+      ).length,
+    [items, query, unreadOnly, byAlias]
   );
 
-  const visibleItems = useMemo(() => {
+  const scopedItems = useMemo(() => {
     return items.filter((it) => {
       if (selectedCategory.mode === 'note') {
-        const raw = (it.note || '').trim();
-        const match =
-          selectedCategory.key === '__uncategorized__'
-            ? !raw
-            : raw.toLowerCase() === selectedCategory.key;
-        if (!match) return false;
+        if (vaultNoteKey(it.note) !== selectedCategory.key) return false;
       } else if (selectedCategory.mode === 'account') {
         if (String(it.account_id) !== selectedCategory.key) return false;
       }
@@ -330,13 +376,29 @@ export function VaultPage() {
     });
   }, [items, selectedCategory, query]);
 
+  const visibleItems = useMemo(
+    () => (unreadOnly ? scopedItems.filter((it) => vaultItemUnread(it, byAlias) > 0) : scopedItems),
+    [scopedItems, unreadOnly, byAlias]
+  );
+
   const {
     expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
+  const setUnreadFilter = useCallback((next: boolean) => {
+    setSelectedIds(new Set());
+    closeLatestPreview();
+    const nextParams = new URLSearchParams(searchParams);
+    if (next) nextParams.set('unread', '1');
+    else nextParams.delete('unread');
+    if (nextParams.toString() !== searchParams.toString()) {
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [closeLatestPreview, searchParams, setSearchParams]);
+
   useLayoutEffect(() => {
     closeLatestPreview();
-  }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam]);
+  }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
@@ -346,7 +408,7 @@ export function VaultPage() {
     setUnvaultTarget(null);
     setPurgeTarget(null);
     return () => { filterVersion.current++; };
-  }, [query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam]);
+  }, [query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
   const visibleIds = useRef(new Set<number>());
   useLayoutEffect(() => {
@@ -379,13 +441,18 @@ export function VaultPage() {
   };
 
   const handleUnvault = async () => {
-    if (!unvaultTarget || deletingIds?.has(unvaultTarget.id)) return;
+    if (
+      !unvaultTarget ||
+      deletingIds?.has(unvaultTarget.id) ||
+      !visibleIds.current.has(unvaultTarget.id)
+    ) return;
     if (expandedAliasId === unvaultTarget.id) closeLatestPreview();
     try {
       await api.removeFromVault(unvaultTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== unvaultTarget.id));
       toast.success('已移出自用收藏');
       setUnvaultTarget(null);
+      void refreshUnread();
       loadVault(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '移出失败');
@@ -400,6 +467,7 @@ export function VaultPage() {
       setItems((prev) => prev.filter((item) => item.id !== purgeTarget.id));
       toast.success('已永久删除自用邮箱');
       setPurgeTarget(null);
+      void refreshUnread();
       loadVault(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
@@ -440,6 +508,7 @@ export function VaultPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批量删除失败');
     } finally {
+      void refreshUnread();
       void loadVault(true);
       setDeletingIds(null);
       setBatchProgress(null);
@@ -604,8 +673,13 @@ export function VaultPage() {
                     浏览全部防误删隔离邮箱
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-[14px] font-bold text-[var(--op-text-1)] tabular-nums">
-                  {items.length}
+                <span className="vault-folder-meta">
+                  <span className="font-mono text-[14px] font-bold text-[var(--op-text-1)] tabular-nums">
+                    {items.length}
+                  </span>
+                  {vaultUnreadMails > 0 ? (
+                    <span className="vault-folder-unread">{vaultUnreadMails} 封未读</span>
+                  ) : null}
                 </span>
               </button>
 
@@ -644,8 +718,13 @@ export function VaultPage() {
                         {cat.preview}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[14px] font-bold text-[var(--op-text-1)] tabular-nums">
-                      {cat.count}
+                    <span className="vault-folder-meta">
+                      <span className="font-mono text-[14px] font-bold text-[var(--op-text-1)] tabular-nums">
+                        {cat.count}
+                      </span>
+                      {cat.unread > 0 ? (
+                        <span className="vault-folder-unread">{cat.unread} 封未读</span>
+                      ) : null}
                     </span>
                   </button>
                 );
@@ -682,7 +761,9 @@ export function VaultPage() {
                   <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
                     {selectedCategory.title}
                   </h2>
-                  <span className="op-count-badge">{visibleItems.length} 个邮箱</span>
+                  <span className="op-count-badge" title="当前筛选下可见邮箱数">
+                    {visibleItems.length} 个邮箱
+                  </span>
                   {selectedCategory.mode !== 'all' ? (
                     <Button
                       type="button"
@@ -694,6 +775,21 @@ export function VaultPage() {
                       查看全部
                     </Button>
                   ) : null}
+                  <span className="vault-unread-summary" title="自用收藏未读总封数">
+                    自用总未读 <strong>{vaultUnreadMails}</strong> 封
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="vault-unread-toggle"
+                    data-active={unreadOnly ? 'true' : undefined}
+                    aria-pressed={unreadOnly}
+                    title={unreadOnly ? '关闭只看未读，返回当前目录全部邮箱' : '只看有未读的自用邮箱'}
+                    onClick={() => setUnreadFilter(!unreadOnly)}
+                  >
+                    只看未读
+                  </Button>
                 </div>
 
                 <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
@@ -826,17 +922,47 @@ export function VaultPage() {
                     >
                       <div className="flex flex-col items-center justify-center gap-2">
                         <span>
-                          {query ? '当前目录没有匹配的自用邮箱' : '当前目录暂无自用邮箱'}
+                          {query
+                            ? unreadOnly
+                              ? '当前筛选下没有匹配的未读自用邮箱'
+                              : '当前目录没有匹配的自用邮箱'
+                            : unreadOnly
+                              ? '当前目录暂无未读自用邮箱'
+                              : '当前目录暂无自用邮箱'}
                         </span>
-                        {query && selectedCategory.mode !== 'all' && globalMatchCount > 0 ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            onClick={() => handleSelectCategory(ALL_CATEGORY)}
-                          >
-                            在全部自用中查看 ({globalMatchCount} 个匹配)
-                          </Button>
+                        {query || unreadOnly || (selectedCategory.mode !== 'all' && globalMatchCount > 0) ? (
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            {unreadOnly ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => setUnreadFilter(false)}
+                              >
+                                关闭只看未读
+                              </Button>
+                            ) : null}
+                            {query ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => setQueryInput('')}
+                              >
+                                清空搜索
+                              </Button>
+                            ) : null}
+                            {selectedCategory.mode !== 'all' && globalMatchCount > 0 ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => handleSelectCategory(ALL_CATEGORY)}
+                              >
+                                在全部自用中查看 ({globalMatchCount} 个匹配)
+                              </Button>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                     </TableCell>
@@ -855,12 +981,37 @@ export function VaultPage() {
                       : '';
                     const acctLabel =
                       item.account_name || item.account_email || `主号 #${item.account_id}`;
+                    const unread = vaultItemUnread(item, byAlias);
                     return (
                       <Fragment key={item.id}>
                         <TableRow
                           data-alias-row={item.id}
                           data-state={checked ? 'selected' : undefined}
-                          data-unread={item.unread > 0 ? 'true' : undefined}
+                          data-unread={unread > 0 ? 'true' : undefined}
+                          data-preview-disabled={busyBatch ? 'true' : undefined}
+                          tabIndex={0}
+                          aria-label={`邮箱 ${item.address}`}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (
+                              event.defaultPrevented ||
+                              event.repeat ||
+                              event.nativeEvent.isComposing ||
+                              event.ctrlKey ||
+                              event.metaKey ||
+                              event.altKey ||
+                              event.shiftKey
+                            ) return;
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            if (busyBatch || deleting) return;
+                            event.preventDefault();
+                            toggleLatestPreview(item, event.currentTarget);
+                          }}
+                          onClick={(event) => {
+                            if (busyBatch || !shouldToggleMailPreview(event)) return;
+                            event.currentTarget.focus({ preventScroll: true });
+                            toggleLatestPreview(item, event.currentTarget);
+                          }}
                         >
                         <TableCell className="mail-col-check pl-4 sm:pl-5">
                           <Checkbox
@@ -910,9 +1061,9 @@ export function VaultPage() {
                                   </span>
                                 </TooltipContent>
                               </Tooltip>
-                              {item.unread > 0 ? (
+                              {unread > 0 ? (
                                 <span className="op-unread-pill">
-                                  {item.unread > 99 ? '99+' : item.unread} 未读
+                                  {unread > 99 ? '99+' : unread} 未读
                                 </span>
                               ) : null}
                             </div>
@@ -979,8 +1130,8 @@ export function VaultPage() {
                                   className="vault-row-action"
                                   onClick={() => openInbox(item.address, true)}
                                   aria-label={
-                                    item.unread > 0
-                                      ? `查看邮件（${item.unread} 封未读）`
+                                    unread > 0
+                                      ? `查看邮件（${unread} 封未读）`
                                       : '查看邮件'
                                   }
                                 >
@@ -989,8 +1140,8 @@ export function VaultPage() {
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>
-                                {item.unread > 0
-                                  ? `查看邮件（${item.unread} 封未读）`
+                                {unread > 0
+                                  ? `查看邮件（${unread} 封未读）`
                                   : '查看邮件'}
                               </TooltipContent>
                             </Tooltip>

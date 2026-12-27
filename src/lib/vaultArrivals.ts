@@ -1,7 +1,8 @@
 import { api } from './api';
 import { normalizeMailAddress } from './mailCache';
 import { parseServerTimestampMs as timestamp, MAIL_FRESH_MS as FRESH_MS, parseMailListItem } from './mailEvents';
-import type { MailListItem } from './types';
+import type { MailListItem, VaultItem } from './types';
+import { summarizeVaultUnread, type VaultUnread } from './vaultUnread';
 
 const MAX_CANDIDATES = 20;
 const COALESCE_MS = 80;
@@ -11,9 +12,7 @@ type Mailbox = { address: string; total: number; latest: number; joinedAt: numbe
 type Arrival = { address: string; message: MailListItem; time: number; order: number };
 type Batch = { order: number; count: number; retry: boolean };
 
-async function snapshot(signal: AbortSignal, previous: ReadonlyMap<number, Mailbox>) {
-  const { items } = await api.listVault({ signal });
-  if (!Array.isArray(items)) throw new Error('Invalid vault snapshot');
+function snapshot(items: VaultItem[], previous: ReadonlyMap<number, Mailbox>) {
   const result = new Map<number, Mailbox>();
   for (const item of items) {
     if (!Number.isSafeInteger(item?.alias_id) || item.alias_id <= 0) continue;
@@ -37,7 +36,8 @@ async function snapshot(signal: AbortSignal, previous: ReadonlyMap<number, Mailb
 }
 
 export function createVaultArrivalTracker(
-  onArrival: (address: string, message: MailListItem, order: number) => void
+  onArrival: (address: string, message: MailListItem, order: number) => void,
+  onUnread?: (summary: VaultUnread | null) => void
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -48,13 +48,29 @@ export function createVaultArrivalTracker(
   const sessionStart = Math.floor(Date.now() / 1000) * 1000;
   let since = sessionStart;
   let pending: Batch | null = null;
+  let refreshPending = false;
+  let refreshPromise: Promise<void> | undefined;
+  let finishRefresh: (() => void) | undefined;
   let running = false;
+  let unreadSuperseded = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  async function reconcile(batch: Batch) {
+  async function reconcile(batch: Batch | null) {
     const started = Math.floor(Date.now() / 1000) * 1000;
-    const next = await snapshot(signal, previous);
+    const { items, total_vault_count } = await api.listVault({ signal });
     if (signal.aborted) return;
+    if (!Array.isArray(items)) throw new Error('Invalid vault snapshot');
+    // A change during this request requires a newer count, but the tracker
+    // still needs this snapshot to preserve its event ordering and baseline.
+    if (!pending && !refreshPending) {
+      if (!unreadSuperseded) onUnread?.(summarizeVaultUnread(items, total_vault_count));
+      settleRefresh();
+    }
+    if (!batch) return;
+    return detectArrivals(batch, snapshot(items, previous), started);
+  }
+
+  async function detectArrivals(batch: Batch, next: Map<number, Mailbox>, started: number) {
     if (!batch.count) {
       // The initial response may already include a push received while it was in flight.
       // Leave only those possible arrivals unbaselined for the queued change.
@@ -148,29 +164,38 @@ export function createVaultArrivalTracker(
       timer = undefined;
       const batch = pending;
       pending = null;
-      if (batch) void run(batch);
+      if (batch || refreshPending) void run(batch);
     }, delay);
   }
 
-  async function run(batch: Batch) {
+  function settleRefresh() {
+    finishRefresh?.();
+    finishRefresh = undefined;
+    refreshPromise = undefined;
+  }
+
+  async function run(batch: Batch | null) {
     running = true;
+    unreadSuperseded = false;
+    refreshPending = false;
     let failed = false;
     try {
       failed = Boolean(await reconcile(batch));
     } catch {
       // Never log responses or API errors containing private mailbox data.
+      if (!signal.aborted && !pending && !refreshPending) {
+        if (!unreadSuperseded) onUnread?.(null);
+        settleRefresh();
+      }
       failed = true;
     } finally {
       running = false;
       if (!signal.aborted) {
-        if (pending) {
-          if (failed) pending.count += batch.count;
-          schedule(COALESCE_MS);
+        if (failed && batch) {
+          if (pending) pending.count += batch.count;
+          else if (!batch.retry) pending = { ...batch, retry: true };
         }
-        else if (failed && !batch.retry) {
-          pending = { ...batch, retry: true };
-          schedule(RETRY_MS);
-        }
+        if (pending || refreshPending) schedule(pending?.retry && !refreshPending ? RETRY_MS : COALESCE_MS);
       }
     }
   }
@@ -189,10 +214,29 @@ export function createVaultArrivalTracker(
   return {
     changed,
     reconnect: changed,
+    publishUnread(items: readonly VaultItem[], totalVaultCount?: number) {
+      if (signal.aborted) return;
+      const summary = summarizeVaultUnread(items, totalVaultCount);
+      if (!summary) return;
+      // Only one tracker request runs at a time. Keep processing its arrivals,
+      // but neither its counts nor a late failure may replace this publication.
+      unreadSuperseded = true;
+      onUnread?.(summary);
+    },
+    // A read or membership update alone must never advance the arrival baseline.
+    refreshUnread() {
+      if (signal.aborted) return Promise.resolve();
+      refreshPending = true;
+      refreshPromise ??= new Promise<void>((resolve) => { finishRefresh = resolve; });
+      schedule(COALESCE_MS);
+      return refreshPromise;
+    },
     dispose() {
       controller.abort();
       clearTimeout(timer);
       pending = null;
+      refreshPending = false;
+      settleRefresh();
       previous.clear();
       deferred.clear();
       seen.clear();
