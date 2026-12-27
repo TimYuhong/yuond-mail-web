@@ -12,6 +12,7 @@ interface PreviewProps {
   address: string;
   aliasId: number;
   inboxOpen: boolean;
+  colSpan?: number;
   inert?: boolean;
   reducedMotion: boolean;
   onOpen: (messageId: number) => void;
@@ -95,7 +96,7 @@ function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
 }
 
 export function LatestMailPreview({
-  address, aliasId, inboxOpen, inert, reducedMotion, onOpen, onClose,
+  address, aliasId, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
 }: PreviewProps) {
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId);
   const panel = useRef<HTMLDivElement>(null);
@@ -190,7 +191,7 @@ export function LatestMailPreview({
       aria-label={`最新来信 ${address}`}
       inert={inert}
     >
-      <TableCell colSpan={8} className="aliases-r51-preview-cell">
+      <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
         <motion.div
           className="latest-preview-motion overflow-hidden"
           initial={reducedMotion ? false : { height: 0 }}
@@ -263,11 +264,11 @@ export function LatestMailPreview({
 
 // The departing row retains only its measured height, never mail data or controls.
 export function ClosingPreviewRow({
-  height, reducedMotion, onFinish,
-}: { height: number; reducedMotion: boolean; onFinish: () => void }) {
+  height, reducedMotion, onFinish, colSpan = 8,
+}: { height: number; reducedMotion: boolean; onFinish: () => void; colSpan?: number }) {
   return (
     <TableRow className="aliases-r51-preview-row" inert aria-hidden="true">
-      <TableCell colSpan={8} className="aliases-r51-preview-cell">
+      <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
         <motion.div
           className="latest-preview-motion overflow-hidden"
           initial={{ height }}

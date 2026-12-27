@@ -1,7 +1,6 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, Copy as CopyIcon } from 'lucide';
 import {
   ChevronDown,
   Copy,
@@ -21,7 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
-import MorphIcon from '@/components/MorphIcon';
+import { useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
@@ -69,7 +68,6 @@ import {
   formatShortTime,
   hasImapCredentials,
   hasLegacyDirectLink,
-  copyText,
   isCustomAccount,
   resolveAbsoluteUrl,
 } from '../lib/format';
@@ -134,11 +132,7 @@ export function AliasesPage() {
   const [deleteTarget, setDeleteTarget] = useState<AliasItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const reqSeq = useRef(0);
-  const [expandedAliasId, setExpandedAliasId] = useState<number | null>(null);
-  const [closingPreview, setClosingPreview] = useState<{ id: number; height: number } | null>(null);
-  const previewTrigger = useRef<HTMLElement | null>(null);
-  const [copiedAction, setCopiedAction] = useState<string | null>(null);
-  const copiedResetRef = useRef<number | null>(null);
+  const otpCopySeq = useRef(0);
 
   const reloadRef = useRef<(() => Promise<void>) | null>(null);
   const [accountError, setAccountError] = useState('');
@@ -367,76 +361,19 @@ export function AliasesPage() {
     });
   };
 
-  const clearCopyFeedback = useCallback(() => {
-    setCopiedAction(null);
-    if (copiedResetRef.current !== null) {
-      window.clearTimeout(copiedResetRef.current);
-      copiedResetRef.current = null;
-    }
-  }, []);
-
-  const setCopyIndicator = useCallback((key: string) => {
-    if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
-    setCopiedAction(key);
-    copiedResetRef.current = window.setTimeout(() => {
-      setCopiedAction((current) => (current === key ? null : current));
-      copiedResetRef.current = null;
-    }, 1600);
-  }, []);
-
-  const copyWithCheck = useCallback(
-    async (address: string, key: string) => {
-      clearCopyFeedback();
-      const ok = await copyText(address);
-      if (!ok) {
-        toast.error('复制失败，请手动复制');
-        return false;
-      }
-      setCopyIndicator(key);
-      return true;
-    },
-    [clearCopyFeedback, setCopyIndicator]
-  );
-
-  const closeLatestPreview = useCallback(() => {
-    setExpandedAliasId(null);
-    setClosingPreview(null);
-  }, []);
-
-  const collapsePreview = useCallback((restoreFocus: boolean) => {
-    if (expandedAliasId === null) return;
-    const row = document.getElementById(`latest-preview-${expandedAliasId}`);
-    const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
-    setClosingPreview(height && !reducedMotion ? { id: expandedAliasId, height } : null);
-    setExpandedAliasId(null);
-    if (restoreFocus) previewTrigger.current?.focus();
-  }, [expandedAliasId, reducedMotion]);
-
-  const dismissPreview = useCallback(() => collapsePreview(true), [collapsePreview]);
-
-  const toggleLatestPreview = (item: AliasItem, trigger: HTMLElement) => {
-    collapsePreview(false);
-    if (expandedAliasId === item.id) return;
-    previewTrigger.current = trigger;
-    setExpandedAliasId(item.id);
-  };
+  const {
+    expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+  } = useMailPreviewRows(visibleItems, reducedMotion);
 
   useLayoutEffect(() => {
+    otpCopySeq.current++;
     closeLatestPreview();
   }, [request, quickFilter, location.key, sessionGen, closeLatestPreview]);
 
-  useLayoutEffect(() => {
-    if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
-      closeLatestPreview();
-    }
-  }, [closeLatestPreview, expandedAliasId, visibleItems]);
-
-  useEffect(
-    () => () => {
-      if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
-    },
-    []
-  );
+  const copyAddress = (address: string) => {
+    otpCopySeq.current++;
+    return copyWithFeedback(address, '邮箱地址已复制');
+  };
 
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => {
     if (inboxTarget || deletingIds?.has(item.id)) return;
@@ -478,7 +415,7 @@ export function AliasesPage() {
     }
     if (key === 'c') {
       event.preventDefault();
-      void copyWithCheck(item.address, `address-icon:${item.id}`);
+      void copyAddress(item.address);
       return;
     }
     if (key === 'o') {
@@ -487,20 +424,39 @@ export function AliasesPage() {
     }
   };
 
-  const handleCopyOtp = async (item: AliasItem) => {
+  const resolveOtpCopy = async (item: AliasItem): Promise<string | null> => {
+    // A newer copy from another row or the menu takes precedence over a slow link request.
+    const attempt = ++otpCopySeq.current;
+    const active = () => attempt === otpCopySeq.current && isCurrentPage();
     try {
       const link = await api.getViewLink(item.address);
-      if (!isCurrentPage()) return;
-      const shortOtpUrl = link.short_code ? link.short_otp_url : '';
-      const otpUrl = shortOtpUrl || resolveAbsoluteUrl(item.otp_url_path);
+      if (!active()) return null;
+      const address = item.address.trim().toLowerCase();
+      if (!address || typeof link.address !== 'string' || link.address.trim().toLowerCase() !== address) {
+        toast.error('取码链接与当前邮箱不匹配，未复制');
+        return null;
+      }
+      // getViewLink returns the site origin when both short URL fields are missing.
+      const usableUrl = (value: string) => {
+        const url = value.trim();
+        return url.replace(/\/+$/, '') === window.location.origin ? '' : url;
+      };
+      const shortOtpUrl = link.short_code ? usableUrl(link.short_otp_url ?? '') : '';
+      const otpUrl = shortOtpUrl || usableUrl(resolveAbsoluteUrl(item.otp_url_path));
       if (!otpUrl) {
         toast.error('未获取到取码链接');
-        return;
+        return null;
       }
-      await copyWithFeedback(`${item.address}----${otpUrl}`, '已复制取码短链');
+      return `${item.address}----${otpUrl}`;
     } catch (err) {
-      if (isCurrentPage()) toast.error(err instanceof Error ? err.message : '获取取码链接失败');
+      if (active()) toast.error(err instanceof Error ? err.message : '获取取码链接失败');
+      return null;
     }
+  };
+
+  const handleCopyOtp = async (item: AliasItem) => {
+    const value = await resolveOtpCopy(item);
+    if (value && isCurrentPage()) await copyWithFeedback(value, '已复制取码链接');
   };
 
   const handleCopyView = async (item: AliasItem) => {
@@ -1018,7 +974,7 @@ export function AliasesPage() {
             <div className="aliases-filter-shortcuts hidden shrink-0 items-center gap-2 text-[12px] whitespace-nowrap text-[var(--op-text-3)]">
               <span>↑↓ 导航</span>
               <span>Enter 读信</span>
-              <span>C 复制</span>
+              <span>C 复制地址</span>
               <span>O 预览</span>
               <span className="hidden">Ctrl/Cmd K 快捷导航</span>
             </div>
@@ -1218,7 +1174,6 @@ export function AliasesPage() {
                   );
                   const imapReady = hasImapCredentials(item);
                   const legacyReady = hasLegacyDirectLink(item);
-                  const addressCopied = copiedAction === `address-icon:${item.id}`;
                   const expanded = expandedAliasId === item.id;
                   const PreviewIcon = expanded ? EyeOff : Eye;
                   return (
@@ -1253,7 +1208,7 @@ export function AliasesPage() {
                                   size="xs"
                                   className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
                                   style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                  onClick={() => void copyWithFeedback(item.address, '邮箱地址已复制')}
+                                  onClick={() => void copyAddress(item.address)}
                                 >
                                   <span className="truncate">{item.address}</span>
                                 </Button>
@@ -1261,7 +1216,7 @@ export function AliasesPage() {
                               <TooltipContent className="max-w-[320px] break-all">
                                 <span className="block">{item.address}</span>
                                 <span className="block text-[length:var(--ds-font-xs)] opacity-70">
-                                  点击复制
+                                  点击复制地址
                                 </span>
                               </TooltipContent>
                             </Tooltip>
@@ -1341,19 +1296,15 @@ export function AliasesPage() {
                             <TooltipContent>{expanded ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
                           </Tooltip>
 
-                          <Button
-                            type="button"
+                          <InlineCopyButton
+                            key={item.address}
                             variant="outline"
-                            size="icon-xs"
-                            className="aliases-r51-action size-8"
-                            onClick={() => void copyWithCheck(item.address, `address-icon:${item.id}`)}
-                            aria-label="复制邮箱地址"
-                            data-copied={addressCopied}
-                          >
-                            <MorphIcon icon={addressCopied ? Check : CopyIcon} size={15} className="size-[15px]" />
-                            <span className="md:hidden">复制</span>
-                            <span className="sr-only" role="status">{addressCopied ? '邮箱地址已复制' : ''}</span>
-                          </Button>
+                            className="aliases-r51-action size-8 md:px-0 md:has-[>svg]:px-0"
+                            resolveValue={() => resolveOtpCopy(item)}
+                            label="复制取码"
+                            title="复制取码"
+                            text={<span className="md:hidden">取码</span>}
+                          />
 
                           {imapReady ? (
                             <InlineCopyButton
@@ -1490,7 +1441,7 @@ export function AliasesPage() {
                         <ClosingPreviewRow
                           height={closingPreview.height}
                           reducedMotion={reducedMotion}
-                          onFinish={() => setClosingPreview(null)}
+                          onFinish={finishClosing}
                         />
                       ) : null}
                     </Fragment>

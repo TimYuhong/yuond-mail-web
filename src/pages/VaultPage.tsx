@@ -1,10 +1,12 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   Copy,
+  Eye,
+  EyeOff,
   Folder,
   FolderOpen,
   Layers,
@@ -19,6 +21,9 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
+import { useMailPreviewRows } from '@/components/useMailPreviewRows';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -95,7 +100,8 @@ function matchesVaultQuery(it: VaultItem, q: string): boolean {
 }
 
 export function VaultPage() {
-  const { openInbox, copyWithFeedback, inboxTarget } = useAuthCore();
+  const { openInbox, copyWithFeedback, inboxTarget, authenticated, sessionGen } = useAuthCore();
+  const reducedMotion = usePrefersReducedMotion();
   const vaultSeq = useRef(0);
   const wasViewingVault = useRef(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -324,6 +330,14 @@ export function VaultPage() {
     });
   }, [items, selectedCategory, query]);
 
+  const {
+    expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+  } = useMailPreviewRows(visibleItems, reducedMotion);
+
+  useLayoutEffect(() => {
+    closeLatestPreview();
+  }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam]);
+
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
     setSelectedIds((prev) => prev.size ? new Set() : prev);
@@ -366,6 +380,7 @@ export function VaultPage() {
 
   const handleUnvault = async () => {
     if (!unvaultTarget || deletingIds?.has(unvaultTarget.id)) return;
+    if (expandedAliasId === unvaultTarget.id) closeLatestPreview();
     try {
       await api.removeFromVault(unvaultTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== unvaultTarget.id));
@@ -379,6 +394,7 @@ export function VaultPage() {
 
   const handlePurge = async () => {
     if (!purgeTarget || deletingIds?.has(purgeTarget.id) || !visibleIds.current.has(purgeTarget.id)) return;
+    if (expandedAliasId === purgeTarget.id) closeLatestPreview();
     try {
       await api.purgeVaultedAlias(purgeTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== purgeTarget.id));
@@ -394,6 +410,7 @@ export function VaultPage() {
     const version = filterVersion.current;
     const ids = Array.from(selectedIds).filter((id) => visibleIds.current.has(id));
     if (!ids.length || busyBatch) return;
+    if (expandedAliasId !== null && ids.includes(expandedAliasId)) closeLatestPreview();
     setDeletingIds(new Set(ids));
     setBatchDeleteOpen(false);
     setBatchProgress({ label: '正在批量永久删除', completed: 0, total: ids.length });
@@ -828,14 +845,23 @@ export function VaultPage() {
                   visibleItems.map((item) => {
                     const checked = selectedIds.has(item.id);
                     const deleting = deletingIds?.has(item.id);
+                    const expanded = expandedAliasId === item.id;
+                    const PreviewIcon = expanded ? EyeOff : Eye;
+                    const previewLabel = expanded ? '收起最新来信' : '预览最新来信';
+                    const otpUrl = item.short_otp_url?.trim();
+                    const otpValue = item.address?.trim() && item.short_code?.trim() &&
+                      otpUrl && !/^(?:(?:https?:)?\/\/[^/?#]+)?\/json\/?(?:[?#].*)?$/i.test(otpUrl)
+                      ? `${item.address}----${otpUrl}`
+                      : '';
                     const acctLabel =
                       item.account_name || item.account_email || `主号 #${item.account_id}`;
                     return (
-                      <TableRow
-                        key={item.id}
-                        data-state={checked ? 'selected' : undefined}
-                        data-unread={item.unread > 0 ? 'true' : undefined}
-                      >
+                      <Fragment key={item.id}>
+                        <TableRow
+                          data-alias-row={item.id}
+                          data-state={checked ? 'selected' : undefined}
+                          data-unread={item.unread > 0 ? 'true' : undefined}
+                        >
                         <TableCell className="mail-col-check pl-4 sm:pl-5">
                           <Checkbox
                             checked={checked}
@@ -969,17 +995,29 @@ export function VaultPage() {
                               </TooltipContent>
                             </Tooltip>
 
-                            <InlineCopyButton
-                              value={item.address}
-                              label="复制邮箱地址"
-                              text="复制"
-                              variant="outline"
-                              className="vault-row-action"
-                            />
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon-xs"
+                                  className="vault-preview-action"
+                                  id={`alias-preview-trigger-${item.id}`}
+                                  disabled={deleting}
+                                  onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
+                                  aria-expanded={expanded}
+                                  aria-controls={expanded ? `latest-preview-${item.alias_id}` : undefined}
+                                  aria-label={previewLabel}
+                                >
+                                  <PreviewIcon className="size-3.5" strokeWidth={1.7} />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>{previewLabel}</TooltipContent>
+                            </Tooltip>
 
                             <InlineCopyButton
-                              value={`${item.address}----${item.short_otp_url}`}
-                              label="复制取码短链"
+                              value={otpValue}
+                              label="复制取码"
                               text="取码"
                               variant="outline"
                               className="vault-row-action vault-otp-action"
@@ -992,26 +1030,14 @@ export function VaultPage() {
                                   variant="ghost"
                                   size="icon-xs"
                                   className="size-[26px]"
+                                  id={`alias-more-${item.id}`}
                                   aria-label="更多操作"
                                 >
                                   <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="w-44">
-                                <DropdownMenuItem
-                                  onClick={() => copyWithFeedback(item.address, '邮箱地址已复制')}
-                                >
-                                  <Copy className="size-3.5" strokeWidth={1.7} />
-                                  复制邮箱地址
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    copyWithFeedback(
-                                      `${item.address}----${item.short_otp_url}`,
-                                      '已复制取码短链'
-                                    )
-                                  }
-                                >
+                                <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
                                   <Copy className="size-3.5" strokeWidth={1.7} />
                                   复制取码
                                 </DropdownMenuItem>
@@ -1045,7 +1071,31 @@ export function VaultPage() {
                             </DropdownMenu>
                           </div>
                         </TableCell>
-                      </TableRow>
+                        </TableRow>
+                        {expanded ? (
+                          <LatestMailPreview
+                            key={item.address}
+                            colSpan={7}
+                            address={item.address}
+                            aliasId={item.alias_id}
+                            inboxOpen={Boolean(
+                              inboxTarget?.isVaulted &&
+                              inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
+                            )}
+                            inert={deleting}
+                            reducedMotion={reducedMotion}
+                            onOpen={(messageId) => openInbox(item.address, true, messageId)}
+                            onClose={dismissPreview}
+                          />
+                        ) : closingPreview?.id === item.id ? (
+                          <ClosingPreviewRow
+                            colSpan={7}
+                            height={closingPreview.height}
+                            reducedMotion={reducedMotion}
+                            onFinish={finishClosing}
+                          />
+                        ) : null}
+                      </Fragment>
                     );
                   })
                 )}
