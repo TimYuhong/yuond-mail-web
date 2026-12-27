@@ -139,7 +139,6 @@ const SidebarNav = React.memo(function SidebarNav({
   const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
   const geometryRef = useRef(new Map<string, NavPillGeometry>());
   const hoveredIdRef = useRef<string | null>(null);
-  const pillVisibleRef = useRef(false);
   const hoverX = useMotionValue(0);
   const hoverY = useMotionValue(0);
   const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
@@ -162,7 +161,7 @@ const SidebarNav = React.memo(function SidebarNav({
 
     const hoveredId = hoveredIdRef.current;
     const pill = pillRef.current;
-    if (!hoveredId || !pillVisibleRef.current || !pill) return;
+    if (!hoveredId || !pill || pill.hidden) return;
     const geometry = next.get(hoveredId);
     if (!geometry) return;
     const width = `${geometry.width}px`;
@@ -198,40 +197,34 @@ const SidebarNav = React.memo(function SidebarNav({
     };
   }, [variant, navGroups, measureGeometry]);
 
-  useLayoutEffect(() => {
-    if (hoveredIdRef.current !== activeId) return;
+  const hideHover = useCallback(() => {
     hoveredIdRef.current = null;
-    pillVisibleRef.current = false;
     hoverX.stop();
     hoverY.stop();
-    if (pillRef.current) pillRef.current.style.opacity = '0';
-  }, [activeId, hoverX, hoverY]);
+    // A transparent full-width pill still widens the scroll area after collapse.
+    if (pillRef.current) pillRef.current.hidden = true;
+  }, [hoverX, hoverY]);
+
+  useLayoutEffect(() => {
+    if (hoveredIdRef.current === activeId) hideHover();
+  }, [activeId, hideHover]);
 
   useEffect(() => {
     if (!reducedMotion) return;
     const hoveredId = hoveredIdRef.current;
-    if (!hoveredId || !pillVisibleRef.current) return;
+    if (!hoveredId) return;
     const geometry = geometryRef.current.get(hoveredId);
     if (!geometry) return;
     hoverX.jump(geometry.x);
     hoverY.jump(geometry.y);
   }, [reducedMotion, hoverX, hoverY]);
 
-  const hideHover = () => {
-    hoveredIdRef.current = null;
-    if (!pillVisibleRef.current) return;
-    pillVisibleRef.current = false;
-    hoverX.stop();
-    hoverY.stop();
-    if (pillRef.current) pillRef.current.style.opacity = '0';
-  };
-
   const showHover = (id: string) => {
     if (isMobile || id === activeId) {
       hideHover();
       return;
     }
-    if (pillVisibleRef.current && hoveredIdRef.current === id) return;
+    if (hoveredIdRef.current === id) return;
 
     let geometry = geometryRef.current.get(id);
     if (!geometry) {
@@ -241,7 +234,7 @@ const SidebarNav = React.memo(function SidebarNav({
     const pill = pillRef.current;
     if (!geometry || !pill) return;
 
-    const wasVisible = pillVisibleRef.current;
+    const wasVisible = !pill.hidden;
     hoveredIdRef.current = id;
     const width = `${geometry.width}px`;
     const height = `${geometry.height}px`;
@@ -255,17 +248,14 @@ const SidebarNav = React.memo(function SidebarNav({
       animate(hoverX, geometry.x, NAV_HOVER_SPRING);
       animate(hoverY, geometry.y, NAV_HOVER_SPRING);
     }
-    if (!wasVisible) {
-      pillVisibleRef.current = true;
-      pill.style.opacity = '1';
-    }
+    pill.hidden = false;
   };
 
   return (
     <nav
       ref={navRef}
       aria-label={isMobile ? '移动端导航' : '后台主导航'}
-      className={`relative flex-1 min-h-0 overflow-y-auto ${
+      className={`relative flex-1 min-h-0 overflow-x-hidden overflow-y-auto ${
         isCollapsed ? 'px-2 py-1' : 'px-2.5 py-1'
       }`}
       onPointerLeave={hideHover}
@@ -278,8 +268,9 @@ const SidebarNav = React.memo(function SidebarNav({
       {!isMobile ? (
         <motion.span
           ref={pillRef}
+          hidden
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[8px] opacity-0 will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[8px] will-change-transform"
           style={{
             backgroundColor: 'var(--op-nav-hover-bg)',
             x: hoverX,
