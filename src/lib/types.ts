@@ -118,6 +118,12 @@ export interface AccountUpsertPayload {
   enabled?: boolean;
 }
 
+export type ArrivalTrend = {
+  as_of: number;
+  hourly: number[];
+  daily: number[];
+};
+
 export interface UnreadEntry {
   total: number;
   unread: number;

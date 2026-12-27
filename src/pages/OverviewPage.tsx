@@ -11,14 +11,14 @@ import './overview-r51.css';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { DomainOnboardModal } from '../components/DomainOnboardModal';
-import { StatusDot, type StatusDotTone } from '../components/MailBadges';
+import { StatusDot } from '../components/MailBadges';
+import { OverviewDistribution } from '../components/OverviewDistribution';
+import { OverviewTrend } from '../components/OverviewTrend';
 import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
-import { api } from '../lib/api';
-import { formatAccountDisplay, formatShortTime, isCustomAccount } from '../lib/format';
-import type { Account, DomainEntry } from '../lib/types';
-
-const ACCOUNT_LIMIT = 8;
+import { api, normalizeAliasCount } from '../lib/api';
+import { formatShortTime, isCustomAccount } from '../lib/format';
+import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
 
 function LetterArtwork() {
   return (
@@ -182,13 +182,6 @@ function TableLoading() {
   );
 }
 
-function getAccountStatus(acct: Account): { tone: StatusDotTone; label: string } {
-  if (!acct.enabled) return { tone: 'muted', label: '已停用' };
-  if (acct.last_sync_status === 'ok') return { tone: 'ok', label: '正常' };
-  if (acct.last_sync_status === 'error') return { tone: 'err', label: '异常' };
-  return { tone: 'warn', label: '待同步' };
-}
-
 function useUnreadSummary() {
   const unreadMap = useUnreadMap();
   return useMemo(() => {
@@ -208,10 +201,98 @@ function useUnreadSummary() {
   }, [unreadMap]);
 }
 
+function useArrivalTrend() {
+  const { subscribeMail } = useAuthCore();
+  const [data, setData] = useState<ArrivalTrend | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const pending = useRef(false);
+  const debounce = useRef<number | undefined>(undefined);
+
+  const reload = useCallback(async (automatic = false) => {
+    if (document.hidden) return;
+    window.clearTimeout(debounce.current);
+    debounce.current = undefined;
+    if (automatic && request.current) {
+      pending.current = true;
+      return;
+    }
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    if (!automatic) setError(null);
+    do {
+      pending.current = false;
+      try {
+        const result = await api.getArrivalTrend(controller.signal);
+        if (controller.signal.aborted) return;
+        setData(result);
+        setError(null);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error && err.message ? err.message : '收件趋势加载失败');
+      }
+    } while (pending.current && !document.hidden);
+    request.current = null;
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let boundary: number | undefined;
+    const schedule = () => {
+      if (document.hidden || debounce.current !== undefined || (request.current && pending.current)) return;
+      debounce.current = window.setTimeout(() => void reload(true), 500);
+    };
+    const scheduleHour = () => {
+      // 北京时间的小时边界与 Unix 整小时对齐，包括午夜。
+      const hour = 3_600_000;
+      boundary = window.setTimeout(() => {
+        schedule();
+        scheduleHour();
+      }, hour - Date.now() % hour);
+    };
+    const onVisibility = () => {
+      window.clearTimeout(boundary);
+      if (document.hidden) {
+        window.clearTimeout(debounce.current);
+        debounce.current = undefined;
+        request.current?.abort();
+        request.current = null;
+        setLoading(false);
+      } else {
+        schedule();
+        scheduleHour();
+      }
+    };
+    const unsubscribe = subscribeMail((_, source) => {
+      if (source !== 'poll') schedule();
+    });
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) {
+      void reload();
+      scheduleHour();
+    }
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearTimeout(debounce.current);
+      debounce.current = undefined;
+      window.clearTimeout(boundary);
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [reload, subscribeMail]);
+
+  return { data, loading, error, onRetry: () => void reload() };
+}
+
 export function OverviewPage() {
   const reducedMotion = usePrefersReducedMotion();
   const { sseConnected } = useAuthCore();
   const unread = useUnreadSummary();
+  const trend = useArrivalTrend();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[] | null>(null);
   const [mailHost, setMailHost] = useState('');
@@ -222,26 +303,31 @@ export function OverviewPage() {
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [domainsError, setDomainsError] = useState<string | null>(null);
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState<'initial' | 'refreshing' | 'idle'>('initial');
+  const initialLoading = loadState === 'initial';
+  const loading = loadState !== 'idle';
 
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [aliasOpen, setAliasOpen] = useState(false);
 
-  const requestId = useRef(0);
+  const overviewRequest = useRef<AbortController | null>(null);
 
   const loadOverview = useCallback(async (silent = false) => {
-    const id = ++requestId.current;
-    if (!silent) setLoading(true);
+    overviewRequest.current?.abort();
+    const controller = new AbortController();
+    overviewRequest.current = controller;
+    const { signal } = controller;
+    if (!silent) setLoadState((state) => state === 'initial' ? state : 'refreshing');
     const toError = (message: string) => (err: unknown) =>
       err instanceof Error ? err : new Error(message);
     const [accts, aliasRes, vaultRes, domRes] = await Promise.all([
-      api.listAccounts().catch(toError('加载主号失败')),
-      api.listAliases({ limit: 1, offset: 0 }).catch(toError('加载邮箱总数失败')),
-      api.listVault().catch(toError('加载收藏失败')),
-      api.listDomains().catch(toError('加载域名失败')),
+      api.listAccounts(signal).catch(toError('加载主号失败')),
+      api.listAliases({ limit: 1, offset: 0, signal, requireTotal: true }).catch(toError('加载邮箱总数失败')),
+      api.listVault({ signal }).catch(toError('加载收藏失败')),
+      api.listDomains(signal).catch(toError('加载域名失败')),
     ]);
-    if (id !== requestId.current) return;
+    if (signal.aborted) return;
     const errors: string[] = [];
     if (accts instanceof Error) {
       setAccountsError(accts.message);
@@ -261,9 +347,7 @@ export function OverviewPage() {
       setVaultError(vaultRes.message);
       errors.push(vaultRes.message);
     } else {
-      const raw = vaultRes.total_vault_count;
-      const count = raw == null ? NaN : Number(raw);
-      setVaultTotal(Number.isFinite(count) && count >= 0 ? count : null);
+      setVaultTotal(normalizeAliasCount(vaultRes?.total_vault_count));
       setVaultError(null);
     }
     if (domRes instanceof Error) {
@@ -282,13 +366,13 @@ export function OverviewPage() {
     } else if (!silent) {
       toast.error(errors[0]);
     }
-    setLoading(false);
+    setLoadState('idle');
   }, []);
 
   useEffect(() => {
     loadOverview();
     return () => {
-      requestId.current++;
+      overviewRequest.current?.abort();
     };
   }, [loadOverview]);
 
@@ -300,11 +384,6 @@ export function OverviewPage() {
   );
   const connectedCount = activeDomains.filter((d) => d.idle?.connected).length;
   const unknownCount = activeDomains.filter((d) => d.idle?.connected == null).length;
-  const sortedAccounts = useMemo(
-    () => [...accounts].sort((a, b) => (b.alias_count ?? -1) - (a.alias_count ?? -1)),
-    [accounts]
-  );
-  const peakCount = sortedAccounts[0]?.alias_count || 1;
   const { customCount, sourceTotals, accountHealth } = useMemo(() => {
     let customCount = 0;
     let customAliases = 0;
@@ -331,6 +410,7 @@ export function OverviewPage() {
     };
   }, [accounts]);
 
+  const sourceUnavailable = initialLoading || accountsError !== null || sourceTotals.unknown;
   const sourceUnknown =
     sourceTotals.unknown || (Boolean(accountsError) && accounts.length === 0);
   const failedLabels = [
@@ -366,7 +446,10 @@ export function OverviewPage() {
               variant="ghost"
               size="sm"
               className="r51-action max-sm:size-8 max-sm:px-0"
-              onClick={() => loadOverview(false)}
+              onClick={() => {
+                void loadOverview(false);
+                trend.onRetry();
+              }}
               disabled={loading}
               aria-label="刷新总览"
             >
@@ -422,7 +505,7 @@ export function OverviewPage() {
         )}
 
         <div className="r51-summary">
-          {loading ? (
+          {initialLoading ? (
             <>
               <div className="r51-card r51-hero" aria-hidden="true">
                 <Skeleton className="h-5 w-36" />
@@ -594,89 +677,36 @@ export function OverviewPage() {
           )}
         </div>
 
-        <section className="r51-card r51-panel">
-          <div className="r51-heading">
-            <h2 id="r51-accounts">主号分布与同步状态</h2>
-            <Button type="button" variant="outline" size="sm" onClick={() => setAccountOpen(true)}>
-              <Plus className="size-3.5" strokeWidth={1.7} /> 添加主号
-            </Button>
-          </div>
-          {loading ? <TableLoading /> : accountsError && accounts.length === 0 ? (
-            <div className="r51-empty">
-              <p>主号加载失败{accountsError ? `：${accountsError}` : ''}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
-                重试
-              </Button>
-            </div>
-          ) : sortedAccounts.length === 0 ? (
-            <p className="r51-empty">暂无主号，点击右上角「添加主号」开始配置</p>
-          ) : (
-            <>
-              <table aria-labelledby="r51-accounts">
-                <thead>
-                  <tr><th>主号</th><th>邮箱数量</th><th>同步状态</th></tr>
-                </thead>
-                <tbody>
-                  {sortedAccounts.slice(0, ACCOUNT_LIMIT).map((acct) => {
-                    const status = getAccountStatus(acct);
-                    const name = formatAccountDisplay(acct);
-                    const custom = isCustomAccount(acct);
-                    const relayBound = !custom && mailHost &&
-                      acct.imap_host?.trim().toLowerCase() === mailHost.trim().toLowerCase();
-                    return (
-                      <tr key={acct.id}>
-                        <th scope="row">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Link to={`/accounts/${acct.id}`}>{name}</Link>
-                            </TooltipTrigger>
-                            <TooltipContent className="max-w-[300px] break-all">
-                              {name} · {custom ? '自建域名' : 'iCloud'}
-                              {relayBound && ' · 已绑定转发'}
-                              {acct.last_synced_at && ` · 最近同步 ${formatShortTime(acct.last_synced_at)}`}
-                            </TooltipContent>
-                          </Tooltip>
-                        </th>
-                        <td>
-                          <span className="r51-quantity">
-                            {acct.alias_count !== null && (
-                              <span className="r51-meter" aria-hidden="true">
-                                <span style={{ width: `${(acct.alias_count / peakCount) * 100}%` }} />
-                              </span>
-                            )}
-                            {acct.alias_count ?? '—'}
-                          </span>
-                        </td>
-                        <td><span className="r51-state" data-tone={status.tone}>{status.label}</span></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {sortedAccounts.length > ACCOUNT_LIMIT && (
-                <div className="r51-more">
-                  已显示前 {ACCOUNT_LIMIT} 个主号，共 {sortedAccounts.length} 个
-                  <Link to="/accounts">查看全部 <ArrowUpRight size={14} /></Link>
-                </div>
-              )}
-            </>
-          )}
-        </section>
+        <div className="r51-charts">
+          <OverviewTrend {...trend} />
+          <OverviewDistribution
+            external={externalError !== null ? null : externalTotal}
+            vault={vaultError !== null ? null : vaultTotal}
+            cloud={sourceUnavailable ? null : sourceTotals.cloud}
+            custom={sourceUnavailable ? null : sourceTotals.custom}
+            loading={initialLoading}
+          />
+        </div>
 
         <section className="r51-card r51-panel r51-domains">
           <div className="r51-heading">
             <h2 id="r51-listeners" title={mailHost ? `MX: ${mailHost}` : undefined}>域名 IDLE 监听</h2>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="接入域名"
-              onClick={() => setOnboardOpen(true)}
-            >
-              <Plus className="size-3.5" strokeWidth={1.7} /> 接入
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setAccountOpen(true)}>
+                <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} /> 添加主号
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="接入域名"
+                onClick={() => setOnboardOpen(true)}
+              >
+                <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} /> 接入
+              </Button>
+            </div>
           </div>
-          {loading ? <TableLoading /> : domainsError && domains === null ? (
+          {initialLoading ? <TableLoading /> : domainsError && domains === null ? (
             <div className="r51-empty">
               <p>域名状态获取失败{domainsError ? `：${domainsError}` : ''}</p>
               <Button type="button" variant="outline" size="sm" onClick={() => loadOverview(false)}>
@@ -686,52 +716,59 @@ export function OverviewPage() {
           ) : activeDomains.length === 0 ? (
             <p className="r51-empty">暂无活跃自定义域名</p>
           ) : (
-            <table aria-labelledby="r51-listeners">
-              <thead>
-                <tr><th>域名 / 中转邮箱</th><th>邮箱数量</th><th>通道状态</th></tr>
-              </thead>
-              <tbody>
-                {activeDomains.map((d) => {
-                  const account = d.accounts?.[0];
-                  const connected = d.idle?.connected;
-                  const address = (
-                    <>
-                      {d.domain}
-                      {d.idle?.mailbox && <small>{d.idle.mailbox}</small>}
-                    </>
-                  );
-                  const details = (
-                    <>
-                      {d.domain}
-                      {d.idle?.mailbox && <div>{d.idle.mailbox}</div>}
-                      {!connected && d.idle?.last_error && <div>{d.idle.last_error}</div>}
-                    </>
-                  );
-                  return (
-                    <tr key={d.domain}>
-                      <th scope="row">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            {account?.account_id ? (
-                              <Link to={`/accounts/${account.account_id}`}>{address}</Link>
-                            ) : (
-                              <span tabIndex={0}>{address}</span>
-                            )}
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-[300px] break-all">{details}</TooltipContent>
-                        </Tooltip>
-                      </th>
-                      <td>{account?.alias_count ?? '—'}</td>
-                      <td>
-                        <span className="r51-state" data-tone={connected == null ? 'muted' : connected ? 'ok' : 'err'}>
-                          {connected == null ? '待确认' : connected ? '监听中' : '异常'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div
+              className="r51-domain-scroll"
+              role="region"
+              aria-label="域名监听列表"
+              tabIndex={activeDomains.length > 5 ? 0 : undefined}
+            >
+              <table aria-labelledby="r51-listeners">
+                <thead>
+                  <tr><th>域名 / 中转邮箱</th><th>邮箱数量</th><th>通道状态</th></tr>
+                </thead>
+                <tbody>
+                  {activeDomains.map((d) => {
+                    const account = d.accounts?.[0];
+                    const connected = d.idle?.connected;
+                    const address = (
+                      <>
+                        {d.domain}
+                        {d.idle?.mailbox && <small>{d.idle.mailbox}</small>}
+                      </>
+                    );
+                    const details = (
+                      <>
+                        {d.domain}
+                        {d.idle?.mailbox && <div>{d.idle.mailbox}</div>}
+                        {!connected && d.idle?.last_error && <div>{d.idle.last_error}</div>}
+                      </>
+                    );
+                    return (
+                      <tr key={d.domain}>
+                        <th scope="row">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              {account?.account_id ? (
+                                <Link to={`/accounts/${account.account_id}`}>{address}</Link>
+                              ) : (
+                                <span tabIndex={0}>{address}</span>
+                              )}
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[300px] break-all">{details}</TooltipContent>
+                          </Tooltip>
+                        </th>
+                        <td>{account?.alias_count ?? '—'}</td>
+                        <td>
+                          <span className="r51-state" data-tone={connected == null ? 'muted' : connected ? 'ok' : 'err'}>
+                            {connected == null ? '待确认' : connected ? '监听中' : '异常'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>

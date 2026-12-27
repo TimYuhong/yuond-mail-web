@@ -4,10 +4,10 @@
   --r51-panel: var(--op-sheet);
   display: grid;
   flex: 1 0 auto;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-columns: 43% minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-content: start;
-  gap: 18px;
+  gap: 18px 17px;
   min-width: 0;
   padding: 19px 21px;
   background: var(--r51-bg);
@@ -51,6 +51,11 @@
   outline-offset: 2px;
 }
 
+.r51-overview :is(a, button, [tabindex]) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .r51-card {
   min-width: 0;
   border-radius: 15px;
@@ -69,6 +74,21 @@
   grid-template-columns: 43% minmax(0, 1fr);
   gap: 17px;
   min-height: 0;
+}
+
+/* Charts column shares the lower grid row with the domains table. */
+.r51-charts {
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
+  align-self: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 861px) {
+  .r51-charts > .ov-trend { min-height: 246px; }
+  .r51-charts > .ov-distribution { min-height: 194px; }
 }
 
 .r51-notice {
@@ -217,6 +237,11 @@
     transition: transform .46s cubic-bezier(.2, .8, .24, 1), opacity .35s;
   }
 
+  .r51-domains tbody tr,
+  .r51-heading button {
+    transition: background-color .14s ease, border-color .14s ease;
+  }
+
   .r51-overview[data-reduced-motion="false"] .r51-hero:focus-visible .yu-insert {
     transform: translateY(-16px) rotate(-3deg);
   }
@@ -260,8 +285,12 @@
   }
 
   .r51-metric:hover,
-  .r51-panel tbody tr:has(a):hover {
+  .r51-domains tbody tr:hover {
     background-color: var(--op-recessed-hover);
+  }
+
+  .r51-heading button:hover {
+    border-color: var(--op-border-strong);
   }
 }
 
@@ -338,6 +367,13 @@
 }
 
 .r51-value small { font-size: 12.5px; }
+
+.r51-metrics > .r51-metric:nth-child(2) .r51-value small {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+}
 .r51-ratio { font-size: 21px; color: var(--r51-muted); }
 
 .r51-lights {
@@ -379,42 +415,50 @@
 .r51-panel {
   display: flex;
   flex-direction: column;
-  padding: 0 11px 5px;
+  min-width: 0;
+  padding: 17px 12px 6px;
 }
 
-.r51-heading,
-.r51-more {
+/* Desktop: height comes from the charts column; long tables scroll inside. */
+.r51-domains {
+  align-self: stretch;
+  min-height: 0;
+  contain: size;
+}
+
+.r51-domain-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.r51-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 17px 10px 15px;
+  min-height: 31px;
+  margin-bottom: 14px;
+  padding: 0 9px;
 }
 
 .r51-heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 16px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .r51-heading button {
-  height: 28px;
-  font-size: 12px;
-  padding-inline: 12px;
-}
-
-.r51-more {
-  padding-block: 10px;
-  color: var(--r51-muted);
-  border-top: 1px solid var(--op-border-subtle);
-  font-size: 12px;
-}
-
-.r51-more a {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 3px;
-  color: var(--op-text-1);
+  height: 31px;
+  font-size: 13px;
+  padding-inline: 12px;
 }
 
 .r51-empty {
@@ -432,6 +476,7 @@
 .r51-panel table {
   flex: 0 0 auto;
   width: 100%;
+  max-width: 100%;
   table-layout: fixed;
   border-spacing: 0;
   border-collapse: separate;
@@ -439,24 +484,35 @@
 }
 
 .r51-panel :is(td, th) {
-  padding: 6px 12px;
+  padding: 8px 14px;
   vertical-align: middle;
 }
 
 .r51-panel thead th {
-  height: 36px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 39px;
   color: var(--r51-muted);
   background: var(--r51-bg);
-  font-size: 12px;
-  font-weight: 400;
+  box-shadow: inset 0 -1px 0 var(--op-border-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.r51-panel thead th:first-child { border-radius: 8px 0 0 8px; }
-.r51-panel thead th:nth-child(2) { width: 33%; }
-.r51-domains thead th:nth-child(2) { width: 25%; }
+.r51-panel thead th:first-child {
+  width: 56%;
+  border-radius: 8px 0 0 8px;
+}
+
+.r51-panel thead th:nth-child(2),
+.r51-panel tbody td:nth-child(2) {
+  width: 18%;
+  text-align: center;
+}
+
 .r51-panel thead th:last-child {
-  width: 100px;
   border-radius: 0 8px 8px 0;
 }
 
@@ -464,14 +520,12 @@
 
 .r51-panel tbody tr {
   position: relative;
-  height: 56px;
+  height: 69px;
 }
 
 .r51-panel tbody tr + tr > * {
   border-top: 1px solid var(--op-border-subtle);
 }
-
-.r51-panel td:nth-child(2) { overflow-wrap: anywhere; }
 
 .r51-panel tbody th {
   font-size: 13.5px;
@@ -489,13 +543,14 @@
 
 .r51-panel tbody small {
   color: var(--r51-muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
+  line-height: 1.4;
   font-weight: 400;
   margin-top: 2px;
   letter-spacing: normal;
 }
 
-/* Stretch the account link over its row without replacing table semantics. */
+/* Stretch the row link over its row without replacing table semantics. */
 .r51-panel tbody a::after {
   content: "";
   position: absolute;
@@ -505,31 +560,6 @@
 .r51-panel tbody tr:focus-within {
   background-color: var(--op-recessed-hover);
 }
-
-.r51-quantity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.r51-meter {
-  background: var(--op-recessed-hover);
-  width: 60%;
-}
-
-.r51-meter,
-.r51-meter span {
-  display: block;
-  height: 5px;
-  border-radius: 8px;
-}
-
-.r51-meter span { background: #618fe6; }
-.r51-panel tr:nth-child(6n + 2) .r51-meter span { background: #40aaa1; }
-.r51-panel tr:nth-child(6n + 3) .r51-meter span { background: #9483e9; }
-.r51-panel tr:nth-child(6n + 4) .r51-meter span { background: #ec8c65; }
-.r51-panel tr:nth-child(6n + 5) .r51-meter span { background: #59adba; }
-.r51-panel tr:nth-child(6n) .r51-meter span { background: #a59276; }
 
 .r51-state {
   display: inline-flex;
@@ -555,15 +585,22 @@
 }
 
 .r51-domains .r51-state {
-  padding: 3px 8px;
+  padding: 3px 9px;
   background: var(--state-fill);
-  border-radius: 20px;
+  border-radius: 25px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
+.r51-domains .r51-empty {
+  flex: 1;
+  padding: 24px 12px;
+}
+
 @media (max-width: 1320px) {
-  .r51-overview { gap: 14px; padding: 16px; }
+  .r51-overview { gap: 14px 12px; padding: 16px; }
   .r51-summary, .r51-metrics { gap: 12px; }
+  .r51-charts { gap: 12px; }
   .r51-hero { padding: 19px 16px; }
   .r51-metric { padding: 15px; }
   .r51-label { font-size: 13px; }
@@ -571,9 +608,10 @@
   .r51-sub { gap: 2px 7px; }
   .r51-legend > span { gap: 4px; }
   .r51-value { column-gap: 8px; }
-  .r51-panel :is(td, th) { padding-inline: 6px; }
-  .r51-panel tbody th { font-size: 12px; }
-  .r51-panel thead th:last-child { width: 86px; }
+  .r51-panel { padding: 15px 10px 6px; }
+  .r51-heading { padding: 0 7px; margin-bottom: 12px; }
+  .r51-panel :is(td, th) { padding-inline: 10px; }
+  .r51-panel tbody th { font-size: 12.5px; }
 }
 
 @media (max-width: 1200px) {
@@ -589,9 +627,13 @@
   .r51-total { font-size: 51px; }
   .r51-sub { font-size: 11px; }
   .r51-legend b { font-size: 12px; }
-  .r51-panel thead th { font-size: 11px; }
-  .r51-panel thead th:nth-child(2) { width: 26%; }
-  .r51-meter { width: 45%; }
+  .r51-heading h2 { font-size: 15px; }
+  .r51-heading button { padding-inline: 9px; }
+  .r51-panel thead th { font-size: 12px; }
+  .r51-panel thead th:first-child { width: 54%; }
+  .r51-panel thead th:nth-child(2),
+  .r51-panel tbody td:nth-child(2) { width: 20%; }
+  .r51-panel :is(td, th) { padding-inline: 9px; }
 }
 
 @media (max-width: 900px) {
@@ -607,7 +649,13 @@
   .r51-hero { min-height: 0; }
   .r51-metrics { min-height: 0; }
   .r51-metric { padding: 14px; }
-  .r51-panel tbody tr { height: 52px; }
+  .r51-charts { align-self: stretch; grid-template-rows: auto auto; }
+  .r51-domains { align-self: auto; min-height: auto; contain: none; }
+  .r51-domain-scroll { flex: none; overflow: visible; overscroll-behavior: auto; }
+  .r51-panel thead th { position: static; }
+  .r51-panel table { flex: 0 0 auto; }
+  .r51-panel tbody tr { height: 61px; }
+  .r51-domains .r51-empty { padding-block: 42px; }
 }
 
 @media (max-width: 720px) {
@@ -638,28 +686,38 @@
   .r51-lights { gap: 2px; }
   .r51-lights i { height: 14px; width: 10px; }
   .r51-lights i::before { width: 4px; height: 4px; }
-  .r51-panel { padding-inline: 6px; }
-  .r51-heading { padding: 12px 5px; }
+  .r51-charts { gap: 10px; }
+  .r51-panel { padding: 12px 7px 5px; }
+  .r51-heading { margin-bottom: 10px; padding: 0 5px; min-height: 34px; }
   .r51-heading h2 { font-size: 14px; }
-  .r51-heading button { padding-inline: 6px; }
-  .r51-panel :is(td, th) { padding-inline: 4px; }
-  .r51-panel thead th:nth-child(2) { width: 22%; }
-  .r51-panel thead th:last-child { width: 67px; }
-  .r51-panel tbody th, .r51-panel td, .r51-state { font-size: 12px; }
-  .r51-panel tbody small { font-size: 11px; }
+  .r51-heading button { height: 34px; font-size: 12.5px; padding-inline: 9px; }
+  .r51-panel :is(td, th) { padding: 8px 5px; }
+  .r51-panel thead th { height: 35px; font-size: 11.5px; }
+  .r51-panel thead th:first-child { width: 48%; }
+  .r51-panel thead th:nth-child(2),
+  .r51-panel tbody td:nth-child(2) { width: 20%; }
+  .r51-panel tbody tr { height: 58px; }
+  .r51-panel tbody th, .r51-panel td, .r51-state { font-size: 12.5px; }
+  .r51-panel tbody th > *,
+  .r51-panel tbody small { white-space: normal; overflow-wrap: anywhere; }
+  .r51-panel tbody small { font-size: 11.5px; }
   .r51-notice { padding: 8px 10px; font-size: 12px; }
-  .r51-domains .r51-state { padding: 3px 6px; }
-  .r51-meter { width: 37%; }
-  .r51-quantity, .r51-state { gap: 4px; }
+  .r51-domains .r51-state { padding: 2px 7px; font-size: 11.5px; gap: 4px; }
+  .r51-state { gap: 4px; }
+  .r51-domains .r51-empty { padding-block: 30px; }
 }
 
 @media (max-width: 520px) {
   .r51-hero .yu-letter { width: 46%; right: 1%; }
 }
 
-@media (max-width: 359px) {
-  .r51-meter { display: none; }
-  .r51-panel thead th:nth-child(2) { width: 54px; }
+@media (max-width: 374px) {
+  .r51-overview { padding-inline: 9px; }
+  .r51-domains .r51-heading h2 { font-size: 13.5px; }
+  .r51-panel :is(td, th) { padding-inline: 4px; }
+  .r51-panel thead th { font-size: 11px; }
+  .r51-panel tbody th, .r51-panel td { font-size: 12px; }
+  .r51-panel tbody small, .r51-domains .r51-state { font-size: 11px; }
   .r51-total { font-size: 44px; }
   .r51-action[data-variant="default"] span { display: none; }
 }

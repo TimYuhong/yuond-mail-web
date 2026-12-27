@@ -7,6 +7,7 @@ import type {
   AliasItem,
   AppleAuthStartResponse,
   AppleSessionInfo,
+  ArrivalTrend,
   AuditEntry,
   AutoCreationInfo,
   DomainCheckMxResponse,
@@ -82,7 +83,7 @@ function pickBoolean(rec: RawRecord, fallback: boolean, ...keys: string[]): bool
   return fallback;
 }
 
-function normalizeAliasCount(value: unknown): number | null {
+export function normalizeAliasCount(value: unknown): number | null {
   const count = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
 }
@@ -666,13 +667,17 @@ class MailWebApi {
     query?: string;
     limit?: number;
     offset?: number;
+    signal?: AbortSignal;
+    requireTotal?: boolean;
   } = {}): Promise<{ items: AliasItem[]; pagination: Pagination }> {
     const qs = new URLSearchParams();
     qs.set('limit', String(params.limit ?? 50));
     qs.set('offset', String(params.offset ?? 0));
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
-    const raw = await this.requestJson<unknown>(`${getApiBase()}/aliases?${qs.toString()}`);
+    const raw = await this.requestJson<unknown>(`${getApiBase()}/aliases?${qs.toString()}`, {
+      signal: params.signal,
+    });
     const data = asRecord(this.unwrapData<unknown>(raw));
     const rawItems = Array.isArray(data.items)
       ? data.items
@@ -683,7 +688,10 @@ class MailWebApi {
     const pag = asRecord(data.pagination);
     const limit = pickNumber(pag, 'limit') ?? params.limit ?? 50;
     const offset = pickNumber(pag, 'offset') ?? params.offset ?? 0;
-    const total = pickNumber(pag, 'total') ?? items.length;
+    const total = params.requireTotal
+      ? normalizeAliasCount(pag.total)
+      : pickNumber(pag, 'total') ?? items.length;
+    if (total === null) throw new Error('外部邮箱总数异常');
     const hasMoreRaw = pickValue(pag, 'has_more', 'hasMore');
     const hasMore =
       typeof hasMoreRaw === 'boolean' ? hasMoreRaw : items.length > 0 && offset + items.length < total;
@@ -757,6 +765,24 @@ class MailWebApi {
 
   getAdminBase(): string {
     return detectAdminBase();
+  }
+
+  async getArrivalTrend(signal?: AbortSignal): Promise<ArrivalTrend> {
+    const { as_of, hourly, daily } = asRecord(await this.requestJson<unknown>(
+      `${getMailBoxBase()}/arrival-trend`, { signal, cache: 'no-store' }
+    ));
+    const validBuckets = (values: unknown, length: number): values is number[] =>
+      Array.isArray(values) && values.length === length &&
+      values.every((value) => Number.isSafeInteger(value) && value >= 0);
+    // Unix 秒，从 2000 年起，允许客户端时钟慢 5 分钟。
+    if (
+      typeof as_of !== 'number' || !Number.isSafeInteger(as_of) ||
+      as_of < 946684800 || as_of > Date.now() / 1000 + 300 ||
+      !validBuckets(hourly, 24) || !validBuckets(daily, 7)
+    ) {
+      throw new Error('收件趋势数据异常');
+    }
+    return { as_of, hourly, daily };
   }
 
   async getUnreadSummary(): Promise<Record<string, UnreadEntry>> {
