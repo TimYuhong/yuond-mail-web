@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
+import { Check, RefreshCw } from 'lucide';
 import {
   ArrowUpRight,
-  Check,
   ChevronDown,
   CircleAlert,
-  Cloud,
-  Globe,
+  Clock,
+  Inbox,
+  Mail,
   MoreHorizontal,
   Pencil,
-  RefreshCw,
   Server,
   Trash2,
 } from 'lucide-react';
@@ -24,7 +24,10 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { AccountRowModel } from '../lib/accountHealth';
 import type { Account } from '../lib/types';
+import { AccountMark } from './AccountMark';
+import MorphIcon from '@/components/MorphIcon';
 import './account-list.css';
+import './account-light.css';
 
 interface AccountListProps {
   rows: AccountRowModel[];
@@ -130,6 +133,7 @@ function AccountListCard({
   const [pendingSync, setPendingSync] = useState(false);
   const [submittedSync, setSubmittedSync] = useState(false);
   const syncBusyRef = useRef(false);
+  const lightRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   const actionTimerRef = useRef<number | null>(null);
   const checkTimerRef = useRef<number | null>(null);
@@ -151,6 +155,20 @@ function AccountListCard({
 
   const busy = pendingSync || syncing;
   const showSubmitted = submittedSync && !busy;
+
+  const moveLight = (event: PointerEvent<HTMLElement>) => {
+    const light = lightRef.current;
+    if (!light || event.pointerType !== 'mouse') return;
+    const rect = light.getBoundingClientRect();
+    if (!rect.width) return;
+    light.style.setProperty('--light-x', `${event.clientX - rect.left}px`);
+    light.style.setProperty('--light-y', `${event.clientY - rect.top}px`);
+    if (!light.hasAttribute('data-active')) light.setAttribute('data-active', '');
+  };
+
+  const hideLight = () => {
+    lightRef.current?.removeAttribute('data-active');
+  };
 
   const handleSync = async () => {
     if (syncBusyRef.current || busy) return;
@@ -207,19 +225,28 @@ function AccountListCard({
       className="account-list-card"
       data-status={status}
       aria-labelledby={nameId}
+      onPointerEnter={moveLight}
+      onPointerMove={moveLight}
+      onPointerLeave={hideLight}
+      onPointerCancel={hideLight}
       layout={reduce ? false : 'position'}
-      initial={reduce || !enableEnter ? false : { opacity: 0, y: 4 }}
+      initial={reduce || !enableEnter ? false : { opacity: 0, y: 3 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={reduce ? { duration: 0 } : { duration: 0.22, ease: 'easeOut' }}
+      transition={
+        reduce
+          ? { duration: 0 }
+          : {
+              duration: 0.2,
+              ease: [0.22, 1, 0.36, 1],
+              opacity: { duration: 0.15, ease: 'easeOut' },
+            }
+      }
     >
+      {!reduce && <div ref={lightRef} className="account-list-light" aria-hidden="true" />}
       <header className="account-list-card-head">
         <div className="account-list-card-id">
           <span className="account-list-icon" aria-hidden="true">
-            {custom ? (
-              <Globe size={16} strokeWidth={1.7} />
-            ) : (
-              <Cloud size={16} strokeWidth={1.7} />
-            )}
+            <AccountMark name={name} custom={custom} />
           </span>
           <div className="account-list-card-title">
             <div className="account-list-name-row">
@@ -252,7 +279,10 @@ function AccountListCard({
 
       <div className="account-list-metrics">
         <div className="account-list-metric">
-          <span className="account-list-metric-label">邮箱数</span>
+          <span className="account-list-metric-label">
+            <Mail size={14} strokeWidth={1.7} aria-hidden="true" />
+            邮箱数
+          </span>
           <div className="account-list-metric-value account-list-mono">
             {count === null ? '—' : count}
             {count !== null ? <span className="account-list-unit">个</span> : null}
@@ -260,7 +290,10 @@ function AccountListCard({
         </div>
 
         <div className="account-list-metric">
-          <span className="account-list-metric-label">最近同步</span>
+          <span className="account-list-metric-label">
+            <Clock size={14} strokeWidth={1.7} aria-hidden="true" />
+            最近同步
+          </span>
           <div
             className="account-list-metric-value account-list-mono"
             title={synced.full || undefined}
@@ -270,7 +303,10 @@ function AccountListCard({
         </div>
 
         <div className="account-list-metric">
-          <span className="account-list-metric-label">收件方式</span>
+          <span className="account-list-metric-label">
+            <Inbox size={14} strokeWidth={1.7} aria-hidden="true" />
+            收件方式
+          </span>
           <div className="account-list-metric-value" title={channel || undefined}>
             {getChannelLabel(channel)}
           </div>
@@ -351,16 +387,12 @@ function AccountListCard({
                 aria-label={syncLabel}
                 title={syncHint}
               >
-                {showSubmitted ? (
-                  <Check size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <RefreshCw
-                    className={busy ? 'account-list-spin' : undefined}
-                    size={15}
-                    strokeWidth={1.7}
-                    aria-hidden="true"
-                  />
-                )}
+                <MorphIcon
+                  icon={showSubmitted ? Check : RefreshCw}
+                  className={busy ? 'account-list-spin' : undefined}
+                  size={15}
+                  strokeWidth={showSubmitted ? 2 : 1.7}
+                />
               </button>
             </TooltipTrigger>
             <TooltipContent sideOffset={6}>{syncHint}</TooltipContent>

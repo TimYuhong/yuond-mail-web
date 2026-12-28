@@ -17,9 +17,12 @@
 }
 
 .account-list .account-list-card {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 16px;
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--op-border);
@@ -38,6 +41,10 @@
   color: var(--op-text-2);
 }
 
+.account-list .account-list-card[data-status='disabled'] .account-list-icon {
+  opacity: 0.65;
+}
+
 /* --- Header --- */
 .account-list .account-list-card-head {
   display: flex;
@@ -49,22 +56,22 @@
 
 .account-list .account-list-card-id {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
+/* Transparent 40px slot for the layered envelope mark. */
 .account-list .account-list-icon {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--op-border-subtle);
-  border-radius: 9px;
-  background-color: var(--op-recessed);
-  color: var(--op-text-2);
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .account-list .account-list-card-title {
@@ -76,7 +83,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 7px;
+  gap: 3px 8px;
   min-width: 0;
 }
 
@@ -103,23 +110,19 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: 1px solid var(--op-border-subtle);
-  border-radius: 5px;
-  background-color: var(--op-recessed);
-  color: var(--op-text-2);
-  font-size: 10.5px;
+  color: var(--op-text-3);
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 .account-list .account-list-sub {
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   color: var(--op-text-3);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -127,14 +130,20 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   max-width: 42%;
-  padding-top: 1px;
+  min-width: 0;
+  padding-top: 2px;
   color: var(--op-text-2);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
+}
+
+.account-list .account-list-status .op-status-dot {
+  width: 6px;
+  height: 6px;
 }
 
 .account-list .account-list-status-label {
@@ -142,35 +151,69 @@
   overflow-wrap: anywhere;
 }
 
-/* --- Metrics strip --- */
+.account-list .account-list-card[data-status='ok'] .account-list-status-label {
+  color: var(--op-status-ok-text);
+}
+
+.account-list .account-list-card[data-status='warning'] .account-list-status-label,
+.account-list .account-list-card[data-status='pending'] .account-list-status-label {
+  color: var(--op-status-warn-text);
+}
+
+.account-list .account-list-card[data-status='error'] .account-list-status-label {
+  color: var(--op-status-err-text);
+}
+
+.account-list .account-list-card[data-status='disabled'] .account-list-status-label {
+  color: var(--op-text-3);
+}
+
+/* --- Metrics strip: no nested box, quiet vertical dividers --- */
 .account-list .account-list-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 11px 12px;
-  border: 1px solid var(--op-border-subtle);
-  border-radius: 9px;
-  background-color: var(--op-recessed);
+  padding: 2px 0;
 }
 
 .account-list .account-list-metric {
   min-width: 0;
+  padding: 0 11px;
+}
+
+.account-list .account-list-metric:first-child {
+  padding-left: 0;
+}
+
+.account-list .account-list-metric:last-child {
+  padding-right: 0;
+}
+
+.account-list .account-list-metric + .account-list-metric {
+  border-left: 1px solid var(--op-border-subtle);
 }
 
 .account-list .account-list-metric-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   color: var(--op-text-3);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
-  white-space: nowrap;
+}
+
+.account-list .account-list-metric-label svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
 }
 
 .account-list .account-list-metric-value {
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--op-text-1);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -198,7 +241,7 @@
   align-items: center;
   gap: 4px;
   min-height: 28px;
-  padding: 0 4px 0 2px;
+  padding: 0 4px 0 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -207,7 +250,7 @@
   font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .account-list .account-list-issue-toggle:focus-visible,
@@ -256,7 +299,7 @@
   justify-content: space-between;
   gap: 8px 10px;
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--op-border-subtle);
 }
 
@@ -264,7 +307,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -281,7 +324,7 @@
   align-items: center;
   gap: 4px;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 7px;
   background-color: var(--op-recessed);
   color: var(--op-text-1);
@@ -290,22 +333,19 @@
   line-height: 1.2;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 140ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .account-list .account-list-detail-link svg {
-  transition: transform 140ms ease;
+  transition: transform 150ms ease;
 }
 
 .account-list .account-list-detail-link:focus-visible,
 .account-list .account-list-relay-btn:focus-visible,
-.account-list .account-list-btn:focus-visible {
+.account-list .account-list-btn:focus-visible,
+.account-list .account-list-issue-toggle:focus-visible {
   outline: 2px solid var(--ds-border-focus);
   outline-offset: 2px;
-}
-
-.account-list .account-list-card:focus-within .account-list-detail-link svg {
-  transform: translate(1.5px, -1.5px);
 }
 
 .account-list .account-list-relay-btn {
@@ -313,18 +353,18 @@
   align-items: center;
   gap: 4px;
   min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--op-border);
+  padding: 0 8px;
+  border: 1px solid var(--op-border-subtle);
   border-radius: 7px;
-  background-color: var(--op-sheet);
+  background-color: transparent;
   color: var(--op-text-2);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease,
-    transform 100ms ease;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease,
+    transform 150ms ease;
 }
 
 .account-list .account-list-btn {
@@ -337,11 +377,18 @@
   background: transparent;
   color: var(--op-text-2);
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
 }
 
 .account-list .account-list-btn.is-submitted {
+  background-color: color-mix(in srgb, var(--op-status-ok) 12%, transparent);
   color: var(--op-status-ok);
+}
+
+.account-list .account-list-btn[data-state='open'],
+.account-list .account-list-btn[aria-expanded='true'] {
+  background-color: var(--op-recessed-hover);
+  color: var(--op-text-1);
 }
 
 .account-list .account-list-btn[aria-disabled='true'] {
@@ -351,11 +398,11 @@
 
 .account-list .account-list-detail-link:active,
 .account-list .account-list-relay-btn:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .account-list .account-list-btn:active:not([aria-disabled='true']) {
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
 .account-list .account-list-spin {
@@ -375,29 +422,23 @@
     box-shadow: var(--ds-shadow-card-hover);
   }
 
-  .account-list .account-list-card:hover .account-list-detail-link svg {
-    transform: translate(1.5px, -1.5px);
-  }
-
   .account-list .account-list-name:hover {
     text-decoration: underline;
     text-underline-offset: 4px;
   }
 
   .account-list .account-list-issue-toggle:hover {
-    background-color: var(--op-recessed-hover);
     color: var(--op-text-1);
   }
 
   .account-list .account-list-detail-link:hover {
     background-color: var(--op-recessed-hover);
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    color: var(--op-text-1);
   }
 
   .account-list .account-list-relay-btn:hover {
-    border-color: var(--op-border-strong);
-    background-color: var(--op-recessed);
+    border-color: var(--op-border);
+    background-color: var(--op-recessed-hover);
     color: var(--op-text-1);
   }
 
@@ -407,23 +448,39 @@
   }
 
   .account-list .account-list-btn.is-submitted:hover:not([aria-disabled='true']) {
+    background-color: color-mix(in srgb, var(--op-status-ok) 16%, transparent);
     color: var(--op-status-ok);
   }
 }
 
-/* --- Phones: 18px breathing room, 40px touch targets, no cramped footer --- */
-@container (max-width: 519px) {
+@container (max-width: 320px) {
+  .account-list .account-list-card {
+    padding-inline: 12px;
+  }
+}
+
+@container (max-width: 345px) {
+  .account-list .account-list-metrics {
+    grid-template-columns: minmax(0, .78fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .account-list .account-list-metric-label {
+    gap: 3px;
+  }
+
+  .account-list .account-list-metric {
+    padding-inline: 6px;
+  }
+}
+
+/* Keep taps comfortable on phones and narrow tablets. */
+@media (pointer: coarse), (max-width: 600px) {
   .account-list .account-list-status {
     max-width: 46%;
   }
 
-  .account-list .account-list-metrics {
-    gap: 8px;
-    padding: 10px 11px;
-  }
-
   .account-list .account-list-card-foot {
-    gap: 8px;
+    gap: 6px;
   }
 
   .account-list .account-list-detail-link,
@@ -433,11 +490,11 @@
   }
 
   .account-list .account-list-detail-link {
-    padding: 0 9px;
+    padding: 0 5px;
   }
 
   .account-list .account-list-relay-btn {
-    padding: 0 8px;
+    padding: 0 5px;
   }
 
   .account-list .account-list-btn {
@@ -448,7 +505,7 @@
 
   .account-list .account-list-issue-toggle {
     min-height: 40px;
-    padding: 0 8px 0 4px;
+    padding: 0 8px 0 0;
   }
 }
 
@@ -461,6 +518,22 @@
     content: '';
     position: absolute;
     inset: -8px -4px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .account-list-card:hover .account-list-detail-link svg {
+    transform: translate(1.5px, -1.5px);
+  }
+
+  .account-list .account-list-detail-link:hover svg {
+    transform: translate(3px, -3px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-list .account-list-detail-link:focus-visible svg {
+    transform: translate(3px, -3px);
   }
 }
 

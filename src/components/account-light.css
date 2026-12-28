@@ -1,0 +1,39 @@
+.account-list .account-list-light {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .account-list .account-list-light {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms ease-out;
+  }
+
+  /* DarkCursorGlow already supplies pointer feedback in the dark theme. */
+  .dark .account-list .account-list-light {
+    display: none;
+  }
+
+  .account-list .account-list-card:hover .account-list-light[data-active] {
+    opacity: 1;
+    transition-duration: 150ms;
+  }
+
+  .account-list .account-list-light::before {
+    content: '';
+    position: absolute;
+    left: -180px;
+    top: -180px;
+    width: 360px;
+    height: 360px;
+    background: radial-gradient(circle closest-side, rgb(72 185 168 / 10%), transparent);
+    transform: translate(var(--light-x, 0px), var(--light-y, 0px));
+    transition: transform 100ms ease-out;
+  }
+}
