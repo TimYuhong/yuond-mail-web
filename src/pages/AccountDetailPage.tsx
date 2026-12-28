@@ -5,14 +5,17 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   Globe,
+  Inbox,
   KeyRound,
-  Layers,
   Link2,
   LogOut,
+  Mail,
   MailOpen,
+  Mails,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -60,6 +63,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
 import './aliases-r51.css';
+import { AccountMark } from '../components/AccountMark';
+import { useAccountLight } from '../components/useAccountLight';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -164,6 +169,7 @@ export function AccountDetailPage() {
 }
 
 function AccountDetailContent({ accountId }: { accountId: number }) {
+  const { handlers, light } = useAccountLight();
   const navigate = useNavigate();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread } = useAuthCore();
   const unreadMap = useUnreadMap();
@@ -891,6 +897,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const suffix =
     (account.email_suffix || account.email?.replace(/^custom@/, '') || '').replace(/^@/, '') ||
     '<suffix>';
+  const displayName = formatAccountDisplay(account);
+  const identity = custom ? `@${suffix}` : account.email;
   const autoStatus = autoCreation ? autoCreationStatus(autoCreation) : null;
   const autoActive = isAutoCreationActive(autoCreation);
   const autoCompleted = Number(autoCreation?.completed_count || 0);
@@ -951,7 +959,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     <>
       <PageTopbar
         leading={backButton}
-        title={formatAccountDisplay(account)}
+        title={displayName}
         badge={topbarBadge}
         actions={
           <>
@@ -1143,30 +1151,19 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         )}
         {/* Top 5:7 Asymmetric Command Deck */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          {/* Left 5 Cols: Quiet Recessed Identity & Key Metrics Card */}
-          <section className="op-card-recessed acct-identity-card xl:col-span-5">
+          <section className="op-card acct-identity-card account-surface xl:col-span-5" {...handlers}>
+            {light}
             <div className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="ov-icon-box size-9 bg-[var(--op-sheet)]" aria-hidden="true">
-                    {custom ? (
-                      <Globe className="size-4" strokeWidth={1.75} />
-                    ) : (
-                      <Layers className="size-4" strokeWidth={1.75} />
-                    )}
-                  </span>
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                <div className="flex min-w-0 max-w-full items-center gap-3">
+                  <AccountMark name={displayName} custom={custom} />
                   <div className="min-w-0">
-                    <h2 className="truncate font-mono text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                      {formatAccountDisplay(account)}
+                    <h2 className="text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--op-text-1)] [overflow-wrap:anywhere]">
+                      {displayName}
                     </h2>
-                    <p className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">
-                      {custom
-                        ? `自建域名主号 #${account.id} · @${suffix}`
-                        : `iCloud 主号 #${account.id}${
-                            account.email && account.email !== formatAccountDisplay(account)
-                              ? ` · ${account.email}`
-                              : ''
-                          }`}
+                    <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)] [overflow-wrap:anywhere]">
+                      {custom ? '自建域名' : 'iCloud'} 主号 #{account.id}
+                      {identity && identity !== displayName ? ` · ${identity}` : ''}
                     </p>
                   </div>
                 </div>
@@ -1227,7 +1224,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-[var(--op-text-3)]">邮箱总数（含自用）</div>
+                <div className="acct-metric-label">
+                  <Mail aria-hidden="true" />邮箱总数
+                </div>
                 <div className="mt-1 text-[16px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums">
                   {vaultCount === null ? '未知' : (
                     <>
@@ -1235,23 +1234,27 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">个</span>
                     </>
                   )}
+                  <span className="ml-1 inline-block text-[11px] font-normal text-[var(--op-text-3)]">含自用</span>
                 </div>
               </div>
 
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-[var(--op-text-3)]">最近同步</div>
-                <div className="mt-1 truncate text-[13.5px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums">
+                <div className="acct-metric-label">
+                  <Clock aria-hidden="true" />最近同步
+                </div>
+                <div className="mt-1 text-[13.5px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums">
                   {formatShortTime(account.last_synced_at)}
                 </div>
               </div>
 
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-[var(--op-text-3)]">
+                <div className="acct-metric-label">
+                  {custom ? <Inbox aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
                   {custom ? '收信通道' : 'Apple 会话'}
                 </div>
                 <div className="mt-1 text-[13px] leading-tight font-semibold text-[var(--op-text-1)]">
                   {custom ? (
-                    <span className="block truncate font-mono text-[12px]">
+                    <span className="block font-mono text-[12px] [overflow-wrap:anywhere]">
                       {account.imap_host || mailHost || 'Maddy IDLE'}
                     </span>
                   ) : (
@@ -1271,14 +1274,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               aria-label="本主号未读概览"
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">外部未读</div>
+                <div className="acct-metric-label"><Globe aria-hidden="true" />外部未读</div>
                 <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
                   {externalUnread}{' '}
                   <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">自用未读</div>
+                <div className="acct-metric-label"><Star aria-hidden="true" />自用未读</div>
                 <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
                   {vaultAccountUnread === null ? (
                     '未知'
@@ -1301,7 +1304,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-medium whitespace-nowrap text-[var(--op-text-3)]">未读合计</div>
+                <div className="acct-metric-label"><Mails aria-hidden="true" />未读合计</div>
                 <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
                   {totalUnread === null ? (
                     '未知'

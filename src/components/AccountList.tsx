@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, RefreshCw } from 'lucide';
@@ -27,7 +27,7 @@ import type { Account } from '../lib/types';
 import { AccountMark } from './AccountMark';
 import MorphIcon from '@/components/MorphIcon';
 import './account-list.css';
-import './account-light.css';
+import { useAccountLight } from './useAccountLight';
 
 interface AccountListProps {
   rows: AccountRowModel[];
@@ -133,7 +133,7 @@ function AccountListCard({
   const [pendingSync, setPendingSync] = useState(false);
   const [submittedSync, setSubmittedSync] = useState(false);
   const syncBusyRef = useRef(false);
-  const lightRef = useRef<HTMLDivElement>(null);
+  const { handlers, light } = useAccountLight();
   const mountedRef = useRef(true);
   const actionTimerRef = useRef<number | null>(null);
   const checkTimerRef = useRef<number | null>(null);
@@ -155,20 +155,6 @@ function AccountListCard({
 
   const busy = pendingSync || syncing;
   const showSubmitted = submittedSync && !busy;
-
-  const moveLight = (event: PointerEvent<HTMLElement>) => {
-    const light = lightRef.current;
-    if (!light || event.pointerType !== 'mouse') return;
-    const rect = light.getBoundingClientRect();
-    if (!rect.width) return;
-    light.style.setProperty('--light-x', `${event.clientX - rect.left}px`);
-    light.style.setProperty('--light-y', `${event.clientY - rect.top}px`);
-    if (!light.hasAttribute('data-active')) light.setAttribute('data-active', '');
-  };
-
-  const hideLight = () => {
-    lightRef.current?.removeAttribute('data-active');
-  };
 
   const handleSync = async () => {
     if (syncBusyRef.current || busy) return;
@@ -222,13 +208,10 @@ function AccountListCard({
 
   return (
     <motion.article
-      className="account-list-card"
+      className="account-list-card account-surface"
       data-status={status}
       aria-labelledby={nameId}
-      onPointerEnter={moveLight}
-      onPointerMove={moveLight}
-      onPointerLeave={hideLight}
-      onPointerCancel={hideLight}
+      {...handlers}
       layout={reduce ? false : 'position'}
       initial={reduce || !enableEnter ? false : { opacity: 0, y: 3 }}
       animate={{ opacity: 1, y: 0 }}
@@ -242,7 +225,7 @@ function AccountListCard({
             }
       }
     >
-      {!reduce && <div ref={lightRef} className="account-list-light" aria-hidden="true" />}
+      {!reduce && light}
       <header className="account-list-card-head">
         <div className="account-list-card-id">
           <span className="account-list-icon" aria-hidden="true">

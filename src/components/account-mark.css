@@ -1,5 +1,6 @@
 .account-mark {
   display: block;
+  flex-shrink: 0;
   user-select: none;
   color: color-mix(in srgb, var(--mark-color) 64%, #20182c);
   --mark-top: color-mix(in srgb, var(--mark-color) 48%, white);
@@ -35,12 +36,12 @@
     transition-duration: 380ms;
   }
 
-  .account-list-card:focus-within .account-mark {
+  .account-surface:focus-within .account-mark {
     --mark-open: 1;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .account-list-card:hover .account-mark {
+    .account-surface:hover .account-mark {
       --mark-open: 1;
     }
   }

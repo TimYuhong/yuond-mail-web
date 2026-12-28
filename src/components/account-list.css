@@ -18,8 +18,6 @@
 
 .account-list .account-list-card {
   container-type: inline-size;
-  position: relative;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 16px;
