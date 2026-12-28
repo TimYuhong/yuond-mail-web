@@ -42,6 +42,7 @@ export function AliasCreateModal({
   const [randomCount, setRandomCount] = useState('5');
   const [mode, setMode] = useState<'single' | 'random'>('single');
   const { submitting, begin, handleOpenChange } = useModalSubmit(open, `${fixedAccountId}:${defaultAccountId}`, onOpenChange);
+  const [invalidField, setInvalidField] = useState<'address' | 'count' | ''>('');
   const [error, setError] = useState('');
 
   useLayoutEffect(() => {
@@ -50,6 +51,7 @@ export function AliasCreateModal({
     setLabel('');
     setRandomCount('5');
     setMode('single');
+    setInvalidField('');
     setError('');
     const initialId = fixedAccountId ?? defaultAccountId;
     if (initialId != null) {
@@ -67,28 +69,42 @@ export function AliasCreateModal({
   const selectedAccount = accounts.find((a) => String(a.id) === selectedId) || null;
   const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
 
+  const focusField = (id: string) => {
+    window.setTimeout(() => {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      if (!el || el.disabled) return;
+      el.focus();
+    }, 0);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAccount) {
+      setInvalidField('');
       setError('请选择所属主号');
       return;
     }
     const attempt = begin();
     if (!attempt) return;
+    setInvalidField('');
     setError('');
     try {
       if (mode === 'random' && allowRandom) {
         const count = parseStrictPositiveInt(randomCount, 1, 1000);
         if (count === null) {
+          setInvalidField('count');
           setError('数量请输入 1 到 1000 之间的整数');
+          focusField('alias-count');
           return;
         }
         const created = await api.createRandomAliases(selectedAccount.id, count);
         if (!attempt.current()) return;
         toast.success(`已随机生成 ${created} 个邮箱`);
       } else {
-        if (!address.trim() || !address.includes('@')) {
+        if (!address.trim() || e.currentTarget.querySelector<HTMLInputElement>('#alias-addr')?.validity.typeMismatch) {
+          setInvalidField('address');
           setError('请输入完整的邮箱地址');
+          focusField('alias-addr');
           return;
         }
         await api.createAlias(selectedAccount.id, address.trim(), label.trim());
@@ -111,26 +127,41 @@ export function AliasCreateModal({
         <DialogHeader>
           <DialogTitle>新建隐私邮箱</DialogTitle>
           <DialogDescription>
-            支持手动指定地址，自建域名主号还支持一键批量随机生成。
+            {fixedAccountId !== undefined && !allowRandom
+              ? '为当前主号添加指定隐私邮箱地址。'
+              : '输入邮箱地址。自建域名还支持批量随机生成。'}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <fieldset disabled={submitting} className="min-w-0 space-y-4">
           {fixedAccountId === undefined ? (
             <SearchableSelect
+              className="op-searchable-select"
               label="所属主号"
               options={accounts.map((a) => ({
                 value: String(a.id),
                 label: formatAccountDisplay(a),
               }))}
               value={accountId}
-              onValueChange={(val: string) => setAccountId(val)}
+              onValueChange={(val: string) => {
+                setAccountId(val);
+                setInvalidField('');
+                setError('');
+              }}
               placeholder="选择所属主号…"
+              disabled={accounts.length === 0 || submitting}
             />
           ) : null}
 
-          <Tabs value={allowRandom ? mode : 'single'} onValueChange={(v) => setMode(v as 'single' | 'random')}>
+          <Tabs
+            value={allowRandom ? mode : 'single'}
+            onValueChange={(v) => {
+              setMode(v as 'single' | 'random');
+              setInvalidField('');
+              setError('');
+            }}
+          >
             {allowRandom ? (
               <TabsList className="w-full">
                 <TabsTrigger value="single" className="flex-1">
@@ -151,8 +182,17 @@ export function AliasCreateModal({
                   id="alias-addr"
                   type="email"
                   required
+                  aria-required="true"
+                  aria-invalid={invalidField === 'address'}
+                  aria-describedby={invalidField === 'address' ? 'alias-error' : undefined}
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    if (invalidField === 'address') {
+                      setInvalidField('');
+                      setError('');
+                    }
+                  }}
                   placeholder={
                     selectedAccount?.email_suffix
                       ? `name@${selectedAccount.email_suffix.replace(/^@/, '')}`
@@ -183,10 +223,21 @@ export function AliasCreateModal({
                   <Input
                     id="alias-count"
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={1000}
+                    required
+                    aria-required="true"
+                    aria-invalid={invalidField === 'count'}
+                    aria-describedby={invalidField === 'count' ? 'alias-error' : undefined}
                     value={randomCount}
-                    onChange={(e) => setRandomCount(e.target.value)}
+                    onChange={(e) => {
+                      setRandomCount(e.target.value);
+                      if (invalidField === 'count') {
+                        setInvalidField('');
+                        setError('');
+                      }
+                    }}
                     className="tabular-nums"
                   />
                 </div>
@@ -195,7 +246,12 @@ export function AliasCreateModal({
           </Tabs>
 
           {error ? (
-            <p role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p
+              id="alias-error"
+              role="alert"
+              className="text-xs font-medium [overflow-wrap:anywhere]"
+              style={{ color: 'var(--ds-status-danger-text)' }}
+            >
               {error}
             </p>
           ) : null}
@@ -210,7 +266,7 @@ export function AliasCreateModal({
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
+              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
               {submitting ? '正在创建…' : mode === 'random' && allowRandom ? '批量生成' : '创建'}
             </Button>
           </DialogFooter>

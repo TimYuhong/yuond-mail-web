@@ -191,7 +191,7 @@
 }
 
 .ov-recessed-kpi:hover {
-  background-color: var(--op-recessed-hover);
+  background-color: var(--op-hover);
   border-color: var(--op-border-strong);
 }
 
@@ -294,7 +294,7 @@
 }
 
 button.ov-list-row:hover {
-  background-color: var(--op-recessed);
+  background-color: var(--op-hover);
 }
 
 button.ov-list-row:focus-visible {
@@ -504,17 +504,17 @@ button.ov-list-row:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Unread & Account Pill Micro-Tokens */
+/* Keep unread counts visually distinct from the address and account name. */
 .op-unread-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background-color: var(--op-text-1);
-  color: var(--op-sheet);
-  font-size: 10.5px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background-color: var(--op-tint);
+  color: var(--op-accent);
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -522,28 +522,23 @@ button.ov-list-row:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.op-account-chip {
-  display: inline-flex;
-  align-items: center;
+.mail-account-name {
+  display: block;
   max-width: 100%;
-  height: 23px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background-color: var(--op-recessed);
-  border: 1px solid var(--op-border-subtle);
-  color: var(--op-text-2);
-  font-family: var(--ds-font-mono);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--op-text-2);
 }
 
 /* --------------------------------------------------------------------------
  * 4. Seamless Flagship Tables (.mail-table)
  * -------------------------------------------------------------------------- */
+
+.mail-page .op-toolbar-strip {
+  background: var(--op-sheet);
+}
 
 .mail-page .mail-table-card {
   padding-top: 0;
@@ -580,31 +575,40 @@ button.ov-list-row:focus-visible {
   border-color: var(--op-border-subtle);
 }
 
-.mail-page .mail-table tbody tr:hover {
-  background-color: var(--op-recessed);
+/* Keep long lists cheap to render; preview rows stay outside this selector. */
+.mail-page .mail-table tbody tr[data-alias-row] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
 }
 
-/* Unread row emerald ambient whisper */
+@media (hover: hover) and (pointer: fine) {
+  .mail-page .mail-table tbody tr:hover {
+    background-color: var(--op-hover);
+  }
+}
+
+.mail-page {
+  --unread-start: 7%;
+  --unread-mid: 1.5%;
+}
+
+.dark .mail-page {
+  --unread-start: 10%;
+  --unread-mid: 2%;
+}
+
 .mail-page .mail-table tbody tr[data-unread="true"] {
   background-image: linear-gradient(
     90deg,
-    rgba(16, 185, 129, 0.07) 0%,
-    rgba(16, 185, 129, 0.015) 42%,
+    color-mix(in srgb, var(--op-action) var(--unread-start), transparent) 0%,
+    color-mix(in srgb, var(--op-action) var(--unread-mid), transparent) 42%,
     transparent 100%
   );
 }
 
-.dark .mail-page .mail-table tbody tr[data-unread="true"] {
-  background-image: linear-gradient(
-    90deg,
-    rgba(52, 211, 153, 0.1) 0%,
-    rgba(52, 211, 153, 0.02) 42%,
-    transparent 100%
-  );
-}
-
-.mail-page .mail-table tbody tr[data-unread="true"]:hover {
-  background-color: var(--op-recessed);
+.mail-page .mail-table tbody tr[data-state="selected"] {
+  background: var(--op-tint);
+  box-shadow: inset 2px 0 var(--op-accent);
 }
 
 .mail-page .mail-table [data-slot="table-cell"] {
@@ -759,6 +763,37 @@ button.ov-list-row:focus-visible {
   justify-content: flex-end;
   gap: 5px;
   flex-wrap: nowrap;
+}
+
+.mail-actions [data-variant="outline"] {
+  color: var(--op-text-2);
+  background: var(--op-sheet);
+  border: 1px solid var(--op-border-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+
+.mail-actions .mail-read-action,
+.mail-actions [data-variant="outline"][aria-expanded="true"] {
+  background: var(--op-tint);
+  border-color: color-mix(in srgb, var(--op-accent) 32%, var(--op-sheet));
+  color: var(--op-accent);
+  box-shadow: none;
+}
+
+.mail-actions [data-variant="outline"]:not(.mail-read-action, [aria-expanded="true"], [data-copied="true"], :disabled):is(:hover, :focus-visible) {
+  background: var(--op-hover);
+  border-color: var(--op-hover-border);
+  color: var(--op-accent);
+}
+
+.mail-actions .mail-read-action:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--op-action) 4%, var(--op-tint));
+  border-color: color-mix(in srgb, var(--op-accent) 55%, var(--op-sheet));
+}
+
+.mail-actions :is(.aliases-r51-action, .vault-otp-action)[data-copied="true"] {
+  color: var(--op-status-ok-text);
+  background: color-mix(in srgb, var(--op-status-ok) 9%, var(--op-sheet));
 }
 
 .mail-page .mail-action-wide {
@@ -919,7 +954,7 @@ button.ov-list-row:focus-visible {
   justify-content: space-between;
   gap: 8px 12px;
   padding: 9px 14px;
-  background-color: var(--op-recessed);
+  background-color: var(--op-sheet);
   transition: background-color 140ms ease;
 }
 
@@ -930,7 +965,7 @@ button.ov-list-row:focus-visible {
 }
 
 .acct-group-head:hover {
-  background-color: var(--op-recessed-hover);
+  background-color: var(--op-hover);
 }
 
 /* --------------------------------------------------------------------------
@@ -995,7 +1030,6 @@ button.ov-list-row:focus-visible {
 }
 
 .vault-folder-card {
-  --folder-accent: var(--op-accent);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1013,26 +1047,17 @@ button.ov-list-row:focus-visible {
     box-shadow 150ms ease;
 }
 
-.vault-folder-card[data-category="note"] {
-  --folder-accent: var(--op-status-warn-text);
-}
-
-.vault-folder-card[data-category="account"] {
-  --folder-accent: color-mix(in srgb, var(--account-dot) 78%, var(--op-text-1));
-}
-
-.vault-folder-card[data-category="empty"] {
-  --folder-accent: var(--op-text-3);
-}
-
-.vault-folder-card:hover:not([data-active="true"]) {
-  border-color: var(--op-border-strong);
-  background-color: var(--op-recessed);
+@media (hover: hover) and (pointer: fine) {
+  .vault-folder-card:hover:not([data-active="true"]),
+  .vault-folder-toggle:hover {
+    border-color: var(--op-hover-border);
+    background-color: var(--op-hover);
+  }
 }
 
 .vault-folder-card[data-active="true"] {
-  border-color: color-mix(in srgb, var(--folder-accent) 38%, var(--op-border));
-  background-color: color-mix(in srgb, var(--folder-accent) 5%, var(--op-sheet));
+  border-color: color-mix(in srgb, var(--op-action) 45%, var(--op-border));
+  background-color: var(--op-tint);
 }
 
 .vault-folder-card:focus-visible {
@@ -1046,32 +1071,6 @@ button.ov-list-row:focus-visible {
   width: 36px;
   height: 36px;
   flex-shrink: 0;
-  border-radius: 9px;
-  background-color: color-mix(in srgb, var(--folder-accent) 6%, var(--op-sheet));
-  border: 1px solid var(--op-border-subtle);
-  color: var(--folder-accent);
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-}
-
-.vault-folder-card[data-active="true"] .vault-folder-icon {
-  background-color: color-mix(in srgb, var(--folder-accent) 13%, var(--op-sheet));
-  border-color: color-mix(in srgb, var(--folder-accent) 22%, transparent);
-}
-
-.vault-table .op-account-chip {
-  gap: 6px;
-  height: auto;
-  padding: 3px 9px;
-  border-radius: 999px;
-  vertical-align: middle;
-}
-
-.vault-table .op-account-chip::before {
-  content: "";
-  flex: 0 0 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--account-dot);
 }
 
 .vault-table .mail-actions .vault-row-action {
@@ -1102,25 +1101,25 @@ button.ov-list-row:focus-visible {
   .vault-table .mail-actions { flex-wrap: wrap; }
 
   .vault-table .mail-actions .vault-row-action {
-    height: 36px;
+    height: 40px;
     padding-inline: 8px;
     font-size: 12px;
   }
 
   .vault-table .mail-actions .vault-preview-action,
   .vault-table .mail-actions > button[aria-haspopup] {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
   }
 }
 
 @media (pointer: coarse) {
-  .vault-table .mail-actions .vault-row-action { height: 36px; }
+  .vault-table .mail-actions .vault-row-action { height: 40px; }
 
   .vault-table .mail-actions .vault-preview-action,
   .vault-table .mail-actions > button[aria-haspopup] {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -1217,6 +1216,12 @@ button.ov-list-row:focus-visible {
   background-color: var(--op-sheet);
   box-shadow: var(--op-shadow-card);
   text-align: left;
+}
+
+.vault-folder-toggle .vault-folder-mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
 }
 
 .vault-folder-toggle-meta {

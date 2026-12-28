@@ -1,15 +1,10 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   Copy,
-  Eye,
-  EyeOff,
-  Folder,
-  FolderOpen,
-  Layers,
   Link2,
   MailOpen,
   MoreHorizontal,
@@ -21,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Eye, EyeOff } from 'lucide';
+import MorphIcon from '@/components/MorphIcon';
 import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
@@ -53,12 +50,12 @@ import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
 import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
+import { VaultFolderMark } from '../components/VaultFolderMark';
 import { useAuthCore, useMailRefresh, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { formatShortTime } from '../lib/format';
 import type { VaultItem } from '../lib/types';
-import { accountDotStyle } from './accountDotStyle';
 
 type GroupMode = 'note' | 'account';
 
@@ -353,6 +350,10 @@ export function VaultPage() {
   };
 
   const query = queryInput.trim().toLowerCase();
+  const clearQuery = () => {
+    setQueryInput('');
+    document.getElementById('vault-search')?.focus();
+  };
 
   const vaultUnreadMails = useMemo(() => {
     if (vaultUnread && Number.isFinite(vaultUnread.mails)) return Math.max(0, vaultUnread.mails);
@@ -390,7 +391,7 @@ export function VaultPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
 
   const {
-    expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+    expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
   const setUnreadFilter = useCallback((next: boolean) => {
@@ -407,6 +408,23 @@ export function VaultPage() {
   useLayoutEffect(() => {
     closeLatestPreview();
   }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
+
+  const tablePanel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const viewport = tablePanel.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    if (viewport) viewport.scrollTop = 0;
+  }, [query, groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly]);
+
+  // Replay on a directory change, never on search keystrokes or live arrivals.
+  useLayoutEffect(() => {
+    if (reducedMotion) return;
+    const body = tablePanel.current?.querySelector('tbody');
+    const enter = body?.animate(
+      [{ opacity: 0.58, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 190, easing: 'cubic-bezier(.2,.8,.25,1)' }
+    );
+    return () => enter?.cancel();
+  }, [groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly, reducedMotion]);
 
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
@@ -600,7 +618,21 @@ export function VaultPage() {
       <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page vault-page">
         <div className="vault-mobile-groups">{renderGroupTabs()}</div>
         {/* Top Responsive 4-Column Folder Grid (1 -> 2 -> 3 -> 4 via Container Query) */}
-        <div id={VAULT_CATEGORY_PANEL_ID} className="vault-category-panel">
+        <div
+          id={VAULT_CATEGORY_PANEL_ID}
+          className="vault-category-panel"
+          onKeyDown={(event) => {
+            if (categoriesOpen && event.key === 'Escape') {
+              setCategoriesOpen(false);
+              event.currentTarget.querySelector<HTMLButtonElement>('.vault-folder-toggle')?.focus();
+            }
+          }}
+          onBlur={(event) => {
+            if (categoriesOpen && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+              setCategoriesOpen(false);
+            }
+          }}
+        >
           {loading && items.length === 0 ? (
             <div className="vault-folder-grid">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -632,9 +664,17 @@ export function VaultPage() {
               </Button>
             </div>
           ) : items.length === 0 ? (
-            <div className="op-card flex flex-col items-center justify-center gap-2 py-16 text-center text-[13px] text-[var(--op-text-3)]">
-              <Star className="size-6 opacity-40" strokeWidth={1.7} />
-              <p>暂无自用收藏，可在「全部邮箱」点击星标移入防误删隔离库</p>
+            <div className="op-card vault-empty-state">
+              <span className="vault-empty-icon" aria-hidden="true">
+                <Star className="size-6" strokeWidth={1.7} />
+              </span>
+              <p className="vault-empty-title">暂无自用收藏</p>
+              <p className="vault-empty-desc">
+                在「全部邮箱」点击星标，将常用邮箱移到这里。自用邮箱不开放外部访问。
+              </p>
+              <Button asChild size="sm" className="vault-empty-action">
+                <Link to="/aliases">前往全部邮箱</Link>
+              </Button>
             </div>
           ) : (
             <>
@@ -646,6 +686,7 @@ export function VaultPage() {
                   aria-controls={`${VAULT_CATEGORY_PANEL_ID}-grid`}
                   onClick={() => setCategoriesOpen((open) => !open)}
                 >
+                  <VaultFolderMark stacked />
                   <span className="min-w-0 flex-1 text-left">
                     <span className="vault-folder-toggle-meta">
                       {groupMode === 'note' ? '按用途' : '按主号'} · {categories.length + 1} 个目录
@@ -671,14 +712,14 @@ export function VaultPage() {
                 onClick={() => handleSelectCategory(ALL_CATEGORY)}
               >
                 <span className="vault-folder-icon" aria-hidden="true">
-                  <Layers className="size-4" strokeWidth={1.75} />
+                  <VaultFolderMark stacked />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
                     全部自用
                   </div>
                   <div className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">
-                    浏览全部防误删隔离邮箱
+                    查看所有自用邮箱
                   </div>
                 </div>
                 <span className="vault-folder-meta">
@@ -699,8 +740,6 @@ export function VaultPage() {
                     key={`${groupMode}-${cat.key}`}
                     type="button"
                     className="vault-folder-card"
-                    data-category={cat.empty ? 'empty' : groupMode}
-                    style={groupMode === 'account' ? accountDotStyle(Number(cat.key)) : undefined}
                     data-active={isActive ? 'true' : undefined}
                     aria-pressed={isActive}
                     onClick={() =>
@@ -712,11 +751,7 @@ export function VaultPage() {
                     }
                   >
                     <span className="vault-folder-icon" aria-hidden="true">
-                      {isActive ? (
-                        <FolderOpen className="size-4" strokeWidth={1.8} />
-                      ) : (
-                        <Folder className="size-4" strokeWidth={1.7} />
-                      )}
+                      <VaultFolderMark />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
@@ -744,7 +779,7 @@ export function VaultPage() {
 
         {/* Bottom Seamless .op-card Displaying Current Folder's Vault Table */}
         {items.length > 0 || loading ? (
-          <section className="op-card overflow-hidden vault-table-panel">
+          <section ref={tablePanel} className="op-card overflow-hidden vault-table-panel">
             {loadError && items.length > 0 ? (
               <div className="vault-load-banner" role="alert">
                 <span>更新失败：{loadError}（当前显示的是上次结果）</span>
@@ -804,6 +839,7 @@ export function VaultPage() {
                   <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
                     <Search className="mail-search-icon" strokeWidth={1.7} />
                     <Input
+                      id="vault-search"
                       value={queryInput}
                       onChange={(e) => setQueryInput(e.target.value)}
                       placeholder={
@@ -820,7 +856,7 @@ export function VaultPage() {
                         variant="ghost"
                         size="icon-xs"
                         className="mail-search-clear"
-                        onClick={() => setQueryInput('')}
+                        onClick={clearQuery}
                         aria-label="清空搜索"
                       >
                         <X className="size-3.5" strokeWidth={1.7} />
@@ -955,7 +991,7 @@ export function VaultPage() {
                                 type="button"
                                 variant="outline"
                                 size="xs"
-                                onClick={() => setQueryInput('')}
+                                onClick={clearQuery}
                               >
                                 清空搜索
                               </Button>
@@ -1071,7 +1107,7 @@ export function VaultPage() {
                               </Tooltip>
                               {unread > 0 ? (
                                 <span className="op-unread-pill">
-                                  {unread > 99 ? '99+' : unread} 未读
+                                  {unread > 99 ? '99+' : unread} 封未读
                                 </span>
                               ) : null}
                             </div>
@@ -1099,7 +1135,7 @@ export function VaultPage() {
                             disabled={deleting}
                             onClick={() => setNoteTarget(item)}
                             title={item.note || undefined}
-                            className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
+                            className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
                           >
                             <span className="truncate">
                               {item.note || (
@@ -1113,13 +1149,7 @@ export function VaultPage() {
                           </button>
                         </TableCell>
                         <TableCell className="mail-col-account">
-                          <span
-                            className="op-account-chip"
-                            style={accountDotStyle(item.account_id)}
-                            title={acctLabel}
-                          >
-                            <span className="truncate">{acctLabel}</span>
-                          </span>
+                          <span className="mail-account-name" title={acctLabel}>{acctLabel}</span>
                         </TableCell>
                         <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
                           <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>
@@ -1133,9 +1163,9 @@ export function VaultPage() {
                               <TooltipTrigger asChild>
                                 <Button
                                   type="button"
-                                  variant="default"
+                                  variant="outline"
                                   size="xs"
-                                  className="vault-row-action"
+                                  className="vault-row-action mail-read-action"
                                   onClick={() => openInbox(item.address, true)}
                                   aria-label={
                                     unread > 0
@@ -1168,7 +1198,7 @@ export function VaultPage() {
                                   aria-controls={expanded ? `latest-preview-${item.alias_id}` : undefined}
                                   aria-label={previewLabel}
                                 >
-                                  <PreviewIcon className="size-3.5" strokeWidth={1.7} />
+                                  <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>{previewLabel}</TooltipContent>
@@ -1233,6 +1263,7 @@ export function VaultPage() {
                         </TableRow>
                         {expanded ? (
                           <LatestMailPreview
+                            openingHeight={openingHeight}
                             key={item.address}
                             colSpan={7}
                             address={item.address}
@@ -1248,6 +1279,7 @@ export function VaultPage() {
                           />
                         ) : closingPreview?.id === item.id ? (
                           <ClosingPreviewRow
+                            rowId={item.id}
                             colSpan={7}
                             height={closingPreview.height}
                             reducedMotion={reducedMotion}

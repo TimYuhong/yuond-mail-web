@@ -72,14 +72,14 @@ export function NoteModal({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {description || '备注可用于自用收藏的用途分类（如 codex、GitHub）。'}
+            {description || '添加用途备注，便于后续检索与区分。'}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit}>
           <fieldset disabled={submitting} className="min-w-0 space-y-3">
           <div
-            className="truncate rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs font-semibold"
+            className="break-all rounded-[var(--ds-radius-control)] border px-3 py-2 text-xs font-semibold"
             style={{
               backgroundColor: 'var(--ds-surface-soft)',
               borderColor: 'var(--ds-border-default)',
@@ -109,7 +109,12 @@ export function NoteModal({
           </div>
 
           {error ? (
-            <p id="note-error" role="alert" className="text-xs font-medium" style={{ color: 'var(--ds-status-danger-text)' }}>
+            <p
+              id="note-error"
+              role="alert"
+              className="text-xs font-medium [overflow-wrap:anywhere]"
+              style={{ color: 'var(--ds-status-danger-text)' }}
+            >
               {error}
             </p>
           ) : null}
@@ -124,7 +129,7 @@ export function NoteModal({
               取消
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
+              {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
               {submitting ? '正在保存…' : confirmLabel}
             </Button>
           </DialogFooter>

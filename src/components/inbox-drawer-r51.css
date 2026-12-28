@@ -1,21 +1,17 @@
 /* R5.1 inbox drawer shell/layout skin. Scoped to .inbox-drawer-r51 so shared primitives stay untouched.
    Top toolbar, mail card/thread row, OTP badge and letter head -> delete-detail styles are owned by their own component CSS. */
 .inbox-drawer-r51 {
-  --in-bg: #f5f6f8;
-  --in-panel: #ffffff;
-  --in-paper: #ffffff;
-  --in-top-from: #ffffff;
-  --in-top-to: #ffffff;
-  --in-line: #e5e8ed;
-  --in-line-strong: #d6dae2;
-  --in-hair: #eceef2;
-  --in-hover: #f0f2f6;
-  --in-sel-from: #f1f4f8;
-  --in-sel-to: #edf1f6;
-  --in-text: #191b20;
-  --in-sub: #646a76;
-  --in-soft: #727986;
-  --in-live: #10826e;
+  --in-live: var(--op-status-ok-text);
+  --in-line-strong: var(--op-border-strong);
+  --in-line: var(--op-border);
+  --in-hair: var(--op-border-subtle);
+  --in-hover: var(--op-hover);
+  --in-soft: var(--op-text-3);
+  --in-sub: var(--op-text-2);
+  --in-text: var(--op-text-1);
+  --in-panel: var(--op-sheet);
+  --in-paper: var(--op-sheet);
+  --in-bg: var(--op-recessed);
   --in-tint: #ecfaf6;
   --in-tint-line: #b8e6da;
   --in-orange: #c65b35;
@@ -27,25 +23,9 @@
   --in-shadow: 0 18px 60px rgba(16, 24, 38, 0.14), 0 0 0 1px rgba(25, 35, 56, 0.06);
   --in-inset: inset 0 1px rgba(255, 255, 255, 0.85);
   --in-card-shadow: 0 1px 2px rgba(24, 38, 66, 0.05), inset 0 1px rgba(255, 255, 255, 0.75);
-  --in-letter-glow: radial-gradient(ellipse 45% 29% at 82% 0%, rgba(16, 130, 110, 0.08), transparent);
 }
 
 .dark .inbox-drawer-r51 {
-  --in-bg: #12151c;
-  --in-panel: #181b24;
-  --in-paper: #161922;
-  --in-top-from: #181b24;
-  --in-top-to: #161922;
-  --in-line: #2a2e39;
-  --in-line-strong: #363c49;
-  --in-hair: #21252f;
-  --in-hover: #1e222d;
-  --in-sel-from: #1d212c;
-  --in-sel-to: #191c26;
-  --in-text: #f2f4f9;
-  --in-sub: #a3adbf;
-  --in-soft: #b2bccb;
-  --in-live: #61d4bd;
   --in-tint: #12332f;
   --in-tint-line: #235457;
   --in-orange: #ff9976;
@@ -57,7 +37,6 @@
   --in-shadow: 0 24px 75px rgba(0, 0, 0, 0.47);
   --in-inset: inset 0 1px rgba(255, 255, 255, 0.06);
   --in-card-shadow: inset 0 1px rgba(255, 255, 255, 0.06);
-  --in-letter-glow: radial-gradient(ellipse 45% 29% at 82% 0%, rgba(20, 62, 66, 0.22), transparent);
 }
 
 /* Drawer shell: large right-side overlay, neutral, restrained rounding. */
@@ -114,8 +93,13 @@
   overflow: hidden;
 }
 
-.inbox-drawer-reader:focus {
+.inbox-drawer-reader:focus:not(:focus-visible) {
   outline: none;
+}
+
+.inbox-drawer-reader:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: -2px;
 }
 
 .inbox-drawer-rail {
@@ -123,7 +107,7 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--in-hair);
-  background: var(--in-bg);
+  background: var(--op-sheet);
 }
 
 .inbox-drawer-rail > [data-slot='scroll-area'] {
@@ -216,10 +200,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background-color: var(--in-panel);
-  background-image: var(--in-letter-glow);
-  background-repeat: no-repeat;
-  background-attachment: local;
+  background: var(--in-paper);
 }
 
 .inbox-drawer-r51 .inbox-drawer-back {
@@ -264,6 +245,23 @@
   flex-direction: column;
   gap: 12px;
   padding: clamp(14px, 3dvh, 20px) 20px 20px;
+}
+
+.inbox-drawer-detail-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-drawer-detail-placeholder {
+    animation: inbox-detail-reveal 90ms ease-out 140ms backwards;
+  }
+}
+
+@keyframes inbox-detail-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 767px) {

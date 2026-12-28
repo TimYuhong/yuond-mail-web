@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
@@ -36,6 +37,21 @@ export function InboxReader({
   const senderName = sender.name;
   const senderAddress = sender.email || sender.full || '未知发件人';
   const attachments = detail.attachments ?? [];
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const modeMotion = useRef<Animation | undefined>(undefined);
+
+  function switchMode(value: string | number) {
+    const mode = value === 'text' ? 'text' : 'html';
+    if (mode === viewMode) return;
+    onViewMode(mode);
+    modeMotion.current?.cancel();
+    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return;
+    modeMotion.current = bodyRef.current?.animate?.(
+      [{ transform: `translateX(${mode === 'text' ? 6 : -6}px)`, opacity: 0.72 },
+       { transform: 'translateX(0)', opacity: 1 }],
+      { duration: 130, easing: 'ease-out' },
+    );
+  }
 
   return (
     <div className="inbox-reader-content">
@@ -97,7 +113,7 @@ export function InboxReader({
           </details>
         )}
       </header>
-      <div className="inbox-reader-body">
+      <div className="inbox-reader-body" ref={bodyRef}>
         <div id="mail-panel-html" hidden={!showingHtml}>
           <iframe
             title="邮件 HTML 预览"
@@ -116,7 +132,7 @@ export function InboxReader({
             compact
             ariaLabel="邮件视图模式"
             value={viewMode}
-            onChange={(v: string | number) => onViewMode(v === 'text' ? 'text' : 'html')}
+            onChange={switchMode}
             items={[
               { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
               { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },

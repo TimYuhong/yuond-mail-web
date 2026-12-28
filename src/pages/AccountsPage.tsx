@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Globe, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -24,6 +25,16 @@ import type { Account } from '../lib/types';
 import './console-layout.css';
 import './accounts-r51.css';
 
+const ACCOUNT_FILTERS: readonly AccountFilter[] = ['all', 'custom', 'icloud', 'attention'];
+
+function parseAccountSearch(params: URLSearchParams) {
+  const rawFilter = params.get('filter') || '';
+  const filter: AccountFilter = (ACCOUNT_FILTERS as readonly string[]).includes(rawFilter)
+    ? (rawFilter as AccountFilter)
+    : 'all';
+  return { q: params.get('q') || '', filter };
+}
+
 function listErrorReason(message: string) {
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
     return '无法连接服务，请检查网络后重试。';
@@ -39,8 +50,16 @@ export function AccountsPage() {
     accounts, domains, mailHost, loading, refreshing, listError, domainsError,
     domainState, helperAvailable, refresh, sync, syncingIds,
   } = useAccounts();
-  const [filter, setFilter] = useState<AccountFilter>('all');
-  const [query, setQuery] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { q: query, filter } = parseAccountSearch(searchParams);
+  function updateFilters(q: string, nextFilter: AccountFilter) {
+    const next = new URLSearchParams(searchParams);
+    if (q) next.set('q', q);
+    else next.delete('q');
+    if (nextFilter === 'all') next.delete('filter');
+    else next.set('filter', nextFilter);
+    setSearchParams(next, { replace: true });
+  }
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -50,6 +69,7 @@ export function AccountsPage() {
   const scope = useRef<HTMLDivElement>(null);
   const helperUnavailable = helperAvailable === false;
   const pendingOnboard = useRef(false);
+
   const menuProps = {
     align: 'end' as const,
     onCloseAutoFocus() {
@@ -87,8 +107,7 @@ export function AccountsPage() {
   };
 
   const clearFilters = () => {
-    setQuery('');
-    setFilter('all');
+    updateFilters('', 'all');
     scope.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
   };
 
@@ -227,9 +246,9 @@ export function AccountsPage() {
           <AccountToolbar
             rows={rows}
             filter={filter}
-            onFilterChange={setFilter}
+            onFilterChange={(value) => updateFilters(query, value)}
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={(value) => updateFilters(value, filter)}
           />
           {visibleRows.length ? (
             <AccountList
@@ -246,6 +265,8 @@ export function AccountsPage() {
                 {waitingForHealth ? '正在确认收件状态…'
                   : keyword ? '未找到匹配的主号'
                   : filter === 'attention' && !domainFailed ? '暂无需关注的主号'
+                  : filter === 'custom' ? '暂无自建域名主号'
+                  : filter === 'icloud' ? '暂无 iCloud 主号'
                   : '当前筛选下暂无主号'}
               </p>
               <Button type="button" variant="outline" size="xs" onClick={clearFilters}>

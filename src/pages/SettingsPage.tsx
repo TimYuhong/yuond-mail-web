@@ -1,9 +1,9 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BellRing, ExternalLink, Globe, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { BellRing, BookOpen, Cable, ExternalLink, Globe, KeyRound, Loader2, LogOut, RadioTower, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { BlurFade } from '@/components/ui/blur-fade';
+import { AccountMark } from '../components/AccountMark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -280,7 +280,7 @@ export function SettingsPage() {
   };
 
   return (
-    <BlurFade duration={0.28} offset={4} blur="3px" className="console-settings-scope space-y-4">
+    <div className="console-settings-scope space-y-4">
       <PageTopbar
         title="设置与状态"
         badge={
@@ -389,16 +389,11 @@ export function SettingsPage() {
           {/* Left 7fr: Connection, Session, Notifications & API Docs */}
           <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h2
-                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  当前连接与会话
-                </h2>
-                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
-                  自动从当前 URL 识别后台前缀与实时推送通道
-                </p>
+              <div className="console-settings-heading">
+                <span className="console-settings-icon" aria-hidden="true">
+                  <Cable />
+                </span>
+                <h2>当前连接与会话</h2>
               </div>
               <Button
                 type="button"
@@ -416,7 +411,7 @@ export function SettingsPage() {
               </Button>
             </div>
 
-            <div className="op-card-recessed console-kv-list overflow-hidden">
+            <div className="console-settings-panel console-kv-list overflow-hidden">
               <div className="console-kv-row">
                 <span className="console-kv-key">当前站点</span>
                 <span className="console-kv-val console-mono">{window.location.origin}</span>
@@ -491,30 +486,15 @@ export function SettingsPage() {
               ) : null}
             </div>
 
-            {/* Desktop Notification Sub-cabin */}
-            <div className="op-card-recessed space-y-2.5 p-3.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <BellRing
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.75}
-                      style={{ color: 'var(--op-text-2)' }}
-                    />
-                    <span
-                      className="text-[13px] font-semibold"
-                      style={{ color: 'var(--op-text-1)' }}
-                    >
-                      桌面新邮件提醒
-                    </span>
-                  </div>
-                  <p
-                    className="mt-1 text-[12px] leading-relaxed"
-                    style={{ color: 'var(--op-text-3)' }}
-                  >
-                    新邮件或验证码到达时通过浏览器桌面通知提醒，仅在本页授权后生效。
-                  </p>
-                </div>
+            <div className="console-settings-panel space-y-2.5 pt-4">
+              <div className="console-settings-heading">
+                <span className="console-settings-icon" aria-hidden="true">
+                  <BellRing />
+                </span>
+                <h2>桌面新邮件提醒</h2>
+                <p>新邮件或验证码到达时发送桌面通知。</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex shrink-0 items-center gap-2.5">
                   <StatusDot
                     tone={desktopNotifyStatus.tone}
@@ -530,9 +510,6 @@ export function SettingsPage() {
                     aria-label="桌面新邮件提醒"
                   />
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -551,9 +528,13 @@ export function SettingsPage() {
               className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3.5"
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
-              <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
-                {maskAdminPrefix(api.getDocsUrl())}
-              </span>
+              <div className="console-settings-heading">
+                <span className="console-settings-icon" aria-hidden="true">
+                  <BookOpen />
+                </span>
+                <h2>OpenAPI / Swagger 文档</h2>
+                <p className="console-mono">{maskAdminPrefix(api.getDocsUrl())}</p>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -561,9 +542,9 @@ export function SettingsPage() {
                 className="h-7 rounded-[7px] px-2.5 text-[12px]"
                 asChild
               >
-                <a href={api.getDocsUrl()} target="_blank" rel="noreferrer">
+                <a href={api.getDocsUrl()} target="_blank" rel="noreferrer" aria-label="打开 OpenAPI / Swagger 文档（新窗口）">
                   <ExternalLink className="size-3.5" strokeWidth={1.7} />
-                  OpenAPI / Swagger 文档
+                  打开文档
                 </a>
               </Button>
             </div>
@@ -571,17 +552,13 @@ export function SettingsPage() {
 
           {/* Right 5fr: Active Domain IDLE Listeners */}
           <div className="op-card flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h2
-                  className="text-[14px] leading-snug font-semibold tracking-[-0.01em]"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  活跃域名 IDLE 状态
-                </h2>
-                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
-                  已关联主号或正在监听的 Maddy 中转域名
-                </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="console-settings-heading flex-[1_1_180px]">
+                <span className="console-settings-icon" aria-hidden="true">
+                  <RadioTower />
+                </span>
+                <h2>活跃域名 IDLE 状态</h2>
+                <p>已关联主号或正在监听的域名</p>
                 {hasDomainData && domainsUpdatedAt ? (
                   <p className="mt-0.5 text-[11px]" style={{ color: 'var(--op-text-3)' }}>
                     {domainsStatus === 'error'
@@ -605,7 +582,7 @@ export function SettingsPage() {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border px-3 py-2 text-[12px]"
                 style={{
                   borderColor: 'color-mix(in srgb, var(--op-status-warn) 32%, var(--op-border))',
-                  backgroundColor: 'var(--op-recessed)',
+                  backgroundColor: 'var(--op-sheet)',
                   color: 'var(--op-text-2)',
                 }}
               >
@@ -627,7 +604,7 @@ export function SettingsPage() {
             ) : null}
 
             {!hasDomainData && domainsStatus === 'loading' ? (
-              <div className="op-card-recessed flex flex-1 items-center justify-center gap-2 px-4 py-10 text-center">
+              <div className="console-settings-panel flex flex-1 items-center justify-center gap-2 px-4 py-10 text-center">
                 <Loader2
                   className="size-3.5 animate-spin"
                   strokeWidth={1.7}
@@ -639,7 +616,7 @@ export function SettingsPage() {
               </div>
             ) : !hasDomainData && domainsStatus === 'error' ? (
               <div
-                className="op-card-recessed flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center"
+                className="console-settings-panel flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center"
                 role="alert"
               >
                 <Globe
@@ -662,7 +639,7 @@ export function SettingsPage() {
                 </Button>
               </div>
             ) : activeDomains.length === 0 ? (
-              <div className="op-card-recessed flex flex-1 flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
+              <div className="console-settings-panel flex flex-1 flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
                 <Globe
                   className="size-4"
                   strokeWidth={1.7}
@@ -700,11 +677,9 @@ export function SettingsPage() {
                     />
                   );
                   return (
-                    <div key={d.domain} className="console-domain-row">
+                    <div key={d.domain} className="console-domain-row account-surface">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="console-account-icon size-8 rounded-[8px]">
-                          <Globe className="size-3.5" strokeWidth={1.7} />
-                        </span>
+                        <AccountMark name={d.domain} custom size="sm" />
                         <div className="min-w-0">
                           <p
                             className="truncate text-[13px] leading-snug font-semibold"
@@ -864,24 +839,9 @@ export function SettingsPage() {
                   }}
                   autoComplete="new-password"
                   aria-invalid={pwdInvalidField === 'new' || undefined}
-                  aria-describedby={
-                    pwdInvalidField === 'new' ? 'pwd-new-hint pwd-form-error' : 'pwd-new-hint'
-                  }
+                  aria-describedby={pwdInvalidField === 'new' ? 'pwd-form-error' : undefined}
                   className="h-9 text-[13px]"
                 />
-                <p
-                  id="pwd-new-hint"
-                  className="text-[11.5px] tabular-nums"
-                  style={{
-                    color: !newPwd
-                      ? 'var(--op-text-3)'
-                      : newPwdBytesValid
-                        ? 'var(--op-text-3)'
-                        : 'var(--op-status-err-text)',
-                  }}
-                >
-                  当前 {newPwdBytes} 字节（UTF-8，需 12–72 字节）
-                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -938,12 +898,9 @@ export function SettingsPage() {
               ) : null}
 
               <div
-                className="flex flex-wrap items-center justify-between gap-2 border-t pt-3.5"
+                className="flex flex-wrap items-center justify-end gap-2 border-t pt-3.5"
                 style={{ borderColor: 'var(--op-border-subtle)' }}
               >
-                <p className="text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
-                  修改后需立即重新登录
-                </p>
                 <Button type="submit" size="sm" disabled={savingPwd}>
                   {savingPwd ? (
                     <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
@@ -954,7 +911,7 @@ export function SettingsPage() {
             </form>
           </div>
 
-          <div className="op-card-recessed flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
             <div className="flex items-start gap-3">
               <span
                 className="grid size-8 shrink-0 place-items-center rounded-[8px] border"
@@ -973,9 +930,7 @@ export function SettingsPage() {
                 >
                   会话与安全退出
                 </h2>
-                <p className="mt-0.5 text-[12px]" style={{ color: 'var(--op-text-3)' }}>
-                  当前管理员登录态概览
-                </p>
+
               </div>
             </div>
 
@@ -1005,7 +960,7 @@ export function SettingsPage() {
             </div>
 
             <p className="text-[12px] leading-relaxed" style={{ color: 'var(--op-text-3)' }}>
-              在公共或临时设备操作完成后，建议立即退出当前会话以撤销本地 Cookie 与凭证。
+              公共设备使用后请退出登录，以撤销本地凭证。
             </p>
 
             <div
@@ -1020,6 +975,6 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
-    </BlurFade>
+    </div>
   );
 }

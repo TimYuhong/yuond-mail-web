@@ -1,4 +1,43 @@
-/* Vault unread hints, totals and unread-only filter. */
+/* Vault unread hints, totals, unread-only filter and rich empty state. */
+.vault-page .vault-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: min(52vh, 440px);
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.vault-page .vault-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  color: var(--op-status-warn-text);
+  background: color-mix(in srgb, var(--op-status-warn) 12%, var(--op-sheet));
+  border: 1px solid color-mix(in srgb, var(--op-status-warn) 26%, transparent);
+  box-shadow: var(--op-shadow-card);
+}
+
+.vault-page .vault-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--op-text-1);
+}
+
+.vault-page .vault-empty-desc {
+  max-width: 380px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--op-text-2);
+}
+
+.vault-page .vault-empty-action { margin-top: 10px; }
+
 .vault-page .vault-folder-meta {
   display: flex;
   flex: none;
@@ -45,18 +84,14 @@
 }
 
 .vault-page .vault-unread-toggle:hover {
-  background-color: var(--op-recessed-hover);
+  background-color: var(--op-hover);
   color: var(--op-text-1);
 }
 
 .vault-page .vault-unread-toggle[data-active="true"] {
-  border-color: color-mix(in srgb, var(--op-status-warn) 45%, var(--op-border));
-  background-color: color-mix(in srgb, var(--op-status-warn) 10%, var(--op-sheet));
-  color: var(--op-status-warn-text);
-}
-
-.vault-page .vault-unread-toggle[data-active="true"]:hover {
-  background-color: color-mix(in srgb, var(--op-status-warn) 15%, var(--op-sheet));
+  border-color: var(--op-tint-border);
+  background-color: var(--op-tint);
+  color: var(--op-accent);
 }
 
 .vault-page .vault-unread-toggle:focus-visible {
@@ -74,5 +109,100 @@
 @media (prefers-reduced-motion: reduce) {
   .vault-page .vault-unread-toggle {
     transition: none;
+  }
+}
+
+/* Give the route a finite height. The directory and tools stay outside the mailbox scrollport. */
+@media (max-width: 1023px) {
+  .op-sheet:has(.vault-page) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+.yuond-workspace-scroll:has(.vault-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.yuond-workspace-scroll > :has(> .vault-page),
+.mail-page.vault-page {
+  min-height: 0;
+}
+
+.mail-page.vault-page {
+  flex: 1 1 auto;
+}
+
+.vault-page .vault-mobile-groups,
+.vault-page .vault-category-panel,
+.vault-table-panel > :not([data-slot="table-container"]) {
+  flex: none;
+}
+
+.vault-page .vault-folder-grid {
+  max-height: max(80px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: -3px;
+  scroll-padding-block: 4px;
+}
+
+.vault-page .vault-table-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  /* Short viewports and wrapped batch tools must still leave a reachable list. */
+  min-height: 160px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.vault-table-panel > [data-slot="table-container"] {
+  container-type: inline-size;
+  min-height: 128px;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scroll-padding-block: 42px 6px;
+}
+
+.vault-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--op-sheet);
+  box-shadow: 0 1px var(--op-border-subtle);
+}
+
+@media (max-width: 639px) {
+  .vault-page .vault-folder-grid { max-height: min(26dvh, 218px); }
+  .vault-table-panel > [data-slot="table-container"] {
+    min-height: 130px;
+    scroll-padding-top: 6px;
+  }
+}
+
+@media (max-height: 600px) {
+  .vault-page .vault-folder-grid { max-height: clamp(76px, 100dvh - 460px, 120px); }
+  .mail-page.vault-page { gap: 8px; }
+}
+
+@media (max-height: 540px) and (max-width: 639px) {
+  .vault-page .vault-category-panel { position: relative; z-index: 3; }
+  .vault-page .vault-folder-grid[data-mobile-open="true"] {
+    position: absolute;
+    inset: 100% 0 auto;
+    max-height: 42dvh;
+    background: var(--op-sheet);
+    border-radius: 12px;
+    box-shadow: var(--ds-shadow-popover);
   }
 }

@@ -1,7 +1,9 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { ListFilter, RefreshCw, RotateCcw, ScrollText, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSearchParams } from 'react-router-dom';
+import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import {
@@ -158,11 +160,17 @@ export function LogsPage() {
   const [items, setItems] = useState<LogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [page, setPage] = useState(0);
-  const [level, setLevel] = useState('all');
-  const [accountId, setAccountId] = useState('all');
-  const [queryInput, setQueryInput] = useState('');
-  const [activeQuery, setActiveQuery] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const levelParam = searchParams.get('level');
+  const level = LEVEL_OPTIONS.some((opt) => opt.value === levelParam)
+    ? (levelParam as string)
+    : 'all';
+  const accountParam = searchParams.get('account');
+  const accountId = accountParam && /^\d+$/.test(accountParam) ? accountParam : 'all';
+  const parsedPage = Number.parseInt(searchParams.get('page') ?? '', 10);
+  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 0;
+  const activeQuery = (searchParams.get('q') ?? '').trim();
+  const [queryInput, setQueryInput] = useState(activeQuery);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -182,6 +190,29 @@ export function LogsPage() {
     Boolean(queryInput.trim()) ||
     Boolean(activeQuery);
 
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      const next = new URLSearchParams(searchParams);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null || value === '') next.delete(key);
+        else next.set(key, value);
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const setLevel = (value: string) =>
+    updateParams({ level: value === 'all' ? null : value, page: null });
+
+  const setAccountId = (value: string) =>
+    updateParams({ account: value === 'all' ? null : value, page: null });
+
+  const setPage = (updater: number | ((p: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(page) : updater;
+    updateParams({ page: next > 0 ? String(next) : null });
+  };
+
   useEffect(() => {
     api
       .listAccounts()
@@ -193,11 +224,14 @@ export function LogsPage() {
     const next = queryInput.trim();
     if (next === activeQuery) return;
     const timer = window.setTimeout(() => {
-      setActiveQuery(next);
-      setPage(0);
+      updateParams({ q: next, page: null });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [queryInput, activeQuery]);
+  }, [queryInput, activeQuery, updateParams]);
+
+  useEffect(() => {
+    setQueryInput((cur) => (cur.trim() === activeQuery ? cur : activeQuery));
+  }, [activeQuery]);
 
   const loadLogs = useCallback(
     async (silent = false) => {
@@ -290,22 +324,17 @@ export function LogsPage() {
   }, [accounts]);
 
   const applyQueryNow = () => {
-    setActiveQuery(queryInput.trim());
-    setPage(0);
+    updateParams({ q: queryInput.trim(), page: null });
   };
 
   const clearQuery = () => {
     setQueryInput('');
-    setActiveQuery('');
-    setPage(0);
+    updateParams({ q: null, page: null });
   };
 
   const clearAllFilters = () => {
-    setLevel('all');
-    setAccountId('all');
     setQueryInput('');
-    setActiveQuery('');
-    setPage(0);
+    updateParams({ level: null, account: null, q: null, page: null });
   };
 
   const handleLevelKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -323,7 +352,6 @@ export function LogsPage() {
     e.preventDefault();
     const nextOption = LEVEL_OPTIONS[nextIndex];
     setLevel(nextOption.value);
-    setPage(0);
     levelTabRefs.current[nextIndex]?.focus();
   };
 
@@ -385,6 +413,12 @@ export function LogsPage() {
                   onCheckedChange={setAutoRefresh}
                   aria-label="自动刷新日志"
                 />
+                {autoRefresh ? (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-[var(--op-status-ok)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
                 <span>自动 5s</span>
               </label>
             </div>
@@ -460,13 +494,11 @@ export function LogsPage() {
 
             <div className="console-logs-toolbar-select w-[132px] shrink-0 sm:w-[176px]">
               <SearchableSelect
+                className="op-searchable-select"
                 label="按主号筛选日志"
                 options={accountOptions}
                 value={accountId}
-                onValueChange={(val: string) => {
-                  setAccountId(val);
-                  setPage(0);
-                }}
+                onValueChange={(val: string) => setAccountId(val)}
                 placeholder="全部主号"
               />
             </div>
@@ -494,10 +526,7 @@ export function LogsPage() {
                     tabIndex={active ? 0 : -1}
                     data-active={active ? 'true' : 'false'}
                     className="op-seg-tab"
-                    onClick={() => {
-                      setLevel(opt.value);
-                      setPage(0);
-                    }}
+                    onClick={() => setLevel(opt.value)}
                     onKeyDown={(e) => handleLevelKeyDown(e, idx)}
                   >
                     {opt.label}
@@ -513,6 +542,12 @@ export function LogsPage() {
                   onCheckedChange={setAutoRefresh}
                   aria-label="自动刷新日志"
                 />
+                {autoRefresh ? (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-[var(--op-status-ok)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
                 <span>自动刷新 · 5 秒</span>
               </label>
             </div>
@@ -568,12 +603,44 @@ export function LogsPage() {
               </TableRow>
             ) : items.length === 0 ? (
               <TableRow className="logs-row-state">
-                <TableCell
-                  colSpan={7}
-                  className="py-16 text-center text-[13px]"
-                  style={{ color: 'var(--op-text-3)' }}
-                >
-                  {hasActiveFilters ? '当前筛选条件下暂无日志记录' : '暂无日志记录'}
+                <TableCell colSpan={7} className="p-0">
+                  {hasActiveFilters ? (
+                    <ConsoleEmptyState
+                      icon={<ListFilter className="size-5" strokeWidth={1.7} />}
+                      title="当前筛选条件无匹配日志"
+                      description="试试其他关键词，或重置级别和主号筛选。"
+                      actions={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                          onClick={clearAllFilters}
+                        >
+                          <RotateCcw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                          重置筛选
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <ConsoleEmptyState
+                      icon={<ScrollText className="size-5" strokeWidth={1.7} />}
+                      title="暂无后台运行日志"
+                      description="收到新的同步或推送事件后，日志会显示在这里。"
+                      actions={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                          onClick={() => void loadLogs(false)}
+                        >
+                          <RefreshCw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                          立即刷新
+                        </Button>
+                      }
+                    />
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -589,7 +656,10 @@ export function LogsPage() {
                 const attrSummary = formatLogSummary(row.attributes);
 
                 return (
-                  <TableRow key={`${row.id}-${idx}`}>
+                  <TableRow
+                    key={`${row.id}-${idx}`}
+                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 44px' }}
+                  >
                     <TableCell
                       className="logs-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
                       style={{ color: 'var(--op-text-3)' }}
@@ -770,56 +840,25 @@ export function LogsPage() {
           </DialogHeader>
           {detailTarget ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
+              <dl className="console-detail-list text-[12px]">
                 {detailMeta.map((meta) => (
-                  <div
-                    key={meta.label}
-                    className="op-card-recessed flex items-start justify-between gap-2 px-3 py-2"
-                  >
-                    <span className="shrink-0" style={{ color: 'var(--op-text-3)' }}>
-                      {meta.label}
-                    </span>
-                    <span
-                      className={`min-w-0 break-words text-right ${meta.mono ? 'console-mono' : ''}`}
-                      style={{ color: 'var(--op-text-1)' }}
-                    >
+                  <div key={meta.label} className="console-detail-row">
+                    <dt className="console-detail-key">{meta.label}</dt>
+                    <dd className={`console-detail-val ${meta.mono ? 'console-mono' : ''}`}>
                       {meta.value}
-                    </span>
+                    </dd>
                   </div>
                 ))}
+              </dl>
+
+              <div className="console-detail-section">
+                <p className="console-detail-label">消息</p>
+                <p className="console-detail-message">{detailTarget.message || '—'}</p>
               </div>
 
-              <div>
-                <p
-                  className="mb-1 text-[11.5px] font-medium"
-                  style={{ color: 'var(--op-text-2)' }}
-                >
-                  消息
-                </p>
-                <p
-                  className="op-card-recessed whitespace-pre-wrap break-words px-3 py-2 text-[12.5px] leading-relaxed"
-                  style={{
-                    color: 'var(--op-text-1)',
-                    overflowWrap: 'anywhere',
-                  }}
-                >
-                  {detailTarget.message || '—'}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  className="mb-1 text-[11.5px] font-medium"
-                  style={{ color: 'var(--op-text-2)' }}
-                >
-                  JSON 属性
-                </p>
-                <pre
-                  className="op-card-recessed console-mono max-h-[240px] overflow-auto px-3 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap break-all"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  {attributesJson || '—'}
-                </pre>
+              <div className="console-detail-section">
+                <p className="console-detail-label">JSON 属性</p>
+                <pre className="console-detail-json console-mono">{attributesJson || '—'}</pre>
               </div>
 
               <div className="flex flex-wrap justify-end gap-2 pt-1">

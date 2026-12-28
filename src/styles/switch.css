@@ -1,0 +1,48 @@
+[data-slot="switch"] {
+  --switch-off: #dde1e7;
+  --switch-off-hover: color-mix(in srgb, var(--op-action) 12%, var(--switch-off));
+  background-color: var(--switch-off);
+  transition: background-color 140ms ease;
+}
+
+.dark [data-slot="switch"] {
+  --switch-off: #383d46;
+}
+
+:root[data-accent="carbon"] [data-slot="switch"] {
+  --switch-off-hover: #c3c9d2;
+}
+
+:root.dark[data-accent="carbon"] [data-slot="switch"] {
+  --switch-off-hover: #505762;
+}
+
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--op-control-on);
+}
+
+[data-slot="switch"] > [data-slot="switch-thumb"] {
+  background-color: #fff;
+  transition-duration: 200ms;
+}
+
+[data-slot="switch"][data-state="checked"] > [data-slot="switch-thumb"] {
+  background-color: var(--op-action-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="switch"][data-state="unchecked"]:not(:disabled, [data-disabled]):hover {
+    background-color: var(--switch-off-hover);
+  }
+
+  [data-slot="switch"][data-state="checked"]:not(:disabled, [data-disabled]):hover {
+    background-color: var(--op-control-on-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="switch"],
+  [data-slot="switch"] > [data-slot="switch-thumb"] {
+    transition: none;
+  }
+}

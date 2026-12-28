@@ -12,12 +12,15 @@ import {
   type LazyExoticComponent,
   type ReactNode,
 } from 'react';
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { motion } from 'motion/react';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { AlertTriangle, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import './components/inbox-drawer-r51.css';
 import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { TopbarProvider } from './context/TopbarContext';
@@ -183,22 +186,50 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
   }
 }
 
+function RouteTransition({ pathname, children }: { pathname: string; children: ReactNode }) {
+  const reduceMotion = usePrefersReducedMotion();
+  const lastPath = useRef(pathname);
+  const from = lastPath.current;
+  // Only remember a route once its lazy content has committed inside Suspense.
+  useLayoutEffect(() => {
+    lastPath.current = pathname;
+  }, [pathname]);
+
+  const enteringDetail = matchPath('/accounts', from) && matchPath('/accounts/:id', pathname);
+  const leavingDetail = matchPath('/accounts/:id', from) && matchPath('/accounts', pathname);
+  const x = enteringDetail ? 8 : leavingDetail ? -8 : 0;
+
+  return (
+    <motion.div
+      key={pathname}
+      className="flex min-w-0 flex-auto flex-col"
+      initial={reduceMotion || from === pathname ? false : { opacity: 0.92, x }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: reduceMotion ? 0 : x ? 0.16 : 0.13, ease: 'easeOut' }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 function AuthenticatedRoutes() {
   const location = useLocation();
   return (
     <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<RouteLoadingFallback />}>
-        <Routes>
-          <Route path="/" element={<LazyRoute loader={loadOverviewPage} />} />
-          <Route path="/aliases" element={<LazyRoute loader={loadAliasesPage} />} />
-          <Route path="/vault" element={<LazyRoute loader={loadVaultPage} />} />
-          <Route path="/accounts" element={<LazyRoute loader={loadAccountsPage} />} />
-          <Route path="/accounts/:id" element={<LazyRoute loader={loadAccountDetailPage} />} />
-          <Route path="/logs" element={<LazyRoute loader={loadLogsPage} />} />
-          <Route path="/audit" element={<LazyRoute loader={loadAuditPage} />} />
-          <Route path="/settings" element={<LazyRoute loader={loadSettingsPage} />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <RouteTransition pathname={location.pathname}>
+          <Routes>
+            <Route path="/" element={<LazyRoute loader={loadOverviewPage} />} />
+            <Route path="/aliases" element={<LazyRoute loader={loadAliasesPage} />} />
+            <Route path="/vault" element={<LazyRoute loader={loadVaultPage} />} />
+            <Route path="/accounts" element={<LazyRoute loader={loadAccountsPage} />} />
+            <Route path="/accounts/:id" element={<LazyRoute loader={loadAccountDetailPage} />} />
+            <Route path="/logs" element={<LazyRoute loader={loadLogsPage} />} />
+            <Route path="/audit" element={<LazyRoute loader={loadAuditPage} />} />
+            <Route path="/settings" element={<LazyRoute loader={loadSettingsPage} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </RouteTransition>
       </Suspense>
     </RouteErrorBoundary>
   );
@@ -208,7 +239,7 @@ function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => v
   const { inboxTarget, closeInbox } = useAuthCore();
   return (
     <Sheet open={Boolean(inboxTarget)} onOpenChange={(open) => !open && closeInbox()}>
-      <SheetContent data-inbox-fallback="">
+      <SheetContent data-inbox-fallback="" className="inbox-drawer-r51" data-loading={retry ? undefined : true}>
         <SheetHeader>
           <SheetTitle>{retry ? '收件箱资源加载失败' : '正在加载收件箱…'}</SheetTitle>
           <SheetDescription>

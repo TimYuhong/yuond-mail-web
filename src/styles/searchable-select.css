@@ -1,0 +1,25 @@
+/* The trigger overlays the input, so moving onto it must keep the same border. */
+.op-searchable-select input[role="combobox"] + button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.op-searchable-select input[aria-expanded="true"] + button:enabled svg {
+  color: var(--op-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .op-searchable-select input[role="combobox"]:enabled:not(:focus, [aria-invalid="true"], [aria-expanded="true"]):is(:hover, :has(+ button:hover)) {
+    border-color: var(--op-hover-border);
+  }
+
+  .op-searchable-select input[role="combobox"] + button:enabled:hover svg {
+    color: var(--op-accent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .op-searchable-select input[role="combobox"] + button svg {
+    transition: transform 180ms ease, rotate 180ms ease, color 140ms ease;
+  }
+}

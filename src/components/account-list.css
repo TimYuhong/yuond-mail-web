@@ -27,7 +27,7 @@
   border-radius: 12px;
   background-color: var(--op-sheet);
   box-shadow: var(--op-shadow-card);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: translate 160ms ease-out, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .account-list .account-list-card:focus-within {
@@ -324,8 +324,8 @@
   min-height: 32px;
   padding: 0 8px;
   border-radius: 7px;
-  background-color: var(--op-recessed);
-  color: var(--op-text-1);
+  background-color: transparent;
+  color: var(--op-accent);
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
@@ -385,7 +385,7 @@
 
 .account-list .account-list-btn[data-state='open'],
 .account-list .account-list-btn[aria-expanded='true'] {
-  background-color: var(--op-recessed-hover);
+  background-color: var(--op-tint);
   color: var(--op-text-1);
 }
 
@@ -416,7 +416,7 @@
 /* Hover only on fine pointers so touch screens keep no sticky hover state. */
 @media (hover: hover) and (pointer: fine) {
   .account-list .account-list-card:hover {
-    border-color: var(--op-border-strong);
+    border-color: var(--op-hover-border);
     box-shadow: var(--ds-shadow-card-hover);
   }
 
@@ -426,22 +426,23 @@
   }
 
   .account-list .account-list-issue-toggle:hover {
+    background-color: var(--op-hover);
     color: var(--op-text-1);
   }
 
   .account-list .account-list-detail-link:hover {
-    background-color: var(--op-recessed-hover);
-    color: var(--op-text-1);
+    background-color: var(--op-hover);
+    color: var(--op-accent);
   }
 
   .account-list .account-list-relay-btn:hover {
     border-color: var(--op-border);
-    background-color: var(--op-recessed-hover);
+    background-color: var(--op-hover);
     color: var(--op-text-1);
   }
 
-  .account-list .account-list-btn:hover:not([aria-disabled='true']) {
-    background-color: var(--op-recessed-hover);
+  .account-list .account-list-btn:hover:not([aria-disabled='true'], [aria-expanded='true']) {
+    background-color: var(--op-hover);
     color: var(--op-text-1);
   }
 
@@ -520,6 +521,11 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Leave transform to Motion's entry and layout animations. */
+  .account-list-card:hover {
+    translate: 0 -1px;
+  }
+
   .account-list-card:hover .account-list-detail-link svg {
     transform: translate(1.5px, -1.5px);
   }

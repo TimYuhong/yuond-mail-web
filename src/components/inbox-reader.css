@@ -76,13 +76,18 @@
 
 .inbox-reader-header button.inbox-drawer-back:hover,
 .inbox-reader-content summary:hover {
+  color: var(--op-accent);
+  background: var(--in-hover);
+}
+
+.inbox-reader-preview button:hover {
+  background: var(--in-hover);
   color: var(--in-text);
 }
 
-.inbox-reader-preview button:hover,
 .inbox-reader-actions > button:enabled:hover {
-  background: var(--in-hover);
-  color: var(--in-text);
+  background: color-mix(in srgb, var(--op-status-err) 8%, transparent);
+  color: var(--op-status-err-text);
 }
 
 .inbox-reader-actions > button:disabled {
@@ -165,7 +170,7 @@
   white-space: normal;
   font: 600 19px/1.35 ui-monospace, monospace;
   letter-spacing: 0.09em;
-  color: var(--in-text);
+  color: var(--in-live);
 }
 
 .inbox-reader-code > span {
@@ -241,7 +246,8 @@
 
 .inbox-reader-body pre {
   margin: 0;
-  padding-block: 16px;
+  max-width: 72ch;
+  padding-block: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 14px/1.8 var(--ds-font-sans, sans-serif);
@@ -282,13 +288,13 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .inbox-reader-body {
-    animation: inbox-reader-enter 170ms ease-out;
+    animation: inbox-reader-enter 140ms ease-out;
   }
 }
 
 @keyframes inbox-reader-enter {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
+  from { opacity: 0.76; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

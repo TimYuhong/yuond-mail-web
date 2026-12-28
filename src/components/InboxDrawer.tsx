@@ -38,7 +38,6 @@ import {
   type SseClockCalibrator,
 } from '../lib/sseTiming';
 import type { MailDetail, MailListItem } from '../lib/types';
-import './inbox-drawer-r51.css';
 
 const IDLE_PREFETCH_COUNT = 3;
 const HOVER_PREFETCH_DELAY_MS = 80;
@@ -413,6 +412,22 @@ export function InboxDrawer() {
     handleBackToList();
   }, [handleBackToList]);
 
+  const previousMobileOpen = useRef(mobileOpen);
+  useLayoutEffect(() => {
+    if (previousMobileOpen.current === mobileOpen) return;
+    previousMobileOpen.current = mobileOpen;
+    if (!window.matchMedia?.('(max-width: 767px) and (prefers-reduced-motion: no-preference)').matches) return;
+    const pane = drawerFocusRef.current?.querySelector<HTMLElement>(
+      mobileOpen ? '.inbox-drawer-letter' : '.inbox-drawer-rail',
+    );
+    const motion = pane?.animate?.(
+      [{ transform: `translateX(${mobileOpen ? 14 : -14}px)`, opacity: 0.8 },
+       { transform: 'translateX(0)', opacity: 1 }],
+      { duration: 160, easing: 'ease-out' },
+    );
+    return () => motion?.cancel();
+  }, [mobileOpen]);
+
   useLayoutEffect(() => {
     const origin = mobileOpen ? mobileOriginRef.current : restoreOriginRef.current;
     if (!mobileOpen) restoreOriginRef.current = null;
@@ -607,19 +622,19 @@ export function InboxDrawer() {
       if (!isSessionCurrent(expectedSessionGen)) return;
       const epoch = addressEpochRef.current;
       const currentItem = messagesRef.current.find((m) => m.id === msgId);
-      const wasUnread = currentItem ? currentItem.unread : true;
-      const shouldRequestMark = !markedReadIdsRef.current.has(msgId) && wasUnread;
+      if (currentItem?.unread === false || markedReadIdsRef.current.has(msgId)) return;
       markedReadIdsRef.current.add(msgId);
-      setSelectedUnread(false);
-      messagesRef.current = messagesRef.current.map((m) =>
-        m.id === msgId ? { ...m, unread: false } : m
-      );
-      setMessages(messagesRef.current);
-      if (!shouldRequestMark) return;
       void api
         .markMessageRead(msgId, targetAddress)
         .then(() => {
           if (!isSessionCurrent(expectedSessionGen)) return;
+          if (epoch === addressEpochRef.current && targetAddress === currentAddress.current) {
+            if (selectedIdRef.current === msgId) setSelectedUnread(false);
+            messagesRef.current = messagesRef.current.map((m) =>
+              m.id === msgId ? { ...m, unread: false } : m
+            );
+            setMessages(messagesRef.current);
+          }
           if (isVaulted) refreshVaultUnread();
           else refreshUnread();
         })
@@ -627,14 +642,9 @@ export function InboxDrawer() {
           if (!isSessionCurrent(expectedSessionGen)) return;
           if (epoch !== addressEpochRef.current || targetAddress !== currentAddress.current) return;
           markedReadIdsRef.current.delete(msgId);
-          if (wasUnread) {
-            if (selectedIdRef.current === msgId) setSelectedUnread(true);
-            messagesRef.current = messagesRef.current.map((m) =>
-              m.id === msgId ? { ...m, unread: true } : m
-            );
-            setMessages(messagesRef.current);
+          if (messagesRef.current.find((m) => m.id === msgId)?.unread !== false) {
+            toast.error('标记已读失败，请重试');
           }
-          toast.error('标记已读失败，请刷新重试');
         });
     },
     [isSessionCurrent, isVaulted, refreshUnread, refreshVaultUnread]
@@ -2047,9 +2057,11 @@ export function InboxDrawer() {
                     <ArrowLeft className="size-3.5" strokeWidth={1.7} />
                     返回列表
                   </Button>
-                  <Skeleton className="h-5 w-2/3" />
-                  <Skeleton className="h-3 w-1/2" />
-                  <Skeleton className="mt-4 h-48 w-full" />
+                  <div className="inbox-drawer-detail-placeholder">
+                    <Skeleton className="h-5 w-2/3" />
+                    <Skeleton className="h-3 w-1/2" />
+                    <Skeleton className="mt-4 h-48 w-full" />
+                  </div>
                 </div>
               ) : detailError ? (
                 <div className="inbox-drawer-detail-state">

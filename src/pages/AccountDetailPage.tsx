@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
@@ -28,7 +28,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -64,6 +63,7 @@ import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
 import './aliases-r51.css';
 import { AccountMark } from '../components/AccountMark';
+import { useAccountTransition } from '../components/accountTransition';
 import { useAccountLight } from '../components/useAccountLight';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
@@ -132,8 +132,14 @@ function autoCreationStatus(info: AutoCreationInfo): {
   return { label: `进行中${progressText}`, tone: 'ok' };
 }
 
+function useAccountsReturnPath() {
+  const search = useLocation().state?.accountsSearch;
+  return typeof search === 'string' && search.startsWith('?') ? `/accounts${search}` : '/accounts';
+}
+
 export function AccountDetailPage() {
   const navigate = useNavigate();
+  const accountsPath = useAccountsReturnPath();
   const { id } = useParams();
   const rawId = (id || '').trim();
   const validId = /^\d+$/.test(rawId) ? Number(rawId) : 0;
@@ -147,7 +153,7 @@ export function AccountDetailPage() {
               variant="outline"
               size="xs"
               className="h-7 gap-1 px-2 text-[12px]"
-              onClick={() => navigate('/accounts')}
+              onClick={() => navigate(accountsPath)}
               aria-label="返回主号管理"
             >
               <ArrowLeft className="size-3.5" strokeWidth={1.7} />
@@ -159,7 +165,7 @@ export function AccountDetailPage() {
         <div className="op-card space-y-3 p-6 text-center">
           <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/accounts">返回主号列表</Link>
+            <Link to={accountsPath}>返回主号列表</Link>
           </Button>
         </div>
       </>
@@ -169,8 +175,10 @@ export function AccountDetailPage() {
 }
 
 function AccountDetailContent({ accountId }: { accountId: number }) {
+  const transition = useAccountTransition(accountId, 'detail');
   const { handlers, light } = useAccountLight();
   const navigate = useNavigate();
+  const accountsPath = useAccountsReturnPath();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread } = useAuthCore();
   const unreadMap = useUnreadMap();
   const vaultUnread = useVaultUnread();
@@ -553,7 +561,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     try {
       await api.deleteAccount(account.id);
       toast.success('主号已删除');
-      navigate('/accounts');
+      navigate(accountsPath);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
     }
@@ -843,7 +851,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       variant="outline"
       size="xs"
       className="h-7 gap-1 px-2 text-[12px] max-sm:w-7 max-sm:px-0"
-      onClick={() => navigate('/accounts')}
+      onClick={event => {
+        transition.capture(event);
+        navigate(accountsPath);
+      }}
       aria-label="返回主号管理"
     >
       <ArrowLeft className="size-3.5" strokeWidth={1.7} />
@@ -887,7 +898,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
           ) : <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>}
           <Button variant="outline" size="sm" asChild>
-            <Link to="/accounts">返回主号列表</Link>
+            <Link to={accountsPath}>返回主号列表</Link>
           </Button>
         </div>
       </>
@@ -918,6 +929,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const someFilteredSelected = selectedIds.size > 0 && !allFilteredSelected;
   const allGroupsOpen = groups.length > 0 && groups.every((g) => openGroupKeys.has(g.key));
   const hasQuery = Boolean(query.trim());
+  const clearSearch = () => {
+    setQuery('');
+    document.getElementById('account-alias-search')?.focus();
+  };
   const selectLabel = `${hasQuery ? '全选匹配的' : '全选'} ${filtered.length} 个${allGroupsOpen ? '' : '（含折叠组）'}`;
   const collapsedCount = groups.reduce((sum, group) => openGroupKeys.has(group.key)
     ? sum
@@ -1130,7 +1145,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         }
       />
 
-      <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page account-page">
+      <div className="mail-page account-page">
         {detailError && (
           <div role="alert" className="op-card flex flex-wrap items-center gap-2 break-all p-3 text-xs">
             <span>详情更新失败 · {detailError} · 上次成功于 {lastUpdate}</span>
@@ -1155,10 +1170,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             {light}
             <div className="space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <div className="flex min-w-0 max-w-full items-center gap-3">
+                <div ref={transition.ref} className="flex min-w-0 max-w-full items-center gap-3">
                   <AccountMark name={displayName} custom={custom} />
                   <div className="min-w-0">
-                    <h2 className="text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--op-text-1)] [overflow-wrap:anywhere]">
+                    <h2 data-account-name="" className="text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[var(--op-text-1)] [overflow-wrap:anywhere]">
                       {displayName}
                     </h2>
                     <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)] [overflow-wrap:anywhere]">
@@ -1220,14 +1235,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
 
             <div
-              className="grid grid-cols-3 gap-3 border-t pt-3.5"
+              className="grid grid-cols-3 gap-3 border-t pt-3.5 [&_.acct-metric-label]:text-[var(--op-text-2)]"
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <div className="min-w-0">
                 <div className="acct-metric-label">
                   <Mail aria-hidden="true" />邮箱总数
                 </div>
-                <div className="mt-1 text-[16px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums">
+                <div className="mt-1 text-[20px] leading-tight font-semibold tracking-tight text-[var(--op-text-1)] tabular-nums">
                   {vaultCount === null ? '未知' : (
                     <>
                       {aliases.length + vaultCount}{' '}
@@ -1269,26 +1284,25 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
 
             <div
-              className="grid grid-cols-3 gap-2 border-t pt-3 sm:gap-3"
-              style={{ borderColor: 'var(--op-border-subtle)' }}
+              className="grid grid-cols-3 gap-3 border-t border-[var(--op-border-subtle)] pt-3.5 [&_.acct-metric-label]:text-[var(--op-text-2)]"
               aria-label="本主号未读概览"
             >
               <div className="min-w-0">
                 <div className="acct-metric-label"><Globe aria-hidden="true" />外部未读</div>
-                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
                   {externalUnread}{' '}
                   <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
                 </div>
               </div>
               <div className="min-w-0">
                 <div className="acct-metric-label"><Star aria-hidden="true" />自用未读</div>
-                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
                   {vaultAccountUnread === null ? (
                     '未知'
                   ) : vaultAccountUnread > 0 ? (
                     <Link
                       to={`/vault?account=${account.id}&unread=1`}
-                      className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
+                      className="inline-flex items-center gap-0.5 text-[var(--op-accent)] underline-offset-2 hover:underline"
                       aria-label={`查看本主号自用未读（${vaultAccountUnread} 封）`}
                     >
                       {vaultAccountUnread}{' '}
@@ -1305,7 +1319,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               </div>
               <div className="min-w-0">
                 <div className="acct-metric-label"><Mails aria-hidden="true" />未读合计</div>
-                <div className="mt-1 text-[15px] leading-tight font-bold text-[var(--op-text-1)] tabular-nums whitespace-nowrap sm:text-[16px]">
+                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
                   {totalUnread === null ? (
                     '未知'
                   ) : (
@@ -1473,10 +1487,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      <p
-                        className="rounded-[8px] px-3 py-2 text-[12px] leading-relaxed text-[var(--op-text-3)]"
-                        style={{ backgroundColor: 'var(--op-recessed)' }}
-                      >
+                      <p className="text-[12px] leading-relaxed text-[var(--op-text-2)]">
                         当前没有自动创建任务。填写目标数量启动队列，或
                         <span className="sm:hidden">打开「主号更多操作」，选择「立即创建 1 个隐藏邮箱」。</span>
                         <span className="hidden sm:inline">点击顶栏「立即创建」。</span>
@@ -1551,10 +1562,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                        批量随机生成引擎
+                        批量生成邮箱
                       </h2>
-                      <p className="mt-0.5 text-[11.5px] text-[var(--op-text-3)]">
-                        按 8–12 位随机英文数字 + <span className="font-mono">@{suffix}</span> 生成，不调用 iCloud 规则，单次最多 1000 个
+                      <p className="mt-1 text-[12px] leading-relaxed text-[var(--op-text-2)] [overflow-wrap:anywhere]">
+                        使用 8–12 位随机字母和数字作为前缀，后缀为 <span className="font-mono">@{suffix}</span>，不使用 iCloud 规则。
                       </p>
                     </div>
                     <StatusDot
@@ -1564,10 +1575,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     />
                   </div>
 
-                  <div
-                    className="grid grid-cols-2 gap-3 rounded-[9px] px-3.5 py-2.5 sm:grid-cols-3"
-                    style={{ backgroundColor: 'var(--op-recessed)' }}
-                  >
+                  <div className="grid grid-cols-2 gap-3 border-y border-[var(--op-border-subtle)] py-3.5 sm:grid-cols-3">
                     <div className="min-w-0">
                       <div className="text-[11px] text-[var(--op-text-3)]">域名后缀</div>
                       <div className="mt-0.5 truncate font-mono text-[12.5px] font-semibold text-[var(--op-text-1)]">
@@ -1677,6 +1685,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
                   <Search className="mail-search-icon" strokeWidth={1.7} />
                   <Input
+                    id="account-alias-search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="搜索外部邮箱地址或标签…"
@@ -1689,7 +1698,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       variant="ghost"
                       size="icon-xs"
                       className="mail-search-clear"
-                      onClick={() => setQuery('')}
+                      onClick={clearSearch}
                       aria-label="清空搜索"
                     >
                       <X className="size-3.5" strokeWidth={1.7} />
@@ -1807,11 +1816,45 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           {/* Date-Grouped Collapsible Table Directories Inside Single Card */}
           <div id="alias-date-directories">
             {filtered.length === 0 ? (
-              <p className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
+              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center sm:py-12">
+                <span className="grid size-12 place-items-center rounded-[14px] border border-[var(--op-border)] bg-[var(--op-recessed)] text-[var(--op-text-2)]" aria-hidden="true">
+                  {hasQuery ? <Search className="size-5" /> : <MailOpen className="size-6" strokeWidth={1.65} />}
+                </span>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-[var(--op-text-1)]">
+                    {hasQuery ? '未找到匹配的邮箱' : '当前主号暂无外部邮箱'}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-[var(--op-text-2)]">
+                    {hasQuery
+                      ? '试试其他邮箱地址或标签，或清空搜索查看全部外部邮箱。'
+                      : custom
+                        ? '可自定义邮箱前缀，也可以一次生成多个随机地址。'
+                        : '新建外部邮箱后，可在这里按日期查看和管理。'}
+                  </p>
+                </div>
                 {hasQuery ? (
-                  <>未找到匹配的邮箱 <Button variant="link" size="sm" onClick={() => setQuery('')}>清空搜索</Button></>
-                ) : '当前主号暂无外部邮箱'}
-              </p>
+                  <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+                    清空搜索
+                  </Button>
+                ) : (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                      <Plus aria-hidden="true" />新建邮箱
+                    </Button>
+                    {custom && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!account.enabled || randomBusy}
+                        onClick={() => document.getElementById('random-alias-count')?.focus()}
+                      >
+                        <Mails aria-hidden="true" />批量生成
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               groups.map((group, groupIdx) => {
                 const open = openGroupKeys.has(group.key);
@@ -1900,12 +1943,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                   onKeyDown={(event) => {
                                     if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
                                       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-                                    if (event.key === 'Enter') openInbox(item.address, false);
-                                    else if (event.key.toLowerCase() === 'c') void copyWithFeedback(item.address, '邮箱地址已复制');
-                                    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                                       event.preventDefault();
                                       const rows = Array.from(document.querySelectorAll<HTMLElement>('#alias-date-directories tr[tabindex]'));
                                       rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                                    } else if (!event.repeat && event.key === 'Enter') {
+                                      openInbox(item.address, false);
+                                    } else if (!event.repeat && event.key.toLowerCase() === 'c') {
+                                      void copyWithFeedback(item.address, '邮箱地址已复制');
                                     }
                                   }}
                                   data-state={checked ? 'selected' : undefined}
@@ -1963,7 +2008,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                     <button
                                       type="button"
                                       onClick={() => setLabelTarget(item)}
-                                      className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)]"
+                                      className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
                                     >
                                       <span className="truncate">
                                         {item.label || (
@@ -1999,9 +2044,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                         <TooltipTrigger asChild>
                                           <Button
                                             type="button"
-                                            variant={unread > 0 ? 'default' : 'outline'}
+                                            variant="outline"
                                             size="xs"
-                                            className="h-9 gap-1 px-2 text-[11.5px] sm:h-[26px]"
+                                            className="mail-read-action h-9 gap-1 px-2 text-[11.5px] sm:h-[26px]"
                                             onClick={() => openInbox(item.address, false)}
                                             aria-label={
                                               unread > 0
@@ -2381,7 +2426,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </form>
           </DialogContent>
         </Dialog>
-      </BlurFade>
+      </div>
     </>
   );
 }

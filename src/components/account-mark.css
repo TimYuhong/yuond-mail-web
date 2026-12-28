@@ -2,30 +2,25 @@
   display: block;
   flex-shrink: 0;
   user-select: none;
-  color: color-mix(in srgb, var(--mark-color) 64%, #20182c);
-  --mark-top: color-mix(in srgb, var(--mark-color) 48%, white);
-  --mark-base: color-mix(in srgb, var(--mark-color) 82%, white);
-  --mark-lip: var(--mark-color);
-  --mark-edge: color-mix(in srgb, currentColor 70%, transparent);
-  --mark-paper: color-mix(in srgb, var(--mark-color) 3%, white);
+  color: color-mix(in srgb, var(--mark-color) 51%, black);
+  --mark-back: color-mix(in srgb, var(--mark-color) 55%, currentColor);
+  --mark-side: color-mix(in srgb, var(--mark-color) 77%, currentColor);
+  --mark-top: color-mix(in srgb, var(--mark-color) 76%, white);
 }
 
-.account-mark[data-tone='apricot'] { --mark-color: #e57644; }
-.account-mark[data-tone='lagoon']  { --mark-color: #25879c; }
-.account-mark[data-tone='jade']    { --mark-color: #219e83; }
-.account-mark[data-tone='honey']   { --mark-color: #d99a25; }
-.account-mark[data-tone='iris']    { --mark-color: #8870ce; }
-.account-mark[data-tone='leaf']    { --mark-color: #78a047; }
-.account-mark[data-tone='rose']    { --mark-color: #d65d81; }
-.account-mark[data-tone='sky']     { --mark-color: #4295df; }
-
-.dark .account-mark {
-  --mark-top: color-mix(in srgb, var(--mark-color) 75%, white);
-  --mark-base: color-mix(in srgb, var(--mark-color) 85%, #161421);
-  --mark-lip: currentColor;
-  --mark-paper: color-mix(in srgb, var(--mark-color) 12%, white);
-  --mark-edge: color-mix(in srgb, var(--mark-top) 75%, transparent);
+.account-mark[data-size='sm'] {
+  width: 28px;
+  height: 28px;
 }
+
+.account-mark[data-tone='apricot'] { --mark-color: #ff7043; }
+.account-mark[data-tone='lagoon']  { --mark-color: #05c5c6; }
+.account-mark[data-tone='jade']    { --mark-color: #08c68b; }
+.account-mark[data-tone='honey']   { --mark-color: #ffbd16; }
+.account-mark[data-tone='iris']    { --mark-color: #9064ff; }
+.account-mark[data-tone='leaf']    { --mark-color: #72ce36; }
+.account-mark[data-tone='rose']    { --mark-color: #fa4886; }
+.account-mark[data-tone='sky']     { --mark-color: #32adff; }
 
 @media (prefers-reduced-motion: no-preference) {
   .account-mark .am-layer {

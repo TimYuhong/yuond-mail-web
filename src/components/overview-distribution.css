@@ -1,6 +1,6 @@
 .ov-distribution {
-  --ov-blue: #4276cc;
-  --ov-teal: var(--op-accent);
+  --ov-blue: #2e8fc9;
+  --ov-teal: #18a08f;
   --ov-muted: var(--r51-muted, var(--op-text-3));
   container-type: inline-size;
   display: flex;
@@ -17,7 +17,8 @@
 }
 
 .dark .ov-distribution {
-  --ov-blue: #88b5ff;
+  --ov-blue: #6ec5ee;
+  --ov-teal: #45d6c4;
 }
 
 .ov-distribution,
@@ -73,19 +74,19 @@
 }
 
 .ov-dist-switch button[aria-pressed="true"] {
-  background: var(--op-sheet);
-  color: var(--op-text-1);
+  background: var(--op-tint);
+  color: var(--op-accent);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 17, 21, 0.1), 0 0 0 1px var(--op-border-subtle);
 }
 
 .dark .ov-dist-switch button[aria-pressed="true"] {
-  background: var(--op-recessed-hover);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--op-border);
 }
 
 @media (hover: hover) {
   .ov-dist-switch button[aria-pressed="false"]:hover {
+    background: var(--op-hover);
     color: var(--op-text-1);
   }
 }
@@ -136,7 +137,45 @@
 }
 
 .ov-dist-ring-base[data-empty="true"] {
-  stroke: var(--op-recessed-hover);
+  stroke: color-mix(in srgb, var(--op-border-strong) 55%, var(--op-recessed-hover));
+  stroke-width: 11;
+}
+
+.ov-distribution:has(.ov-dist-note) .ov-dist-disk {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--op-status-warn) 7%, var(--op-recessed)) 0%,
+    color-mix(in srgb, var(--op-recessed) 55%, transparent) 62%,
+    transparent 74%
+  );
+}
+
+.ov-distribution:has(.ov-dist-note) .ov-dist-ring-base[data-empty="true"] {
+  stroke: color-mix(in srgb, var(--op-status-warn) 44%, var(--op-border-strong));
+  stroke-width: 9;
+  stroke-dasharray: 3.6 2.65;
+  stroke-linecap: round;
+}
+
+.dark .ov-distribution:has(.ov-dist-note) .ov-dist-ring-base[data-empty="true"] {
+  stroke: color-mix(in srgb, var(--op-status-warn) 48%, rgba(255, 255, 255, 0.2));
+}
+
+.ov-distribution:has(.ov-dist-note) .ov-dist-center strong {
+  color: var(--ov-muted);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.ov-distribution:has(.ov-dist-note) .ov-dist-center span {
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--op-status-warn) 12%, var(--op-recessed));
+  color: var(--op-status-warn-text);
+  font-size: 11px;
+  font-weight: 550;
 }
 
 .ov-dist-ring-arc {
@@ -268,11 +307,26 @@
 }
 
 .ov-dist-note {
-  margin: 0;
-  color: var(--ov-muted);
+  margin: 6px 0 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--op-status-warn) 22%, var(--op-border-subtle));
+  background: color-mix(in srgb, var(--op-status-warn) 7%, var(--op-recessed));
+  color: var(--op-text-2);
   font-size: 11.5px;
-  line-height: 1.4;
+  line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+@media (any-pointer: coarse), (max-width: 600px) {
+  .ov-dist-switch {
+    height: 36px;
+  }
+
+  .ov-dist-switch button {
+    height: 32px;
+    padding: 0 11px;
+  }
 }
 
 @container (max-width: 360px) {

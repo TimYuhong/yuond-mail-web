@@ -15,9 +15,10 @@
   align-items: stretch;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--op-border-subtle);
+  border: 1px solid var(--op-border);
   border-radius: 10px;
-  background: var(--op-recessed);
+  background: var(--op-sheet);
+  box-shadow: var(--op-shadow-card);
 }
 
 .acct-tb-stat {
@@ -138,9 +139,12 @@
   transition: background-color 140ms ease;
 }
 
-.acct-tb-stat.is-action:not(:disabled):hover,
+.acct-tb-stat.is-action:not(:disabled):hover {
+  background: var(--op-hover);
+}
+
 .acct-tb-stat.is-action[aria-pressed="true"] {
-  background: var(--op-recessed-hover);
+  background: var(--op-tint);
 }
 
 .acct-tb-stat.is-action:disabled {
@@ -176,21 +180,7 @@
   padding: 2px;
   border: 1px solid var(--op-border-subtle);
   border-radius: 9px;
-  background: var(--op-recessed);
-}
-
-/* Keep the shared SlidingSegments plate visibly distinct on the recessed track. */
-.acct-tb .op-seg-plate {
-  z-index: 0;
   background: var(--op-sheet);
-  border: 1px solid var(--op-border-strong);
-  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.08);
-}
-
-.dark .acct-tb .op-seg-plate {
-  background: #232632;
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 .acct-tb .op-seg-tab {
@@ -254,7 +244,7 @@
 }
 
 .acct-tb-search-input:hover {
-  border-color: var(--op-border-strong);
+  border-color: var(--op-hover-border);
 }
 
 .acct-tb-search-input:focus {
@@ -280,7 +270,7 @@
 }
 
 .acct-tb-search-clear:hover {
-  background: var(--op-recessed);
+  background: var(--op-hover);
   color: var(--op-text-1);
 }
 

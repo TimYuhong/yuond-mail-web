@@ -8,9 +8,8 @@
   gap: 12px;
   min-height: 56px;
   padding: 10px 14px 10px 18px;
-  background: linear-gradient(180deg, var(--in-top-from), var(--in-top-to));
+  background: var(--in-paper);
   border-bottom: 1px solid var(--in-hair);
-  box-shadow: var(--in-inset);
 }
 
 .inbox-toolbar-identity {
@@ -176,7 +175,7 @@
 }
 
 .inbox-toolbar .inbox-toolbar-btn.is-loading .inbox-toolbar-icon {
-  animation: inbox-toolbar-spin 900ms linear infinite;
+  animation: inbox-toolbar-spin 600ms ease-out;
 }
 
 @keyframes inbox-toolbar-spin {

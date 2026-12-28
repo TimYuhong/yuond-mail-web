@@ -185,6 +185,10 @@ export function AccountModal({
       fail('email', '请填写 iCloud 邮箱地址');
       return;
     }
+    if (mailboxType === 'icloud' && e.currentTarget.querySelector<HTMLInputElement>('#acct-email')?.validity.typeMismatch) {
+      fail('email', '请填写完整的 iCloud 邮箱地址');
+      return;
+    }
     if (mailboxType === 'custom' && !current.emailSuffix.trim().replace(/^@/, '')) {
       fail('suffix', '请填写自定义域名后缀');
       return;
@@ -205,7 +209,7 @@ export function AccountModal({
       return;
     }
     if (!isEdit && !current.imapPassword.trim()) {
-      fail('pass', '新增主号必须填写 IMAP 密码 / 专用密码');
+      fail('pass', mailboxType === 'icloud' ? '请填写 Apple 专用密码' : '请填写 IMAP 密码');
       return;
     }
 
@@ -263,11 +267,13 @@ export function AccountModal({
           <DialogDescription>
             {isEdit
               ? 'IMAP 密码留空则保持原有加密凭据不变。'
-              : '支持添加 iCloud 主号（填 Apple 专用密码）或手动配置自定义域名 IMAP；连接参数可在高级设置中调整。'}
+              : mailboxType === 'icloud'
+                ? '使用 iCloud 邮箱和 Apple 专用密码连接。'
+                : '填写域名和 IMAP 登录信息。主机与端口可在高级设置中调整。'}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
             {!isEdit ? (
               <div className="space-y-1.5">
@@ -301,7 +307,7 @@ export function AccountModal({
             ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <label
                   htmlFor="acct-name"
                   className="text-xs font-medium"
@@ -320,7 +326,7 @@ export function AccountModal({
               <div
                 id="account-panel-icloud"
                 hidden={mailboxType !== 'icloud'}
-                className="space-y-1.5"
+                className="min-w-0 space-y-1.5"
               >
                 <label
                   htmlFor="acct-email"
@@ -334,6 +340,7 @@ export function AccountModal({
                   {...fieldProps('email')}
                   type="email"
                   autoComplete="email"
+                  aria-required={mailboxType === 'icloud'}
                   disabled={mailboxType !== 'icloud'}
                   value={drafts.icloud.email}
                   onChange={(e) => handleEmailChange(e.target.value)}
@@ -344,7 +351,7 @@ export function AccountModal({
               <div
                 id="account-panel-custom"
                 hidden={mailboxType !== 'custom'}
-                className="space-y-1.5"
+                className="min-w-0 space-y-1.5"
               >
                 <label
                   htmlFor="acct-suffix"
@@ -356,6 +363,7 @@ export function AccountModal({
                 <Input
                   id="acct-suffix"
                   {...fieldProps('suffix')}
+                  aria-required={mailboxType === 'custom'}
                   disabled={mailboxType !== 'custom'}
                   value={drafts.custom.emailSuffix}
                   onChange={(e) => updateDraft('custom', { emailSuffix: e.target.value })}
@@ -365,7 +373,7 @@ export function AccountModal({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <label
                   htmlFor="acct-user"
                   className="text-xs font-medium"
@@ -377,6 +385,7 @@ export function AccountModal({
                   id="acct-user"
                   {...fieldProps('user')}
                   autoComplete="username"
+                  aria-required="true"
                   value={draft.imapUsername}
                   onChange={(e) =>
                     updateDraft(mailboxType, {
@@ -387,24 +396,35 @@ export function AccountModal({
                   placeholder={mailboxType === 'custom' ? 'inbox@example.com' : 'name@icloud.com'}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <label
                   htmlFor="acct-pass"
                   className="text-xs font-medium"
                   style={{ color: 'var(--ds-text-subtle)' }}
                 >
-                  {isEdit ? '新密码（留空不改）' : 'IMAP 密码 / 专用密码'}
+                  {isEdit
+                    ? '新密码（留空不改）'
+                    : mailboxType === 'icloud'
+                      ? 'Apple 专用密码'
+                      : 'IMAP 密码'}
                 </label>
                 <Input
                   id="acct-pass"
                   {...fieldProps('pass')}
                   autoComplete="current-password"
                   type="password"
+                  aria-required={!isEdit}
                   value={draft.imapPassword}
                   onChange={(e) =>
                     updateDraft(mailboxType, { imapPassword: e.target.value })
                   }
-                  placeholder={isEdit ? '留空保持原密码' : '必填'}
+                  placeholder={
+                    isEdit
+                      ? '留空保持原密码'
+                      : mailboxType === 'icloud'
+                        ? '填写 Apple 专用密码'
+                        : '必填'
+                  }
                 />
               </div>
             </div>
@@ -421,8 +441,8 @@ export function AccountModal({
                 <ChevronDown className="size-4" strokeWidth={1.7} aria-hidden="true" />
               </button>
               <div id="acct-advanced-panel" hidden={!advancedOpen} className="acct-advanced-panel">
-                <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
-                  <div className="space-y-1.5">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px]">
+                  <div className="min-w-0 space-y-1.5">
                     <label
                       htmlFor="acct-host"
                       className="text-xs font-medium"
@@ -433,6 +453,7 @@ export function AccountModal({
                     <Input
                       id="acct-host"
                       {...fieldProps('host')}
+                      aria-required="true"
                       value={draft.imapHost ?? ''}
                       onChange={(e) =>
                         updateDraft(mailboxType, { imapHost: e.target.value })
@@ -440,7 +461,7 @@ export function AccountModal({
                       placeholder="imap.mail.me.com"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="min-w-0 space-y-1.5">
                     <label
                       htmlFor="acct-port"
                       className="text-xs font-medium"
@@ -451,6 +472,7 @@ export function AccountModal({
                     <Input
                       id="acct-port"
                       {...fieldProps('port')}
+                      aria-required="true"
                       inputMode="numeric"
                       value={draft.imapPort}
                       onChange={(e) =>
@@ -462,7 +484,7 @@ export function AccountModal({
                   </div>
                 </div>
                 <p className="acct-advanced-note">
-                  iCloud 默认使用 imap.mail.me.com:993；自定义服务器请确认支持 IMAP。
+                  {mailboxType === 'icloud' ? 'iCloud 默认使用 imap.mail.me.com:993。' : '请确认服务器已启用 IMAP。'}
                 </p>
               </div>
             </div>
@@ -470,12 +492,23 @@ export function AccountModal({
             {isEdit ? (
               <div className="flex items-center justify-between gap-3 rounded-[var(--ds-radius-control)] border px-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium">启用该主号</p>
-                  <p className="text-xs" style={{ color: 'var(--ds-text-muted)' }}>
+                  <label htmlFor="acct-enabled" className="block cursor-pointer text-sm font-medium">
+                    启用该主号
+                  </label>
+                  <p
+                    id="acct-enabled-desc"
+                    className="text-xs"
+                    style={{ color: 'var(--ds-text-muted)' }}
+                  >
                     停用后暂停该主号的同步与监听
                   </p>
                 </div>
-                <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="启用主号" />
+                <Switch
+                  id="acct-enabled"
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                  aria-describedby="acct-enabled-desc"
+                />
               </div>
             ) : null}
 
@@ -483,7 +516,7 @@ export function AccountModal({
               <p
                 id="acct-error"
                 role="alert"
-                className="text-xs font-medium"
+                className="text-xs font-medium [overflow-wrap:anywhere]"
                 style={{ color: 'var(--ds-status-danger-text)' }}
               >
                 {error}
@@ -501,7 +534,7 @@ export function AccountModal({
               </Button>
               <Button type="submit" disabled={submitting}>
                 {submitting ? (
-                  <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                  <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                 ) : null}
                 {submitting ? '正在保存…' : isEdit ? '保存修改' : '创建主号'}
               </Button>

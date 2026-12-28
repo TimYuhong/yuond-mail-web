@@ -1,5 +1,8 @@
 @import "./styles/ui-system.css";
 @import "./design-system/tokens/tokens.css";
+@import "./styles/switch.css";
+@import "./styles/searchable-select.css";
+@import "./styles/overlay-motion.css";
 
 /* ==========================================================================
  * Obsidian & Porcelain Flagship Design System (App-layer tokens & primitives)
@@ -13,20 +16,31 @@
   --ds-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace;
 
   /* 4-Level Elevation & Porcelain Light Palette */
-  --op-canvas: #f2f3f5;
+  --op-canvas: #f4f6f9;
+  --op-workspace: #f7fbfc;
+  /* A hover is halfway from the surface to the persistent selection. */
+  --op-hover: color-mix(in srgb, var(--op-tint) 48%, var(--op-sheet));
+  --op-hover-border: color-mix(in srgb, var(--op-accent) 25%, var(--op-sheet));
+  --op-control-on: var(--op-action);
+  --op-control-on-hover: color-mix(in srgb, var(--op-action) 92%, black);
+  --op-action: #00796b;
+  --op-action-hover: #00695d;
+  --op-action-text: #fff;
+  --op-tint: #e5f8f3;
+  --op-tint-border: #b9e8dd;
   --op-sheet: #ffffff;
-  --op-recessed: #f7f8fa;
-  --op-recessed-hover: #eff1f5;
+  --op-recessed: #f8fafc;
+  --op-recessed-hover: #f1f4f9;
   --op-obsidian: #111318;
   --op-obsidian-border: rgba(255, 255, 255, 0.08);
-  --op-border: rgba(17, 19, 24, 0.08);
+  --op-border: rgba(15, 23, 42, 0.10);
   --op-border-strong: rgba(17, 19, 24, 0.14);
-  --op-border-subtle: rgba(17, 19, 24, 0.055);
-  --op-text-1: #0f1115;
-  --op-text-2: #4b5262;
-  --op-text-3: #5f6778;
-  --op-accent: #0f766e;
-  --op-brand-mark: #d35128;
+  --op-border-subtle: rgba(15, 23, 42, 0.075);
+  --op-text-1: #101c2b;
+  --op-text-2: #2e4055;
+  --op-text-3: #516580;
+  --op-accent: #006f65;
+  --op-brand-mark: #ef582c;
   --op-status-ok: #10b981;
   --op-status-warn: #d97706;
   --op-status-err: #dc2626;
@@ -34,14 +48,14 @@
   --op-status-warn-text: #b45309;
   --op-status-err-text: #b91c1c;
   --op-shadow-sheet: 0 1px 2px rgba(15, 17, 21, 0.04), 0 8px 24px -14px rgba(15, 17, 21, 0.09);
-  --op-shadow-card: 0 1px 2px rgba(15, 17, 21, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --op-shadow-card: 0 1px 2px rgba(22, 44, 75, 0.035), 0 4px 14px -8px rgba(22, 44, 75, 0.09);
   --op-shadow-obsidian: 0 14px 32px -14px rgba(15, 17, 21, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
   /* Floating static sidebar & high-contrast scrollbar (>= 3:1 against sheet/recessed) */
-  --op-nav-active-bg: #f1f3f6;
-  --op-nav-active-border: rgba(17, 19, 24, 0.08);
+  --op-nav-active-bg: var(--op-tint);
+  --op-nav-active-border: var(--op-tint-border);
   --op-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(15, 17, 21, 0.04);
-  --op-nav-hover-bg: rgba(17, 19, 24, 0.04);
+  --op-nav-hover-bg: var(--op-hover);
   --op-scroll-thumb: rgba(75, 82, 98, 0.72);
   --op-scroll-thumb-hover: rgba(55, 62, 77, 0.86);
 
@@ -51,12 +65,12 @@
   --ds-surface-soft: var(--op-recessed);
   --ds-surface-pill: var(--op-recessed);
   --ds-surface-muted: var(--op-recessed);
-  --ds-surface-hover: var(--op-recessed-hover);
-  --ds-surface-row-hover: var(--op-recessed);
-  --ds-surface-report-hover: var(--op-recessed-hover);
-  --ds-surface-option-active: #eaedf2;
+  --ds-surface-hover: var(--op-hover);
+  --ds-surface-row-hover: var(--op-hover);
+  --ds-surface-report-hover: var(--op-hover);
+  --ds-surface-option-active: var(--op-hover);
   --ds-border-default: var(--op-border);
-  --ds-border-hover: var(--op-border-strong);
+  --ds-border-hover: var(--op-hover-border);
   --ds-border-gridline: var(--op-border-subtle);
   --ds-border-focus: var(--op-accent);
   --ds-text-primary: var(--op-text-1);
@@ -80,7 +94,7 @@
   --secondary-foreground: var(--op-text-1);
   --muted: var(--op-recessed);
   --muted-foreground: var(--op-text-2);
-  --accent: var(--op-recessed-hover);
+  --accent: var(--op-hover);
   --accent-foreground: var(--op-text-1);
   --border: var(--op-border);
   --input: var(--op-border-strong);
@@ -90,18 +104,25 @@
 .dark {
   /* 4-Level Elevation & Obsidian Dark Palette */
   --op-canvas: #090a0d;
-  --op-sheet: #111318;
-  --op-recessed: #16181f;
-  --op-recessed-hover: #1d2029;
+  --op-workspace: #0c131b;
+  --op-control-on-hover: color-mix(in srgb, var(--op-action) 92%, white);
+  --op-action: #42ddc5;
+  --op-action-hover: #73edd8;
+  --op-action-text: #072a27;
+  --op-tint: #133632;
+  --op-tint-border: #24594f;
+  --op-sheet: #151e29;
+  --op-recessed: #1b2735;
+  --op-recessed-hover: #213345;
   --op-obsidian: #181c26;
   --op-obsidian-border: rgba(255, 255, 255, 0.11);
-  --op-border: rgba(255, 255, 255, 0.08);
+  --op-border: rgba(255, 255, 255, 0.10);
   --op-border-strong: rgba(255, 255, 255, 0.14);
   --op-border-subtle: rgba(255, 255, 255, 0.055);
   --op-text-1: #f8fafc;
-  --op-text-2: #a1a8b8;
-  --op-text-3: #949cad;
-  --op-accent: #2dd4bf;
+  --op-text-2: #c6cfde;
+  --op-text-3: #a1adc1;
+  --op-accent: #51e0ca;
   --op-brand-mark: #ff986f;
   --op-status-ok: #34d399;
   --op-status-warn: #fbbf24;
@@ -113,10 +134,10 @@
   --op-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --op-shadow-obsidian: 0 14px 34px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  --op-nav-active-bg: #1d212b;
-  --op-nav-active-border: rgba(255, 255, 255, 0.1);
+  --op-nav-active-bg: var(--op-tint);
+  --op-nav-active-border: var(--op-tint-border);
   --op-nav-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --op-nav-hover-bg: rgba(255, 255, 255, 0.05);
+  --op-nav-hover-bg: var(--op-hover);
   --op-scroll-thumb: rgba(161, 168, 184, 0.62);
   --op-scroll-thumb-hover: rgba(161, 168, 184, 0.8);
 
@@ -125,12 +146,12 @@
   --ds-surface-soft: var(--op-recessed);
   --ds-surface-pill: var(--op-recessed);
   --ds-surface-muted: var(--op-recessed);
-  --ds-surface-hover: var(--op-recessed-hover);
-  --ds-surface-row-hover: var(--op-recessed);
-  --ds-surface-report-hover: var(--op-recessed-hover);
-  --ds-surface-option-active: #232734;
+  --ds-surface-hover: var(--op-hover);
+  --ds-surface-row-hover: var(--op-hover);
+  --ds-surface-report-hover: var(--op-hover);
+  --ds-surface-option-active: var(--op-hover);
   --ds-border-default: var(--op-border);
-  --ds-border-hover: var(--op-border-strong);
+  --ds-border-hover: var(--op-hover-border);
   --ds-border-gridline: var(--op-border-subtle);
   --ds-border-focus: var(--op-accent);
   --ds-text-primary: var(--op-text-1);
@@ -154,7 +175,7 @@
   --secondary-foreground: var(--op-text-1);
   --muted: var(--op-recessed);
   --muted-foreground: var(--op-text-2);
-  --accent: var(--op-recessed-hover);
+  --accent: var(--op-hover);
   --accent-foreground: var(--op-text-1);
   --border: var(--op-border);
   --input: var(--op-border-strong);
@@ -392,16 +413,8 @@
     gap: 2px;
     padding: 2px;
     border-radius: 8px;
-    background-color: var(--op-recessed);
-    border: 1px solid var(--op-border-subtle);
-  }
-
-  .op-toolbar-strip .op-seg-tabs {
-    background-color: rgba(17, 19, 24, 0.045);
-  }
-
-  .dark .op-toolbar-strip .op-seg-tabs {
-    background-color: rgba(0, 0, 0, 0.28);
+    background-color: var(--op-sheet);
+    border: 1px solid var(--op-border);
   }
 
   .op-seg-tab {
@@ -427,9 +440,6 @@
       box-shadow 140ms ease;
   }
 
-  .op-seg-tab:hover:not([data-active="true"]):not(:disabled) {
-    color: var(--op-text-1);
-  }
 
   .op-seg-tab[data-active="true"] {
     background-color: var(--op-sheet);
@@ -451,13 +461,45 @@
   }
 }
 
-/* Partially selected checkbox: neutral surface, border and short dash. */
-.op-app-frame [data-slot="checkbox"][data-state="indeterminate"],
-.ds-overlay-surface [data-slot="checkbox"][data-state="indeterminate"],
-[data-slot="dialog-content"] [data-slot="checkbox"][data-state="indeterminate"] {
-  border-color: var(--op-text-1);
+/* Radix checkboxes, including portaled controls. */
+:root [data-slot="checkbox"][data-state] {
+  --checkbox-hover-border: var(--op-accent);
+  border-color: color-mix(in srgb, var(--op-text-1) 50%, var(--op-sheet));
   background-color: var(--op-sheet);
-  color: var(--op-text-1);
+  box-shadow: none;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+:root[data-accent="carbon"] [data-slot="checkbox"] {
+  --checkbox-hover-border: #646b76;
+}
+
+:root.dark[data-accent="carbon"] [data-slot="checkbox"] {
+  --checkbox-hover-border: #a1a8b3;
+}
+
+:root [data-slot="checkbox"]:is([data-state="checked"], [data-state="indeterminate"]) {
+  background-color: var(--op-control-on);
+  border-color: var(--op-control-on);
+  color: var(--op-action-text);
+}
+
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  [data-slot="checkbox"][data-state]:hover:not(:disabled, [data-disabled], [aria-disabled="true"]) {
+    &[data-state="unchecked"] {
+      border-color: var(--checkbox-hover-border);
+    }
+
+    &:is([data-state="checked"], [data-state="indeterminate"]) {
+      background-color: var(--op-control-on-hover);
+      border-color: var(--op-control-on-hover);
+    }
+  }
+}
+
+:root [data-slot="checkbox"]:focus-visible {
+  outline: 2px solid var(--op-accent);
+  outline-offset: 2px;
 }
 
 [data-slot="checkbox"][data-state="indeterminate"] [data-slot="checkbox-indicator"] svg {
@@ -471,6 +513,52 @@
   height: 2px;
   border-radius: 999px;
   background-color: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="checkbox"][data-state="checked"] [data-slot="checkbox-indicator"] svg {
+    animation: op-checkbox-fade 140ms ease-out;
+  }
+
+  [data-slot="checkbox"][data-state="indeterminate"] [data-slot="checkbox-indicator"]::after {
+    animation: op-checkbox-fade 140ms ease-out, op-checkbox-dash 140ms ease-out;
+  }
+}
+
+@keyframes op-checkbox-fade {
+  from { opacity: 0; }
+}
+
+@keyframes op-checkbox-dash {
+  from { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root [data-slot="checkbox"][data-state] {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root [data-slot="checkbox"][data-state] {
+    forced-color-adjust: none;
+    background-color: Canvas;
+    border-color: ButtonText;
+    outline-color: Highlight;
+  }
+
+  :root [data-slot="checkbox"]:is([data-state="checked"], [data-state="indeterminate"]) {
+    background-color: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+
+  :root [data-slot="checkbox"]:is(:disabled, [data-disabled], [aria-disabled="true"]) {
+    opacity: 1;
+    border-color: GrayText;
+    background-color: Canvas;
+    color: GrayText;
+  }
 }
 
 /* ==========================================================================
@@ -495,8 +583,8 @@
   box-shadow: none;
 }
 
-.op-sidebar-search input[role="combobox"]:hover {
-  border-color: var(--op-border-strong);
+.op-sidebar-search input[role="combobox"]:hover:not(:focus) {
+  border-color: var(--op-hover-border);
 }
 
 .op-sidebar-search input[role="combobox"]:focus {
@@ -547,7 +635,7 @@
 
 .op-topbar-utilities > button:hover,
 .op-topbar-utilities [data-slot="popover-trigger"]:hover {
-  background-color: var(--op-recessed) !important;
+  background-color: var(--op-hover) !important;
   color: var(--op-text-1) !important;
 }
 
@@ -563,8 +651,213 @@
   box-shadow: var(--ds-shadow-popover);
 }
 
-.dark .ds-overlay-surface {
-  background-color: #16181f;
+@media (hover: hover) and (pointer: fine) {
+  :is(.op-app-frame-r51, .ds-overlay-surface) :where(
+    button[data-variant="outline"],
+    button[data-variant="ghost"]:not(.inbox-drawer-thread-hit, .inbox-drawer-thread-delete, .inbox-toolbar-danger),
+    a[data-variant="outline"],
+    [data-slot="dialog-close"],
+    [data-slot="tabs-trigger"]:not([data-state="active"])
+  ):hover:not(:disabled, [aria-disabled="true"], [data-copied="true"], [aria-pressed="true"], [aria-expanded="true"]) {
+    background-color: var(--op-hover);
+  }
+
+  .mail-address-cell [data-variant="link"]:hover,
+  .console-flush-table button:hover:not(:disabled, [data-copied="true"]) {
+    color: var(--op-accent);
+  }
+
+  :is(.op-app-frame-r51, .ds-overlay-surface) :where(input, textarea):hover:not(:focus, :disabled, [aria-invalid="true"]) {
+    border-color: var(--op-hover-border);
+  }
+}
+
+/* Light/dark mode and the accent are independent. Teal uses the base palette. */
+:root[data-accent]:not([data-accent="teal"]) {
+  --op-action-hover: color-mix(in srgb, var(--op-action) 87%, black);
+  --op-tint-border: color-mix(in srgb, var(--op-action) 23%, var(--op-sheet));
+  --op-canvas: color-mix(in srgb, var(--op-action) 4%, var(--op-workspace));
+  --op-recessed: color-mix(in srgb, var(--op-action) 4%, var(--op-sheet));
+  --op-recessed-hover: color-mix(in srgb, var(--op-action) 8%, var(--op-sheet));
+}
+
+:root.dark[data-accent]:not([data-accent="teal"]) {
+  --op-action-text: #13141b;
+  --op-action-hover: color-mix(in srgb, var(--op-action) 87%, white);
+}
+
+:root[data-accent="coral"] {
+  --op-action: #cc4821;
+  --op-accent: #ad3716;
+  --op-workspace: #fffaf6;
+  --op-tint: #fff0e7;
+}
+
+:root.dark[data-accent="coral"] {
+  --op-action: #ff9568;
+  --op-accent: #ffa482;
+  --op-workspace: #171211;
+  --op-sheet: #241c1a;
+  --op-tint: #45291f;
+}
+
+:root[data-accent="amber"] {
+  --op-action: #a35800;
+  --op-accent: #8c4a00;
+  --op-workspace: #fffcf5;
+  --op-tint: #fff3d6;
+}
+
+:root.dark[data-accent="amber"] {
+  --op-action: #ffc353;
+  --op-accent: #ffcb73;
+  --op-workspace: #16130d;
+  --op-sheet: #242016;
+  --op-tint: #413116;
+}
+
+:root[data-accent="forest"] {
+  --op-action: #187443;
+  --op-accent: #11643b;
+  --op-workspace: #f7fcf7;
+  --op-tint: #e4f8eb;
+}
+
+:root.dark[data-accent="forest"] {
+  --op-action: #61df9a;
+  --op-accent: #74e6a7;
+  --op-workspace: #0c1511;
+  --op-sheet: #16241e;
+  --op-tint: #153926;
+}
+
+:root[data-accent="iris"] {
+  --op-action: #6748c8;
+  --op-accent: #5a37b0;
+  --op-workspace: #fbfaff;
+  --op-tint: #f0ebff;
+}
+
+:root.dark[data-accent="iris"] {
+  --op-action: #bba4ff;
+  --op-accent: #c9b9ff;
+  --op-workspace: #12101e;
+  --op-sheet: #1f1b2f;
+  --op-tint: #332853;
+}
+
+:root[data-accent="rose"] {
+  --op-action: #bf396d;
+  --op-accent: #a42354;
+  --op-workspace: #fff9fb;
+  --op-tint: #ffeaf2;
+}
+
+:root.dark[data-accent="rose"] {
+  --op-action: #ff88b9;
+  --op-accent: #ffa1c5;
+  --op-workspace: #1a1017;
+  --op-sheet: #291b24;
+  --op-tint: #462238;
+}
+
+:root[data-accent="carbon"] {
+  --op-control-on: #202329;
+  --op-control-on-hover: #090a0d;
+  --op-action: #111111;
+  --op-accent: #151515;
+  --op-workspace: #fafafa;
+  --op-tint: #eaeaea;
+}
+
+:root.dark[data-accent="carbon"] {
+  --op-control-on: #e4e7eb;
+  --op-control-on-hover: #fff;
+  --op-action: #f5f5f5;
+  --op-accent: #f5f5f5;
+  --op-workspace: #080808;
+  --op-sheet: #151515;
+  --op-tint: #2a2a2a;
+}
+
+:root[data-accent="carbon"]:not(.dark) {
+  --op-text-1: #111;
+  --op-text-2: #333;
+  --op-text-3: #585858;
+  --op-action-hover: #000;
+  --op-border: rgb(0 0 0 / 11%);
+  --op-border-subtle: rgb(0 0 0 / 7%);
+}
+
+:root.dark[data-accent="carbon"] {
+  --op-text-1: #fafafa;
+  --op-text-2: #d1d1d1;
+  --op-text-3: #acacac;
+  --op-action-text: #101010;
+  --op-action-hover: #fff;
+}
+
+:root[data-accent] {
+  --ring: color-mix(in srgb, var(--op-accent) 44%, transparent);
+  --popover: var(--op-sheet);
+}
+
+[data-slot="dialog-content"] {
+  border-radius: 14px;
+  padding: clamp(18px, 4vw, 24px);
+  gap: 18px;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 1.25rem;
+}
+
+[data-slot="dialog-header"] {
+  gap: 6px;
+  text-align: left;
+}
+
+[data-slot="dialog-title"] {
+  padding-inline-end: 24px;
+  line-height: 1.4;
+  color: var(--op-text-1);
+}
+
+[data-slot="dialog-description"] {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--op-text-2);
+}
+
+[data-slot="dialog-content"] :is([data-slot="input"], textarea) {
+  min-height: 36px;
+  border-radius: 8px;
+  color: var(--op-text-1);
+  background-color: var(--op-sheet);
+}
+
+[data-slot="dialog-content"] :is([data-slot="input"], textarea):focus:not([aria-invalid="true"]) {
+  border-color: var(--op-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-accent) 14%, transparent);
+}
+
+[data-slot="dialog-footer"] [data-slot="button"] {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+:is([data-slot="dialog-content"], .console-settings-scope, .aliases-empty-actions, .vault-empty-state) [data-slot="button"][data-variant="default"] {
+  background-color: var(--op-action);
+  color: var(--op-action-text);
+}
+
+:is([data-slot="dialog-content"], .console-settings-scope, .aliases-empty-actions, .vault-empty-state) [data-slot="button"][data-variant="default"]:is(:hover, :focus-visible):not(:disabled) {
+  background-color: var(--op-action-hover);
+}
+
+@media (max-width: 639px) {
+  [data-slot="dialog-content"] :is([data-slot="input"], textarea),
+  [data-slot="dialog-footer"] [data-slot="button"] {
+    min-height: 40px;
+  }
 }
 
 .op-cursor-glow {
@@ -581,13 +874,49 @@
 }
 
 .dark .op-cursor-glow {
-  background: radial-gradient(circle closest-side, rgb(201 213 235 / 7%), rgb(186 199 222 / 3%) 45%, transparent);
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--op-action) 7%, transparent),
+    color-mix(in srgb, var(--op-action) 3%, transparent) 45%,
+    transparent
+  );
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .dark .op-cursor-glow {
     will-change: transform, opacity;
   }
+}
+
+/* Follow the app theme even while Sonner is resolving the system preference. */
+:root [data-sonner-toaster][data-sonner-theme] {
+  --error-bg: #fef2f2;
+  --error-text: #b51c1c;
+  --error-border: rgba(185, 28, 28, 0.26);
+  --success-bg: #effbf5;
+  --success-text: #066347;
+  --success-border: rgba(4, 120, 87, 0.24);
+  --warning-bg: #fffbeb;
+  --warning-text: #92400e;
+  --warning-border: rgba(180, 83, 9, 0.26);
+  --info-bg: #eff6ff;
+  --info-text: #1e4f98;
+  --info-border: rgba(37, 99, 235, 0.24);
+}
+
+:root.dark [data-sonner-toaster][data-sonner-theme] {
+  --error-bg: #2a1418;
+  --error-text: #fca5a5;
+  --error-border: rgba(248, 113, 113, 0.28);
+  --success-bg: #10251e;
+  --success-text: #86e2bc;
+  --success-border: rgba(52, 211, 153, 0.28);
+  --warning-bg: #2b2012;
+  --warning-text: #fcd68a;
+  --warning-border: rgba(251, 191, 36, 0.28);
+  --info-bg: #142139;
+  --info-text: #a5ccff;
+  --info-border: rgba(96, 165, 250, 0.28);
 }
 
 /* Center each pill independently, leaving Sonner's vertical and swipe transforms intact. */
@@ -598,6 +927,14 @@
   width: min(30rem, 100% - 32px);
   transform: none;
   font-family: var(--ds-font-sans);
+}
+
+@media (max-width: 640px) {
+  [data-sonner-toaster][data-y-position="top"][data-x-position="center"] {
+    top: calc(var(--op-topbar-height, 52px) + 8px);
+    /* Keep sliding toasts and their expanded hit areas out of the toolbar. */
+    clip-path: inset(-8px -100vw -100vh);
+  }
 }
 
 [data-sonner-toaster][data-y-position="top"][data-x-position="center"] > [data-sonner-toast][data-styled="true"] {
@@ -792,38 +1129,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Inbox drawer interactive list & summary row states */
-.inbox-mail-card {
-  cursor: pointer;
-  background-color: var(--op-sheet);
-  border-color: var(--op-border);
-  border-left-width: 1px;
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.inbox-mail-card[data-unread="true"] {
-  border-left-width: 3px;
-  border-left-color: var(--op-text-1);
-}
-
-.inbox-mail-card:hover {
-  background-color: var(--op-recessed);
-  border-color: var(--op-border-strong);
-}
-
-.inbox-mail-card[data-unread="true"]:hover {
-  border-left-color: var(--op-text-1);
-}
-
-.inbox-mail-card[data-active="true"] {
-  background-color: var(--ds-surface-option-active);
-  border-color: var(--op-border-strong);
-}
-
-.inbox-mail-card[data-unread="true"][data-active="true"] {
-  border-left-color: var(--op-text-1);
-}
-
+/* Inbox summary rows */
 .inbox-summary-row {
   background-color: transparent;
   border-color: var(--op-border);
@@ -831,7 +1137,7 @@
 }
 
 .inbox-summary-row:hover {
-  background-color: var(--op-recessed);
+  background-color: var(--op-hover);
 }
 
 /* Ensure NotificationPopover list scrolls instead of clipping at max-h-64 */
@@ -844,10 +1150,17 @@
   *,
   *::before,
   *::after {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* Keep inherited toast text in sync with the surface on a theme or status change. */
+  [data-sonner-toaster] * {
+    transition: none !important;
   }
 
   ::view-transition-group(*),

@@ -8,8 +8,10 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { RefreshCw, RotateCcw, Search, SearchX, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSearchParams } from 'react-router-dom';
+import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -245,8 +247,40 @@ export function AuditPage() {
   const [loadingPage, setLoadingPage] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [failedPage, setFailedPage] = useState<number | null>(null);
-  const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
-  const [filterText, setFilterText] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resultParam = searchParams.get('result');
+  const resultFilter: ResultFilter = RESULT_FILTERS.some((opt) => opt.value === resultParam)
+    ? (resultParam as ResultFilter)
+    : 'all';
+  const urlQuery = searchParams.get('q') ?? '';
+  const parsedPage = Number.parseInt(searchParams.get('page') ?? '', 10);
+  const pageParam = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 0;
+  const [filterInput, setFilterInput] = useState(urlQuery);
+
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      const next = new URLSearchParams(searchParams);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null || value === '') next.delete(key);
+        else next.set(key, value);
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  useEffect(() => {
+    setFilterInput((cur) => (cur.trim() === urlQuery.trim() ? cur : urlQuery));
+  }, [urlQuery]);
+
+  useEffect(() => {
+    const next = filterInput.trim();
+    if (next === urlQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      updateParams({ q: next });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [filterInput, urlQuery, updateParams]);
 
   const reqSeqRef = useRef(0);
   const pendingRevealRef = useRef(false);
@@ -286,11 +320,11 @@ export function AuditPage() {
   }, []);
 
   useEffect(() => {
-    void loadPage(0);
+    void loadPage(pageParam, pageParam > 0);
     return () => {
       reqSeqRef.current++;
     };
-  }, [loadPage]);
+  }, [loadPage, pageParam]);
 
   useLayoutEffect(() => {
     if (!result || !pendingRevealRef.current) return;
@@ -300,7 +334,7 @@ export function AuditPage() {
 
   const goToPage = (targetPage: number) => {
     if (loading || !result || targetPage < 0) return;
-    void loadPage(targetPage, targetPage !== result.page);
+    updateParams({ page: targetPage > 0 ? String(targetPage) : null });
   };
 
   const retryLoad = () => {
@@ -311,10 +345,10 @@ export function AuditPage() {
     void loadPage(committedPage);
   };
 
-  const hasLocalFilter = resultFilter !== 'all' || Boolean(filterText.trim());
+  const hasLocalFilter = resultFilter !== 'all' || Boolean(filterInput.trim());
 
   const visibleItems = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
+    const q = filterInput.trim().toLowerCase();
     return items.filter((row) => {
       if (resultFilter !== 'all') {
         const bucket = resultInfo(row.result).bucket;
@@ -333,11 +367,11 @@ export function AuditPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [items, resultFilter, filterText]);
+  }, [items, resultFilter, filterInput]);
 
   const clearLocalFilters = () => {
-    setResultFilter('all');
-    setFilterText('');
+    setFilterInput('');
+    updateParams({ q: null, result: null });
   };
 
   const handleFilterKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -353,7 +387,7 @@ export function AuditPage() {
     }
     if (nextIndex < 0) return;
     e.preventDefault();
-    setResultFilter(RESULT_FILTERS[nextIndex].value);
+    updateParams({ result: RESULT_FILTERS[nextIndex].value === 'all' ? null : RESULT_FILTERS[nextIndex].value });
     filterTabRefs.current[nextIndex]?.focus();
   };
 
@@ -412,19 +446,22 @@ export function AuditPage() {
               style={{ color: 'var(--op-text-3)' }}
             />
             <Input
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
+              value={filterInput}
+              onChange={(e) => setFilterInput(e.target.value)}
               placeholder="筛选本页操作、管理员、对象或请求编号…"
               aria-label="筛选本页审计记录"
               className="console-toolbar-input pl-8 pr-8"
             />
-            {filterText ? (
+            {filterInput ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
                 className="absolute right-1"
-                onClick={() => setFilterText('')}
+                onClick={() => {
+                  setFilterInput('');
+                  updateParams({ q: null });
+                }}
                 aria-label="清空本页筛选"
               >
                 <X className="size-3.5" strokeWidth={1.7} />
@@ -454,7 +491,9 @@ export function AuditPage() {
                     tabIndex={active ? 0 : -1}
                     data-active={active ? 'true' : 'false'}
                     className="op-seg-tab"
-                    onClick={() => setResultFilter(opt.value)}
+                    onClick={() =>
+                      updateParams({ result: opt.value === 'all' ? null : opt.value })
+                    }
                     onKeyDown={(e) => handleFilterKeyDown(e, idx)}
                   >
                     {opt.label}
@@ -517,12 +556,44 @@ export function AuditPage() {
               ))
             ) : visibleItems.length === 0 ? (
               <TableRow className="audit-row-state">
-                <TableCell
-                  colSpan={6}
-                  className="py-16 text-center text-[13px]"
-                  style={{ color: 'var(--op-text-3)' }}
-                >
-                  {hasLocalFilter ? '当前页暂无匹配的审计记录' : '暂无审计记录'}
+                <TableCell colSpan={6} className="p-0">
+                  {hasLocalFilter ? (
+                    <ConsoleEmptyState
+                      icon={<SearchX className="size-5" strokeWidth={1.7} />}
+                      title="当前筛选无匹配记录"
+                      description="试试其他关键词或重置筛选，查看本页全部记录。"
+                      actions={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                          onClick={clearLocalFilters}
+                        >
+                          <RotateCcw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                          重置筛选
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <ConsoleEmptyState
+                      icon={<ShieldCheck className="size-5" strokeWidth={1.7} />}
+                      title="暂无操作审计记录"
+                      description="系统会自动记录账号、别名与安全变更，产生操作后会显示在这里。"
+                      actions={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          className="h-7 rounded-[7px] px-2.5 text-[12px]"
+                          onClick={() => void loadPage(pageParam)}
+                        >
+                          <RefreshCw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                          立即刷新
+                        </Button>
+                      }
+                    />
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -530,7 +601,7 @@ export function AuditPage() {
                 const result = resultInfo(row.result);
                 const formattedResource = formatResource(row);
                 return (
-                  <TableRow key={`${row.id}-${idx}`}>
+                  <TableRow key={`${row.id}-${idx}`} style={{ contentVisibility: 'auto' }}>
                     <TableCell
                       className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
                       style={{ color: 'var(--op-text-3)' }}
@@ -539,8 +610,9 @@ export function AuditPage() {
                     </TableCell>
 
                     <TableCell
-                      className="audit-col-user py-2.5 text-[12.5px] whitespace-nowrap"
+                      className="audit-col-user py-2.5 text-[12.5px]"
                       style={{ color: 'var(--op-text-1)' }}
+                      title={row.username || undefined}
                     >
                       <span className="audit-field-label">管理员</span>
                       <span className="font-medium">{row.username || '—'}</span>
@@ -563,6 +635,7 @@ export function AuditPage() {
                             backgroundColor: 'var(--op-recessed)',
                             color: 'var(--op-text-2)',
                           }}
+                          title={formattedResource}
                         >
                           {formattedResource}
                         </span>

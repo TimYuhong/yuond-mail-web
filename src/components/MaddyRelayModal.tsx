@@ -35,6 +35,7 @@ type StepId = 1 | 2 | 3;
 
 interface ActionError {
   scope: 'provision' | 'code' | 'bind';
+  field?: 'prefix';
   message: string;
 }
 
@@ -168,13 +169,18 @@ export function MaddyRelayModal({
   const handleProvision = async () => {
     if (busy || actionLockRef.current) return;
     if (!domain) {
+      setActionError({ scope: 'provision', message: '请选择本机域名' });
       toast.error('请选择本机域名');
       return;
     }
     const prefix = localPart.trim();
     const validationError = validateLocalPart(prefix);
     if (validationError) {
+      setActionError({ scope: 'provision', field: 'prefix', message: validationError });
       toast.error(validationError);
+      window.setTimeout(() => {
+        document.getElementById('maddy-local-part')?.focus();
+      }, 0);
       return;
     }
     actionLockRef.current = true;
@@ -285,6 +291,7 @@ export function MaddyRelayModal({
 
   const relayAddress = provisioned?.address || codeResult?.address || '';
   const verifiedCode = codeResult?.found && codeResult.code ? codeResult.code : '';
+  const prefixInvalid = actionError?.scope === 'provision' && actionError.field === 'prefix';
 
   const mutedText = { color: 'var(--ds-text-muted)' };
 
@@ -316,16 +323,22 @@ export function MaddyRelayModal({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
+        showCloseButton={busyAction !== 'bind'}
         aria-busy={busy}
         className="max-h-[88dvh] overflow-y-auto sm:max-w-[540px]"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Mail className="size-4" strokeWidth={1.7} style={{ color: 'var(--ds-accent-teal)' }} />
+            <Mail
+              className="size-4 shrink-0"
+              strokeWidth={1.7}
+              style={{ color: 'var(--ds-accent-teal)' }}
+              aria-hidden="true"
+            />
             接入本机 Maddy 转发
           </DialogTitle>
-          <DialogDescription>
-            将 {accountEmail || '当前 iCloud 主号'} 的隐藏邮箱转发到本机 Maddy 邮局，实时收信并保留所有历史邮件。
+          <DialogDescription className="[overflow-wrap:anywhere]">
+            将 {accountEmail || '当前 iCloud 主号'} 的隐藏邮箱转发至本机 Maddy 实时收信，保留历史邮件。
           </DialogDescription>
         </DialogHeader>
 
@@ -358,7 +371,7 @@ export function MaddyRelayModal({
 
           {alreadyBound ? (
             <p className="maddy-bound-note" role="status">
-              该主号已绑定此本机 Maddy 转发地址，无需重复验证或确认切换。
+              已绑定此转发地址，无需重复验证或切换。
             </p>
           ) : null}
 
@@ -406,17 +419,18 @@ export function MaddyRelayModal({
             {activeStep === 1 ? (
               <>
                 <p className="text-xs leading-relaxed" style={mutedText}>
-                  选择一个已接入本机的域名，生成仅用于承载 Apple 隐藏邮箱转发的独立收件箱。
+                  选择本机域名并设置前缀，生成专用于 Apple 隐藏邮箱转发的收件箱。
                 </p>
 
                 {domainsLoading ? (
                   <p className="flex items-center gap-1.5 text-xs" style={mutedText}>
-                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                     正在加载可用域名…
                   </p>
                 ) : (
                   <>
                     <SearchableSelect
+                      className="op-searchable-select"
                       label="本机域名"
                       options={domains.map((name) => ({ value: name, label: name }))}
                       value={domain}
@@ -446,10 +460,17 @@ export function MaddyRelayModal({
                         placeholder={`hme${accountId}`}
                         autoComplete="off"
                         spellCheck={false}
+                        aria-required="true"
+                        aria-invalid={prefixInvalid}
+                        aria-describedby={
+                          prefixInvalid
+                            ? 'maddy-provision-error maddy-local-part-hint'
+                            : 'maddy-local-part-hint'
+                        }
                         disabled={busy}
                       />
-                      <p className="maddy-hint">
-                        2–32 位，小写字母或数字开头，仅支持小写字母、数字、点、下划线和短横线。
+                      <p id="maddy-local-part-hint" className="maddy-hint">
+                        2–32 位，小写字母或数字开头，仅含小写字母、数字及 . _ -。
                       </p>
                     </div>
                     {domainsError ? (
@@ -465,9 +486,9 @@ export function MaddyRelayModal({
                         disabled={busy || !domain}
                       >
                         {busyAction === 'provision' ? (
-                          <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                          <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                         ) : (
-                          <CheckCircle2 className="size-3.5" strokeWidth={1.7} />
+                          <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                         )}
                         创建独立收件箱
                       </Button>
@@ -481,6 +502,7 @@ export function MaddyRelayModal({
                         <RefreshCw
                           className={`size-3.5 ${domainsLoading ? 'animate-spin' : ''}`}
                           strokeWidth={1.7}
+                          aria-hidden="true"
                         />
                         刷新域名
                       </Button>
@@ -489,7 +511,7 @@ export function MaddyRelayModal({
                 )}
 
                 {actionError?.scope === 'provision' ? (
-                  <p role="alert" className="maddy-error">
+                  <p id="maddy-provision-error" role="alert" className="maddy-error">
                     {actionError.message}
                   </p>
                 ) : null}
@@ -511,9 +533,10 @@ export function MaddyRelayModal({
 
             {activeStep === 2 ? (
               <>
-                <p className="text-xs leading-relaxed" style={mutedText}>
-                  在 iPhone「设置 → Apple 账号 → 登录与安全性」中添加接收隐藏邮件的地址，向
-                  {relayAddress ? ` ${relayAddress} ` : '步骤 1 生成的转发邮箱'}发送验证邮件，然后可拉取验证码。
+                <p className="text-xs leading-relaxed [overflow-wrap:anywhere]" style={mutedText}>
+                  在 iPhone「设置 → Apple 账号 → 登录与安全性」添加
+                  {relayAddress ? ` ${relayAddress} ` : '步骤 1 生成的地址'}
+                  并发送验证邮件，随后可拉取验证码。
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -524,9 +547,9 @@ export function MaddyRelayModal({
                     disabled={busy || !provisioned?.address || alreadyBound}
                   >
                     {busyAction === 'code' ? (
-                      <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                      <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                     ) : (
-                      <KeyRound className="size-3.5" strokeWidth={1.7} />
+                      <KeyRound className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                     )}
                     {codeResult ? '刷新苹果验证码' : '获取苹果验证码'}
                   </Button>
@@ -565,12 +588,12 @@ export function MaddyRelayModal({
                     className="text-xs leading-relaxed"
                     style={{ color: 'var(--ds-status-warning-text)' }}
                   >
-                    暂未收到 Apple 验证邮件，请确认已在手机上完成发送，稍等片刻后再点一次刷新。
+                    暂未收到验证邮件，请确认手机已发送后稍等再刷新。
                   </p>
                 ) : null}
 
                 <p className="maddy-hint">
-                  取码仅用于在 iPhone 上填写验证码，不代表已完成绑定；如已在 iPhone 完成验证，可直接进入下一步。
+                  取码仅供 iPhone 验证使用，不代表已绑定；已在手机验证可直接下一步。
                 </p>
 
                 <div className="maddy-step-nav">
@@ -597,10 +620,10 @@ export function MaddyRelayModal({
 
             {activeStep === 3 ? (
               <>
-                <p className="text-xs leading-relaxed" style={mutedText}>
+                <p className="text-xs leading-relaxed [overflow-wrap:anywhere]" style={mutedText}>
                   在 iPhone「iCloud → 隐藏邮件地址 → 转发至」勾选
-                  {relayAddress ? ` ${relayAddress} ` : '步骤 1 生成的转发地址'}
-                  ，然后点击下方按钮确认切换。切换后保留所有历史邮件，仅变更收件转发目的地。
+                  {relayAddress ? ` ${relayAddress} ` : '步骤 1 生成的地址'}
+                  ，再点下方按钮确认切换（仅改转发目的地，保留历史邮件）。
                 </p>
 
                 {verifiedCode ? (
@@ -624,9 +647,9 @@ export function MaddyRelayModal({
                     disabled={busy || !provisioned?.address || alreadyBound}
                   >
                     {busyAction === 'bind' ? (
-                      <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                      <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                     ) : (
-                      <CheckCircle2 className="size-3.5" strokeWidth={1.7} />
+                      <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                     )}
                     确认切换到本机 Maddy
                   </Button>
@@ -640,7 +663,7 @@ export function MaddyRelayModal({
 
                 {alreadyBound ? (
                   <p className="text-xs leading-relaxed" style={mutedText}>
-                    该主号已绑定此本机 Maddy 转发地址，无需重复确认切换。
+                    已绑定此转发地址，无需重复切换。
                   </p>
                 ) : null}
 

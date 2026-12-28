@@ -1,24 +1,27 @@
 import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronDown,
   Copy,
   Download,
   KeyRound,
+  Keyboard,
   Link2,
-  Eye,
-  EyeOff,
   MailOpen,
+  MailPlus,
   MoreHorizontal,
   Plus,
   RefreshCw,
   Search,
+  SearchX,
   Star,
   Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Eye, EyeOff } from 'lucide';
+import MorphIcon from '@/components/MorphIcon';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -45,10 +48,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { accountDotStyle } from './accountDotStyle';
 import './mail-layout.css';
 import './aliases-r51.css';
 import { AliasCreateModal } from '../components/AliasCreateModal';
@@ -79,6 +82,31 @@ const ALIASES_TABLE_ID = 'aliases-table-panel';
 
 type QuickFilter = 'all' | 'unread' | 'custom' | 'icloud';
 
+const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'unread', 'custom', 'icloud'];
+
+const LIST_SHORTCUTS = [
+  { keys: '↑ ↓', label: '上下导航' },
+  { keys: 'Enter', label: '打开读信' },
+  { keys: 'C', label: '复制地址' },
+  { keys: 'O', label: '预览最新来信' },
+] as const;
+
+function parseAliasSearchParams(params: URLSearchParams) {
+  const rawAccount = params.get('account') || '';
+  const accountNum = /^\d+$/.test(rawAccount) ? Number(rawAccount) : NaN;
+  const rawFilter = params.get('filter') || '';
+  const rawPage = params.get('page') || '';
+  const pageNum = /^\d+$/.test(rawPage) ? Number(rawPage) : 0;
+  return {
+    q: (params.get('q') || '').trim(),
+    accountId: Number.isSafeInteger(accountNum) && accountNum > 0 ? accountNum : null,
+    filter: (QUICK_FILTERS as readonly string[]).includes(rawFilter)
+      ? (rawFilter as QuickFilter)
+      : null,
+    page: Number.isSafeInteger(pageNum * PAGE_SIZE) && pageNum > 0 ? pageNum : 0,
+  };
+}
+
 interface AliasRequest {
   accountId: number | null;
   query: string;
@@ -102,11 +130,17 @@ interface BatchProgress {
 export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialParams] = useState(() => parseAliasSearchParams(searchParams));
   const reducedMotion = usePrefersReducedMotion();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [request, setRequest] = useState<AliasRequest>({ accountId: null, query: '', page: 0 });
+  const [request, setRequest] = useState<AliasRequest>({
+    accountId: initialParams.accountId,
+    query: initialParams.q,
+    page: initialParams.page,
+  });
   const [result, setResult] = useState<AliasResult | null>(null);
   const { accountId: acctIdNum, query: activeQuery, page } = request;
   const current = result?.request === request ? result : null;
@@ -117,9 +151,9 @@ export function AliasesPage() {
   const total = data?.pagination.total ?? 0;
   const hasMore = data?.pagination.has_more ?? false;
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(
-    location.state?.quickFilter === 'unread' ? 'unread' : 'all'
+    initialParams.filter ?? (location.state?.quickFilter === 'unread' ? 'unread' : 'all')
   );
-  const [queryInput, setQueryInput] = useState('');
+  const [queryInput, setQueryInput] = useState(initialParams.q);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const [copyBusy, setBusy] = useState(false);
@@ -217,6 +251,34 @@ export function AliasesPage() {
     };
   }, [request, sessionGen]);
 
+  // A same-page link or Back/Forward can change the URL without remounting this page.
+  const previousSearch = useRef(location.search);
+  useLayoutEffect(() => {
+    if (previousSearch.current !== location.search) {
+      previousSearch.current = location.search;
+      const incoming = parseAliasSearchParams(searchParams);
+      if (incoming.q !== activeQuery) setQueryInput(incoming.q);
+      if (incoming.q !== activeQuery || incoming.accountId !== acctIdNum || incoming.page !== page) {
+        setRequest({ query: incoming.q, accountId: incoming.accountId, page: incoming.page });
+      }
+      setQuickFilter(incoming.filter ?? 'all');
+      return;
+    }
+
+    const next = new URLSearchParams(searchParams);
+    const setOrDelete = (key: string, value: string) => {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    };
+    setOrDelete('q', activeQuery);
+    setOrDelete('account', acctIdNum === null ? '' : String(acctIdNum));
+    setOrDelete('filter', quickFilter === 'all' ? '' : quickFilter);
+    setOrDelete('page', page > 0 ? String(page) : '');
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [activeQuery, acctIdNum, page, quickFilter, location.search, searchParams, setSearchParams]);
+
   const changeQuery = (input: string) => {
     setQueryInput(input);
     const query = input.trim();
@@ -230,6 +292,7 @@ export function AliasesPage() {
   const clearQuery = () => {
     setQueryInput('');
     setRequest({ accountId: acctIdNum, query: '', page: 0 });
+    document.getElementById('aliases-search')?.focus();
   };
 
   const accountMap = useMemo(() => {
@@ -370,7 +433,7 @@ export function AliasesPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
 
   const {
-    expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+    expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
   useLayoutEffect(() => {
@@ -416,12 +479,12 @@ export function AliasesPage() {
       }
       return;
     }
-    if (key === 'enter') {
+    if (key === 'enter' && !event.repeat) {
       event.preventDefault();
       openInbox(item.address, false);
       return;
     }
-    if (key === 'c') {
+    if (key === 'c' && !event.repeat) {
       event.preventDefault();
       void copyAddress(item.address);
       return;
@@ -760,6 +823,29 @@ export function AliasesPage() {
   const rangeEnd = hasPageItems ? page * PAGE_SIZE + items.length : 0;
   const hasExactTotal = total >= rangeEnd && (!hasMore || total > rangeEnd);
 
+  const hasFilters = quickFilter !== 'all' || Boolean(activeQuery) || acctIdNum !== null;
+  const resetFilters = () => {
+    setQuickFilter('all');
+    setQueryInput('');
+    setRequest({ accountId: null, query: '', page: 0 });
+    document.getElementById('aliases-search')?.focus();
+  };
+  const filteredCurrentPage = quickFilter !== 'all' && items.length > 0;
+  const emptyTitle = filteredCurrentPage
+    ? '本页没有匹配的邮箱'
+    : activeQuery
+      ? '未找到匹配的邮箱'
+      : acctIdNum !== null
+        ? '该主号下暂无隐私邮箱'
+        : '暂无外部隐私邮箱';
+  const emptyDesc = filteredCurrentPage
+    ? `本页有 ${items.length} 个邮箱，试试其他筛选条件。`
+    : activeQuery
+      ? `没有与「${activeQuery}」匹配的结果，试试更短的关键词或重置筛选。`
+      : acctIdNum !== null
+        ? '重置筛选查看全部邮箱，或在右上角新建邮箱。'
+        : '新建一个隐私邮箱地址，来信会实时同步并支持快速取码。';
+
   return (
     <>
       <PageTopbar
@@ -903,6 +989,7 @@ export function AliasesPage() {
             >
               <Search className="mail-search-icon" strokeWidth={1.7} />
               <Input
+                id="aliases-search"
                 value={queryInput}
                 onChange={(e) => changeQuery(e.target.value)}
                 placeholder="搜索邮箱…"
@@ -925,7 +1012,7 @@ export function AliasesPage() {
 
             {accounts.length > 0 || acctIdNum !== null ? (
               <SearchableSelect
-                className="mail-filter-select aliases-toolbar-select"
+                className="mail-filter-select aliases-toolbar-select op-searchable-select"
                 options={filterItems}
                 label="按主号筛选邮箱"
                 value={acctIdNum === null ? 'all' : String(acctIdNum)}
@@ -962,9 +1049,9 @@ export function AliasesPage() {
               ))}
             </SlidingSegments>
 
-            <div className="ml-auto hidden w-[176px] shrink-0 items-center justify-end gap-2 text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:flex">
+            <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
               {quickFilter !== 'all' ? (
-                <>
+                <span className="hidden items-center gap-2 text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline-flex">
                   <span className="tabular-nums" hidden={!data}>
                     当前页筛选：{visibleItems.length} / {items.length} 条
                   </span>
@@ -975,17 +1062,41 @@ export function AliasesPage() {
                   >
                     重置
                   </button>
-                </>
+                </span>
               ) : (
-                <span>仅外部邮箱 · 未读数实时更新</span>
+                <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
+                  仅外部邮箱 · 未读数实时更新
+                </span>
               )}
-            </div>
-            <div className="aliases-filter-shortcuts hidden shrink-0 items-center gap-2 text-[12px] whitespace-nowrap text-[var(--op-text-3)]">
-              <span>↑↓ 导航</span>
-              <span>Enter 读信</span>
-              <span>C 复制地址</span>
-              <span>O 预览</span>
-              <span className="hidden">Ctrl/Cmd K 快捷导航</span>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    className="aliases-shortcuts-trigger size-8"
+                    aria-label="键盘快捷键说明"
+                    title="键盘快捷键"
+                  >
+                    <Keyboard className="size-4" strokeWidth={1.7} />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-60 p-3">
+                  <div className="aliases-shortcuts-pop">
+                    <p className="aliases-shortcuts-pop-title">键盘快捷键</p>
+                    <dl className="aliases-shortcuts-pop-list">
+                      {LIST_SHORTCUTS.map((shortcut) => (
+                        <div key={shortcut.label} className="aliases-shortcuts-pop-row">
+                          <dt>{shortcut.label}</dt>
+                          <dd>
+                            <kbd className="aliases-kbd">{shortcut.keys}</kbd>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
           </div>
 
@@ -1143,33 +1254,40 @@ export function AliasesPage() {
                 </TableRow>
               ) : visibleItems.length === 0 ? (
                 <TableRow className="mail-empty-row">
-                  <TableCell colSpan={8} className="py-16 text-center text-[13px] text-[var(--op-text-3)]">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <span>
-                        {quickFilter !== 'all' && items.length > 0
-                          ? '本页没有符合快捷筛选条件的邮箱'
-                          : activeQuery
-                            ? '未找到匹配的邮箱'
-                            : '暂无外部隐私邮箱'}
+                  <TableCell colSpan={8} className="aliases-empty-cell">
+                    <div className="aliases-empty">
+                      <span className="aliases-empty-icon" aria-hidden="true">
+                        {hasFilters ? (
+                          <SearchX className="size-5" strokeWidth={1.7} />
+                        ) : (
+                          <MailPlus className="size-5" strokeWidth={1.7} />
+                        )}
                       </span>
-                      {activeQuery && !items.length && (
-                        <Button variant="outline" size="xs" onClick={clearQuery}>清空搜索</Button>
-                      )}
-                      {hasMore && (
-                        <Button variant="outline" size="xs" onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })}>
-                          查看下一页
-                        </Button>
-                      )}
-                      {quickFilter !== 'all' && items.length > 0 ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => setQuickFilter('all')}
-                        >
-                          查看当前页全部 ({items.length})
-                        </Button>
-                      ) : null}
+                      <p className="aliases-empty-title">{emptyTitle}</p>
+                      <p className="aliases-empty-desc">{emptyDesc}</p>
+                      <div className="aliases-empty-actions">
+                        {hasMore && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })
+                            }
+                          >
+                            查看下一页
+                          </Button>
+                        )}
+                        {hasFilters ? (
+                          <Button type="button" size="sm" onClick={resetFilters}>
+                            重置筛选
+                          </Button>
+                        ) : (
+                          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                            <Plus className="size-3.5" strokeWidth={1.7} />
+                            新建邮箱
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -1177,10 +1295,8 @@ export function AliasesPage() {
                 visibleItems.map((item) => {
                   const checked = selectedIds.has(item.id);
                   const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
-                  const acctLabel = formatAccountDisplay(
-                    accountMap.get(item.account_id),
-                    item.account_email
-                  );
+                  const acct = accountMap.get(item.account_id);
+                  const acctLabel = formatAccountDisplay(acct, item.account_email);
                   const imapReady = hasImapCredentials(item);
                   const legacyReady = hasLegacyDirectLink(item);
                   const expanded = expandedAliasId === item.id;
@@ -1249,9 +1365,7 @@ export function AliasesPage() {
                         </div>
                       </TableCell>
                       <TableCell className="mail-col-account">
-                        <span className="op-account-chip" title={acctLabel} style={accountDotStyle(item.account_id)}>
-                          {acctLabel}
-                        </span>
+                        <span className="mail-account-name" title={acctLabel}>{acctLabel}</span>
                       </TableCell>
                       <TableCell className="mail-col-created mail-col-time">
                         {formatShortTime(item.created_at)}
@@ -1277,7 +1391,7 @@ export function AliasesPage() {
                                 type="button"
                                 variant="outline"
                                 size="icon-xs"
-                                className="aliases-r51-action"
+                                className="aliases-r51-action mail-read-action"
                                 onClick={() => openInbox(item.address, false)}
                                 aria-label={
                                   unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
@@ -1305,7 +1419,7 @@ export function AliasesPage() {
                                 aria-controls={expanded ? `latest-preview-${item.id}` : undefined}
                                 aria-label={expanded ? '收起最新来信' : '预览最新来信'}
                               >
-                                <PreviewIcon className="size-3.5" strokeWidth={1.7} />
+                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>{expanded ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
@@ -1342,7 +1456,7 @@ export function AliasesPage() {
                                 aria-label="收藏为自用"
                               >
                                 <Star
-                                  className="size-3.5 text-[var(--op-status-warn)]"
+                                  className="size-3.5"
                                   strokeWidth={1.7}
                                 />
                               </Button>
@@ -1368,7 +1482,7 @@ export function AliasesPage() {
                                 const trigger = document.getElementById(`alias-more-${item.id}`);
                                 if (trigger) toggleLatestPreview(item, trigger);
                               }}>
-                                <PreviewIcon className="size-3.5" strokeWidth={1.7} />
+                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
                                 {expanded ? '收起最新来信' : '预览最新来信'}
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
@@ -1440,6 +1554,7 @@ export function AliasesPage() {
                       </TableRow>
                       {expanded ? (
                         <LatestMailPreview
+                          openingHeight={openingHeight}
                           key={item.address}
                           address={item.address}
                           aliasId={item.id}
@@ -1454,6 +1569,7 @@ export function AliasesPage() {
                         />
                       ) : closingPreview?.id === item.id ? (
                         <ClosingPreviewRow
+                          rowId={item.id}
                           height={closingPreview.height}
                           reducedMotion={reducedMotion}
                           onFinish={finishClosing}

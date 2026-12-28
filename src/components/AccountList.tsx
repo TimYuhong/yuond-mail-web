@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { Link, useLocation } from 'react-router-dom';
+import { motion } from 'motion/react';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, RefreshCw } from 'lucide';
 import {
   ArrowUpRight,
@@ -25,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { AccountRowModel } from '../lib/accountHealth';
 import type { Account } from '../lib/types';
 import { AccountMark } from './AccountMark';
+import { useAccountTransition } from './accountTransition';
 import MorphIcon from '@/components/MorphIcon';
 import './account-list.css';
 import { useAccountLight } from './useAccountLight';
@@ -128,6 +130,7 @@ function AccountListCard({
   onDelete: (a: Account) => void;
   onRelay: (a: Account) => void;
 }) {
+  const { search } = useLocation();
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingSync, setPendingSync] = useState(false);
@@ -143,6 +146,7 @@ function AccountListCard({
   const secondary = getSecondaryIdentity(row);
   const issueId = `account-issue-${account.id}`;
   const nameId = `account-card-name-${account.id}`;
+  const transition = useAccountTransition(account.id, 'list');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -227,7 +231,7 @@ function AccountListCard({
     >
       {!reduce && light}
       <header className="account-list-card-head">
-        <div className="account-list-card-id">
+        <div ref={transition.ref} className="account-list-card-id">
           <span className="account-list-icon" aria-hidden="true">
             <AccountMark name={name} custom={custom} />
           </span>
@@ -235,7 +239,10 @@ function AccountListCard({
             <div className="account-list-name-row">
               <Link
                 id={nameId}
+                data-account-name=""
+                onClick={transition.capture}
                 to={`/accounts/${account.id}`}
+                state={{ accountsSearch: search }}
                 className="account-list-name"
                 title={name}
               >
@@ -339,7 +346,9 @@ function AccountListCard({
         <div className="account-list-foot-left">
           <Link
             to={`/accounts/${account.id}`}
+            state={{ accountsSearch: search }}
             className="account-list-detail-link"
+            onClick={transition.capture}
             aria-label={`进入 ${name} 详情`}
           >
             进入详情
@@ -431,7 +440,7 @@ export function AccountList({
   onDelete,
   onRelay,
 }: AccountListProps) {
-  const reduce = Boolean(useReducedMotion());
+  const reduce = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {

@@ -40,8 +40,10 @@ export const InboxMessageRow = memo(function InboxMessageRow({
   const senderLabel = sender.name || sender.email || sender.full || '未知发件人';
   const subjectText = subject?.trim() || '（无主题）';
   const reducedMotion = usePrefersReducedMotion();
-  const animateArrival = arriving && !reducedMotion;
-  const [clipArrival, setClipArrival] = useState(() => arriving && !reducedMotion);
+  // A second delivery can replace the parent's newest-row flag mid-animation.
+  // Finish this row independently and restore natural height even if motion is disabled.
+  const [entering, setEntering] = useState(() => arriving && !reducedMotion);
+  const animateArrival = entering && !reducedMotion;
 
   return (
     <motion.div
@@ -52,7 +54,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
       onMouseEnter={() => onHoverStart(id)}
       onMouseLeave={onHoverEnd}
       className="inbox-mail-card inbox-message-row"
-      style={clipArrival && animateArrival ? { overflow: 'hidden' } : undefined}
+      style={animateArrival ? { overflow: 'hidden' } : undefined}
       initial={animateArrival ? {
         height: 0,
         opacity: 0,
@@ -61,7 +63,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
         borderTopWidth: 0,
         borderBottomWidth: 0,
       } : false}
-      animate={animateArrival ? {
+      animate={entering ? {
         height: 'auto',
         opacity: 1,
         paddingTop: 10,
@@ -69,10 +71,8 @@ export const InboxMessageRow = memo(function InboxMessageRow({
         borderTopWidth: 1,
         borderBottomWidth: 1,
       } : undefined}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      onAnimationComplete={() => {
-        if (clipArrival) setClipArrival(false);
-      }}
+      transition={{ duration: reducedMotion ? 0 : 0.2, ease: [0.22, 0.75, 0.25, 1] }}
+      onAnimationComplete={() => setEntering(false)}
     >
       {active ? (
         <motion.span
@@ -95,16 +95,14 @@ export const InboxMessageRow = memo(function InboxMessageRow({
         >
           <span className="inbox-drawer-thread-sender">
             {unread ? <span className="sr-only">未读，</span> : null}
-            {unread ? (
-              <span className="inbox-drawer-unread-dot" aria-hidden="true" />
-            ) : null}
-            <span className="inbox-drawer-thread-from" title={sender.full || undefined}>
+            <span className="inbox-drawer-thread-from" title={sender.full || senderLabel}>
               {senderLabel}
             </span>
             {sender.email && sender.email !== senderLabel ? (
               <span className="sr-only">{` ${sender.email}`}</span>
             ) : null}
             <span className="inbox-drawer-thread-time">
+              <span className="inbox-drawer-unread-dot" aria-hidden="true" />
               {formatShortTime(received_at)}
             </span>
           </span>
@@ -141,7 +139,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
           aria-label={`复制${latest ? '最新' : ''}验证码 ${otp}`}
           onClick={() => void onCopy(copyKey, otp)}
         >
-          验证码 {otp}
+          验证码 <span className="inbox-drawer-otp-digits">{otp}</span>
           <span
             className={`inbox-drawer-copy-icon is-small${copied ? ' is-done' : ''}`}
             aria-hidden="true"

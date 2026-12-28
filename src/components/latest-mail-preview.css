@@ -43,7 +43,8 @@
   gap: 6px 10px;
   min-width: 0;
   min-height: 54px;
-  margin-bottom: 12px;
+  --preview-gap: 12px;
+  margin-bottom: var(--preview-gap);
   padding: 9px 10px 9px 12px;
   border: 1px solid var(--op-border-subtle);
   border-radius: 10px;
@@ -119,16 +120,12 @@
   line-height: 1.45;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-/* Reserve the two-line sender and subject area while the request is pending. */
-.mail-page .latest-mail-status[aria-busy="true"] {
   display: flex;
   align-items: center;
   min-height: 37px;
 }
 
-.mail-page .latest-mail-status[aria-busy="true"]:empty + .latest-mail-actions .latest-mail-refresh {
+.mail-page .latest-mail-preview[data-loading] .latest-mail-refresh {
   visibility: hidden;
 }
 
@@ -175,7 +172,7 @@
 
 .mail-page .latest-mail-otp code {
   min-width: 0;
-  color: var(--op-text-1);
+  color: var(--op-status-ok-text);
   font-family: var(--ds-font-mono);
   font-size: 15px;
   font-weight: 600;
@@ -204,7 +201,7 @@
 
 .mail-page .latest-mail-otp:hover {
   border-color: var(--op-border-strong);
-  background: var(--op-recessed-hover);
+  background: var(--op-hover);
 }
 
 .mail-page .latest-mail-otp[data-copy-state="copied"] .latest-mail-otp-action {
@@ -218,7 +215,7 @@
 }
 
 .mail-page .latest-mail-open:hover {
-  background: var(--op-recessed-hover);
+  background: var(--op-hover);
   color: var(--op-text-1);
 }
 
@@ -238,7 +235,7 @@
 
 .mail-page .latest-mail-refresh:hover {
   border-color: var(--op-border-strong);
-  background: var(--op-recessed-hover);
+  background: var(--op-hover);
   color: var(--op-text-1);
 }
 
@@ -265,7 +262,7 @@
 }
 
 .mail-page .latest-mail-close:hover {
-  background: var(--op-recessed-hover);
+  background: var(--op-hover);
   color: var(--op-text-1);
 }
 
@@ -294,13 +291,12 @@
   .mail-page .latest-mail-preview {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "info info"
-      "actions close";
+    grid-template-areas: "info close" "actions actions";
+    grid-template-rows: minmax(37px, auto) minmax(36px, auto);
     align-items: center;
     gap: 8px;
     min-height: 0;
-    margin-bottom: 10px;
+    --preview-gap: 10px;
     padding: 10px;
   }
 
@@ -312,7 +308,7 @@
   .mail-page .latest-mail-actions {
     grid-area: actions;
     flex-wrap: wrap;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: 8px;
     min-width: 0;
   }
@@ -329,10 +325,6 @@
   .mail-page .latest-mail-refresh {
     min-height: 36px;
     padding-inline: 10px;
-  }
-
-  .mail-page .latest-mail-preview:has(.latest-mail-otp) {
-    grid-template-areas: "info close" "actions actions";
   }
 
   .mail-page .latest-mail-preview:has(.latest-mail-otp) .latest-mail-actions {
@@ -372,6 +364,47 @@
   }
 }
 
+/* A departing row only draws its surface. It contains no stale mail or actions. */
+.mail-page .latest-mail-fold {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: block;
+  height: calc(100% - var(--preview-gap));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mail-page .latest-mail-preview:not(.latest-mail-fold) {
+    animation: preview-surface-in 190ms cubic-bezier(.22,.75,.25,1) both;
+  }
+
+  /* Settle top-down in layers: identity, then message, then code and actions.
+     Delays stay tiny so every control is readable and clickable at once. */
+  .mail-page :is(.latest-mail-byline, .latest-mail-subject, .latest-mail-status, .latest-mail-otp, .latest-mail-open, .latest-mail-refresh, .latest-mail-close) {
+    animation: preview-content-in 160ms cubic-bezier(.22,.75,.25,1) both;
+  }
+
+  .mail-page .latest-mail-byline { animation-delay: 12ms; }
+  .mail-page .latest-mail-subject { animation-delay: 30ms; }
+  .mail-page :is(.latest-mail-status, .latest-mail-otp) { animation-delay: 48ms; }
+  .mail-page :is(.latest-mail-open, .latest-mail-refresh, .latest-mail-close) { animation-delay: 60ms; }
+}
+
+.mail-page .latest-mail-status[aria-busy="true"]:empty::before {
+  content: "";
+  width: min(65%, 220px);
+  height: 7px;
+  border-radius: 4px;
+  background: var(--op-border);
+}
+
+@keyframes preview-surface-in {
+  from { transform: translateY(-6px); opacity: .55; }
+}
+
+@keyframes preview-content-in {
+  from { transform: translateY(-3px); opacity: .35; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mail-page .latest-mail-otp,
   .mail-page .latest-mail-open,

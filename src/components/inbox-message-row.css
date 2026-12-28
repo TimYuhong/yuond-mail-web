@@ -11,40 +11,56 @@
   margin: 0 0 4px;
   padding: 10px 10px 11px 12px;
   border: 1px solid transparent;
-  border-left-width: 1px;
   border-radius: 11px;
   background-color: transparent;
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  transition: background-color 140ms ease;
 }
 
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-unread='true'] {
-  border-left-color: transparent;
-  background-color: color-mix(in srgb, var(--in-text) 3%, transparent);
+/* Direct-open messages can be wrapped in a display:contents element. */
+.inbox-drawer-rail-list > .inbox-message-row:not(:first-child)::before,
+.inbox-drawer-rail-list > .contents:not(:first-child) > .inbox-message-row::before {
+  content: '';
+  position: absolute;
+  inset: -3px 10px auto 12px;
+  height: 1px;
+  background: var(--in-line-strong);
+  pointer-events: none;
 }
 
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card:hover {
-  border-color: var(--in-line);
-  background-color: var(--in-hover);
+@media (hover: hover) {
+  .inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='false']:hover {
+    background-color: var(--in-hover);
+  }
 }
 
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='true'],
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='true']:hover {
+.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='true'] {
   z-index: 2;
-  border-color: transparent;
-  background-color: transparent;
-  box-shadow: none;
+  transition: none;
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-message-active-bg {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border: 1px solid var(--in-line-strong);
-  border-radius: 11px;
-  background: linear-gradient(113deg, var(--in-sel-from), var(--in-sel-to));
-  box-shadow: var(--in-inset);
+  border-radius: inherit;
+  background: var(--op-tint);
   pointer-events: none;
+}
+
+html[data-accent='carbon'] .inbox-message-active-bg::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: calc(50% - 9px);
+  width: 2px;
+  height: 18px;
+  border-radius: 1px;
+  background: #000;
+}
+
+html[data-accent='carbon'].dark .inbox-message-active-bg::before {
+  background: rgb(255 255 255 / 85%);
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-row {
@@ -111,11 +127,18 @@
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: var(--in-text);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--in-text) 12%, transparent);
+  background: var(--op-accent);
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.inbox-message-row[data-unread='true'] .inbox-drawer-unread-dot {
+  opacity: 1;
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-from {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -133,19 +156,16 @@
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   color: var(--in-sub);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   white-space: nowrap;
-}
-
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-unread='true'] .inbox-drawer-thread-time,
-.inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='true'] .inbox-drawer-thread-time {
-  color: var(--in-text);
-  font-weight: 600;
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-subject {
@@ -183,12 +203,6 @@
   transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
-.inbox-drawer-r51 .inbox-message-row:hover .inbox-drawer-thread-delete,
-.inbox-drawer-r51 .inbox-message-row:focus-within .inbox-drawer-thread-delete {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 @media (hover: hover) and (pointer: fine) {
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete {
     opacity: 0;
@@ -204,7 +218,7 @@
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete:hover,
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete:focus-visible {
-  background: color-mix(in srgb, var(--in-text) 9%, transparent);
+  background: color-mix(in srgb, var(--op-status-err) 8%, transparent);
   color: var(--op-status-err-text);
   opacity: 1;
 }
@@ -242,52 +256,35 @@
   color: var(--in-text);
 }
 
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge.is-latest,
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge[data-otp-latest='true'] {
-  border-color: var(--in-text);
-  background: var(--in-text);
-  color: var(--in-bg);
+.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-digits {
+  color: var(--in-live);
   font-weight: 600;
 }
 
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge.is-latest:hover,
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge[data-otp-latest='true']:hover {
-  border-color: var(--in-text);
-  background: color-mix(in srgb, var(--in-text) 88%, var(--in-bg));
-  color: var(--in-bg);
-}
-
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge.is-latest[data-copied='true'] {
-  border-color: var(--in-text);
-  background: var(--in-bg);
-  color: var(--in-text);
-}
-
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-copy-icon.is-done {
+.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge[data-copied='true'] {
+  border-color: var(--in-line);
+  background: transparent;
   color: var(--in-live);
 }
 
-.inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge.is-latest .inbox-drawer-copy-icon.is-done {
-  color: currentColor;
-}
-
-@media (hover: none), (pointer: coarse), (max-width: 767px) {
+@media (hover: none), (any-pointer: coarse) {
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete {
-    width: 28px;
-    height: 28px;
-    margin-top: -4px;
+    width: 36px;
+    height: 36px;
+    margin-top: -6px;
     opacity: 0.82;
     pointer-events: auto;
   }
 
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge {
-    min-height: 30px;
+    min-height: 36px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .inbox-drawer-r51 .inbox-message-row.inbox-mail-card,
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete,
+  .inbox-drawer-r51 .inbox-message-row .inbox-drawer-unread-dot,
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge {
     transition: none;
   }

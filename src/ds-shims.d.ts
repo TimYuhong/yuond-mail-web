@@ -181,6 +181,7 @@ declare module '@/components/ui/popover' {
       side?: 'top' | 'right' | 'bottom' | 'left';
       sideOffset?: number;
       alignOffset?: number;
+      onOpenAutoFocus?: (event: Event) => void;
     }
   >;
   export const PopoverAnchor: React.ComponentType<{

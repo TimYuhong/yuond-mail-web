@@ -20,7 +20,7 @@
 }
 
 .acct-advanced-toggle:hover {
-  background: var(--op-recessed);
+  background: var(--op-hover);
   color: var(--op-text-1);
 }
 
@@ -134,6 +134,7 @@
   font-size: 11px;
   line-height: 1.5;
   color: var(--op-text-3);
+  overflow-wrap: anywhere;
 }
 
 .domain-check-actions {
@@ -220,6 +221,7 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
+  min-height: 40px;
   padding: 10px 12px;
   border: 0;
   background: transparent;
@@ -235,11 +237,11 @@
 }
 
 .maddy-step-trigger:hover:not(:disabled) {
-  background: var(--op-recessed);
+  background: var(--op-hover);
 }
 
 .maddy-step-trigger[data-active='true'] {
-  background: var(--op-recessed);
+  background: var(--op-tint);
   color: var(--op-text-1);
 }
 
@@ -372,6 +374,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 400px) {
+  .maddy-code-value {
+    font-size: 20px;
+    letter-spacing: 0.12em;
+  }
+}
+
 @media (max-width: 360px) {
   .maddy-result-actions {
     width: 100%;
@@ -379,5 +388,12 @@
 
   .maddy-step-trigger {
     padding: 9px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .acct-advanced-toggle,
+  .acct-advanced-toggle svg {
+    transition: none;
   }
 }

@@ -12,6 +12,7 @@ import { useLatestMail } from './useLatestMail';
 interface PreviewProps {
   address: string;
   aliasId: number;
+  openingHeight: number;
   inboxOpen: boolean;
   colSpan?: number;
   inert?: boolean;
@@ -23,36 +24,8 @@ interface PreviewProps {
 const overlaySelector =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]';
 
-function revealPreview(panel: HTMLElement) {
-  const table = panel.closest<HTMLElement>('[data-slot="table-container"]');
-  if (!table) return;
-  const footer = table.parentElement?.querySelector('.op-table-footer');
-  const viewport = window.visualViewport;
-  const top = viewport?.offsetTop ?? 0;
-  const bottom = Math.min(
-    top + (viewport?.height ?? window.innerHeight),
-    footer?.getBoundingClientRect().top ?? Infinity
-  );
-  const workspace = table.closest<HTMLElement>('.yuond-workspace-scroll');
-  const bounds = table.getBoundingClientRect();
-  const visibleTop = Math.max(top, workspace?.getBoundingClientRect().top ?? top);
-  const visibleBottom = Math.min(bottom, workspace?.getBoundingClientRect().bottom ?? bottom);
-  const offset = (start: number, end: number) => {
-    const rect = panel.getBoundingClientRect();
-    if (rect.top < start) return rect.top - start;
-    return Math.min(rect.top - start, Math.max(0, rect.bottom - end));
-  };
-
-  // Respect the sticky footer even when the table itself has no scroll range.
-  const tableTop = Math.max(visibleTop, bounds.top);
-  const tableBottom = Math.min(visibleBottom, bounds.top + table.clientHeight);
-  if (tableBottom > tableTop) table.scrollTop += offset(tableTop, tableBottom);
-  if (workspace && workspace.scrollHeight > workspace.clientHeight) {
-    workspace.scrollTop += offset(visibleTop, visibleBottom);
-  }
-  const remaining = offset(top, bottom);
-  if (Math.abs(remaining) >= 1) window.scrollBy({ top: remaining, behavior: 'instant' });
-}
+// Use the same curve for both rows so their combined height stays steady on a switch.
+const fold = { duration: 0.265, ease: [0.24, 0.8, 0.25, 1] } as const;
 
 function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -111,7 +84,7 @@ function DelayedLoadingHint() {
 }
 
 export function LatestMailPreview({
-  address, aliasId, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
+  address, aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
 }: PreviewProps) {
   const vaulted = Boolean(useMatch('/vault'));
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
@@ -120,8 +93,6 @@ export function LatestMailPreview({
   const wasOpen = useRef(inboxOpen);
   const openedHere = useRef(false);
   const restoreFocus = useRef(false);
-  const revealed = useRef(false);
-  const [expanded, setExpanded] = useState(reducedMotion);
   const mail = error ? null : message;
   const sender = parseSender(mail?.from ?? '');
   const otp = mail?.otp?.trim();
@@ -170,16 +141,6 @@ export function LatestMailPreview({
     return () => cancelAnimationFrame(frame);
   }, [aliasId, inboxOpen, inert, loading]);
 
-  useLayoutEffect(() => {
-    if (revealed.current || loading || (!expanded && !reducedMotion)) return;
-    const frame = requestAnimationFrame(() => {
-      if (!panel.current) return;
-      revealed.current = true;
-      revealPreview(panel.current);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [expanded, loading, reducedMotion]);
-
   useEffect(() => {
     if (inert || inboxOpen) return;
     const handleEscape = (event: KeyboardEvent) => {
@@ -210,16 +171,15 @@ export function LatestMailPreview({
       <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
         <motion.div
           className="latest-preview-motion overflow-hidden"
-          initial={reducedMotion ? false : { height: 0 }}
+          initial={reducedMotion ? false : { height: openingHeight }}
           animate={{ height: 'auto' }}
-          transition={{ duration: reducedMotion ? 0 : 0.12, ease: 'easeOut' }}
-          onAnimationComplete={() => setExpanded(true)}
+          transition={reducedMotion ? { duration: 0 } : fold}
         >
-          <div className="latest-mail-preview" ref={panel}>
+          <div className="latest-mail-preview" ref={panel} data-loading={loading || undefined}>
             <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />
             {mail ? (
               <div className="latest-mail-info" aria-live="polite" aria-atomic="true">
-                <div className="latest-mail-byline">
+                <div key={`from-${mail.id}`} className="latest-mail-byline">
                   <strong title={sender.full} dir="auto">
                     {sender.name || sender.email || sender.full || '未知发件人'}
                   </strong>
@@ -227,7 +187,7 @@ export function LatestMailPreview({
                     {formatShortTime(mail.received_at)}
                   </time>
                 </div>
-                <span className="latest-mail-subject" title={mail.subject} dir="auto">
+                <span key={`subject-${mail.id}`} className="latest-mail-subject" title={mail.subject} dir="auto">
                   {mail.subject || '无主题'}
                 </span>
               </div>
@@ -258,10 +218,7 @@ export function LatestMailPreview({
                   type="button"
                   className="latest-mail-refresh"
                   disabled={loading}
-                  onClick={() => {
-                    revealed.current = false;
-                    refresh();
-                  }}
+                  onClick={() => refresh()}
                 >
                   <RefreshCw size={14} aria-hidden="true" />
                   {error ? '重试' : '刷新'}
@@ -280,18 +237,21 @@ export function LatestMailPreview({
 
 // The departing row retains only its measured height, never mail data or controls.
 export function ClosingPreviewRow({
-  height, reducedMotion, onFinish, colSpan = 8,
-}: { height: number; reducedMotion: boolean; onFinish: () => void; colSpan?: number }) {
+  rowId, height, reducedMotion, onFinish, colSpan = 8,
+}: { rowId: number; height: number; reducedMotion: boolean; onFinish: () => void; colSpan?: number }) {
   return (
     <TableRow className="aliases-r51-preview-row" inert aria-hidden="true">
       <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
         <motion.div
+          id={`closing-preview-${rowId}`}
           className="latest-preview-motion overflow-hidden"
-          initial={{ height }}
-          animate={{ height: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeInOut' }}
+          initial={{ height, opacity: 1 }}
+          animate={{ height: 0, opacity: 0 }}
+          transition={reducedMotion ? { duration: 0 } : { height: fold, opacity: { duration: 0.18 } }}
           onAnimationComplete={onFinish}
-        />
+        >
+          <div className="latest-mail-preview latest-mail-fold" />
+        </motion.div>
       </TableCell>
     </TableRow>
   );

@@ -8,24 +8,26 @@
   pointer-events: none;
   transform-origin: left center;
   box-sizing: border-box;
-  border: 1px solid var(--op-border);
-  background: var(--op-sheet);
-  box-shadow: 0 1px 2px rgba(15, 17, 21, 0.05);
-}
-
-.dark .op-seg-plate {
-  background: #232632;
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--op-tint-border);
+  background: var(--op-tint);
+  box-shadow: 0 1px 2px rgb(0 81 74 / 5%);
 }
 
 .op-seg-tabs[data-sliding-segments] > .op-seg-tab {
   position: relative;
   z-index: 1;
-  transition: color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
-.op-seg-tabs[data-sliding-segments] > .op-seg-tab:is(:hover, [data-active="true"]) {
+@media (hover: hover) and (pointer: fine) {
+  .op-seg-tabs > .op-seg-tab:not([data-active="true"], :disabled):hover {
+    color: var(--op-text-1);
+    background-color: var(--op-hover);
+  }
+}
+
+.op-seg-tabs[data-sliding-segments] > .op-seg-tab[data-active="true"] {
+  color: var(--op-accent);
   background: transparent;
   border-color: transparent;
   box-shadow: none;

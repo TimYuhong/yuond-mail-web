@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-accent="teal">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        const accent = localStorage.getItem('yuond_mail_accent')
+        if (['teal', 'coral', 'amber', 'forest', 'iris', 'rose', 'carbon'].includes(accent)) {
+          document.documentElement.dataset.accent = accent
+        }
+      } catch {
+        // Keep the default when storage is unavailable.
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7fbfc" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/favicon.svg" />
     <title>Yuond Mail 管理后台</title>
   </head>

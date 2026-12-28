@@ -37,7 +37,7 @@
     top: -180px;
     width: 360px;
     height: 360px;
-    background: radial-gradient(circle closest-side, rgb(72 185 168 / 10%), transparent);
+    background: radial-gradient(circle closest-side, color-mix(in srgb, var(--op-action) 10%, transparent), transparent);
     transform: translate(var(--light-x, 0px), var(--light-y, 0px));
     transition: transform 100ms ease-out;
   }

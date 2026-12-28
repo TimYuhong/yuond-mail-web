@@ -1,20 +1,20 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 
-const DURATION = 1540;
+const DURATION = 840;
 const BLEED = 8;
 
 function liquidOutline(width: number, height: number, ms: number) {
   // Expand the straight section, keeping the end caps circular even at launch.
-  const t = Math.min(ms / 300, 1) - 1;
+  const t = Math.min(ms / 270, 1) - 1;
   const radius = (height - 1) / 2;
   const span = (width - height) * (1 + 2 * t ** 3 + t ** 2);
   const left = BLEED + (width - span) / 2;
   const right = left + span;
   const top = BLEED + 0.5;
   const bottom = top + 2 * radius;
-  const amplitude = 5.6 * Math.min(ms / 140, 1) * (1 - ms / DURATION) ** 1.35;
+  const amplitude = 3.8 * Math.min(ms / 115, 1) * (1 - ms / DURATION) ** 1.35;
   const cycles = Math.max(2, span / 61);
-  const steps = Math.ceil(cycles * 10);
+  const steps = Math.ceil(cycles * 8);
 
   // Two travelling waves, with a weaker reflection and different phases per rim.
   function edge(y: number, direction: number) {
@@ -67,6 +67,7 @@ export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean })
 
     // Sender and OTP can arrive mid-wave. Refit before paint without restarting.
     const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === width && entry.contentRect.height === height) return;
       ({ width, height } = entry.contentRect);
       draw(Math.min(performance.now() - start, DURATION));
     });

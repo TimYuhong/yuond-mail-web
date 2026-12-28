@@ -1,0 +1,43 @@
+.vault-folder-mark {
+  display: block;
+  --folder-back: #df8110;
+  --folder-top: #ffda64;
+  --folder-mid: #ffb125;
+  --folder-bottom: #f48c0c;
+}
+
+.vault-folder-card[aria-pressed="true"] .vault-folder-mark {
+  --folder-back: #008674;
+  --folder-top: #43e3c6;
+  --folder-mid: #12c2a2;
+  --folder-bottom: #049b84;
+  --paper-y: -2px;
+  --pocket-height: .9;
+}
+
+.vault-folder-paper {
+  transform: translateY(var(--paper-y, 0));
+}
+
+.vault-folder-pocket {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transform: scaleY(var(--pocket-height, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vault-folder-paper,
+  .vault-folder-pocket {
+    transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .vault-folder-card:focus-visible .vault-folder-mark {
+    --paper-y: -4px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .vault-folder-card:hover .vault-folder-mark {
+      --paper-y: -4px;
+    }
+  }
+}

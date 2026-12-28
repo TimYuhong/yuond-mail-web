@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Globe, Plus, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
 import { YuondMark } from '@/components/YuondMark';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './overview-r51.css';
+import { AccountMark } from '../components/AccountMark';
 import { AccountModal } from '../components/AccountModal';
 import { AliasCreateModal } from '../components/AliasCreateModal';
 import { DomainOnboardModal } from '../components/DomainOnboardModal';
@@ -237,7 +237,12 @@ function useArrivalTrend() {
         setError(null);
       } catch (err) {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error && err.message ? err.message : '收件趋势加载失败');
+        const message = err instanceof Error ? err.message.trim() : '';
+        setError(
+          message && message !== '收件趋势加载失败'
+            ? message
+            : '趋势接口暂未响应，请稍后重试'
+        );
       }
     } while (pending.current && !document.hidden);
     request.current = null;
@@ -290,7 +295,11 @@ function useArrivalTrend() {
     };
   }, [reload, subscribeMail]);
 
-  return { data, loading, error, onRetry: () => void reload() };
+  const onRetry = useCallback(() => {
+    void reload();
+  }, [reload]);
+
+  return { data, loading, error, onRetry };
 }
 
 export function OverviewPage() {
@@ -367,8 +376,6 @@ export function OverviewPage() {
     }
     if (errors.length === 0) {
       setLastSuccessAt(Date.now());
-    } else if (!silent) {
-      toast.error(errors[0]);
     }
     setLoadState('idle');
   }, [refreshUnread, refreshVaultUnread]);
@@ -417,16 +424,181 @@ export function OverviewPage() {
   const sourceUnavailable = initialLoading || accountsError !== null || sourceTotals.unknown;
   const sourceUnknown =
     sourceTotals.unknown || (Boolean(accountsError) && accounts.length === 0);
-  const failedLabels = [
-    accountsError && accounts.length === 0 ? '主号' : '',
-    externalError && externalTotal === null ? '外部邮箱总数' : '',
-    domainsError && domains === null ? '域名状态' : '',
-  ].filter(Boolean);
-  const hasStaleError = Boolean(
+
+  const distExternal = externalError !== null ? null : externalTotal;
+  const distCloud = sourceUnavailable ? null : sourceTotals.cloud;
+  const distCustom = sourceUnavailable ? null : sourceTotals.custom;
+  const distPurposeTotal =
+    distExternal !== null && vaultTotal !== null ? distExternal + vaultTotal : null;
+  const distSourceTotal =
+    distCloud !== null && distCustom !== null ? distCloud + distCustom : null;
+  const distUnifiedTotal =
+    distPurposeTotal !== null && distSourceTotal !== null && distPurposeTotal === distSourceTotal
+      ? distPurposeTotal
+      : null;
+  const distIncomplete = !initialLoading && distUnifiedTotal === null;
+  const distAnyMissing =
+    distExternal === null || vaultTotal === null || distCloud === null || distCustom === null;
+
+  const hasOverviewError = Boolean(accountsError || externalError || domainsError);
+  const channelsLoadedHealthy =
+    domains !== null &&
+    !domainsError &&
+    !accountsError &&
+    accountHealth.errorCount === 0 &&
+    unknownCount === 0 &&
+    connectedCount === activeDomains.length;
+  const hasStaleOverviewError = Boolean(
     (accountsError && accounts.length > 0) ||
     (externalError && externalTotal !== null) ||
     (domainsError && domains !== null)
   );
+  const lastSuccessSuffix =
+    hasStaleOverviewError && lastSuccessAt
+      ? `（当前显示 ${formatShortTime(new Date(lastSuccessAt).toISOString())} 数据）`
+      : '';
+
+  const topNotice = useMemo<{
+    tone: 'warn' | 'err';
+    message: string;
+    actionLabel: string;
+    retryTrend: boolean;
+  } | null>(() => {
+    if (initialLoading || !hasOverviewError) return null;
+
+    if (externalError && !accountsError && !domainsError) {
+      const restText = channelsLoadedHealthy ? '其余通道状态正常' : '主号与域名状态已加载';
+      return {
+        tone: 'warn',
+        message: `${trend.error ? '统计摘要与收件趋势读取失败' : '统计摘要读取失败'}，${restText}${lastSuccessSuffix}`,
+        actionLabel: '重试统计',
+        retryTrend: Boolean(trend.error),
+      };
+    }
+
+    if (domainsError && !accountsError && !externalError) {
+      return {
+        tone: 'err',
+        message: `域名监听状态读取失败，其余概览数据已加载${lastSuccessSuffix}`,
+        actionLabel: '重试域名',
+        retryTrend: Boolean(trend.error),
+      };
+    }
+
+    if (accountsError && !domainsError && !externalError) {
+      return {
+        tone: 'err',
+        message: `主号列表读取失败，其余通道状态已加载${lastSuccessSuffix}`,
+        actionLabel: '重试主号',
+        retryTrend: Boolean(trend.error),
+      };
+    }
+
+    if (accountsError && externalError && domainsError) {
+      return {
+        tone: 'err',
+        message: `总览数据读取失败，请检查网络连接后重试${lastSuccessSuffix}`,
+        actionLabel: '重试总览',
+        retryTrend: Boolean(trend.error),
+      };
+    }
+
+    const failedParts = [
+      accountsError ? '主号' : '',
+      externalError ? '统计摘要' : '',
+      domainsError ? '域名状态' : '',
+      trend.error ? '收件趋势' : '',
+    ].filter(Boolean);
+
+    return {
+      tone: 'err',
+      message: `${failedParts.join('、')}读取失败${lastSuccessSuffix}`,
+      actionLabel: domainsError ? '重试总览' : '重试统计',
+      retryTrend: Boolean(trend.error),
+    };
+  }, [
+    accountsError,
+    channelsLoadedHealthy,
+    domainsError,
+    externalError,
+    hasOverviewError,
+    initialLoading,
+    lastSuccessSuffix,
+    trend.error,
+  ]);
+
+  const handleRetryOverview = useCallback(() => {
+    void loadOverview();
+    if (trend.error) trend.onRetry();
+  }, [loadOverview, trend.error, trend.onRetry]);
+
+  const trendErrorForCard =
+    trend.error && topNotice !== null
+      ? trend.data !== null
+        ? '暂未拉取到最新数据'
+        : '收件趋势暂时无法加载，请重试。'
+      : trend.error;
+
+  const distGuidance = useMemo<{
+    text: string;
+    actionLabel: string;
+    onAction: () => void;
+    linkTo?: string;
+    linkLabel?: string;
+  } | null>(() => {
+    if (!distIncomplete) return null;
+    if (externalError !== null && !sourceUnavailable) {
+      return {
+        text: '外部邮箱统计暂缺，可切换上方“按来源”先查看已加载分组',
+        actionLabel: '重试统计',
+        onAction: handleRetryOverview,
+        linkTo: '/aliases',
+        linkLabel: '查看邮箱',
+      };
+    }
+    if (accountsError !== null || sourceTotals.unknown) {
+      return {
+        text: '主号来源计数暂未完整，可重试或前往主号管理核对同步状态',
+        actionLabel: '重试统计',
+        onAction: handleRetryOverview,
+        linkTo: '/accounts',
+        linkLabel: '主号管理',
+      };
+    }
+    if (vaultTotal === null) {
+      return {
+        text: '自用收藏计数暂未同步，其余分组仍可切换查看',
+        actionLabel: '刷新自用',
+        onAction: () => {
+          void refreshVaultUnread();
+        },
+        linkTo: '/vault',
+        linkLabel: '自用收藏',
+      };
+    }
+    if (!distAnyMissing) {
+      return {
+        text: '用途与来源统计存在同步差值，刷新后将自动重新核对',
+        actionLabel: '刷新核对',
+        onAction: handleRetryOverview,
+      };
+    }
+    return {
+      text: '统计数据尚未完整返回，可重新拉取核对',
+      actionLabel: '重试统计',
+      onAction: handleRetryOverview,
+    };
+  }, [
+    accountsError,
+    distAnyMissing,
+    distIncomplete,
+    externalError,
+    handleRetryOverview,
+    refreshVaultUnread,
+    sourceTotals.unknown,
+    sourceUnavailable,
+    vaultTotal,
+  ]);
 
   return (
     <>
@@ -447,7 +619,7 @@ export function OverviewPage() {
               type="button"
               variant="ghost"
               size="sm"
-              className="r51-action max-sm:size-8 max-sm:px-0"
+              className="r51-action max-sm:size-9 max-sm:px-0"
               onClick={() => {
                 void loadOverview();
                 trend.onRetry();
@@ -461,7 +633,7 @@ export function OverviewPage() {
             <Button
               type="button"
               size="sm"
-              className="r51-action rounded-full max-sm:size-8 max-sm:px-0"
+              className="r51-action rounded-full max-sm:size-9 max-sm:px-0"
               onClick={() => setAliasOpen(true)}
               aria-label="新建隐私邮箱"
             >
@@ -472,7 +644,7 @@ export function OverviewPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="r51-action max-sm:size-8 max-sm:px-0"
+              className="r51-action max-sm:size-9 max-sm:px-0"
               onClick={() => setOnboardOpen(true)}
               aria-label="接入域名"
             >
@@ -484,24 +656,17 @@ export function OverviewPage() {
       />
 
       <div className="r51-overview" data-reduced-motion={reducedMotion} aria-busy={loading}>
-        {(failedLabels.length > 0 || hasStaleError) && (
-          <div className="r51-notice" role="status">
-            <span>
-              {failedLabels.length > 0
-                ? `${failedLabels.join('、')}读取失败`
-                : '部分数据更新失败'}
-              {lastSuccessAt
-                ? `，上次成功于 ${formatShortTime(new Date(lastSuccessAt).toISOString())}`
-                : ''}
-            </span>
+        {topNotice && (
+          <div className="r51-notice" data-tone={topNotice.tone} role="status">
+            <span className="r51-notice-text">{topNotice.message}</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => loadOverview()}
-              disabled={loading}
+              onClick={handleRetryOverview}
+              disabled={loading || (topNotice.retryTrend && trend.loading)}
             >
-              重试
+              {topNotice.actionLabel}
             </Button>
           </div>
         )}
@@ -531,10 +696,22 @@ export function OverviewPage() {
                   外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
                   <span className="sr-only">进入全部邮箱</span>
                 </span>
-                <strong className="r51-total" data-long={String(externalTotal ?? '').length > 4}>{externalTotal ?? '—'}</strong>
+                <strong
+                  className="r51-total"
+                  data-long={String(externalTotal ?? '').length > 4}
+                  data-empty={externalTotal === null || undefined}
+                >
+                  {externalTotal ?? '—'}
+                </strong>
                 <span className="r51-sub">
                   {externalTotal === null ? (
-                    <span>{externalError ? '外部邮箱总数加载失败' : '暂无数据'}</span>
+                    <>
+                      <span>{externalError ? '外部统计暂未返回' : '暂无数据'}</span>
+                      {vaultTotal !== null && <span>自用 {vaultTotal} 个</span>}
+                      {(!accountsError || accounts.length > 0) && (
+                        <span>{accounts.length} 个主号</span>
+                      )}
+                    </>
                   ) : (
                     <>
                       <span>
@@ -601,16 +778,21 @@ export function OverviewPage() {
                   </span>
                   <span className="r51-unread-split">
                     {showUnreadLinks ? (
-                      <Link to="/aliases" state={{ quickFilter: 'unread' }} aria-label={`查看外部 ${unread.mails} 封未读邮件`}>
-                        外部 {unread.mails}
-                      </Link>
-                    ) : <span>外部 {unread.mails}</span>}
-                    <span aria-hidden="true">·</span>
-                    {showUnreadLinks ? (
-                      <Link to="/vault?unread=1" aria-label={`查看自用 ${vaultUnread.mails} 封未读邮件`}>
-                        自用 {vaultUnread.mails}
-                      </Link>
-                    ) : <span>自用 {vaultUnread?.mails ?? '—'}</span>}
+                      <>
+                        <Link to="/aliases" state={{ quickFilter: 'unread' }} aria-label={`查看外部 ${unread.mails} 封未读邮件`}>
+                          <span>外部 <b>{unread.mails}</b></span>
+                        </Link>
+                        <Link to="/vault?unread=1" aria-label={`查看自用 ${vaultUnread.mails} 封未读邮件`}>
+                          <span>自用 <b>{vaultUnread.mails}</b></span>
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        <span>外部 {unread.mails}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>自用 {vaultUnread?.mails ?? '—'}</span>
+                      </>
+                    )}
                   </span>
                 </MetricCard>
                 <MetricCard
@@ -629,7 +811,7 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  {domains === null ? (domainsError ? '获取失败' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
+                  {domains === null ? (domainsError ? '暂未获取' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
                     <>
                       <span>
                         {unknownCount > 0
@@ -664,7 +846,7 @@ export function OverviewPage() {
                     </>
                   }
                 >
-                  {accountsError && accounts.length === 0 ? '加载失败' : accounts.length === 0 ? '暂未配置' : (
+                  {accountsError && accounts.length === 0 ? '暂未获取' : accounts.length === 0 ? '暂未配置' : (
                     <>
                       {customCount} 自建 + {accounts.length - customCount} iCloud
                       {accountHealth.errorCount > 0
@@ -694,14 +876,41 @@ export function OverviewPage() {
         </div>
 
         <div className="r51-charts">
-          <OverviewTrend {...trend} />
-          <OverviewDistribution
-            external={externalError !== null ? null : externalTotal}
-            vault={vaultTotal}
-            cloud={sourceUnavailable ? null : sourceTotals.cloud}
-            custom={sourceUnavailable ? null : sourceTotals.custom}
-            loading={initialLoading}
+          <OverviewTrend
+            data={trend.data}
+            loading={trend.loading}
+            error={trendErrorForCard}
+            onRetry={trend.onRetry}
           />
+          <div className="r51-dist-slot" data-incomplete={distIncomplete || undefined}>
+            <OverviewDistribution
+              external={distExternal}
+              vault={vaultTotal}
+              cloud={distCloud}
+              custom={distCustom}
+              loading={initialLoading}
+            />
+            {distGuidance && (
+              <div className="r51-dist-guide">
+                <p className="r51-dist-guide-text">{distGuidance.text}</p>
+                <div className="r51-dist-guide-actions">
+                  <button
+                    type="button"
+                    className="r51-dist-guide-btn"
+                    onClick={distGuidance.onAction}
+                    disabled={loading}
+                  >
+                    {distGuidance.actionLabel}
+                  </button>
+                  {distGuidance.linkTo && distGuidance.linkLabel && (
+                    <Link to={distGuidance.linkTo} className="r51-dist-guide-link">
+                      {distGuidance.linkLabel}
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <section className="r51-card r51-panel r51-domains">
@@ -724,9 +933,9 @@ export function OverviewPage() {
           </div>
           {initialLoading ? <TableLoading /> : domainsError && domains === null ? (
             <div className="r51-empty">
-              <p>域名状态获取失败{domainsError ? `：${domainsError}` : ''}</p>
+              <p>域名监听状态暂未获取</p>
               <Button type="button" variant="outline" size="sm" onClick={() => loadOverview()}>
-                重试域名检查
+                重试域名状态
               </Button>
             </div>
           ) : activeDomains.length === 0 ? (
@@ -748,8 +957,11 @@ export function OverviewPage() {
                     const connected = d.idle?.connected;
                     const address = (
                       <>
-                        {d.domain}
-                        {d.idle?.mailbox && <small>{d.idle.mailbox}</small>}
+                        <AccountMark name={d.domain} custom size="sm" />
+                        <span className="r51-domain-text">
+                          <span className="r51-domain-name">{d.domain}</span>
+                          {d.idle?.mailbox && <small>{d.idle.mailbox}</small>}
+                        </span>
                       </>
                     );
                     const details = (
@@ -760,14 +972,18 @@ export function OverviewPage() {
                       </>
                     );
                     return (
-                      <tr key={d.domain}>
+                      <tr key={d.domain} className="account-surface">
                         <th scope="row">
                           <Tooltip>
                             <TooltipTrigger asChild>
                               {account?.account_id ? (
-                                <Link to={`/accounts/${account.account_id}`}>{address}</Link>
+                                <Link className="r51-domain-link" to={`/accounts/${account.account_id}`}>
+                                  {address}
+                                </Link>
                               ) : (
-                                <span tabIndex={0}>{address}</span>
+                                <span className="r51-domain-link" tabIndex={0}>
+                                  {address}
+                                </span>
                               )}
                             </TooltipTrigger>
                             <TooltipContent className="max-w-[300px] break-all">{details}</TooltipContent>

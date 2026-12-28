@@ -36,10 +36,71 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
   return true;
 }
 
+// Follow the real fold size, including a reversal mid-animation. Use one
+// scrollport per page and return control immediately on a user scroll.
+function usePreviewScroll(expandedId: number | null, closing: { id: number; height: number } | null) {
+  const shift = useRef(0);
+  useLayoutEffect(() => {
+    const restore = shift.current;
+    shift.current = 0;
+    const fold = expandedId !== null
+      ? document.getElementById(`latest-preview-${expandedId}`)?.querySelector<HTMLElement>('.latest-preview-motion')
+      : closing && document.getElementById(`closing-preview-${closing.id}`);
+    if (!fold) return;
+    const table = fold.closest<HTMLElement>('[data-slot="table-container"]');
+    const workspace = fold.closest<HTMLElement>('.yuond-workspace-scroll');
+    if (!table || !workspace) return;
+    const vault = !!table.closest('.vault-table-panel');
+    const viewport = vault ? table : getComputedStyle(workspace).overflowY === 'auto'
+      ? workspace : document.documentElement;
+    const isDocument = viewport === document.documentElement;
+    const footer = table.parentElement?.querySelector('.op-table-footer');
+    const header = vault ? table.querySelector('thead') : null;
+    const start = viewport.scrollTop;
+    let last = start;
+    const observer = new ResizeObserver(([entry]) => {
+      if (closing) {
+        if (restore) viewport.scrollTop = start - restore * (1 - entry.contentRect.height / closing.height);
+      } else {
+        // The root's rect moves with scrollY. Only a nested scroller has a fixed DOM edge.
+        const bounds = isDocument ? null : viewport.getBoundingClientRect();
+        const rect = fold.getBoundingClientRect();
+        const top = Math.max(0, bounds?.top ?? 0) + (header?.offsetHeight ?? 0);
+        const bottom = Math.min(innerHeight, bounds?.bottom ?? Infinity, footer?.getBoundingClientRect().top ?? Infinity);
+        const delta = Math.min(rect.top - top, Math.max(0, rect.bottom - bottom));
+        if (Math.abs(delta) >= 0.5) viewport.scrollTop += delta;
+        shift.current = viewport.scrollTop - start;
+      }
+      last = viewport.scrollTop;
+    });
+    const stop = () => {
+      observer.disconnect();
+      shift.current = 0;
+    };
+    const onScroll = () => {
+      if (Math.abs(viewport.scrollTop - last) > 1) stop();
+    };
+    const events = isDocument ? document : viewport;
+    observer.observe(fold);
+    events.addEventListener('wheel', stop, { passive: true });
+    events.addEventListener('touchmove', stop, { passive: true });
+    events.addEventListener('scroll', onScroll);
+    return () => {
+      observer.disconnect();
+      events.removeEventListener('wheel', stop);
+      events.removeEventListener('touchmove', stop);
+      events.removeEventListener('scroll', onScroll);
+    };
+  }, [expandedId, closing]);
+}
+
 export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {
   const [expandedAliasId, setExpandedAliasId] = useState<number | null>(null);
   const [closingPreview, setClosingPreview] = useState<{ id: number; height: number } | null>(null);
+  const [openingHeight, setOpeningHeight] = useState(0);
   const previewTrigger = useRef<HTMLElement | null>(null);
+
+  usePreviewScroll(expandedAliasId, expandedAliasId === null ? closingPreview : null);
 
   const finishClosing = useCallback(() => setClosingPreview(null), []);
 
@@ -55,18 +116,25 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
     const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
     setClosingPreview(height && !reducedMotion ? { id: expandedAliasId, height } : null);
     setExpandedAliasId(null);
-    if (restoreFocus) previewTrigger.current?.focus();
+    if (restoreFocus) previewTrigger.current?.focus({ preventScroll: true });
     previewTrigger.current = null;
   }, [expandedAliasId, reducedMotion]);
 
   const dismissPreview = useCallback(() => collapsePreview(true), [collapsePreview]);
 
   const toggleLatestPreview = useCallback((item: PreviewItem, trigger: HTMLElement) => {
+    // An interrupted close should reverse from the current height, not start over at zero.
+    const reopening = closingPreview?.id === item.id;
+    const height = reopening
+      ? document.getElementById(`closing-preview-${item.id}`)?.getBoundingClientRect().height
+      : 0;
     collapsePreview(false);
     if (expandedAliasId === item.id) return;
+    if (reopening && expandedAliasId === null) finishClosing();
+    setOpeningHeight(height ?? 0);
     previewTrigger.current = trigger;
     setExpandedAliasId(item.id);
-  }, [collapsePreview, expandedAliasId]);
+  }, [closingPreview, collapsePreview, expandedAliasId, finishClosing]);
 
   useLayoutEffect(() => {
     if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
@@ -77,6 +145,6 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   }, [closeLatestPreview, closingPreview, expandedAliasId, finishClosing, visibleItems]);
 
   return {
-    expandedAliasId, closingPreview, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+    expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   };
 }

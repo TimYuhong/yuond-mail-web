@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
-import { animate, motion, useMotionValue } from 'motion/react';
+import { animate, AnimatePresence, motion, useIsPresent, useMotionValue } from 'motion/react';
 import {
   FileText,
   Layers,
@@ -26,6 +26,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CommandCombobox } from '@/design-system/patterns';
 import { MailNotificationPopover } from './MailNotificationPopover';
+import { AppearancePicker } from './AppearancePicker';
 import { YuondMark } from './YuondMark';
 import { InlineCopyButton } from './InlineCopyButton';
 import { MailIslandSurface } from './MailIslandSurface';
@@ -111,6 +112,7 @@ interface SidebarNavProps {
   navGroups: NavGroupDef[];
   activeId: string;
   variant: SidebarVariant;
+  collapsed: boolean;
   reducedMotion: boolean;
   onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }
@@ -133,11 +135,12 @@ const SidebarNav = React.memo(function SidebarNav({
   navGroups,
   activeId,
   variant,
+  collapsed,
   reducedMotion,
   onLinkClick,
 }: SidebarNavProps) {
-  const isCollapsed = variant === 'collapsed';
   const isMobile = variant === 'mobile';
+  const isCollapsed = !isMobile && collapsed;
   const navRef = useRef<HTMLElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
@@ -186,6 +189,8 @@ const SidebarNav = React.memo(function SidebarNav({
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onGeometryChange) : null;
     observer?.observe(nav);
+    // Section headings also fold vertically. Keep the hover pill on its link.
+    if (nav.lastElementChild) observer?.observe(nav.lastElementChild);
 
     let cancelled = false;
     document.fonts?.ready
@@ -199,7 +204,7 @@ const SidebarNav = React.memo(function SidebarNav({
       window.removeEventListener('resize', onGeometryChange);
       observer?.disconnect();
     };
-  }, [variant, navGroups, measureGeometry]);
+  }, [variant, navGroups, measureGeometry, isCollapsed]);
 
   const hideHover = useCallback(() => {
     hoveredIdRef.current = null;
@@ -259,9 +264,7 @@ const SidebarNav = React.memo(function SidebarNav({
     <nav
       ref={navRef}
       aria-label={isMobile ? '移动端导航' : '后台主导航'}
-      className={`relative flex-1 min-h-0 overflow-x-hidden overflow-y-auto ${
-        isCollapsed ? 'px-2 py-1' : 'px-2.5 py-1'
-      }`}
+      className="relative flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-2.5 py-1"
       onPointerLeave={hideHover}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -283,19 +286,19 @@ const SidebarNav = React.memo(function SidebarNav({
         />
       ) : null}
 
-      <div className={isCollapsed ? 'space-y-2' : 'space-y-3.5'}>
+      <div className={isMobile ? 'space-y-3.5' : 'op-nav-groups'}>
       {navGroups.map((group, groupIndex) => (
         <div key={group.label} className="space-y-0.5">
-          {!isCollapsed ? (
+          <div
+            aria-hidden={isCollapsed || undefined}
+            className="op-nav-group-head whitespace-nowrap px-2.5 pt-1 pb-1 text-[11px] font-medium"
+            style={{ color: 'var(--op-text-3)' }}
+          >
+            {group.label}
+          </div>
+          {!isMobile && groupIndex > 0 ? (
             <div
-              className="px-2.5 pt-1 pb-1 text-[11px] font-medium"
-              style={{ color: 'var(--op-text-3)' }}
-            >
-              {group.label}
-            </div>
-          ) : groupIndex > 0 ? (
-            <div
-              className="mx-2 my-2 h-px"
+              className="op-nav-group-divider mx-2 h-px"
               style={{ backgroundColor: 'var(--op-border-subtle)' }}
               aria-hidden="true"
             />
@@ -325,12 +328,12 @@ const SidebarNav = React.memo(function SidebarNav({
                 onClick={onLinkClick}
                 onKeyDown={handleSidebarLinkKeyDown}
                 className={`group relative flex items-center rounded-[8px] text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
-                  isCollapsed
-                    ? 'mx-auto size-9 justify-center'
-                    : 'h-[33px] w-full gap-2.5 px-2.5 text-[13px]'
+                  isMobile
+                    ? 'h-10 w-full gap-2.5 px-3 text-[13.5px] lg:h-9'
+                    : 'h-9 w-full gap-2.5 px-3.5 text-[13.5px]'
                 } ${
                   isActive
-                    ? 'font-semibold text-[var(--op-text-1)]'
+                    ? 'font-semibold text-[var(--op-accent)]'
                     : `font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]${
                         isMobile ? '' : ' focus:text-[var(--op-text-1)]'
                       }`
@@ -349,61 +352,72 @@ const SidebarNav = React.memo(function SidebarNav({
                       boxShadow: 'var(--op-nav-active-shadow)',
                     }}
                   >
-                    {!isCollapsed ? (
-                      <span
-                        className="absolute top-1/2 left-[3px] h-3.5 w-[2px] -translate-y-1/2 rounded-full"
-                        style={{ backgroundColor: 'var(--op-text-1)' }}
-                      />
-                    ) : null}
+                    <span
+                      className="absolute top-1/2 left-[3px] h-4 w-[3px] -translate-y-1/2 rounded-full"
+                      style={{ backgroundColor: 'var(--op-accent)' }}
+                    />
                   </motion.span>
                 ) : null}
 
                 <Icon
-                  className={`relative z-10 size-[15px] shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-[var(--op-text-1)]'
-                      : `text-[var(--op-text-3)] group-hover:text-[var(--op-text-1)]${
-                          isMobile ? '' : ' group-focus:text-[var(--op-text-1)]'
-                        }`
-                  }`}
+                  className="op-nav-icon relative z-10 size-4 shrink-0 motion-safe:transition-colors"
                   strokeWidth={isActive ? 1.9 : 1.7}
                 />
-                {!isCollapsed ? (
+                {isMobile ? (
                   <>
                     <span className="relative z-10 min-w-0 flex-1 truncate">{item.label}</span>
                     {item.badge ? (
                       <span
                         className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
                         style={{
-                          backgroundColor: 'var(--op-text-1)',
-                          color: 'var(--op-sheet)',
+                          backgroundColor: 'var(--op-action)',
+                          color: 'var(--op-action-text)',
                         }}
                       >
                         {item.badge}
                       </span>
                     ) : null}
                   </>
-                ) : item.badge ? (
-                  <span
-                    className="absolute top-1.5 right-1.5 z-10 size-[7px] rounded-full border"
-                    style={{
-                      backgroundColor: 'var(--op-text-1)',
-                      borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
-                    }}
-                    aria-hidden="true"
-                  />
-                ) : null}
+                ) : (
+                  <>
+                    <span
+                      className="op-nav-label relative z-10 flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden"
+                      aria-hidden={isCollapsed || undefined}
+                    >
+                      <span className="shrink-0 whitespace-nowrap">{item.label}</span>
+                      {item.badge ? (
+                        <span
+                          className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
+                          style={{
+                            backgroundColor: 'var(--op-action)',
+                            color: 'var(--op-action-text)',
+                          }}
+                        >
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                    {item.badge ? (
+                      <span
+                        className="op-nav-dot absolute top-1.5 right-2.5 z-10 size-[7px] rounded-full border"
+                        style={{
+                          backgroundColor: 'var(--op-action)',
+                          borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
+                        }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </>
+                )}
               </Link>
             );
 
-            if (!isCollapsed) return link;
+            if (isMobile) return link;
 
             return (
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>{link}</TooltipTrigger>
-                <TooltipContent side="right">
-                  {navLabel}
-                </TooltipContent>
+                {isCollapsed ? <TooltipContent side="right">{navLabel}</TooltipContent> : null}
               </Tooltip>
             );
           })}
@@ -414,15 +428,66 @@ const SidebarNav = React.memo(function SidebarNav({
   );
 });
 
+// Keep a single surface across bursts. Only the empty shell may outlive a dismissal.
+function MailIsland({ children, reducedMotion }: { children: React.ReactNode; reducedMotion: boolean }) {
+  const present = useIsPresent();
+  return (
+    <div className="op-mail-island-slot">
+      <motion.div
+        className="op-mail-island"
+        role="group"
+        aria-label="新邮件"
+        aria-hidden={!present}
+        inert={!present}
+        initial={false}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={{ duration: reducedMotion ? 0 : 0.13, ease: 'easeOut' }}
+      >
+        <MailIslandSurface reducedMotion={reducedMotion || !present} />
+        {present && children}
+      </motion.div>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
+  const [accent, setAccent] = useState(() => document.documentElement.dataset.accent ?? 'teal');
   const reducedMotion = usePrefersReducedMotion();
   const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen, hideDetails } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
+  // Radix menus have their own anchor. Centered portals only need a short cue
+  // towards the point of activation; do not move the page or snapshot mail.
+  useEffect(() => {
+    if (reducedMotion) return;
+    let point: { x: number; y: number; at: number } | null = null;
+    const remember = (event: MouseEvent) => {
+      point = event.detail ? { x: event.clientX, y: event.clientY, at: performance.now() } : null;
+    };
+    const position = (event: AnimationEvent) => {
+      if (!point || !(event.target instanceof HTMLElement)) return;
+      if (event.animationName !== 'op-dialog-in' && event.animationName !== 'op-reader-in') return;
+      if (performance.now() - point.at < 700) {
+        const style = event.target.style;
+        style.setProperty('--op-from-x', (point.x / innerWidth - .5) * 40 + 'px');
+        style.setProperty('--op-from-y', (point.y / innerHeight - .5) * 32 + 'px');
+      }
+      point = null;
+    };
+    document.addEventListener('click', remember, true);
+    document.addEventListener('animationstart', position);
+    return () => {
+      document.removeEventListener('click', remember, true);
+      document.removeEventListener('animationstart', position);
+    };
+  }, [reducedMotion]);
+
   const mainRef = useRef<HTMLElement | null>(null);
+  const topbarRef = useRef<HTMLElement | null>(null);
   const desktopSearchRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchRef = useRef<HTMLInputElement | null>(null);
   const pendingDesktopSearchFocusRef = useRef(false);
@@ -446,6 +511,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const shortcutHint = isMac ? '⌘K' : 'Ctrl K';
+
+  useLayoutEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) {
+      const surface = getComputedStyle(document.documentElement).getPropertyValue('--op-workspace').trim();
+      meta.content = surface || (resolvedTheme === 'dark' ? '#0c131b' : '#f7fbfc');
+    }
+  }, [resolvedTheme, accent]);
+
+  // The mobile actions can wrap to a second row. Sonner sits outside AppShell.
+  useLayoutEffect(() => {
+    const topbar = topbarRef.current;
+    if (!topbar) return;
+    const root = document.documentElement;
+    const updateHeight = () => {
+      root.style.setProperty('--op-topbar-height', `${topbar.offsetHeight}px`);
+    };
+    updateHeight();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
+    observer?.observe(topbar);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--op-topbar-height');
+    };
+  }, []);
 
   const handleCollapsedChange = useCallback((next: boolean) => {
     setCollapsed(next);
@@ -730,9 +820,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex h-full min-h-0 flex-col select-none">
         {/* Brand Row (aligned 52px hairline with right topbar) */}
         <div
-          className={`flex h-[52px] shrink-0 items-center border-b ${
-            isCollapsed ? 'justify-center px-2' : 'justify-between gap-2 px-3.5'
-          }`}
+          className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b px-3.5 lg:pl-[18px]"
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
           <Link
@@ -740,33 +828,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={onLinkClick}
             onKeyDown={handleSidebarLinkKeyDown}
             aria-label="Yuond Mail 返回总览"
-            className="flex min-w-0 items-center gap-2.5 rounded-[8px] py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-focus)]"
+            className="flex min-w-0 items-center gap-2.5 rounded-[8px] py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-focus)] lg:flex-1"
           >
             <YuondMark size={28} className="shrink-0 text-[var(--op-brand-mark)]" />
-            {!isCollapsed ? (
+            {isMobile ? (
               <span translate="no" className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--op-text-1)]">
                 Yuond Mail
               </span>
-            ) : null}
+            ) : (
+              <span className="op-brand-text min-w-0 flex-1 overflow-hidden">
+                <span
+                  translate="no"
+                  className="inline-block whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--op-text-1)]"
+                >
+                  Yuond Mail
+                </span>
+              </span>
+            )}
           </Link>
 
-          {!isCollapsed ? (
-            <span
-              className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase"
-              style={{
-                backgroundColor: 'var(--op-nav-hover-bg)',
-                color: 'var(--op-text-3)',
-              }}
-            >
-              CONSOLE
-            </span>
-          ) : null}
+          <span
+            className="op-brand-badge shrink-0 rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] whitespace-nowrap uppercase"
+            style={{
+              backgroundColor: 'var(--op-recessed)',
+              color: 'var(--op-text-3)',
+            }}
+          >
+            CONSOLE
+          </span>
         </div>
 
         {/* Search Trigger / CommandCombobox */}
         <div
           className={
-            isCollapsed ? 'flex shrink-0 justify-center px-2 pt-3 pb-2' : 'shrink-0 px-3 pt-3 pb-2'
+            isCollapsed ? 'flex shrink-0 px-3.5 pt-3 pb-2' : 'shrink-0 px-3 pt-3 pb-2'
           }
         >
           {isCollapsed ? (
@@ -779,12 +874,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     pendingDesktopSearchFocusRef.current = true;
                     handleCollapsedChange(false);
                   }}
-                  className="inline-flex size-9 items-center justify-center rounded-[8px] border transition-colors hover:border-[var(--op-border-strong)]"
-                  style={{
-                    borderColor: 'var(--op-border)',
-                    backgroundColor: 'var(--op-recessed)',
-                    color: 'var(--op-text-2)',
-                  }}
+                  className="op-sidebar-tool inline-flex size-9 items-center justify-center rounded-[8px] border transition-colors"
                 >
                   <Search className="size-4" strokeWidth={1.75} />
                 </button>
@@ -809,7 +899,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SidebarNav
           navGroups={navGroups}
           activeId={activeId}
-          variant={variant}
+          variant={isMobile ? 'mobile' : 'desktop'}
+          collapsed={isCollapsed}
           reducedMotion={reducedMotion}
           onLinkClick={onLinkClick}
         />
@@ -817,10 +908,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Appearance 3-State Theme Switcher (System / Light / Dark) */}
         <div
           className={`shrink-0 border-t ${
-            isCollapsed ? 'flex justify-center px-2 py-2' : 'flex items-center justify-between gap-2 px-3.5 py-2.5'
+            isCollapsed ? 'flex flex-col items-start gap-1 px-4 py-2' : 'flex items-center justify-between gap-2 px-3.5 py-2.5'
           }`}
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
+          <AppearancePicker collapsed={isCollapsed} accent={accent} onChange={setAccent} />
           {isCollapsed ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -828,12 +920,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={(e) => cycleThemeMode(e.currentTarget)}
                   aria-label={`切换外观（当前：${THEME_OPTIONS.find((o) => o.id === currentThemeMode)?.label}）`}
-                  className="inline-flex size-8 items-center justify-center rounded-full border transition-colors hover:border-[var(--op-border-strong)] hover:text-[var(--op-text-1)]"
-                  style={{
-                    backgroundColor: 'var(--op-recessed)',
-                    borderColor: 'var(--op-border)',
-                    color: 'var(--op-text-2)',
-                  }}
+                  className="op-sidebar-tool inline-flex size-8 items-center justify-center rounded-full border transition-colors"
                 >
                   {currentThemeMode === 'system' ? (
                     <Monitor className="size-3.5" strokeWidth={1.75} />
@@ -850,15 +937,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Tooltip>
           ) : (
             <>
-              <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[var(--op-text-2)]">
-                <Sun className="size-[15px] text-[var(--op-text-3)]" strokeWidth={1.7} />
-                <span>外观</span>
-              </span>
-
               <div
                 role="radiogroup"
                 aria-label="外观模式"
-                className="inline-flex items-center rounded-full border p-[3px]"
+                className="op-theme-modes inline-flex items-center rounded-full border p-[3px]"
                 style={{
                   backgroundColor: 'var(--op-recessed)',
                   borderColor: 'var(--op-border)',
@@ -878,7 +960,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           tabIndex={active ? 0 : -1}
                           onKeyDown={(event) => handleThemeKeyDown(event, index)}
                           onClick={(e) => switchThemeWithTransition(opt.id, e.currentTarget)}
-                          className={`relative grid size-[26px] place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
+                          className={`relative grid size-9 place-items-center rounded-full lg:size-7 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)] ${
                             active
                               ? 'text-[var(--op-text-1)]'
                               : 'text-[var(--op-text-3)] hover:text-[var(--op-text-1)]'
@@ -897,7 +979,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                               }}
                             />
                           ) : null}
-                          <OptIcon className="relative z-10 size-[13.5px]" strokeWidth={1.75} />
+                          <OptIcon className="relative z-10 size-4 lg:size-3.5" strokeWidth={1.75} />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top">{opt.label}</TooltipContent>
@@ -913,8 +995,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div
           className={`shrink-0 border-t ${
             isCollapsed
-              ? 'flex flex-col items-center gap-2 px-2 py-2.5'
-              : 'flex items-center justify-between gap-2 px-3 py-2.5'
+              ? 'flex flex-col items-start gap-2 px-4 py-2.5'
+              : 'flex items-center justify-between gap-2 px-3 py-2.5 lg:px-4'
           }`}
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
@@ -1009,7 +1091,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="op-app-frame op-app-frame-r51" onClickCapture={rememberOverlayTrigger}>
       {/* Desktop Static Floating Sidebar Sheet (symmetric with right .op-sheet, zero jelly motion) */}
       <aside
-        className={`op-sidebar-sheet op-sidebar-sheet-r51 hidden shrink-0 flex-col transition-[width] duration-200 ease-out lg:flex ${
+        data-collapsed={collapsed ? 'true' : 'false'}
+        className={`op-sidebar-sheet op-sidebar-sheet-r51 hidden shrink-0 flex-col transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex ${
           collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
@@ -1042,6 +1125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="op-sheet op-sheet-r51 flex-1">
         {/* 52px Unified Topbar */}
         <header
+          ref={topbarRef}
           data-r51-shell-topbar="true"
           className="sticky top-0 z-[var(--ds-z-sticky)] flex h-[52px] shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5 lg:static lg:z-auto"
           style={{
@@ -1059,7 +1143,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => handleCollapsedChange(!collapsed)}
                   aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
                   aria-expanded={!collapsed}
-                  className="hidden size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-recessed)] hover:text-[var(--op-text-1)] lg:inline-flex"
+                  className="hidden size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)] lg:inline-flex"
                 >
                   <PanelLeft className="size-4" strokeWidth={1.7} />
                 </button>
@@ -1111,15 +1195,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
 
-          {arrival && (
-            <div className="op-mail-island-slot">
-              <div
-                key={arrival.id}
-                className="op-mail-island"
-                aria-label="新邮件"
-                role="group"
-              >
-                <MailIslandSurface reducedMotion={reducedMotion} />
+          <AnimatePresence>
+            {arrival && (
+              <MailIsland key="arrival" reducedMotion={reducedMotion}>
                 <button
                   type="button"
                   className="op-arrival-open"
@@ -1137,20 +1215,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {!hideDetails && arrival.isVaulted ? (
                     <span className="op-arrival-tag">自用</span>
                   ) : null}
-                  <span className="op-arrival-subject truncate">{hideDetails ? '内容已隐藏' : arrival.subject || arrival.address}</span>
+                  <span key={arrival.id} className="op-arrival-subject truncate">
+                    {hideDetails ? '内容已隐藏' : arrival.subject || arrival.address}
+                  </span>
                 </button>
                 {!hideDetails && arrival.otp && (
                   <>
                     <span className="op-arrival-code">{arrival.otp}</span>
-                    <InlineCopyButton value={arrival.otp} label="复制验证码" />
+                    <InlineCopyButton key={arrival.id} value={arrival.otp} label="复制验证码" />
                   </>
                 )}
                 <button type="button" className="op-arrival-close" aria-label="关闭新信提示" onClick={dismissArrival}>
                   <X className="size-3.5" />
                 </button>
-              </div>
-            </div>
-          )}
+              </MailIsland>
+            )}
+          </AnimatePresence>
 
           {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell */}
           <div className="flex shrink-0 items-center gap-1.5">

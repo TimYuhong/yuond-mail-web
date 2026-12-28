@@ -99,6 +99,7 @@ export function DomainOnboardModal({
   const [mxResult, setMxResult] = useState<MxState | null>(null);
   const [createResult, setCreateResult] = useState<DomainCreateResponse | null>(null);
   const [createError, setCreateError] = useState('');
+  const [domainInvalid, setDomainInvalid] = useState(false);
   const checkButtonRef = useRef<HTMLButtonElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const doneButtonRef = useRef<HTMLButtonElement>(null);
@@ -113,6 +114,7 @@ export function DomainOnboardModal({
       setMxResult(null);
       setCreateResult(null);
       setCreateError('');
+      setDomainInvalid(false);
     }
     return () => {
       mxSequence.current++;
@@ -134,10 +136,12 @@ export function DomainOnboardModal({
     if (!open || submitting || checking) return;
     const dom = domain.trim();
     if (!dom) {
+      setDomainInvalid(true);
       setMxResult({ tone: 'warn', message: '请先输入域名' });
       document.getElementById('onboard-domain')?.focus();
       return;
     }
+    setDomainInvalid(false);
     const sequence = ++mxSequence.current;
     setChecking(true);
     setMxResult({ tone: 'neutral', message: '正在检测 MX…' });
@@ -172,10 +176,12 @@ export function DomainOnboardModal({
     if (!open || submitting || resourcesReady) return;
     const dom = domain.trim();
     if (!dom) {
+      setDomainInvalid(true);
       setMxResult({ tone: 'warn', message: '请先输入域名' });
       document.getElementById('onboard-domain')?.focus();
       return;
     }
+    setDomainInvalid(false);
     invalidateMx();
     const attempt = begin();
     if (!attempt) return;
@@ -298,7 +304,7 @@ export function DomainOnboardModal({
   const mxConfirmed = !checking && mxResult?.tone === 'ok';
   const mxPendingNote = createResult?.already_existed
     ? '请核对 DNS 后重新检测 MX，无需重复创建。'
-    : '主号已创建。请核对 DNS 后重新检测 MX，无需重复创建。';
+    : '主号已创建，请核对 DNS 后重新检测 MX。';
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -309,16 +315,21 @@ export function DomainOnboardModal({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Globe className="size-4" strokeWidth={1.7} style={{ color: 'var(--ds-accent-teal)' }} />
+            <Globe
+              className="size-4 shrink-0"
+              strokeWidth={1.7}
+              style={{ color: 'var(--ds-accent-teal)' }}
+              aria-hidden="true"
+            />
             接入域名
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">
             为域名创建 Maddy 中转箱与主号。
             {mailHost ? ` 请将 MX 指向 ${mailHost}。` : ''}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
             {!resourcesReady ? (
               <>
@@ -330,13 +341,17 @@ export function DomainOnboardModal({
                   >
                     域名
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <Input
                       id="onboard-domain"
+                      className="min-w-0 flex-1"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={domain}
                       onChange={(e) => {
                         invalidateMx();
                         setDomain(e.target.value);
+                        setDomainInvalid(false);
                         if (!submitting) {
                           setMxResult(null);
                           setCreateResult(null);
@@ -345,21 +360,24 @@ export function DomainOnboardModal({
                       }}
                       placeholder="example.com"
                       required
+                      aria-required="true"
+                      aria-invalid={domainInvalid}
                       aria-describedby={describedBy}
                     />
                     <Button
                       ref={checkButtonRef}
                       type="button"
                       variant="outline"
+                      className="w-full sm:w-auto"
                       onClick={handleCheckMx}
                       disabled={checking || submitting}
                     >
                       {checking ? (
-                        <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                        <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                       ) : mxResult ? (
-                        <RefreshCw className="size-4" strokeWidth={1.7} />
+                        <RefreshCw className="size-4" strokeWidth={1.7} aria-hidden="true" />
                       ) : (
-                        <Search className="size-4" strokeWidth={1.7} />
+                        <Search className="size-4" strokeWidth={1.7} aria-hidden="true" />
                       )}
                       {checking ? '检测中…' : mxResult ? '重新检测 MX' : '检测 MX'}
                     </Button>
@@ -395,7 +413,7 @@ export function DomainOnboardModal({
                   {rows}
                 </ul>
                 {createResult?.already_existed ? (
-                  <p className="domain-check-note">该域名与主号此前已存在，本次未重复创建。</p>
+                  <p className="domain-check-note">该域名与主号已存在，未重复创建。</p>
                 ) : null}
                 {resourcesReady ? (
                   <p className="domain-check-note">
@@ -403,9 +421,9 @@ export function DomainOnboardModal({
                       ? mxPendingNote
                       : completed
                         ? createResult?.idle_triggered
-                          ? '配置已完成，请在主号列表查看监听状态。'
-                          : '配置已完成，实时监听待确认；请到主号页刷新查看监听状态。'
-                        : '资源已创建，接入状态请在主号列表确认。'}
+                          ? '配置完成，可在主号列表查看监听状态。'
+                          : '配置完成，实时监听待确认，请到主号页刷新查看。'
+                        : '资源已创建，请在主号列表确认状态。'}
                   </p>
                 ) : createResult ? (
                   <p className="domain-check-note">接入未完成，请重试。</p>
@@ -421,9 +439,9 @@ export function DomainOnboardModal({
                       disabled={checking || submitting}
                     >
                       {checking ? (
-                        <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} />
+                        <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                       ) : (
-                        <RefreshCw className="size-3.5" strokeWidth={1.7} />
+                        <RefreshCw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                       )}
                       {checking ? '检测中…' : '重新检测 MX'}
                     </Button>
@@ -453,9 +471,9 @@ export function DomainOnboardModal({
                   </Button>
                   <Button ref={submitButtonRef} type="submit" disabled={submitting}>
                     {submitting ? (
-                      <Loader2 className="size-4 animate-spin" strokeWidth={1.7} />
+                      <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                     ) : (
-                      <CheckCircle2 className="size-4" strokeWidth={1.7} />
+                      <CheckCircle2 className="size-4" strokeWidth={1.7} aria-hidden="true" />
                     )}
                     {submitting
                       ? '正在接入…'

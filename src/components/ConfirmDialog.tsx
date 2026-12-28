@@ -32,6 +32,7 @@ export function ConfirmDialog({
   onOpenChange,
   onConfirm,
 }: ConfirmDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<symbol | null>(null);
   const [confirming, setConfirming] = useState(false);
   const busy = loading || confirming;
@@ -68,15 +69,28 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[420px]" showCloseButton={!busy} aria-busy={busy}>
+      <DialogContent
+        className="sm:max-w-[420px]"
+        showCloseButton={!busy}
+        aria-busy={busy}
+        onOpenAutoFocus={
+          destructive
+            ? (event: Event) => {
+                event.preventDefault();
+                cancelRef.current?.focus();
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
-          <DialogTitle className="tabular-nums">{title}</DialogTitle>
-          <DialogDescription className="whitespace-pre-line tabular-nums">
+          <DialogTitle className="tabular-nums [overflow-wrap:anywhere]">{title}</DialogTitle>
+          <DialogDescription className="whitespace-pre-line tabular-nums [overflow-wrap:anywhere]">
             {description}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
+            ref={cancelRef}
             type="button"
             variant="outline"
             onClick={() => handleOpenChange(false)}
@@ -90,7 +104,7 @@ export function ConfirmDialog({
             onClick={handleConfirm}
             disabled={busy}
           >
-            {busy ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} /> : null}
+            {busy ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
             {busy ? '正在处理…' : confirmLabel}
           </Button>
         </DialogFooter>
