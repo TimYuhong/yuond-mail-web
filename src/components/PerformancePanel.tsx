@@ -36,6 +36,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { StatusDot } from './MailBadges';
+import { DeliveryTimingPanel } from './DeliveryTimingPanel';
 import { formatShortTime } from '../lib/format';
 import {
   fetchPerformance,
@@ -77,20 +78,48 @@ const METRIC_LABELS: Record<string, string> = {
   'client.sse_transit_ms': '精确流跨机传输（估算）',
   'client.sse_render_ms': '精确流验证码渲染',
   'client.sse_clock_rtt_ms': '精确流校时往返',
+  'client.island_fetch_ms': '灵动岛摘要请求',
+  'client.island_render_ms': '灵动岛渲染可见',
+  'client.island_ready_ms': 'SSE 至灵动岛就绪',
+  'client.mail_to_island_ms': '收件到灵动岛可用（估算）',
   list_ms: '前端列表渲染',
   detail_ms: '前端详情打开',
   cached_ms: '前端缓存命中',
   sse_transit_ms: '精确流跨机传输（估算）',
   sse_render_ms: '精确流验证码渲染',
   sse_clock_rtt_ms: '精确流校时往返',
+  island_fetch_ms: '灵动岛摘要请求',
+  island_render_ms: '灵动岛渲染可见',
+  island_ready_ms: 'SSE 至灵动岛就绪',
+  mail_to_island_ms: '收件到灵动岛可用（估算）',
 
-  // Server SSE / event pipeline metrics
+  // Server delivery & event pipeline metrics
+  'server.idle_wait_ms': '同步调度等待（批次）',
+  'server.sync_request_ms': '同步请求响应',
+  'server.archive_lag_ms': '邮件归档延迟（估算）',
+  'server.event_wait_ms': '事件排队等待（估算）',
+  'server.event_dispatch_ms': '事件处理与发布',
+  'server.mail_to_dispatch_ms': '收件到事件发布（估算）',
+  'server.archive_custom_ms': '自建域名归档延迟（估算）',
+  'server.archive_icloud_ms': 'iCloud 直连归档延迟（估算）',
+  'server.archive_relay_ms': 'iCloud 转发归档延迟（估算）',
+  'server.archive_unknown_ms': '未归类渠道归档延迟（估算）',
   'server.event_prepare_ms': '事件组装耗时',
   'server.otp_ms': '验证码提取耗时',
   'server.sse_auth_ms': '精确流鉴权耗时',
   'server.sse_queue_ms': '精确流排队耗时',
   'server.sse_send_ms': '精确流发送耗时',
   'server.event_pipeline_ms': '事件消费至待发耗时',
+  idle_wait_ms: '同步调度等待（批次）',
+  sync_request_ms: '同步请求响应',
+  archive_lag_ms: '邮件归档延迟（估算）',
+  event_wait_ms: '事件排队等待（估算）',
+  event_dispatch_ms: '事件处理与发布',
+  mail_to_dispatch_ms: '收件到事件发布（估算）',
+  archive_custom_ms: '自建域名归档延迟（估算）',
+  archive_icloud_ms: 'iCloud 直连归档延迟（估算）',
+  archive_relay_ms: 'iCloud 转发归档延迟（估算）',
+  archive_unknown_ms: '未归类渠道归档延迟（估算）',
   event_prepare_ms: '事件组装耗时',
   otp_ms: '验证码提取耗时',
   sse_auth_ms: '精确流鉴权耗时',
@@ -193,6 +222,34 @@ const METRIC_NOTES: Record<string, string> = {
   sse_render_ms: '浏览器收到新信至验证码按钮实际渲染可用',
   'client.sse_clock_rtt_ms': '精确流连接前后校时请求最小往返耗时',
   sse_clock_rtt_ms: '精确流连接前后校时请求最小往返耗时',
+  'client.island_fetch_ms': '前端请求新信通知摘要的耗时',
+  island_fetch_ms: '前端请求新信通知摘要的耗时',
+  'client.island_render_ms': '收到新摘要至灵动岛渲染可见的耗时',
+  island_render_ms: '收到新摘要至灵动岛渲染可见的耗时',
+  'client.island_ready_ms': '收到 SSE 信号至首个对应可见可操作灵动岛（合并时按批次标注）',
+  island_ready_ms: '收到 SSE 信号至首个对应可见可操作灵动岛（合并时按批次标注）',
+  'client.mail_to_island_ms': '基于邮件内部时间与客户端单调时钟估算，不含发件方投递；摘要响应返程无法精确计算',
+  mail_to_island_ms: '基于邮件内部时间与客户端单调时钟估算，不含发件方投递；摘要响应返程无法精确计算',
+  'server.idle_wait_ms': '检测到入队至进入同步调度的批次级等待耗时',
+  idle_wait_ms: '检测到入队至进入同步调度的批次级等待耗时',
+  'server.sync_request_ms': '发起同步至收到 HTTP 响应耗时，不代表邮件已归档',
+  sync_request_ms: '发起同步至收到 HTTP 响应耗时，不代表邮件已归档',
+  'server.archive_lag_ms': '邮件内部时间至服务端归档入库的估算耗时',
+  archive_lag_ms: '邮件内部时间至服务端归档入库的估算耗时',
+  'server.event_wait_ms': '归档时间至事件处理开始的估算等待耗时',
+  event_wait_ms: '归档时间至事件处理开始的估算等待耗时',
+  'server.event_dispatch_ms': '服务端从事件处理开始到推送发布的耗时',
+  event_dispatch_ms: '服务端从事件处理开始到推送发布的耗时',
+  'server.mail_to_dispatch_ms': '同封邮件从收件时间到服务端事件发布直接计时（估算），非分位数相加，不等于浏览器收到',
+  mail_to_dispatch_ms: '同封邮件从收件时间到服务端事件发布直接计时（估算），非分位数相加，不等于浏览器收到',
+  'server.archive_custom_ms': '按主号配置确定的自建域名渠道归档延迟估算',
+  archive_custom_ms: '按主号配置确定的自建域名渠道归档延迟估算',
+  'server.archive_icloud_ms': '按主号配置确定的 iCloud 直连渠道归档延迟估算',
+  archive_icloud_ms: '按主号配置确定的 iCloud 直连渠道归档延迟估算',
+  'server.archive_relay_ms': '按主号配置确定的 iCloud 转发渠道归档延迟估算',
+  archive_relay_ms: '按主号配置确定的 iCloud 转发渠道归档延迟估算',
+  'server.archive_unknown_ms': '无法按主号配置归类的渠道归档延迟估算',
+  archive_unknown_ms: '无法按主号配置归类的渠道归档延迟估算',
   'server.event_prepare_ms': '服务端组装精确流新信载荷耗时',
   event_prepare_ms: '服务端组装精确流新信载荷耗时',
   'server.otp_ms': '服务端提取邮件验证码耗时',
@@ -258,6 +315,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   live_sse_dropped: '实时 SSE 丢弃',
   mail_events_enabled: '邮件事件流',
   pending_events: '待处理事件',
+  oldest_pending_insert_ms: '最老待处理来信（估算 · 实时）',
 
   idle_connected: 'IDLE 连接状态',
   idle_connected_mailboxes: 'IDLE 已连邮箱',
@@ -284,6 +342,10 @@ const RESOURCE_LABELS: Record<string, string> = {
   cache_hit_rate: '缓存命中率',
   queue_size: '队列积压',
   pending_tasks: '待处理任务',
+};
+
+const RESOURCE_NOTES: Record<string, string> = {
+  oldest_pending_insert_ms: '实时估算值，不是分位数',
 };
 
 const QUICK_RESOURCE_KEYS = [
@@ -398,6 +460,12 @@ function formatResourceValue(key: string, value: number): string {
   if (/(?:^|_)(ratio|rate)$/.test(k) && !k.includes('per_sec') && value >= 0 && value <= 1) {
     return `${formatCompactNumber(value * 100)}%`;
   }
+  if (k === 'oldest_pending_insert_ms') {
+    if (value < 0) return '—';
+    if (value < 1000) return formatLatencyMs(value);
+    if (value < 59_950) return `${formatCompactNumber(value / 1000)} s`;
+    return formatDurationSeconds(Math.round(value / 1000));
+  }
   if (/(?:^|_)ms$/.test(k) || k.includes('_ms_')) {
     return formatLatencyMs(value);
   }
@@ -419,21 +487,23 @@ function getResourceMeta(
   value: number
 ): {
   label: string;
+  note: string | null;
   isBoolean: boolean;
   isOk: boolean;
   icon: ReactNode;
 } {
   const k = key.trim().toLowerCase();
   const label = RESOURCE_LABELS[k] || key;
+  const note = RESOURCE_NOTES[k] ?? null;
   const statusKind = getBooleanStatusKind(k);
   const isBoolean = Boolean(statusKind && (value === 0 || value === 1));
   const isOk = value > 0;
 
   if (k.includes('pg_') || k.includes('db') || k.includes('sqlite') || k.includes('wal')) {
-    return { label, isBoolean, isOk, icon: <Database className="size-3.5" strokeWidth={1.7} /> };
+    return { label, note, isBoolean, isOk, icon: <Database className="size-3.5" strokeWidth={1.7} /> };
   }
   if (k.includes('cpu')) {
-    return { label, isBoolean, isOk, icon: <Cpu className="size-3.5" strokeWidth={1.7} /> };
+    return { label, note, isBoolean, isOk, icon: <Cpu className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('mem') ||
@@ -442,7 +512,7 @@ function getResourceMeta(
     k.includes('disk') ||
     k.includes('bytes')
   ) {
-    return { label, isBoolean, isOk, icon: <HardDrive className="size-3.5" strokeWidth={1.7} /> };
+    return { label, note, isBoolean, isOk, icon: <HardDrive className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('sse') ||
@@ -451,7 +521,7 @@ function getResourceMeta(
     k.includes('conn') ||
     k.includes('event')
   ) {
-    return { label, isBoolean, isOk, icon: <Radio className="size-3.5" strokeWidth={1.7} /> };
+    return { label, note, isBoolean, isOk, icon: <Radio className="size-3.5" strokeWidth={1.7} /> };
   }
   if (
     k.includes('uptime') ||
@@ -460,10 +530,10 @@ function getResourceMeta(
     k.endsWith('_sec') ||
     k.endsWith('_seconds')
   ) {
-    return { label, isBoolean, isOk, icon: <Clock className="size-3.5" strokeWidth={1.7} /> };
+    return { label, note, isBoolean, isOk, icon: <Clock className="size-3.5" strokeWidth={1.7} /> };
   }
 
-  return { label, isBoolean, isOk, icon: <Gauge className="size-3.5" strokeWidth={1.7} /> };
+  return { label, note, isBoolean, isOk, icon: <Gauge className="size-3.5" strokeWidth={1.7} /> };
 }
 
 function getMetricLabel(key: string): string {
@@ -861,6 +931,14 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Delivery & Island Visual Charts (placed right after window switcher, before numeric decks) */}
+          {snapshot ? (
+            <DeliveryTimingPanel
+              snapshot={snapshot}
+              activeWindowLabel={activeWindowLabel}
+            />
+          ) : null}
+
           {/* Asymmetric Top Telemetry Deck: 7fr Porcelain BorderBeam Core Latency + 5fr Recessed Health Cabin */}
           <div className="console-perf-hero-grid">
             {/* Primary Anchor: Pure Porcelain MagicCard + BorderBeam */}
@@ -1269,13 +1347,23 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                           >
                             {meta.icon}
                           </span>
-                          <span
-                            className="truncate text-[12.5px]"
-                            style={{ color: 'var(--op-text-2)' }}
-                            title={meta.label}
-                          >
-                            {meta.label}
-                          </span>
+                          <div className="min-w-0">
+                            <span
+                              className="block truncate text-[12.5px]"
+                              style={{ color: 'var(--op-text-2)' }}
+                              title={meta.label}
+                            >
+                              {meta.label}
+                            </span>
+                            {meta.note ? (
+                              <span
+                                className="block text-[10.5px] leading-snug"
+                                style={{ color: 'var(--op-text-3)' }}
+                              >
+                                {meta.note}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                         {meta.isBoolean ? (
                           <StatusDot

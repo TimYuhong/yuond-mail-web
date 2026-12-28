@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
-import { animate, AnimatePresence, motion, useIsPresent, useMotionValue } from 'motion/react';
+import { animate, motion, useMotionValue } from 'motion/react';
 import {
   FileText,
   Layers,
@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   Star,
   Sun,
-  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { rememberOverlayTrigger } from './ui/use-overlay-focus';
@@ -28,8 +27,7 @@ import { CommandCombobox } from '@/design-system/patterns';
 import { MailNotificationPopover } from './MailNotificationPopover';
 import { AppearancePicker } from './AppearancePicker';
 import { YuondMark } from './YuondMark';
-import { InlineCopyButton } from './InlineCopyButton';
-import { MailIslandSurface } from './MailIslandSurface';
+import { ArrivalIsland } from './ArrivalIsland';
 import { StatusDot } from './MailBadges';
 import { useAuth, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
@@ -428,36 +426,13 @@ const SidebarNav = React.memo(function SidebarNav({
   );
 });
 
-// Keep a single surface across bursts. Only the empty shell may outlive a dismissal.
-function MailIsland({ children, reducedMotion }: { children: React.ReactNode; reducedMotion: boolean }) {
-  const present = useIsPresent();
-  return (
-    <div className="op-mail-island-slot">
-      <motion.div
-        className="op-mail-island"
-        role="group"
-        aria-label="新邮件"
-        aria-hidden={!present}
-        inert={!present}
-        initial={false}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -4 }}
-        transition={{ duration: reducedMotion ? 0 : 0.13, ease: 'easeOut' }}
-      >
-        <MailIslandSurface reducedMotion={reducedMotion || !present} />
-        {present && children}
-      </motion.div>
-    </div>
-  );
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [accent, setAccent] = useState(() => document.documentElement.dataset.accent ?? 'teal');
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, unreadMap, notifications, arrival, dismissArrival, openInbox, logout, session, sessionGen, hideDetails } = useAuth();
+  const { sseConnected, unreadMap, notifications, arrival, openInbox, logout, session, sessionGen } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   // Radix menus have their own anchor. Centered portals only need a short cue
@@ -1195,42 +1170,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
 
-          <AnimatePresence>
-            {arrival && (
-              <MailIsland key="arrival" reducedMotion={reducedMotion}>
-                <button
-                  type="button"
-                  className="op-arrival-open"
-                  title={hideDetails ? '新邮件通知' : arrival.address}
-                  aria-label={hideDetails ? '查看新邮件' : `查看 ${arrival.address} 的新邮件`}
-                  onClick={() => {
-                    openInbox(arrival.address, Boolean(arrival.isVaulted));
-                    dismissArrival();
-                  }}
-                >
-                  <span className="op-arrival-seal" aria-hidden="true">
-                    <Mail size={12} strokeWidth={2} />
-                  </span>
-                  <strong className="truncate">{hideDetails ? '新邮件' : arrival.sender || '新邮件'}</strong>
-                  {!hideDetails && arrival.isVaulted ? (
-                    <span className="op-arrival-tag">自用</span>
-                  ) : null}
-                  <span key={arrival.id} className="op-arrival-subject truncate">
-                    {hideDetails ? '内容已隐藏' : arrival.subject || arrival.address}
-                  </span>
-                </button>
-                {!hideDetails && arrival.otp && (
-                  <>
-                    <span className="op-arrival-code">{arrival.otp}</span>
-                    <InlineCopyButton key={arrival.id} value={arrival.otp} label="复制验证码" />
-                  </>
-                )}
-                <button type="button" className="op-arrival-close" aria-label="关闭新信提示" onClick={dismissArrival}>
-                  <X className="size-3.5" />
-                </button>
-              </MailIsland>
-            )}
-          </AnimatePresence>
+          <ArrivalIsland key={sessionGen} arrival={arrival} reducedMotion={reducedMotion} />
 
           {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell */}
           <div className="flex shrink-0 items-center gap-1.5">

@@ -3,13 +3,15 @@ import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
-import { fetchLatest, invalidateLatest, resetLatestSession } from '../lib/latestPreview';
-import { MAIL_FRESH_MS, matchesMailboxAddress, parseMailListItem, parseServerTimestampMs } from '../lib/mailEvents';
+import { invalidateLatest, resetLatestSession } from '../lib/latestPreview';
+import { matchesMailboxAddress } from '../lib/mailEvents';
+import { useRecentFeed, type ArrivalSnapshotOptions } from './useRecentFeed';
+import type { ArrivalRecord } from '../lib/recentCodes';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
+import { noteSseSignal, resetDeliveryTiming } from '../lib/deliveryTiming';
 import type { VaultUnread } from '../lib/vaultUnread';
 import { dsFeedbackToast } from '@/design-system/patterns';
 import type {
-  MailListItem,
   MailListResponse,
   NewMailEvent,
   SessionInfo,
@@ -35,6 +37,7 @@ export interface InboxTarget {
 
 export interface MailNotification {
   id: string;
+  messageId?: number;
   isVaulted?: boolean;
   title: string;
   description: string;
@@ -48,11 +51,12 @@ export interface MailNotification {
 // A short-lived preview only. Never put OTPs in notification history.
 export interface MailArrival {
   id: string;
+  codeId?: string;
+  messageId?: number;
   isVaulted?: boolean;
   address: string;
   sender?: string;
   subject?: string;
-  otp?: string;
 }
 
 type MailListener = (addresses: string[], source?: 'poll') => void;
@@ -68,12 +72,6 @@ function readHideDetails(): boolean {
   } catch {
     return false;
   }
-}
-
-type ArrivalPosition = { order: number; receivedMs: number; messageId: number };
-
-function newestFirst(a: ArrivalPosition, b: ArrivalPosition) {
-  return b.order - a.order || b.receivedMs - a.receivedMs || b.messageId - a.messageId;
 }
 
 function readDesktopNotifyPermission(): DesktopNotifyPermission {
@@ -95,34 +93,6 @@ function persistDesktopNotifyEnabled(enabled: boolean): void {
   } catch {
     // ignore storage errors
   }
-}
-
-function isFreshMailMessage(msg: MailListItem): boolean {
-  return Math.abs(Date.now() - parseServerTimestampMs(msg.received_at)) <= MAIL_FRESH_MS;
-}
-
-function extractSenderName(from: string): string {
-  const trimmed = from.trim();
-  if (!trimmed) return '';
-  const bracket = trimmed.match(/^(.*?)<([^<>]+)>/);
-  if (bracket) {
-    const name = bracket[1].trim().replace(/^"|"$/g, '').trim();
-    return name || bracket[2].trim();
-  }
-  return trimmed.replace(/^"|"$/g, '').trim();
-}
-
-function redactOtpFromSubject(subject: string, otp: string): string {
-  let masked = otp ? subject.split(otp).join('••••') : subject;
-  if (/^\d{4,}$/.test(otp)) {
-    const grouped = new RegExp(otp.split('').join('[\\s\\-–—]?'), 'g');
-    masked = masked.replace(grouped, '••••');
-  }
-  // Some senders put the code only in the subject, without a parsed OTP.
-  if (/验证码|校验码|动态码|安全码|一次性密码|\b(?:otp|code|passcode)\b/i.test(masked)) {
-    masked = masked.replace(/\d(?:[\s\-–—]?\d){3,}/g, '••••');
-  }
-  return masked;
 }
 
 interface AuthContextValue {
@@ -163,6 +133,13 @@ const AuthCoreContext = createContext<AuthCore | null>(null);
 const UnreadContext = createContext<AuthContextValue['unreadMap'] | null>(null);
 const VaultUnreadContext = createContext<VaultUnread | null>(null);
 const MailAlertsContext = createContext<MailAlerts | null>(null);
+const RecentContext = createContext<ReturnType<typeof useRecentFeed>['value'] | null>(null);
+
+export function useRecentCodes() {
+  const recent = useContext(RecentContext);
+  if (!recent) throw new Error('Recent codes require AuthProvider');
+  return recent;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [booting, setBooting] = useState(true);
@@ -172,34 +149,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [unreadMap, setUnreadMap] = useState<Record<string, UnreadEntry>>({});
   const [vaultUnread, setVaultUnread] = useState<VaultUnread | null>(null);
   const vaultTracker = useRef<ReturnType<typeof createVaultArrivalTracker> | null>(null);
-  const [notifications, setNotifications] = useState<(MailNotification & ArrivalPosition)[]>([]);
+  const [notifications, setNotifications] = useState<(MailNotification & { archivedMs: number; messageId: number; expiresAt: number })[]>([]);
   const [hideDetails, setHideDetailsState] = useState(readHideDetails);
   const hideDetailsRef = useRef(hideDetails);
   const [desktopNotifyEnabled, setDesktopNotifyEnabledState] = useState(readDesktopNotifyEnabled);
   const [desktopNotifyPermission, setDesktopNotifyPermission] =
     useState<DesktopNotifyPermission>(readDesktopNotifyPermission);
   const desktopNotifyEnabledRef = useRef(desktopNotifyEnabled);
-  const seenMessages = useRef(new Set<string>());
-  const latestMessageIdRef = useRef<Map<string, number>>(new Map());
-  const latestEventByAddressRef = useRef<Map<string, string>>(new Map());
   const activeNotificationsRef = useRef<Set<Notification>>(new Set());
   const notifSeqRef = useRef(0);
-  const notificationId = useRef(0);
-  const latestArrival = useRef({ order: 0, receivedMs: 0, messageId: 0 });
   const [arrival, setArrival] = useState<MailArrival | null>(null);
-  const arrivalId = arrival?.id;
-  const dismissArrival = useCallback(() => {
-    latestArrival.current = { order: notifSeqRef.current, receivedMs: Infinity, messageId: 0 };
-    setArrival(null);
-  }, []);
-  useEffect(() => {
-    if (!arrivalId) return;
-    const timer = window.setTimeout(() => {
-      setArrival(current => current?.id === arrivalId ? null : current);
-    }, 6500);
-    return () => window.clearTimeout(timer);
-  }, [arrivalId]);
-  const copyWithFeedbackRef = useRef<(text: string, label?: string) => Promise<void>>(async () => {});
+  const desktopCopy = useRef<(id: string) => void>(() => {});
+  const dismissArrival = useCallback(() => setArrival(null), []);
+  const clearCodes = useRef<() => void>(() => {});
   const openInboxRef = useRef<AuthCore['openInbox']>(() => {});
   const mailListeners = useRef(new Set<MailListener>());
   const subscribeMail = useCallback((listener: MailListener) => {
@@ -251,6 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeActiveNotifications = useCallback(() => {
     closeDesktopNotifications();
+    clearCodes.current();
     dismissArrival();
   }, [closeDesktopNotifications, dismissArrival]);
 
@@ -281,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (sess: SessionInfo) => {
       const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
       if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
+        resetDeliveryTiming();
         resetVault();
         mailCache.clearAll();
         inboxPrefetchRef.current?.abort();
@@ -288,9 +252,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setInboxTarget(null);
         setNotifications([]);
         closeActiveNotifications();
-        latestMessageIdRef.current.clear();
-        latestEventByAddressRef.current.clear();
-        seenMessages.current.clear();
         authGenRef.current += 1;
         setSessionGen(authGenRef.current);
       }
@@ -306,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authGenRef.current += 1;
     setSessionGen(authGenRef.current);
     authenticatedRef.current = false;
+    resetDeliveryTiming();
     resetVault();
     sessionIdentityRef.current = '';
     inboxPrefetchRef.current?.abort();
@@ -328,9 +290,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUnreadMap({});
     setNotifications([]);
     closeActiveNotifications();
-    latestMessageIdRef.current.clear();
-    latestEventByAddressRef.current.clear();
-    seenMessages.current.clear();
   }, [closeActiveNotifications, resetVault]);
 
   useEffect(() => {
@@ -507,210 +466,86 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toast.error('复制失败，请手动复制');
     }
   }, []);
-  copyWithFeedbackRef.current = copyWithFeedback;
-
-  const publishArrival = useCallback((
-    order: number, address: string | undefined, count: number, vaultMessage: MailListItem | null
-  ) => {
-    const isVaulted = Boolean(vaultMessage);
-    const id = `mail-${order}-${++notificationId.current}`;
-    const position = {
-      order,
-      receivedMs: vaultMessage ? parseServerTimestampMs(vaultMessage.received_at) : 0,
-      messageId: vaultMessage?.id ?? 0,
-    };
-    const item = {
-      ...position, id, address, isVaulted,
-      title: address || '收到新邮件推送',
-      description: count > 1 ? `共有 ${count} 个隐私邮箱收到新邮件` : '点击直接打开收件箱查看详情',
-      time: formatShortTime(new Date().toISOString()),
-      color: 'var(--ds-accent-teal)',
-    };
-    setNotifications((prev) => [item, ...prev].sort(newestFirst).slice(0, 20));
-    // Keep the high-water mark after dismissal or expiry. A delayed lookup may
-    // add history, but cannot displace a newer capsule or revive a closed one.
-    const previous = latestArrival.current;
-    if (newestFirst(position, previous) < 0) {
-      latestArrival.current = position;
-      const next = address ? { id, address, isVaulted } : null;
-      setArrival((current) => order === previous.order && !current ? null : next);
-    }
-    return id;
-  }, []);
-
-  const handleNewMailPreview = useCallback(async (
-    addresses: string[],
-    order: number,
-    eventMessage: MailListItem | null,
-    isVaulted = false
-  ) => {
-    const gen = authGenRef.current;
-    const targets = Array.from(
-      new Set(addresses.map((addr) => addr.trim()).filter(Boolean))
-    );
-    const firstAddr = targets[0];
-    if (isVaulted && (!firstAddr || !eventMessage)) return;
-    const firstKey = firstAddr?.toLowerCase();
-    const seen = seenMessages.current;
-    const alreadySeen = (addressKey: string, id: number) =>
-      seen.has(`${addressKey}:${id}`) || latestMessageIdRef.current.get(addressKey) === id;
-    if (targets.length === 1 && eventMessage && alreadySeen(firstKey, eventMessage.id)) return;
-    const eventId = publishArrival(order, firstAddr, addresses.length, isVaulted ? eventMessage : null);
-    if (targets.length === 0) return;
-
-    const desktopRequested = desktopNotifyEnabledRef.current;
-    const desktopAllowed =
-      desktopRequested &&
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted';
-    if (desktopRequested && !desktopAllowed) {
+  const isCurrent = useCallback(
+    () => authenticatedRef.current && authGenRef.current === sessionGen,
+    [sessionGen]
+  );
+  const onSnapshot = useCallback((rows: ArrivalRecord[], newest?: ArrivalRecord, options?: ArrivalSnapshotOptions) => {
+    if (!isCurrent()) return;
+    const incoming = rows.map(row => ({
+      id: row.id, address: row.address, isVaulted: row.isVaulted,
+      archivedMs: row.archivedMs, messageId: row.messageId, expiresAt: row.expiresAt,
+      sender: row.sender, subject: row.subject, title: row.sender || '新邮件',
+      description: '点击打开邮件', time: formatShortTime(new Date(row.receivedMs).toISOString()),
+    }));
+    setNotifications(previous => {
+      const ids = new Set(incoming.map(item => item.id));
+      // A recent record absent from an authoritative snapshot was removed or
+      // lost access. Retain only older, already redacted history beyond the window.
+      // Incomplete snapshots must not drop data that may just be temporarily unreadable.
+      const missing = previous.filter(item => !ids.has(item.id) &&
+        (options?.partial || item.expiresAt <= Date.now()));
+      return [...incoming, ...missing]
+        .sort((a, b) => b.archivedMs - a.archivedMs || b.messageId - a.messageId)
+        .slice(0, 50);
+    });
+    setArrival(current => {
+      if (options?.freezeArrival) return current;
+      const row = newest ?? rows.find(r => r.id === current?.id);
+      if (!row) return options?.partial ? current : null;
+      return {
+        id: row.id, address: row.address, isVaulted: row.isVaulted, messageId: row.messageId,
+        sender: row.sender, subject: row.subject, codeId: row.otp ? row.id : undefined,
+      };
+    });
+    if (!newest || !desktopNotifyEnabledRef.current || typeof Notification === 'undefined' ||
+        Notification.permission !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
+    // Desktop notifications can outlive the tab. Never embed the code in the OS history.
+    const { id, address, isVaulted, messageId, sender, subject } = newest;
+    const hidden = hideDetailsRef.current;
+    try {
+      const n = new Notification(hidden ? 'Yuond Mail' : sender || '新邮件', {
+        body: hidden ? '收到一封新邮件' : subject || '点击查看来信',
+        tag: 'yuond-mail-' + id,
+      });
+      activeNotificationsRef.current.add(n);
+      n.onclose = () => activeNotificationsRef.current.delete(n);
+      n.onclick = () => {
+        n.close();
+        if (!isCurrent() || !desktopNotifyEnabledRef.current || Notification.permission !== 'granted') return;
+        window.focus();
+        if (!hidden && !hideDetailsRef.current) desktopCopy.current(id);
+        openInboxRef.current(address, isVaulted, messageId);
+      };
+    } catch {
       setDesktopNotifyPermission(readDesktopNotifyPermission());
     }
-    // Vault callbacks already carry the validated message. Never fall back
-    // to a second mailbox lookup for a redacted vault event.
-    const eventUsable = eventMessage && (isVaulted || (
-      targets.length === 1 &&
-      eventMessage.id > 0 &&
-      Boolean((eventMessage.from || '').trim()) &&
-      isFreshMailMessage(eventMessage)
-    )) ? eventMessage : null;
-
-    // Arrival preview is independent of the desktop permission. Only addresses
-    // actually handled here are tracked, and the map stays bounded.
-    const needed = new Map<string, string>();
-    for (const addr of targets.slice(0, desktopAllowed ? 5 : 1)) {
-      const key = addr.toLowerCase();
-      if (!needed.has(key)) needed.set(key, addr);
-    }
-    for (const addrKey of needed.keys()) {
-      if (isVaulted) continue;
-      latestEventByAddressRef.current.set(addrKey, eventId);
-      if (latestEventByAddressRef.current.size > 500) {
-        const oldestKey = latestEventByAddressRef.current.keys().next().value;
-        if (oldestKey !== undefined) latestEventByAddressRef.current.delete(oldestKey);
-      }
-    }
-
-    for (const [addrKey, addr] of needed) {
-      if (!authenticatedRef.current || authGenRef.current !== gen) return;
-      if (!isVaulted && latestEventByAddressRef.current.get(addrKey) !== eventId) continue;
-      const usedDirectMessage = Boolean(eventUsable && addrKey === firstKey);
-      let msg: MailListItem | null = null;
-      if (usedDirectMessage) {
-        msg = eventUsable;
-      } else if (!isVaulted) {
-        try {
-          msg = await fetchLatest(addr, undefined, gen);
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') return;
-          msg = null;
-        }
-      }
-      if (!authenticatedRef.current || authGenRef.current !== gen) return;
-      if (!msg || !msg.id) continue;
-
-      // Address-only pushes are shown immediately. Retract only this provisional
-      // alert once the lookup confirms a duplicate, never a newer mail or a batch.
-      if (!usedDirectMessage && alreadySeen(addrKey, msg.id)) {
-        if (targets.length === 1) {
-          setNotifications((items) => items.filter((item) => item.id !== eventId));
-          setArrival((current) => current?.id === eventId ? null : current);
-        }
-        continue;
-      }
-      const isCurrentEvent = isVaulted || latestEventByAddressRef.current.get(addrKey) === eventId;
-      // A late fetched response for a superseded event is not trustworthy.
-      if (!isCurrentEvent && !usedDirectMessage) continue;
-      if (!usedDirectMessage && !isFreshMailMessage(msg)) {
-        scheduleUnreadRefresh();
-        continue;
-      }
-
-      const isNewestMessage = msg.id > (latestMessageIdRef.current.get(addrKey) ?? 0);
-      if (isNewestMessage) {
-        latestMessageIdRef.current.set(addrKey, msg.id);
-        if (latestMessageIdRef.current.size > 500) {
-          const oldestKey = latestMessageIdRef.current.keys().next().value;
-          if (oldestKey !== undefined) latestMessageIdRef.current.delete(oldestKey);
-        }
-      } else if (!usedDirectMessage) {
-        scheduleUnreadRefresh();
-        continue;
-      }
-
-      seen.add(`${addrKey}:${msg.id}`);
-      if (seen.size > 200) {
-        const oldest = seen.values().next().value;
-        if (oldest !== undefined) seen.delete(oldest);
-      }
-
-      const otp = (msg.otp || '').trim();
-      const rawSubject = (msg.subject || '').trim();
-      const subject = rawSubject || '(无主题)';
-      const safeSubject = redactOtpFromSubject(subject, otp);
-      const from = (msg.from || '').trim();
-      const sender = redactOtpFromSubject(extractSenderName(from), otp);
-
-      if (addrKey === firstKey) {
-        // Safe history is keyed by event id; a superseded direct message may
-        // still fill its own record, but never the capsule or a system popup.
-        setNotifications((current) =>
-          current.map((item) =>
-            item.id === eventId
-              ? { ...item, sender: sender || undefined, subject: safeSubject || undefined }
-              : item
-          )
-        );
-        if (isCurrentEvent && isNewestMessage) {
-          // A dismissed, expired or superseded capsule must never be restored.
-          setArrival((current) =>
-            current && current.id === eventId && current.address.trim().toLowerCase() === addrKey
-              ? { ...current, sender: sender || undefined, subject: safeSubject, otp }
-              : current
-          );
-        }
-      }
-
-      if (!isCurrentEvent || !isNewestMessage) continue;
-      if (!desktopRequested || !desktopNotifyEnabledRef.current) continue;
-      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-        setDesktopNotifyPermission(readDesktopNotifyPermission());
-        continue;
-      }
-      // Foreground focus keeps only the capsule; never duplicate the system notification.
-      if (document.visibilityState === 'visible' && document.hasFocus()) continue;
-
-      const hidden = hideDetailsRef.current;
-      const title = hidden ? 'Yuond Mail' : otp ? `验证码 ${otp} · ${addr}` : `新邮件 · ${addr}`;
-      const body = hidden ? '收到一封新邮件' : [subject, from].filter(Boolean).join('\n') || '收到一封新邮件';
-      try {
-        const tag = isVaulted ? `mail-vault-${msg.id}` : `mail-${msg.id}`;
-        const notification = new Notification(title, { body, tag });
-        activeNotificationsRef.current.add(notification);
-        notification.onclose = () => {
-          activeNotificationsRef.current.delete(notification);
-        };
-        notification.onclick = () => {
-          activeNotificationsRef.current.delete(notification);
-          notification.close();
-          if (
-            !authenticatedRef.current ||
-            authGenRef.current !== gen ||
-            !desktopNotifyEnabledRef.current ||
-            typeof Notification === 'undefined' ||
-            Notification.permission !== 'granted'
-          ) {
-            return;
-          }
-          window.focus();
-          if (otp && !hidden && !hideDetailsRef.current) void copyWithFeedbackRef.current(otp, '已复制验证码');
-          openInboxRef.current(addr, isVaulted);
-        };
-      } catch {
-        // ignore notification construction errors
-      }
-    }
-  }, [publishArrival, scheduleUnreadRefresh]);
+  }, [isCurrent]);
+  const recent = useRecentFeed({
+    authenticated, sessionGen, isCurrent, onRevoked: handleSessionRevoked, onSnapshot,
+  });
+  clearCodes.current = recent.clear;
+  desktopCopy.current = id => {
+    const code = recent.value.codes.find(item => item.id === id);
+    if (code) void recent.value.copyCode(code).then(ok => {
+      if (ok && isCurrent()) dsFeedbackToast.success('已复制验证码');
+    });
+  };
+  const syncArrivals = recent.refresh;
+  const arrivalId = arrival?.id;
+  const remaining = useRef(6500);
+  useEffect(() => { remaining.current = 6500; }, [arrivalId]);
+  useEffect(() => {
+    if (!arrivalId || recent.paused) return;
+    const started = performance.now();
+    const timer = window.setTimeout(() => {
+      setArrival(current => current?.id === arrivalId ? null : current);
+    }, remaining.current);
+    return () => {
+      window.clearTimeout(timer);
+      remaining.current = Math.max(0, remaining.current - (performance.now() - started));
+    };
+  }, [arrivalId, recent.paused]);
 
   const refreshSession = useCallback(async () => {
     const gen = authGenRef.current;
@@ -759,10 +594,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let disconnected = false;
     let retryTimer: number | undefined;
     const active = () => !disposed && authenticatedRef.current && authGenRef.current === sessionGen;
-    const tracker = createVaultArrivalTracker((address, message, order) => {
-      if (!active()) return;
-      void handleNewMailPreview([address], order, message, true);
-    }, (summary) => {
+    const tracker = createVaultArrivalTracker(null, (summary) => {
       if (active()) setVaultUnread(summary);
     }, sessionGen);
     vaultTracker.current = tracker;
@@ -771,14 +603,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       scheduleUnreadRefresh();
       mailListeners.current.forEach((listener) => listener([]));
     };
+    const clearRetry = () => {
+      if (retryTimer === undefined) return;
+      window.clearTimeout(retryTimer);
+      retryTimer = undefined;
+    };
     const onVisible = (event: Event) => {
       if (document.hidden || !active()) return;
+      const es = esRef.current;
+      const open = typeof EventSource !== 'undefined' && es?.readyState === EventSource.OPEN;
+      const closed = !es ||
+        (typeof EventSource !== 'undefined' && es.readyState === EventSource.CLOSED);
+      if ((event.type === 'pageshow' || event.type === 'visibilitychange') ? !open : closed) {
+        connect();
+      }
       // Focus alone does not break SSE continuity or invalidate warmed rows.
       if (event.type === 'pageshow' || (event.type === 'visibilitychange' &&
-          (!globalReady.current || esRef.current?.readyState !== EventSource.OPEN))) {
+          (!globalReady.current || !open))) {
         invalidateLatest();
       }
       revalidate();
+      syncArrivals(true, 'focus');
       void tracker.refreshUnread();
     };
     const onPageShow = (event: PageTransitionEvent) => {
@@ -789,7 +634,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!active()) return;
       globalReady.current ??= Symbol();
       setSseConnected(true);
-      // The server does not replay events missed while the stream was down.
+      syncArrivals(connectedOnce || disconnected, 'reconnect');
+      // A bounded snapshot reconciles gaps even if the server process restarted.
       if (disconnected) {
         invalidateLatest();
         revalidate();
@@ -802,16 +648,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onMail = (ev: MessageEvent) => {
       if (!active()) return;
-      const order = ++notifSeqRef.current;
       setSseConnected(true);
       let addresses: string[] = [];
-      let eventMessage: MailListItem | null = null;
       try {
         const parsed: NewMailEvent = JSON.parse(ev.data);
         if (Array.isArray(parsed?.addresses)) {
           addresses = parsed.addresses.filter((a) => typeof a === 'string' && a.trim());
         }
-        eventMessage = parseMailListItem(parsed?.message);
       } catch {
         // Without reliable routing data, refresh all open views.
       }
@@ -819,13 +662,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       else invalidateLatest();
       mailListeners.current.forEach((listener) => listener(addresses));
       scheduleUnreadRefresh();
-      void handleNewMailPreview(addresses, order, eventMessage);
+      try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
+      syncArrivals(true, 'live');
     };
 
     const onVaultChanged = () => {
       if (!active()) return;
       setSseConnected(true);
       tracker.changed(++notifSeqRef.current);
+      try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
+      syncArrivals(true, 'live');
       revalidate();
     };
 
@@ -833,8 +679,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (active()) handleSessionRevoked();
     };
 
-    const connect = () => {
+    function connect() {
       if (!active() || typeof EventSource === 'undefined') return;
+      clearRetry();
+      const previous = esRef.current;
+      if (previous) {
+        esRef.current = null;
+        previous.close();
+        globalReady.current = null;
+        disconnected = true;
+      }
       const es = new EventSource(api.getEventsUrl(), { withCredentials: true });
       esRef.current = es;
       es.addEventListener('ready', () => {
@@ -845,6 +699,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       es.addEventListener('vault_changed', () => {
         if (esRef.current === es) onVaultChanged();
+      });
+      es.addEventListener('resync_required', () => {
+        if (!active() || esRef.current !== es) return;
+        setSseConnected(true);
+        invalidateLatest();
+        tracker.reconnect(++notifSeqRef.current);
+        try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
+        syncArrivals(true, 'live');
+        revalidate();
       });
       es.addEventListener('revoked', () => {
         if (esRef.current === es) onRevoked();
@@ -857,14 +720,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSseConnected(false);
         // CONNECTING retries natively. CLOSED requires a new EventSource.
         if (es.readyState === EventSource.CLOSED) {
-          retryTimer = window.setTimeout(connect, 5000);
+          clearRetry();
+          retryTimer = window.setTimeout(() => {
+            retryTimer = undefined;
+            connect();
+          }, 5000);
         }
       };
-    };
+    }
     connect();
+
+    const onOnline = () => {
+      if (!active()) return;
+      const es = esRef.current;
+      const open = typeof EventSource !== 'undefined' && es?.readyState === EventSource.OPEN;
+      if (!open) connect();
+      if (document.hidden) return;
+      invalidateLatest();
+      syncArrivals(true, 'reconnect');
+      revalidate();
+      void tracker.refreshUnread();
+    };
 
     window.addEventListener('focus', onVisible);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
@@ -872,9 +752,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetLatestSession();
       tracker.dispose();
       vaultTracker.current = null;
-      window.clearTimeout(retryTimer);
+      clearRetry();
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
       if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
       unreadTimerRef.current = null;
@@ -883,7 +764,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, sessionGen, handleSessionRevoked, handleNewMailPreview, scheduleUnreadRefresh]);
+  }, [authenticated, sessionGen, handleSessionRevoked, syncArrivals, scheduleUnreadRefresh]);
 
   useEffect(() => {
     if (!authenticated || sseConnected) return;
@@ -891,13 +772,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!document.hidden) mailListeners.current.forEach((listener) => listener([], 'poll'));
     }, 5000);
     const unreadTimer = window.setInterval(() => {
-      if (!document.hidden) scheduleUnreadRefresh();
+      if (!document.hidden) { scheduleUnreadRefresh(); syncArrivals(true, 'poll'); }
     }, 10000);
     return () => {
       window.clearInterval(inboxTimer);
       window.clearInterval(unreadTimer);
     };
-  }, [authenticated, sseConnected, scheduleUnreadRefresh]);
+  }, [authenticated, sseConnected, scheduleUnreadRefresh, syncArrivals]);
 
   const login = useCallback(
     async (username: string, password: string) => {
@@ -988,7 +869,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthCoreContext.Provider value={core}>
       <UnreadContext.Provider value={unreadMap}>
         <VaultUnreadContext.Provider value={vaultUnread}>
-          <MailAlertsContext.Provider value={alerts}>{children}</MailAlertsContext.Provider>
+          <RecentContext.Provider value={recent.value}>
+            <MailAlertsContext.Provider value={alerts}>{children}</MailAlertsContext.Provider>
+          </RecentContext.Provider>
         </VaultUnreadContext.Provider>
       </UnreadContext.Provider>
     </AuthCoreContext.Provider>

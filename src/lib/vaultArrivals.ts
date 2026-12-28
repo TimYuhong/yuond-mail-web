@@ -37,7 +37,7 @@ function snapshot(items: VaultItem[], previous: ReadonlyMap<number, Mailbox>) {
 }
 
 export function createVaultArrivalTracker(
-  onArrival: (address: string, message: MailListItem, order: number) => void,
+  onArrival: ((address: string, message: MailListItem, order: number) => void) | null,
   onUnread?: (summary: VaultUnread | null) => void,
   sessionGen?: number
 ) {
@@ -82,6 +82,12 @@ export function createVaultArrivalTracker(
           old.total === box.total && old.latest === box.latest;
         confirmVaultLatest(box.address, id, sessionGen, box.total, box.latest, unchanged, eventRevision);
       }
+    }
+    // With admin snapshots the notification feed owns delivery. Still reconcile
+    // unread counts and preview invalidation without fetching each mailbox again.
+    if (!onArrival) {
+      previous = next;
+      return;
     }
     return detectArrivals(batch, next, started, revision);
   }
@@ -180,7 +186,7 @@ export function createVaultArrivalTracker(
       const key = address + ':' + message.id;
       if (seen.has(key) || Math.abs(now - time) > FRESH_MS) continue;
       seen.set(key, time);
-      onArrival(address, message, order);
+      onArrival?.(address, message, order);
     }
     return failed;
   }

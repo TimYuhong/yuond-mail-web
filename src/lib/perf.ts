@@ -14,7 +14,11 @@ export type PerfMetricName =
   | 'cached_ms'
   | 'sse_transit_ms'
   | 'sse_render_ms'
-  | 'sse_clock_rtt_ms';
+  | 'sse_clock_rtt_ms'
+  | 'island_fetch_ms'
+  | 'island_render_ms'
+  | 'island_ready_ms'
+  | 'mail_to_island_ms';
 export type PerfWindowSeconds = 300 | 3600 | 86400;
 
 export interface PerfMetricStats {
@@ -24,10 +28,59 @@ export interface PerfMetricStats {
   p99: number;
 }
 
+export type DeliveryChannel = 'custom' | 'icloud' | 'relay' | 'unknown';
+export type DeliveryStage =
+  | 'server.idle_wait_ms'
+  | 'server.sync_request_ms'
+  | 'server.archive_lag_ms'
+  | 'server.mail_to_dispatch_ms'
+  | 'server.event_wait_ms'
+  | 'server.event_dispatch_ms'
+  | 'server.archive_custom_ms'
+  | 'server.archive_icloud_ms'
+  | 'server.archive_relay_ms'
+  | 'server.archive_unknown_ms'
+  | 'server.otp_ms'
+  | 'server.event_prepare_ms'
+  | 'server.sse_queue_ms'
+  | 'server.sse_auth_ms'
+  | 'server.sse_send_ms';
+
+export interface DeliverySlowSample {
+  at_ms: number;
+  stage: DeliveryStage;
+  ms: number;
+  channel: DeliveryChannel;
+}
+
+export interface PerfDelivery {
+  enabled: boolean;
+  processed: number;
+  failed: number;
+  retried: number;
+  sampled: number;
+  slow: DeliverySlowSample[];
+  samples?: DeliverySlowSample[];
+}
+
+export interface PerfTrendBucket {
+  count: number;
+  p50: number;
+  p95: number;
+}
+
+export interface PerfTrend {
+  step_s: number;
+  end_ms: number;
+  series: Partial<Record<string, Array<PerfTrendBucket | null>>>;
+}
+
 export interface PerfSnapshot {
   window: number;
   metrics: Record<string, PerfMetricStats>;
   resources: Record<string, number>;
+  delivery?: PerfDelivery;
+  trend?: PerfTrend;
 }
 
 export type PerfFetchResult =
@@ -43,9 +96,81 @@ const ALLOWED_PERF_NAMES: ReadonlySet<string> = new Set<string>([
   'sse_transit_ms',
   'sse_render_ms',
   'sse_clock_rtt_ms',
+  'island_fetch_ms',
+  'island_render_ms',
+  'island_ready_ms',
+  'mail_to_island_ms',
 ]);
 
+const ALLOWED_DELIVERY_STAGES: ReadonlySet<string> = new Set<string>([
+  'server.idle_wait_ms',
+  'server.sync_request_ms',
+  'server.archive_lag_ms',
+  'server.mail_to_dispatch_ms',
+  'server.event_wait_ms',
+  'server.event_dispatch_ms',
+  'server.archive_custom_ms',
+  'server.archive_icloud_ms',
+  'server.archive_relay_ms',
+  'server.archive_unknown_ms',
+  'server.otp_ms',
+  'server.event_prepare_ms',
+  'server.sse_queue_ms',
+  'server.sse_auth_ms',
+  'server.sse_send_ms',
+]);
+
+const ALLOWED_DELIVERY_CHANNELS: ReadonlySet<string> = new Set<string>([
+  'custom',
+  'icloud',
+  'relay',
+  'unknown',
+]);
+
+const NEW_PERF_NAMES: ReadonlySet<string> = new Set<string>([
+  'island_fetch_ms',
+  'island_render_ms',
+  'island_ready_ms',
+  'mail_to_island_ms',
+]);
+
+const STRICT_METRIC_NAMES: ReadonlySet<string> = new Set<string>([
+  'client.island_fetch_ms',
+  'client.island_render_ms',
+  'client.island_ready_ms',
+  'client.mail_to_island_ms',
+  'island_fetch_ms',
+  'island_render_ms',
+  'island_ready_ms',
+  'mail_to_island_ms',
+  'server.idle_wait_ms',
+  'server.sync_request_ms',
+  'server.archive_lag_ms',
+  'server.mail_to_dispatch_ms',
+  'server.event_wait_ms',
+  'server.event_dispatch_ms',
+  'server.archive_custom_ms',
+  'server.archive_icloud_ms',
+  'server.archive_relay_ms',
+  'server.archive_unknown_ms',
+]);
+
+const MAX_DELIVERY_ITEMS = 200;
 const ALLOWED_WINDOWS: ReadonlySet<number> = new Set<number>([300, 3600, 86400]);
+
+const TREND_WINDOWS: Record<PerfWindowSeconds, { stepS: number; buckets: number }> = {
+  300: { stepS: 5, buckets: 60 },
+  3600: { stepS: 60, buckets: 60 },
+  86400: { stepS: 1800, buckets: 48 },
+};
+
+const TREND_SERIES_WHITELIST: ReadonlySet<string> = new Set<string>([
+  'server.archive_lag_ms',
+  'server.event_wait_ms',
+  'server.event_dispatch_ms',
+  'client.island_ready_ms',
+  'client.mail_to_island_ms',
+]);
 
 const MAX_PERF_BATCH_SIZE = 16;
 const MAX_PERF_QUEUE_SIZE = 64;
@@ -58,6 +183,8 @@ interface PerfSample {
 
 let perfRecordDisabled = false;
 let perfBatchDisabled = false;
+let newPerfDisabled = false;
+let deliveryConfigDisabled = false;
 let clockDisabled = false;
 
 const perfQueue: PerfSample[] = [];
@@ -102,6 +229,14 @@ function normalizeMetrics(raw: unknown): Record<string, PerfMetricStats> {
     const p50 = toFiniteNonNegative(item.p50);
     const p95 = toFiniteNonNegative(item.p95);
     const p99 = toFiniteNonNegative(item.p99);
+    if (STRICT_METRIC_NAMES.has(key)) {
+      if (count === null || p50 === null || p95 === null || p99 === null) continue;
+      if (p50 > p95 || p95 > p99) continue;
+      const roundedCount = Math.round(count);
+      if (roundedCount <= 0) continue;
+      result[key] = { count: roundedCount, p50, p95, p99 };
+      continue;
+    }
     if (count === null && p50 === null && p95 === null && p99 === null) continue;
     result[key] = {
       count: Math.round(count ?? 0),
@@ -123,6 +258,89 @@ function normalizeResources(raw: unknown): Record<string, number> {
     }
   }
   return result;
+}
+
+function normalizeDeliveryEntries(raw: unknown, limit: number): DeliverySlowSample[] {
+  const result: DeliverySlowSample[] = [];
+  if (!Array.isArray(raw) || limit <= 0) return result;
+  for (const entry of raw) {
+    if (result.length >= limit) break;
+    const item = asPlainObject(entry);
+    if (!item) continue;
+    const atMs = toFiniteNonNegative(item.at_ms);
+    const ms = toFiniteNonNegative(item.ms);
+    if (atMs === null || ms === null) continue;
+    if (typeof item.stage !== 'string' || !ALLOWED_DELIVERY_STAGES.has(item.stage)) continue;
+    if (typeof item.channel !== 'string' || !ALLOWED_DELIVERY_CHANNELS.has(item.channel)) continue;
+    result.push({
+      at_ms: atMs,
+      stage: item.stage as DeliveryStage,
+      ms,
+      channel: item.channel as DeliveryChannel,
+    });
+  }
+  return result;
+}
+
+function normalizeDelivery(raw: unknown): PerfDelivery | undefined {
+  const obj = asPlainObject(raw);
+  if (!obj || typeof obj.enabled !== 'boolean') return undefined;
+  const processed = toFiniteNonNegative(obj.processed);
+  const failed = toFiniteNonNegative(obj.failed);
+  const retried = toFiniteNonNegative(obj.retried);
+  const sampled = toFiniteNonNegative(obj.sampled);
+  if (processed === null || failed === null || retried === null || sampled === null) {
+    return undefined;
+  }
+  if (!Array.isArray(obj.slow)) return undefined;
+  const slow = normalizeDeliveryEntries(obj.slow, MAX_DELIVERY_ITEMS);
+  const delivery: PerfDelivery = {
+    enabled: obj.enabled,
+    processed: Math.round(processed),
+    failed: Math.round(failed),
+    retried: Math.round(retried),
+    sampled: Math.round(sampled),
+    slow,
+  };
+  if (Array.isArray(obj.samples)) {
+    delivery.samples = normalizeDeliveryEntries(
+      obj.samples,
+      Math.max(0, MAX_DELIVERY_ITEMS - slow.length)
+    );
+  }
+  return delivery;
+}
+
+function normalizeTrendBucket(raw: unknown): PerfTrendBucket | null {
+  if (raw === null) return null;
+  const item = asPlainObject(raw);
+  if (!item) return null;
+  const count = toFiniteNonNegative(item.count);
+  const p50 = toFiniteNonNegative(item.p50);
+  const p95 = toFiniteNonNegative(item.p95);
+  if (count === null || p50 === null || p95 === null) return null;
+  if (!Number.isInteger(count) || count <= 0) return null;
+  if (p50 > p95) return null;
+  return { count, p50, p95 };
+}
+
+function normalizeTrend(raw: unknown, windowSeconds: PerfWindowSeconds): PerfTrend | undefined {
+  const obj = asPlainObject(raw);
+  if (!obj) return undefined;
+  const config = TREND_WINDOWS[windowSeconds];
+  const stepS = toFiniteNonNegative(obj.step_s);
+  const endMs = toFiniteNonNegative(obj.end_ms);
+  if (stepS === null || stepS !== config.stepS) return undefined;
+  if (endMs === null || !Number.isSafeInteger(endMs) || endMs <= 0) return undefined;
+  const rawSeries = asPlainObject(obj.series);
+  if (!rawSeries) return undefined;
+  const series: PerfTrend['series'] = {};
+  for (const [key, value] of Object.entries(rawSeries)) {
+    if (!TREND_SERIES_WHITELIST.has(key)) continue;
+    if (!Array.isArray(value) || value.length !== config.buckets) continue;
+    series[key] = value.map(normalizeTrendBucket);
+  }
+  return { step_s: stepS, end_ms: endMs, series };
 }
 
 function extractErrorMessage(payload: unknown, status: number): string {
@@ -300,14 +518,27 @@ export async function fetchPerformance(
     clockDisabled = false;
     const respWindow = toFiniteNonNegative(body.window) ?? normalizedWindow;
 
-    return {
-      status: 'ok',
-      data: {
-        window: respWindow,
-        metrics: normalizeMetrics(body.metrics),
-        resources: normalizeResources(body.resources),
-      },
+    const data: PerfSnapshot = {
+      window: respWindow,
+      metrics: normalizeMetrics(body.metrics),
+      resources: normalizeResources(body.resources),
     };
+    const delivery = normalizeDelivery(body.delivery);
+    if (delivery) {
+      data.delivery = delivery;
+      deliveryConfigDisabled = !delivery.enabled;
+      if (!delivery.enabled) {
+        for (let i = perfQueue.length - 1; i >= 0; i--) {
+          if (NEW_PERF_NAMES.has(perfQueue[i].name)) perfQueue.splice(i, 1);
+        }
+      } else {
+        newPerfDisabled = false;
+      }
+    }
+    const trend = normalizeTrend(body.trend, normalizedWindow);
+    if (trend) data.trend = trend;
+
+    return { status: 'ok', data };
   } catch (err) {
     if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
       return { status: 'aborted' };
@@ -428,8 +659,21 @@ export function flushPerfQueue(): void {
           perfRecordDisabled = true;
           clearPerfQueue();
         } else if (res.status === 400 || res.status === 422) {
-          perfBatchDisabled = true;
-          clearPerfQueue();
+          const batchHasNew = batch.some((sample) => NEW_PERF_NAMES.has(sample.name));
+          if (batchHasNew) {
+            newPerfDisabled = true;
+            const legacyBatch = batch.filter((sample) => !NEW_PERF_NAMES.has(sample.name));
+            for (let i = perfQueue.length - 1; i >= 0; i--) {
+              if (NEW_PERF_NAMES.has(perfQueue[i].name)) perfQueue.splice(i, 1);
+            }
+            if (legacyBatch.length > 0) {
+              perfQueue.unshift(...legacyBatch);
+              schedulePerfFlush();
+            }
+          } else {
+            perfBatchDisabled = true;
+            clearPerfQueue();
+          }
         }
       })
       .catch(() => {
@@ -443,6 +687,8 @@ export function flushPerfQueue(): void {
 export function enqueuePerfMetric(name: PerfMetricName, ms: number): void {
   if (perfRecordDisabled || perfBatchDisabled) return;
   if (!isAllowedPerfName(name)) return;
+  const isNew = NEW_PERF_NAMES.has(name);
+  if (isNew && (newPerfDisabled || deliveryConfigDisabled)) return;
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return;
   if (typeof document !== 'undefined' && document.hidden) return;
   if (typeof fetch !== 'function') return;

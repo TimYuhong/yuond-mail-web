@@ -2,12 +2,13 @@ import { memo, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { useAuthCore, type MailNotification } from '../context/AuthContext';
+import { CodeRow } from './CodeRow';
+import { useAuthCore, useRecentCodes, type MailNotification } from '../context/AuthContext';
 import './mail-notification-popover.css';
 
 type Props = {
   items: MailNotification[];
-  openInbox: (address: string, isVaulted?: boolean) => void;
+  openInbox: (address: string, isVaulted?: boolean, messageId?: number) => void;
   reducedMotion: boolean;
 };
 
@@ -15,18 +16,23 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
   items, openInbox, reducedMotion,
 }: Props) {
   const { hideDetails, setHideDetails } = useAuthCore();
+  const { codes, more, unavailable, refresh } = useRecentCodes();
   const headingId = useId();
   const prefId = useId();
   const prefDescId = useId();
   const [open, setOpen] = useState(false);
   const [readIds, setReadIds] = useState<string[]>([]);
   const [beforeAll, setBeforeAll] = useState<string[] | null>(null);
+  const [frozenIds, setFrozenIds] = useState<string[]>([]);
   const unread = items.filter(item => !readIds.includes(item.id)).length;
   const bell = useRef<SVGSVGElement>(null);
   const firstRow = useRef<HTMLLIElement>(null);
   const openingInbox = useRef(false);
   const newestId = items[0]?.id;
   const previousId = useRef(newestId);
+  function refreshCodes() {
+    setFrozenIds(codes.map(code => code.id));
+  }
 
   // Only a new event animates. Later sender enrichment and reopening keep rows still.
   useEffect(() => {
@@ -63,6 +69,8 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
     }
   }
 
+  const hasNewCodes = codes.some(code => !frozenIds.includes(code.id));
+
   const panelProps = {
     collisionPadding: 10,
     onCloseAutoFocus(event: Event) {
@@ -73,7 +81,11 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
 
   return (
     <Popover open={open} onOpenChange={next => {
-      if (next) openingInbox.current = false;
+      if (next) {
+        openingInbox.current = false;
+        refreshCodes();
+        refresh(false);
+      }
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
@@ -103,6 +115,34 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             </>
           )}
         </div>
+        {frozenIds.length > 0 || hasNewCodes || unavailable ? (
+          <section className="op-codes" aria-label="最近验证码">
+            <div className="op-codes-head">
+              <span className="op-codes-title">最近验证码</span>
+              <span className="op-codes-hint" role="status">
+                {unavailable ? '暂时无法更新' : hasNewCodes ? '有新验证码' : more ? '仅显示最近记录' : ''}
+              </span>
+              <button type="button" className="op-codes-refresh" onClick={() => { refreshCodes(); refresh(false); }}>
+                更新
+              </button>
+            </div>
+            {frozenIds.length > 0 && (
+              <ul className="op-codes-list">
+                {frozenIds.map(id => {
+                  const item = codes.find(code => code.id === id);
+                  return (
+                    <li key={id} className="op-code-item">
+                      {item ? <CodeRow item={item} onOpen={() => {
+                        openingInbox.current = true;
+                        setOpen(false);
+                      }} /> : <div className="op-code-unavailable">此条已不在展示范围</div>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null}
         {items.length === 0 ? (
           <div className="op-notices-empty">
             <Inbox size={25} strokeWidth={1.5} aria-hidden="true" />
@@ -132,7 +172,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
                       if (!read) mark(id, true);
                       openingInbox.current = true;
                       setOpen(false);
-                      openInbox(address, Boolean(item.isVaulted));
+                      openInbox(address, Boolean(item.isVaulted), item.messageId);
                     }}
                   >
                     <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
@@ -175,7 +215,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             <span className="op-notices-pref-copy">
               <span className="op-notices-pref-title">隐藏通知详情</span>
               <span id={prefDescId} className="op-notices-pref-desc">
-                网页和桌面提醒会隐藏主题和验证码
+                隐藏主题和验证码，仍显示平台、备注和脱敏邮箱
               </span>
             </span>
             <Switch

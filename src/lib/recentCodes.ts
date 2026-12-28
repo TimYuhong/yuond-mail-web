@@ -1,0 +1,91 @@
+import { MAIL_FRESH_MS } from './mailEvents';
+
+export interface RecentCode {
+  id: string;
+  aliasId: number;
+  messageId: number;
+  accountId: number;
+  address: string;
+  isVaulted: boolean;
+  platform: string;
+  note: string;
+  maskedAddress: string;
+  receivedMs: number;
+  expiresAt: number;
+  otp: string;
+}
+
+export interface ArrivalRecord extends RecentCode {
+  archivedMs: number;
+  sender: string;
+  subject: string;
+}
+
+const services = [
+  'Google', 'Microsoft', 'OpenAI', 'GitHub', 'Apple', 'Facebook', 'Instagram', 'Meta',
+  'Discord', 'Telegram', 'Amazon', 'PayPal', 'Dropbox', 'Netflix', 'LinkedIn', 'TikTok',
+  'Anthropic', 'Claude', 'Notion', 'Figma', 'Adobe', 'Steam', 'Spotify', 'Cloudflare',
+  'Slack', 'Twitter', 'ChatGPT', 'Vercel', 'Stripe', 'Canva', 'Outlook', 'Shopify',
+];
+
+// A display hint, never a trust signal. Do not expose personal names under privacy mode.
+function platformName(sender: string) {
+  const words = sender.toLowerCase().split(/[^a-z0-9]+/);
+  return services.find(service => words.includes(service.toLowerCase())) ?? '新邮件';
+}
+
+function redact(text: string, code: string) {
+  const raw = text.normalize('NFKC');
+  return (code ? raw.split(code).join('••••') : raw).replace(/\d(?:[\s\-–—]?\d){3,}/g, '••••');
+}
+
+function mask(address: string, width = 2) {
+  const local = Array.from(address.split('@')[0]);
+  const n = Math.min(width, Math.floor((local.length - 1) / 2));
+  if (n < 1) return (local.length > 1 ? local[0] : '') + '•••';
+  return local.slice(0, n).join('') + '•••' + local.slice(-n).join('');
+}
+
+const positive = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+export function parseArrivals(raw: unknown, now = Date.now()) {
+  const data = raw as Record<string, unknown>;
+  const server = data?.server_ms;
+  if (!positive(server) || !Array.isArray(data.items) || data.items.length > 50 || typeof data.more !== 'boolean') {
+    throw new Error('通知数据异常');
+  }
+
+  const ids = new Set<string>();
+  const rows: ArrivalRecord[] = [];
+  for (const entry of data.items) {
+    const {alias_id, account_id, message_id, address, received_ms, archived_ms, is_vaulted, sender, subject, note, otp} = entry ?? {};
+    if (!positive(alias_id) || !positive(account_id) || !positive(message_id) || !positive(received_ms) ||
+        !positive(archived_ms) || typeof is_vaulted !== 'boolean' || typeof address !== 'string' ||
+        !/^[^\s@]+@[^\s@]+$/.test(address) || typeof note !== 'string' || typeof sender !== 'string' ||
+        typeof subject !== 'string' || typeof otp !== 'string') throw new Error('通知记录异常');
+    const id = alias_id + ':' + message_id;
+    if (ids.has(id)) throw new Error('通知重复');
+    ids.add(id);
+    // Five minutes is a display window, not a claim about the issuer's validity period.
+    const age = Math.max(0, server - received_ms, server - archived_ms);
+    const fresh = server + MAIL_FRESH_MS >= received_ms && age < MAIL_FRESH_MS;
+    const safeNote = redact(note, otp).replace(/[^\s@]+@[^\s@]+/g, '•••').trim();
+    rows.push({
+      id, aliasId: alias_id, accountId: account_id, messageId: message_id, address,
+      maskedAddress: mask(address), isVaulted: is_vaulted, otp: fresh && /^[a-zA-Z0-9]{4,8}$/.test(otp.trim()) ? otp.trim() : '',
+      platform: platformName(sender), note: /^(自动创建|暂无备注|无备注)$/.test(safeNote) ? '' : safeNote,
+      receivedMs: now + received_ms - server, archivedMs: archived_ms, expiresAt: now + MAIL_FRESH_MS - age,
+      sender: redact(sender.split('<')[0].replace(/^"|"$/g, '').trim(), otp),
+      subject: redact(subject, otp),
+    });
+  }
+  rows.sort((a,b) => b.archivedMs - a.archivedMs || b.messageId - a.messageId || b.aliasId - a.aliasId);
+  const duplicate = new Set(rows.filter((r,i) => rows.some((other,j) =>
+    j < i && r.address !== other.address && r.maskedAddress === other.maskedAddress)).map(r => r.maskedAddress));
+  for (const row of rows) if (duplicate.has(row.maskedAddress)) row.maskedAddress = mask(row.address, 3);
+  return { rows, more: data.more, retry: data.retry === true || data.pending === true };
+}
+
+export function codeOnly(row: ArrivalRecord): RecentCode {
+  const { sender, subject, archivedMs, ...code } = row;
+  return code;
+}

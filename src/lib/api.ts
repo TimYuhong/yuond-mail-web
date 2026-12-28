@@ -313,6 +313,10 @@ class MailWebApi {
       credentials: 'include',
       headers: this.buildHeaders((customHeaders as Record<string, string>) || {}, isWrite),
     });
+    if (res.ok && isWrite && (rest.method === 'DELETE' || rest.method === 'PATCH' ||
+        url.endsWith('/vault') || url.endsWith('/vault/batch-delete'))) {
+      window.dispatchEvent(new Event('yuond:mail-updated'));
+    }
     if (res.status === 204) return undefined as T;
 
     const text = await res.text();
@@ -858,6 +862,13 @@ class MailWebApi {
       throw new Error('收件趋势数据异常');
     }
     return { as_of, hourly, daily };
+  }
+
+  async recentArrivals(signal: AbortSignal, target?: { aliasId: number; messageId: number }) {
+    const query = target ? `?alias_id=${target.aliasId}&message_id=${target.messageId}` : '';
+    return this.requestJson<unknown>(`${getMailBoxBase()}/recent-arrivals${query}`, {
+      cache: 'no-store', signal, skipAuthCallback: true,
+    });
   }
 
   async getUnreadSummary(): Promise<Record<string, UnreadEntry>> {

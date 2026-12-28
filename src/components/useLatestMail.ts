@@ -103,7 +103,33 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
       }
     };
 
-    refreshRef.current = run;
+    let burstTimer: number | undefined;
+    let burstMode: 'vault' | 'hit' = 'vault';
+    const schedulePush = (mode: 'vault' | 'hit') => {
+      // Hide a superseded code synchronously, but combine nearby invalidations.
+      ++seq;
+      controller?.abort();
+      controller = null;
+      if (mode === 'hit') {
+        burstMode = 'hit';
+        setState({ key: targetKey, message: null, loading: true, error: null });
+      } else {
+        setState(prev => prev.message?.otp
+          ? { ...prev, message: { ...prev.message, otp: '' } }
+          : prev);
+      }
+      if (burstTimer !== undefined) return;
+      burstTimer = window.setTimeout(() => {
+        burstTimer = undefined;
+        void run(burstMode);
+        burstMode = 'vault';
+      }, 65);
+    };
+    refreshRef.current = mode => {
+      window.clearTimeout(burstTimer);
+      burstTimer = undefined;
+      return run(mode);
+    };
 
     const unsubscribe = subscribeMail((addresses, source) => {
       if (
@@ -113,11 +139,11 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
         return;
       }
       if (source === 'poll') {
-        if (!controller) void run('silent');
+        if (!controller && burstTimer === undefined) void run('silent');
         return;
       }
       if (addresses.length) {
-        void run('hit');
+        schedulePush('hit');
         return;
       }
       // Focus can preserve a warm entry. A hidden vault change can evict it.
@@ -132,7 +158,8 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
       }
       const changed = !cached || cached.id !== committed.current.message?.id ||
         cached.otp !== committed.current.message?.otp;
-      void run(vaulted && changed ? 'vault' : 'silent');
+      if (changed && vaulted) schedulePush('vault');
+      else if (!controller && burstTimer === undefined) void run('silent');
     });
 
     // A prefetch may have completed or been invalidated between render and commit.
@@ -147,6 +174,7 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
 
     return () => {
       active = false;
+      window.clearTimeout(burstTimer);
       refreshRef.current = null;
       unsubscribe();
       controller?.abort();
