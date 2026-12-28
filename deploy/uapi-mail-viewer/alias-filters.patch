@@ -60,7 +60,7 @@ diff --git a/app/main.py b/app/main.py
 +        async with pool.connection() as conn:
 +            async with conn.cursor() as cur:
 +                await cur.execute(
-+                    "SELECT id, mailbox_type, email::text AS email, imap_username FROM accounts"
++                    "SELECT id, to_jsonb(ac)->>'mailbox_type' AS mailbox_type, email::text AS email, imap_username FROM accounts ac"
 +                )
 +                custom = {int(row["id"]): _is_custom_account(row) for row in await cur.fetchall()}
 +    except Exception as exc:
