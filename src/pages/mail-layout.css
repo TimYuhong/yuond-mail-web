@@ -532,6 +532,23 @@ button.ov-list-row:focus-visible {
   color: var(--op-text-2);
 }
 
+.mail-account-name.op-account-dot {
+  position: relative;
+  padding-left: 12px;
+}
+
+.mail-account-name.op-account-dot::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background-color: var(--account-dot, currentColor);
+}
+
 /* --------------------------------------------------------------------------
  * 4. Seamless Flagship Tables (.mail-table)
  * -------------------------------------------------------------------------- */

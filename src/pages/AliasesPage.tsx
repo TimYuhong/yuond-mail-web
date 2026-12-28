@@ -2,7 +2,6 @@ import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ChevronDown,
   Copy,
   Download,
   KeyRound,
@@ -52,6 +51,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import { accountDotStyle } from './accountDotStyle';
 import './mail-layout.css';
 import './aliases-r51.css';
 import { AliasCreateModal } from '../components/AliasCreateModal';
@@ -72,15 +72,12 @@ import {
   formatShortTime,
   hasImapCredentials,
   hasLegacyDirectLink,
-  isCustomAccount,
   resolveAbsoluteUrl,
 } from '../lib/format';
-import type { Account, AliasItem } from '../lib/types';
+import type { Account, AliasFilter as QuickFilter, AliasItem } from '../lib/types';
 
 const PAGE_SIZE = 30;
 const ALIASES_TABLE_ID = 'aliases-table-panel';
-
-type QuickFilter = 'all' | 'unread' | 'custom' | 'icloud';
 
 const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'unread', 'custom', 'icloud'];
 
@@ -108,6 +105,7 @@ function parseAliasSearchParams(params: URLSearchParams) {
 }
 
 interface AliasRequest {
+  filter: QuickFilter;
   accountId: number | null;
   query: string;
   page: number;
@@ -137,22 +135,20 @@ export function AliasesPage() {
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [request, setRequest] = useState<AliasRequest>({
+    filter: initialParams.filter ?? (location.state?.quickFilter === 'unread' ? 'unread' : 'all'),
     accountId: initialParams.accountId,
     query: initialParams.q,
     page: initialParams.page,
   });
   const [result, setResult] = useState<AliasResult | null>(null);
-  const { accountId: acctIdNum, query: activeQuery, page } = request;
+  const { accountId: acctIdNum, query: activeQuery, filter: quickFilter, page } = request;
   const current = result?.request === request ? result : null;
   const data = current && 'data' in current ? current.data : null;
   const loadError = current && 'error' in current ? current.error : null;
   const loading = !current;
-  const items = data?.items ?? EMPTY_ITEMS;
+  const visibleItems = data?.items ?? EMPTY_ITEMS;
   const total = data?.pagination.total ?? 0;
   const hasMore = data?.pagination.has_more ?? false;
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>(
-    initialParams.filter ?? (location.state?.quickFilter === 'unread' ? 'unread' : 'all')
-  );
   const [queryInput, setQueryInput] = useState(initialParams.q);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
@@ -193,23 +189,42 @@ export function AliasesPage() {
     };
   }, [sessionGen, accountRevision]);
 
-  useAliasMailRefresh(items, async () => { await reloadRef.current?.(); });
+  const unreadKey = useMemo(() => JSON.stringify(
+    Object.entries(unreadMap).filter(([, entry]) => entry.unread > 0)
+      .map(([address, entry]) => [address, entry.unread])
+  ), [unreadMap]);
+  const reading = Boolean(inboxTarget);
+  useAliasMailRefresh(visibleItems, async () => { await reloadRef.current?.(); }, {
+    request, unreadKey, paused: reading || loading || refreshing, interrupted: reading && refreshing,
+  });
+  useLayoutEffect(() => {
+    // A silent request started before the drawer opened must not move the active row.
+    if (reading && refreshing && data) {
+      reqSeq.current++;
+      setRefreshing(false);
+    }
+  }, [reading, refreshing, data]);
   const reloadLatest = () => reloadRef.current?.();
   const refresh = () => {
     setAccountRevision((n) => n + 1);
     void refreshUnread();
     if (data) void reloadLatest();
-    else setRequest({ accountId: acctIdNum, query: activeQuery, page });
+    else setRequest({ filter: quickFilter, accountId: acctIdNum, query: activeQuery, page });
   };
 
   // Each intent owns a distinct request, including A → B → A within the debounce window.
   useLayoutEffect(() => {
     let timer: number | undefined;
+    let controller: AbortController | undefined;
     const load = async (silent = false) => {
       const seq = ++reqSeq.current;
+      controller?.abort();
+      controller = new AbortController();
       try {
         setRefreshing(silent);
         const aliases = await api.listAliases({
+          signal: controller.signal,
+          filter: request.filter,
           accountId: request.accountId,
           query: request.query,
           limit: PAGE_SIZE,
@@ -246,6 +261,7 @@ export function AliasesPage() {
     else start();
     return () => {
       reqSeq.current++;
+      controller?.abort();
       window.clearTimeout(timer);
       reloadRef.current = null;
     };
@@ -258,10 +274,10 @@ export function AliasesPage() {
       previousSearch.current = location.search;
       const incoming = parseAliasSearchParams(searchParams);
       if (incoming.q !== activeQuery) setQueryInput(incoming.q);
-      if (incoming.q !== activeQuery || incoming.accountId !== acctIdNum || incoming.page !== page) {
-        setRequest({ query: incoming.q, accountId: incoming.accountId, page: incoming.page });
+      const filter = incoming.filter ?? 'all';
+      if (filter !== quickFilter || incoming.q !== activeQuery || incoming.accountId !== acctIdNum || incoming.page !== page) {
+        setRequest({ filter, query: incoming.q, accountId: incoming.accountId, page: incoming.page });
       }
-      setQuickFilter(incoming.filter ?? 'all');
       return;
     }
 
@@ -282,16 +298,16 @@ export function AliasesPage() {
   const changeQuery = (input: string) => {
     setQueryInput(input);
     const query = input.trim();
-    if (query !== activeQuery) setRequest({ accountId: acctIdNum, query, page: 0, debounce: true });
+    if (query !== activeQuery) setRequest({ filter: quickFilter, accountId: acctIdNum, query, page: 0, debounce: true });
   };
 
   const applyQueryNow = () => {
-    if (!data || page !== 0) setRequest({ accountId: acctIdNum, query: activeQuery, page: 0 });
+    if (!data || page !== 0) setRequest({ filter: quickFilter, accountId: acctIdNum, query: activeQuery, page: 0 });
   };
 
   const clearQuery = () => {
     setQueryInput('');
-    setRequest({ accountId: acctIdNum, query: '', page: 0 });
+    setRequest({ filter: quickFilter, accountId: acctIdNum, query: '', page: 0 });
     document.getElementById('aliases-search')?.focus();
   };
 
@@ -301,38 +317,9 @@ export function AliasesPage() {
     return m;
   }, [accounts]);
 
-  const isAliasCustom = useCallback(
-    (item: AliasItem) => {
-      const acct = accountMap.get(item.account_id);
-      if (acct) return isCustomAccount(acct);
-      return Boolean(item.account_email?.startsWith('custom@'));
-    },
-    [accountMap]
-  );
-
-  const globalUnread = useMemo(() => quickFilter === 'unread'
-    ? Object.entries(unreadMap).filter(([, entry]) => entry.unread > 0)
-    : [], [quickFilter, unreadMap]);
-
-  const unreadPageCount = useMemo(
-    () =>
-      items.reduce(
-        (count, item) => count + ((unreadMap[item.address.toLowerCase()]?.unread || 0) > 0 ? 1 : 0),
-        0
-      ),
-    [items, unreadMap]
-  );
-
-  const visibleItems = useMemo(() => {
-    if (quickFilter === 'all') return items;
-    if (quickFilter === 'unread') {
-      return items.filter((item) => (unreadMap[item.address.toLowerCase()]?.unread || 0) > 0);
-    }
-    if (quickFilter === 'custom') {
-      return items.filter((item) => isAliasCustom(item));
-    }
-    return items.filter((item) => !isAliasCustom(item));
-  }, [items, quickFilter, unreadMap, isAliasCustom]);
+  const setQuickFilter = (filter: QuickFilter) => {
+    if (filter !== quickFilter) setRequest({ filter, accountId: acctIdNum, query: activeQuery, page: 0 });
+  };
 
   useLayoutEffect(() => {
     const valid = new Set(visibleItems.map((x) => x.id));
@@ -347,11 +334,12 @@ export function AliasesPage() {
     });
   }, [visibleItems]);
 
-  // Only current-page actions depend on quick-filter membership. Selected targets are snapshots.
   const visibleKey = visibleItems.map((item) => item.id).join(',');
-  const view = useMemo(() => ({ request, quickFilter, visibleKey }), [request, quickFilter, visibleKey]);
+  const view = useMemo(() => ({ request, visibleKey }), [request, visibleKey]);
   const latestView = useRef<typeof view | null>(null);
   useLayoutEffect(() => {
+    setSelectedIds(new Set());
+    setRotation(null);
     setBusy(false);
     setBatchProgress(null);
   }, [request]);
@@ -427,7 +415,7 @@ export function AliasesPage() {
   };
 
   const warmupUnread = useCallback(
-    (item: AliasItem) => unreadMap[item.address.toLowerCase()]?.unread || 0,
+    (item: AliasItem) => item.unread ?? unreadMap[item.address.toLowerCase()]?.unread ?? 0,
     [unreadMap]
   );
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
@@ -556,11 +544,11 @@ export function AliasesPage() {
     if (ownsBusy) setBusyBatch(true);
     try {
       const targets =
-        picked || (await api.listAllAliases({ accountId: acctIdNum, query: activeQuery }));
+        picked || (await api.listAllAliases({ filter: quickFilter, accountId: acctIdNum, query: activeQuery }));
       if (!inScope()) return null;
       if (targets.length === 0) {
         toast.info(
-          scope === 'visible' ? '当前页筛选结果为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
+          scope === 'visible' ? '当前页为空，没有可导出的邮箱' : '当前没有可导出的邮箱'
         );
         return null;
       }
@@ -634,7 +622,7 @@ export function AliasesPage() {
       if (isCurrent()) setBatchProgress(null);
     }
     return null;
-  }, [acctIdNum, activeQuery, copyWithFeedback, deletingIds, isCurrent, isCurrentPage, selectedVisibleItems, setBusyBatch, visibleItems]);
+  }, [acctIdNum, activeQuery, quickFilter, copyWithFeedback, deletingIds, isCurrent, isCurrentPage, selectedVisibleItems, setBusyBatch, visibleItems]);
 
   const selectedOtpText = useCallback(() => handleBatchCopy('otp', 'selected'), [handleBatchCopy]);
   const selectedViewText = useCallback(() => handleBatchCopy('view', 'selected'), [handleBatchCopy]);
@@ -647,13 +635,13 @@ export function AliasesPage() {
       const targets =
         scope === 'visible'
           ? visibleItems
-          : await api.listAllAliases({ accountId: acctIdNum, query: activeQuery });
+          : await api.listAllAliases({ filter: quickFilter, accountId: acctIdNum, query: activeQuery });
       if (!inScope()) return;
       const eligible = targets.filter(hasImapCredentials);
       if (eligible.length === 0) {
         toast.info(
           scope === 'visible'
-            ? '当前页筛选结果没有完整 IMAP 凭证'
+            ? '当前页没有完整 IMAP 凭证'
             : '当前没有可导出的 IMAP 凭证'
         );
         return;
@@ -680,6 +668,7 @@ export function AliasesPage() {
       return {
         ...prev,
         data: {
+          ...prev.data,
           items: remaining,
           pagination: { ...pagination, total: Math.max(0, pagination.total - removed) },
         },
@@ -795,11 +784,18 @@ export function AliasesPage() {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
+  // Keep tab widths stable in flight only when the search scope is unchanged.
+  const priorCounts = result && 'data' in result && result.request.accountId === acctIdNum &&
+    result.request.query === activeQuery ? result.data.counts : undefined;
+  const countLabel = (filter: QuickFilter, label: string) => {
+    const count = data?.counts?.[filter] ?? priorCounts?.[filter];
+    return count == null ? label : `${label} ${count}`;
+  };
   const quickOptions = [
-    { id: 'all', label: '本页全部' },
-    { id: 'unread', label: data ? `有未读 ${unreadPageCount} 个` : '有未读' },
-    { id: 'custom', label: '自建域名' },
-    { id: 'icloud', label: 'iCloud' },
+    { id: 'all', label: countLabel('all', '全部') },
+    { id: 'unread', label: countLabel('unread', '有未读') },
+    { id: 'custom', label: countLabel('custom', '自建域名') },
+    { id: 'icloud', label: countLabel('icloud', 'iCloud') },
   ] as const;
   const handleQuickKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = quickOptions.length;
@@ -818,33 +814,30 @@ export function AliasesPage() {
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
   };
 
-  const hasPageItems = items.length > 0;
+  const hasPageItems = visibleItems.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
-  const rangeEnd = hasPageItems ? page * PAGE_SIZE + items.length : 0;
+  const rangeEnd = hasPageItems ? page * PAGE_SIZE + visibleItems.length : 0;
   const hasExactTotal = total >= rangeEnd && (!hasMore || total > rangeEnd);
 
   const hasFilters = quickFilter !== 'all' || Boolean(activeQuery) || acctIdNum !== null;
   const resetFilters = () => {
-    setQuickFilter('all');
     setQueryInput('');
-    setRequest({ accountId: null, query: '', page: 0 });
+    setRequest({ filter: 'all', accountId: null, query: '', page: 0 });
     document.getElementById('aliases-search')?.focus();
   };
-  const filteredCurrentPage = quickFilter !== 'all' && items.length > 0;
-  const emptyTitle = filteredCurrentPage
-    ? '本页没有匹配的邮箱'
-    : activeQuery
-      ? '未找到匹配的邮箱'
-      : acctIdNum !== null
-        ? '该主号下暂无隐私邮箱'
-        : '暂无外部隐私邮箱';
-  const emptyDesc = filteredCurrentPage
-    ? `本页有 ${items.length} 个邮箱，试试其他筛选条件。`
-    : activeQuery
-      ? `没有与「${activeQuery}」匹配的结果，试试更短的关键词或重置筛选。`
-      : acctIdNum !== null
-        ? '重置筛选查看全部邮箱，或在右上角新建邮箱。'
-        : '新建一个隐私邮箱地址，来信会实时同步并支持快速取码。';
+  const emptyTitle = quickFilter === 'unread'
+    ? '当前范围内没有未读邮件'
+    : quickFilter === 'custom'
+      ? '暂无匹配的自建域名邮箱'
+      : quickFilter === 'icloud'
+        ? '暂无匹配的 iCloud 邮箱'
+        : activeQuery ? '未找到匹配的邮箱'
+          : acctIdNum !== null ? '该主号下暂无隐私邮箱' : '暂无外部隐私邮箱';
+  const emptyDesc = activeQuery
+    ? `没有与「${activeQuery}」匹配的结果，试试更短的关键词或重置筛选。`
+    : hasFilters
+      ? '可切换筛选条件或重置筛选查看全部邮箱。'
+      : '新建一个隐私邮箱地址，来信会实时同步并支持快速取码。';
 
   return (
     <>
@@ -887,89 +880,63 @@ export function AliasesPage() {
                   size="icon-sm"
                   className="op-topbar-btn w-[30px]"
                   aria-label="批量导出与更多操作"
-                  disabled={!data || busyBatch}
+                  disabled={!data || !total || busyBatch}
                 >
                   <MoreHorizontal className="size-4" strokeWidth={1.7} />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className={quickFilter !== 'all' ? 'w-72' : 'w-44'}>
-                {quickFilter !== 'all' ? (
-                  <>
-                    <DropdownMenuLabel className="tabular-nums">
-                      当前页筛选可见（{visibleItems.length} 条）
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem
-                      disabled={visibleItems.length === 0}
-                      onClick={() => handleBatchCopy('otp', 'visible', false)}
-                    >
-                      <Copy className="size-3.5" strokeWidth={1.7} />
-                      当前页筛选取码 ({visibleItems.length})
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={visibleImapCount === 0}
-                      onClick={() => handleBatchImap('visible')}
-                    >
-                      <KeyRound className="size-3.5" strokeWidth={1.7} />
-                      当前页筛选 IMAP ({visibleImapCount})
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={visibleItems.length === 0}
-                      onClick={() => handleBatchCopy('view', 'visible', false)}
-                    >
-                      <Link2 className="size-3.5" strokeWidth={1.7} />
-                      当前页筛选查看链接 ({visibleItems.length})
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={visibleItems.length === 0}
-                      onClick={() => handleBatchCopy('otp', 'visible', true)}
-                    >
-                      <Download className="size-3.5" strokeWidth={1.7} />
-                      导出当前页筛选 TXT ({visibleItems.length})
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="tabular-nums">
-                      {hasExactTotal
-                        ? `跨页全量（共 ${total} 条 · 不含快捷筛选）`
-                        : '跨页全量（不含快捷筛选）'}
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
-                      <Copy className="size-3.5" strokeWidth={1.7} />
-                      跨页全部取码（不含当前页快捷筛选）
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchImap('all')}>
-                      <KeyRound className="size-3.5" strokeWidth={1.7} />
-                      跨页全部 IMAP（不含当前页快捷筛选）
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
-                      <Link2 className="size-3.5" strokeWidth={1.7} />
-                      跨页全部查看链接（不含当前页快捷筛选）
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
-                      <Download className="size-3.5" strokeWidth={1.7} />
-                      导出跨页全部 TXT（不含当前页快捷筛选）
-                    </DropdownMenuItem>
-                  </>
-                ) : (
-                  <>
-                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
-                      <Copy className="size-3.5" strokeWidth={1.7} />
-                      全部取码
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchImap('all')}>
-                      <KeyRound className="size-3.5" strokeWidth={1.7} />
-                      全部 IMAP
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
-                      <Link2 className="size-3.5" strokeWidth={1.7} />
-                      全部查看链接
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
-                      <Download className="size-3.5" strokeWidth={1.7} />
-                      导出 TXT
-                    </DropdownMenuItem>
-                  </>
-                )}
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel className="tabular-nums">
+                  当前页（{visibleItems.length} 条）
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  disabled={visibleItems.length === 0}
+                  onClick={() => handleBatchCopy('otp', 'visible', false)}
+                >
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  当前页取码 ({visibleItems.length})
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={visibleImapCount === 0}
+                  onClick={() => handleBatchImap('visible')}
+                >
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  当前页 IMAP ({visibleImapCount})
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={visibleItems.length === 0}
+                  onClick={() => handleBatchCopy('view', 'visible', false)}
+                >
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  当前页查看链接 ({visibleItems.length})
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={visibleItems.length === 0}
+                  onClick={() => handleBatchCopy('otp', 'visible', true)}
+                >
+                  <Download className="size-3.5" strokeWidth={1.7} />
+                  导出当前页 TXT ({visibleItems.length})
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="tabular-nums">
+                  {hasExactTotal ? `跨页筛选结果（共 ${total} 条）` : '跨页全部'}
+                </DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  跨页复制取码
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleBatchImap('all')}>
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  跨页复制 IMAP
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  跨页复制查看链接
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
+                  <Download className="size-3.5" strokeWidth={1.7} />
+                  导出跨页结果 TXT
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -1018,7 +985,7 @@ export function AliasesPage() {
                 value={acctIdNum === null ? 'all' : String(acctIdNum)}
                 onValueChange={(val: string) => {
                   const accountId = val === 'all' ? null : Number(val);
-                  setRequest({ accountId, query: activeQuery, page: 0 });
+                  setRequest({ filter: quickFilter, accountId, query: activeQuery, page: 0 });
                 }}
                 placeholder="筛选主号…"
               />
@@ -1028,8 +995,7 @@ export function AliasesPage() {
               selection={quickFilter}
               className="op-seg-tabs max-w-full overflow-x-auto"
               role="radiogroup"
-              aria-label="当前页快速筛选"
-              title="对当前页数据快速筛选"
+              aria-label="筛选外部邮箱"
             >
               {quickOptions.map((tab, index) => (
                 <button
@@ -1050,24 +1016,9 @@ export function AliasesPage() {
             </SlidingSegments>
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
-              {quickFilter !== 'all' ? (
-                <span className="hidden items-center gap-2 text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline-flex">
-                  <span className="tabular-nums" hidden={!data}>
-                    当前页筛选：{visibleItems.length} / {items.length} 条
-                  </span>
-                  <button
-                    type="button"
-                    className="font-medium text-[var(--op-text-1)] hover:underline"
-                    onClick={() => setQuickFilter('all')}
-                  >
-                    重置
-                  </button>
-                </span>
-              ) : (
-                <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
-                  仅外部邮箱 · 未读数实时更新
-                </span>
-              )}
+              <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
+                仅外部邮箱 · 未读数实时更新
+              </span>
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -1100,27 +1051,6 @@ export function AliasesPage() {
             </div>
           </div>
 
-          {quickFilter === 'unread' && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--op-text-2)]">
-              <span>全部主号跨页未读 · {globalUnread.reduce((sum, [, entry]) => sum + entry.unread, 0)} 封 · {globalUnread.length} 个邮箱</span>
-              {globalUnread.length > 0 && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm">选择未读邮箱读信<ChevronDown className="size-3.5" /></Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-80 max-w-[90vw] overflow-y-auto">
-                    {globalUnread.map(([address, entry]) => (
-                      <DropdownMenuItem key={address} onSelect={() => openInbox(address, false)}>
-                        <span className="min-w-0 flex-1 break-all">{address}</span>
-                        <span className="shrink-0">{entry.unread} 封</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-              <span>下表仅筛选本页，翻页后继续筛选</span>
-            </div>
-          )}
           {(accountError || (data && refreshError)) && (
             <div role="alert" className="flex flex-wrap items-center gap-2 break-all text-xs">
               {accountError && <span>主号更新失败 · {accountError}</span>}
@@ -1235,7 +1165,7 @@ export function AliasesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {loading && items.length === 0 ? (
+              {loading && visibleItems.length === 0 ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <TableRow key={i} className="mail-empty-row">
                     <TableCell colSpan={8} className="px-5 py-3.5">
@@ -1266,17 +1196,6 @@ export function AliasesPage() {
                       <p className="aliases-empty-title">{emptyTitle}</p>
                       <p className="aliases-empty-desc">{emptyDesc}</p>
                       <div className="aliases-empty-actions">
-                        {hasMore && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })
-                            }
-                          >
-                            查看下一页
-                          </Button>
-                        )}
                         {hasFilters ? (
                           <Button type="button" size="sm" onClick={resetFilters}>
                             重置筛选
@@ -1294,7 +1213,7 @@ export function AliasesPage() {
               ) : (
                 visibleItems.map((item) => {
                   const checked = selectedIds.has(item.id);
-                  const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
+                  const unread = warmupUnread(item);
                   const acct = accountMap.get(item.account_id);
                   const acctLabel = formatAccountDisplay(acct, item.account_email);
                   const imapReady = hasImapCredentials(item);
@@ -1365,7 +1284,7 @@ export function AliasesPage() {
                         </div>
                       </TableCell>
                       <TableCell className="mail-col-account">
-                        <span className="mail-account-name" title={acctLabel}>{acctLabel}</span>
+                        <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
                       </TableCell>
                       <TableCell className="mail-col-created mail-col-time">
                         {formatShortTime(item.created_at)}
@@ -1591,7 +1510,6 @@ export function AliasesPage() {
                 : hasExactTotal
                   ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`
                   : `显示第 ${rangeStart} - ${rangeEnd} 条`}
-              {data && quickFilter !== 'all' ? ` · 筛出 ${visibleItems.length} 个` : ''}
             </span>
             <div className="flex items-center gap-1.5">
               <Button
@@ -1600,7 +1518,7 @@ export function AliasesPage() {
                 size="xs"
                 className="h-7 px-2.5 text-[12px]"
                 disabled={!data || page === 0}
-                onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page - 1 })}
+                onClick={() => setRequest({ filter: quickFilter, accountId: acctIdNum, query: activeQuery, page: page - 1 })}
               >
                 上一页
               </Button>
@@ -1610,7 +1528,7 @@ export function AliasesPage() {
                 size="xs"
                 className="h-7 px-2.5 text-[12px]"
                 disabled={!hasMore}
-                onClick={() => setRequest({ accountId: acctIdNum, query: activeQuery, page: page + 1 })}
+                onClick={() => setRequest({ filter: quickFilter, accountId: acctIdNum, query: activeQuery, page: page + 1 })}
               >
                 下一页
               </Button>

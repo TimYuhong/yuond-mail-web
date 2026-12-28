@@ -4,6 +4,8 @@ import type {
   Account,
   AccountDetailResponse,
   AccountUpsertPayload,
+  AliasCounts,
+  AliasFilter,
   AliasItem,
   AppleAuthStartResponse,
   AppleSessionInfo,
@@ -155,6 +157,7 @@ function normalizeAliasItem(raw: unknown): AliasItem {
           percentage: pickNumber(progressRec, 'percentage') ?? null,
         }
       : null,
+    unread: normalizeAliasCount(pickValue(rec, 'unread')) ?? undefined,
   };
 }
 
@@ -665,16 +668,20 @@ class MailWebApi {
   async listAliases(params: {
     accountId?: number | null;
     query?: string;
+    filter?: AliasFilter;
     limit?: number;
     offset?: number;
     signal?: AbortSignal;
     requireTotal?: boolean;
-  } = {}): Promise<{ items: AliasItem[]; pagination: Pagination }> {
+  } = {}): Promise<{ items: AliasItem[]; pagination: Pagination; counts?: AliasCounts }> {
     const qs = new URLSearchParams();
-    qs.set('limit', String(params.limit ?? 50));
-    qs.set('offset', String(params.offset ?? 0));
+    const requestLimit = params.limit ?? 50;
+    const requestOffset = params.offset ?? 0;
+    qs.set('limit', String(requestLimit));
+    qs.set('offset', String(requestOffset));
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
+    if (params.filter) qs.set('filter', params.filter);
     const raw = await this.requestJson<unknown>(`${getApiBase()}/aliases?${qs.toString()}`, {
       signal: params.signal,
     });
@@ -686,8 +693,58 @@ class MailWebApi {
         : [];
     const items = rawItems.map(normalizeAliasItem);
     const pag = asRecord(data.pagination);
-    const limit = pickNumber(pag, 'limit') ?? params.limit ?? 50;
-    const offset = pickNumber(pag, 'offset') ?? params.offset ?? 0;
+    if (params.filter) {
+      const filter = params.filter;
+      if (!Array.isArray(data.items)) throw new Error('外部邮箱列表异常');
+      const countsRec = asRecord(data.counts);
+      const all = normalizeAliasCount(countsRec.all);
+      const custom = normalizeAliasCount(countsRec.custom);
+      const icloud = normalizeAliasCount(countsRec.icloud);
+      const unread = normalizeAliasCount(countsRec.unread);
+      if (all === null || custom === null || icloud === null || unread === null) {
+        throw new Error('外部邮箱统计异常');
+      }
+      if (custom + icloud !== all || unread > all) throw new Error('外部邮箱统计异常');
+      const counts: AliasCounts = { all, custom, icloud, unread };
+      const limit = normalizeAliasCount(pag.limit);
+      const offset = normalizeAliasCount(pag.offset);
+      const total = normalizeAliasCount(pag.total);
+      const hasMoreRaw = pickValue(pag, 'has_more', 'hasMore');
+      if (
+        limit === null ||
+        offset === null ||
+        total === null ||
+        typeof hasMoreRaw !== 'boolean' ||
+        limit !== requestLimit ||
+        offset !== requestOffset ||
+        total !== counts[filter]
+      ) {
+        throw new Error('外部邮箱分页异常');
+      }
+      const hasMore = offset + items.length < total;
+      if (items.length !== Math.min(limit, Math.max(0, total - offset)) || hasMoreRaw !== hasMore) {
+        throw new Error('外部邮箱分页异常');
+      }
+      const ids = new Set<number>();
+      for (const item of items) {
+        if (!Number.isSafeInteger(item.id) || item.id <= 0 || !item.address.trim() ||
+            !Number.isSafeInteger(item.account_id) || item.account_id <= 0 || ids.has(item.id) ||
+            (params.accountId != null && item.account_id !== params.accountId)) {
+          throw new Error('外部邮箱列表异常');
+        }
+        ids.add(item.id);
+        if (item.unread === undefined || (filter === 'unread' && item.unread === 0)) {
+          throw new Error('外部邮箱未读统计异常');
+        }
+      }
+      return {
+        items,
+        pagination: { limit, offset, total, has_more: hasMore },
+        counts,
+      };
+    }
+    const limit = pickNumber(pag, 'limit') ?? requestLimit;
+    const offset = pickNumber(pag, 'offset') ?? requestOffset;
     const total = params.requireTotal
       ? normalizeAliasCount(pag.total)
       : pickNumber(pag, 'total') ?? items.length;
@@ -701,16 +758,34 @@ class MailWebApi {
     };
   }
 
-  async listAllAliases(params: { accountId?: number | null; query?: string } = {}): Promise<AliasItem[]> {
+  async listAllAliases(params: {
+    accountId?: number | null;
+    query?: string;
+    filter?: AliasFilter;
+  } = {}): Promise<AliasItem[]> {
     const all: AliasItem[] = [];
     let offset = 0;
     const limit = 200;
+    const seen = new Set<number>();
+    let expectedTotal: number | undefined;
     for (let i = 0; i < 10000; i += 1) {
       const page = await this.listAliases({ ...params, limit, offset });
+      if (params.filter) {
+        expectedTotal ??= page.pagination.total;
+        if (page.pagination.total !== expectedTotal) throw new Error('筛选结果已变化，请重新导出');
+        for (const item of page.items) {
+          if (seen.has(item.id)) throw new Error('筛选结果重复，请重新导出');
+          seen.add(item.id);
+        }
+      }
       all.push(...page.items);
-      if (!page.pagination.has_more || page.items.length === 0) break;
+      if (!page.pagination.has_more || !page.items.length) {
+        if (params.filter && all.length !== expectedTotal) throw new Error('筛选结果不完整，请重新导出');
+        return all;
+      }
       offset += page.items.length;
     }
+    if (params.filter) throw new Error('筛选结果过多，请缩小范围');
     return all;
   }
 

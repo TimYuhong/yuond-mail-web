@@ -148,10 +148,9 @@ function LetterArtwork() {
 }
 
 function MetricCard({
-  to, state, title, icon, value, children, alert,
+  to, title, icon, value, children, alert,
 }: {
   to?: string;
-  state?: { quickFilter: 'unread' };
   title: string;
   icon: ReactNode;
   value: ReactNode;
@@ -173,7 +172,7 @@ function MetricCard({
     </>
   );
   return to ? (
-    <Link to={to} state={state} className="r51-card r51-metric" data-alert={alert}>{content}</Link>
+    <Link to={to} className="r51-card r51-metric" data-alert={alert}>{content}</Link>
   ) : (
     <div className="r51-card r51-metric" data-alert={alert}>{content}</div>
   );
@@ -310,8 +309,6 @@ export function OverviewPage() {
   const vaultTotal = vaultUnread?.totalVaultCount ?? null;
   const hasExternal = unread.mails > 0;
   const hasVault = vaultUnread !== null && vaultUnread.mails > 0;
-  const showUnreadLinks = hasExternal && hasVault;
-  const unreadTarget = hasVault ? '/vault?unread=1' : '/aliases';
   const trend = useArrivalTrend();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [domains, setDomains] = useState<DomainEntry[] | null>(null);
@@ -760,8 +757,6 @@ export function OverviewPage() {
 
               <div className="r51-metrics">
                 <MetricCard
-                  to={showUnreadLinks ? undefined : unreadTarget}
-                  state={unreadTarget === '/aliases' ? { quickFilter: 'unread' } : undefined}
                   title="未读邮件"
                   alert={hasExternal || hasVault ? 'unread' : undefined}
                   value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
@@ -777,22 +772,22 @@ export function OverviewPage() {
                     {vaultUnread ? `${unread.mailboxes + vaultUnread.mailboxes} 个邮箱有未读邮件` : '自用未读未知，暂无合计'}
                   </span>
                   <span className="r51-unread-split">
-                    {showUnreadLinks ? (
-                      <>
-                        <Link to="/aliases" state={{ quickFilter: 'unread' }} aria-label={`查看外部 ${unread.mails} 封未读邮件`}>
-                          <span>外部 <b>{unread.mails}</b></span>
-                        </Link>
-                        <Link to="/vault?unread=1" aria-label={`查看自用 ${vaultUnread.mails} 封未读邮件`}>
-                          <span>自用 <b>{vaultUnread.mails}</b></span>
-                        </Link>
-                      </>
-                    ) : (
-                      <>
-                        <span>外部 {unread.mails}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>自用 {vaultUnread?.mails ?? '—'}</span>
-                      </>
-                    )}
+                    <Link
+                      to="/aliases?filter=unread"
+                      aria-label={`查看外部 ${unread.mails} 封未读邮件`}
+                    >
+                      <span>外部 <b>{unread.mails}</b></span>
+                    </Link>
+                    <Link
+                      to="/vault?unread=1"
+                      aria-label={
+                        vaultUnread
+                          ? `查看自用 ${vaultUnread.mails} 封未读邮件`
+                          : '查看自用未读邮件，数量未知'
+                      }
+                    >
+                      <span>自用 <b>{vaultUnread ? vaultUnread.mails : '—'}</b></span>
+                    </Link>
                   </span>
                 </MetricCard>
                 <MetricCard

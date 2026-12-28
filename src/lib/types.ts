@@ -64,6 +64,16 @@ export interface AliasItem {
   direct_link_path?: string;
   legacy_direct_link_path?: string;
   sync_progress?: AliasSyncProgress | null;
+  unread?: number;
+}
+
+export type AliasFilter = 'all' | 'custom' | 'icloud' | 'unread';
+
+export interface AliasCounts {
+  all: number;
+  custom: number;
+  icloud: number;
+  unread: number;
 }
 
 export interface AppleSessionInfo {

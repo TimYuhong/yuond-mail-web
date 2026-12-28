@@ -45,6 +45,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './mail-layout.css';
 import './vault-unread.css';
+import { accountDotStyle } from './accountDotStyle';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
 import { StatusDot } from '../components/MailBadges';
@@ -1149,7 +1150,7 @@ export function VaultPage() {
                           </button>
                         </TableCell>
                         <TableCell className="mail-col-account">
-                          <span className="mail-account-name" title={acctLabel}>{acctLabel}</span>
+                          <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
                         </TableCell>
                         <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
                           <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>

@@ -577,20 +577,25 @@
 
 .r51-value small { font-size: 12.5px; }
 
-.r51-value:has(.r51-unread-split a) {
+.r51-value:has(.r51-unread-split) {
+  width: 100%;
   align-items: center;
+  row-gap: 6px;
+}
+
+.r51-value:has(.r51-unread-split) > small {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .r51-unread-split {
-  display: flex;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 4px;
-}
-
-.r51-unread-split > :is(a, span) {
+  gap: 6px;
   max-width: 100%;
-  word-break: keep-all;
 }
 
 .r51-unread-split a {
@@ -605,9 +610,14 @@
 }
 
 .r51-unread-split a > span {
-  padding: 4px 7px;
+  display: block;
+  width: 100%;
+  padding: 3px 7px;
   border-radius: inherit;
   background-color: color-mix(in srgb, var(--op-action) 7%, var(--op-sheet));
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .r51-unread-split b { font-weight: 600; }
@@ -620,24 +630,23 @@
 
 @media (any-pointer: coarse), (max-width: 565px) {
   /* Keep the count aligned with adjacent metrics while preserving the touch target. */
-  .r51-unread-split:has(a) { margin-block: -7px; }
+  .r51-unread-split { margin-block: -7px; }
 
   .r51-unread-split a {
     min-height: 44px;
-    font-size: 12px;
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .r51-unread-split a:hover > span {
     color: var(--op-accent);
-    background-color: color-mix(in srgb, var(--op-action) 12%, var(--op-sheet));
+    background-color: color-mix(in srgb, var(--op-action) 13%, var(--op-sheet));
   }
 }
 
 .r51-unread-split a:is(:focus-visible, :active) > span {
   color: var(--op-accent);
-  background-color: color-mix(in srgb, var(--op-action) 14%, var(--op-sheet));
+  background-color: color-mix(in srgb, var(--op-action) 15%, var(--op-sheet));
 }
 
 .r51-metrics > .r51-metric:nth-child(2) .r51-value small {
@@ -910,6 +919,8 @@
   .r51-metric { padding: 14px 10px; }
   .r51-icon { width: 28px; height: 28px; }
   .r51-value strong { font-size: 31px; }
+  .r51-unread-split { gap: 5px; }
+  .r51-unread-split a > span { padding: 3px 6px; }
   .r51-lights i { width: 12px; }
   .r51-total { font-size: 51px; }
   .r51-sub { font-size: 11px; }
@@ -969,6 +980,10 @@
   .r51-value { column-gap: 5px; }
   .r51-value strong { font-size: 27px; }
   .r51-value small { font-size: 11px; }
+  .r51-value:has(.r51-unread-split) { row-gap: 4px; }
+  .r51-unread-split { gap: 5px; }
+  .r51-unread-split a { font-size: 11px; }
+  .r51-unread-split a > span { padding: 3px 5px; }
   .r51-ratio { font-size: 16px; }
   .r51-lights { gap: 2px; }
   .r51-lights i { height: 14px; width: 10px; }
@@ -1003,8 +1018,15 @@
   .r51-hero .yu-letter { width: 46%; right: 1%; }
 }
 
+@media (max-width: 440px) {
+  .r51-value:has(.r51-unread-split) > small { flex: 1 0 auto; }
+  .r51-unread-split { width: 100%; }
+}
+
 @media (max-width: 374px) {
   .r51-overview { padding-inline: 9px; }
+  .r51-unread-split { gap: 4px; }
+  .r51-unread-split a > span { padding: 3px 4px; }
   .r51-domains .r51-heading h2 { font-size: 13.5px; }
   .r51-panel :is(td, th) { padding-inline: 4px; }
   .r51-panel thead th { font-size: 11px; }

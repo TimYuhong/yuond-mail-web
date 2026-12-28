@@ -11,7 +11,7 @@
 }
 .aliases-page .op-toolbar-strip > .flex:first-child { gap: 10px; }
 @media (min-width: 1280px) {
-  .aliases-page .op-toolbar-strip > .flex:first-child { flex-wrap: nowrap; }
+  .aliases-page .op-toolbar-strip > .flex:first-child { flex-wrap: wrap; }
   .aliases-page .op-seg-tabs { flex-shrink: 0; }
 }
 .aliases-page .mail-search { min-width: 160px; }
@@ -37,12 +37,20 @@
   border-radius: 9px;
 }
 .aliases-page .op-seg-tabs {
+  min-width: 0;
+  max-width: 100%;
   padding: 3px;
   border-radius: 10px;
   background: var(--op-sheet);
   border: 1px solid var(--op-border);
 }
-.aliases-page .op-seg-tab { height: 29px; font-size: 13px; border-radius: 8px; }
+.aliases-page .op-seg-tab {
+  flex: 0 0 auto;
+  height: 29px;
+  padding-inline: 8px;
+  font-size: 13px;
+  border-radius: 8px;
+}
 .aliases-page .op-seg-tabs .op-seg-tab {
   color: var(--op-text-2);
   font-weight: 500;
@@ -147,8 +155,15 @@
     gap: 8px;
   }
   .aliases-page .mail-search, .aliases-page .aliases-toolbar-select { width: 100%; min-width: 0; max-width: none; }
-  .aliases-page .op-seg-tabs { grid-column: 1 / -1; width: 100%; }
-  .aliases-page .op-seg-tab { flex: 1 0 auto; min-width: max-content; padding: 0 4px; font-size: 12px; }
+  .aliases-page .op-seg-tabs {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px;
+    gap: 1px;
+  }
+  .aliases-page .op-seg-tab { flex: 1 0 auto; min-width: max-content; padding: 0 3px; font-size: 12px; }
   .aliases-page .mail-table, .aliases-page .mail-table tbody { display: block; width: 100%; }
   .aliases-page .mail-table thead { display: none; }
   .aliases-page .mail-mobile-select { display: flex; padding: 8px 12px; }
