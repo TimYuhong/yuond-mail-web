@@ -973,7 +973,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
                     {secondaryHighlights.length > 0 ? (
                       <div className="console-perf-hero-subgrid">
                         {secondaryHighlights.map(([name, stats]) => (
-                          <div key={name} className="console-perf-obsidian-tile">
+                          <div key={name} className="console-perf-obsidian-tile console-lift">
                             <p
                               className="truncate text-[11px] text-[var(--op-text-3)]"
                               title={getMetricLabel(name)}
@@ -1012,7 +1012,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
             {/* Secondary Cabin: Recessed Runtime Resources Snapshot */}
             <section
               aria-label="运行资源概览"
-              className="op-card-recessed flex min-w-0 flex-col justify-between gap-3 p-4 sm:p-5"
+              className="op-card-recessed console-lift flex min-w-0 flex-col justify-between gap-3 p-4 sm:p-5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3

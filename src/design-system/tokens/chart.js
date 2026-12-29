@@ -104,6 +104,9 @@ export function createBaseChartOption(overrides = {}, options = {}) {
     animation: !reducedMotion,
     animationDuration: reducedMotion ? 0 : 420,
     animationEasing: 'cubicOut',
+    animationDurationUpdate: reducedMotion ? 0 : 160,
+    animationEasingUpdate: 'cubicOut',
+    stateAnimation: { duration: reducedMotion ? 0 : 150 },
     color: CHART_TOKENS.palette,
     textStyle: {
       fontFamily: CHART_TOKENS.fontFamily,
@@ -111,6 +114,9 @@ export function createBaseChartOption(overrides = {}, options = {}) {
       fontSize: CHART_TOKENS.axis.labelSize,
     },
     tooltip: {
+      confine: true,
+      transitionDuration: reducedMotion ? 0 : 0.12,
+      hideDelay: 80,
       backgroundColor: dark ? '#18181b' : CHART_TOKENS.tooltip.backgroundColor,
       borderColor: dark ? '#3f3f46' : CHART_TOKENS.tooltip.borderColor,
       borderWidth: 1,

@@ -1,3 +1,4 @@
+import usePrefersReducedMotion from '../../lib/usePrefersReducedMotion';
 import { useEffect, useRef, useState } from 'react';
 import { init, use } from 'echarts/core';
 import { BarChart, PieChart, ScatterChart } from 'echarts/charts';
@@ -48,23 +49,10 @@ export default function EChartCard({
 }) {
   const containerRef = useRef(null);
   const chartRef = useRef(null);
-  const [osReducedMotion, setOsReducedMotion] = useState(() =>
-    typeof window !== 'undefined'
-      ? Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
-      : false
-  );
+  const effectiveReducedMotion = usePrefersReducedMotion() || reducedMotion === true;
   const [isDark, setIsDark] = useState(() =>
     typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
   );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setOsReducedMotion(mq.matches);
-    update();
-    mq.addEventListener?.('change', update);
-    return () => mq.removeEventListener?.('change', update);
-  }, []);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return undefined;
@@ -74,9 +62,6 @@ export default function EChartCard({
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => observer.disconnect();
   }, []);
-
-  const effectiveReducedMotion =
-    typeof reducedMotion === 'boolean' ? reducedMotion : osReducedMotion;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -117,7 +102,7 @@ export default function EChartCard({
 
   return (
     <article
-      className={`rounded-[var(--ds-radius-card)] border p-[var(--ds-space-5)] transition-[border-color,box-shadow] duration-150 hover:border-[var(--ds-border-hover)] hover:shadow-[var(--ds-shadow-card-hover)] ${className}`}
+      className={`console-lift rounded-[var(--ds-radius-card)] border p-[var(--ds-space-5)] transition-[border-color,box-shadow] duration-150 hover:border-[var(--ds-border-hover)] hover:shadow-[var(--ds-shadow-card-hover)] ${className}`}
       style={{
         backgroundColor: 'var(--ds-surface-card)',
         borderColor: 'var(--ds-border-default)',

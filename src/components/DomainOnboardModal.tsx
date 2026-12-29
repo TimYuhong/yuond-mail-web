@@ -413,7 +413,7 @@ export function DomainOnboardModal({
                 id="domain-status"
                 role="status"
                 aria-live="polite"
-                className="domain-check-panel"
+                className="domain-check-panel console-lift"
               >
                 <ul className="domain-checklist" aria-busy={submitting || checking}>
                   {rows}

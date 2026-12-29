@@ -900,8 +900,14 @@
   overflow: visible;
 }
 .inbox-history .op-notice { border-radius: 0; }
-.inbox-history .op-notice-open { padding-block: 12px; }
+.inbox-history .op-notice-open {
+  min-height: 44px;
+  row-gap: 0;
+  padding-block: 6px;
+  line-height: 1.4;
+}
 .inbox-history .op-notice-detail { font-weight: 500; }
+.inbox-history .op-notice-address { overflow: hidden; }
 .inbox-history .op-notice[data-read="true"] .op-notice-detail { color: var(--op-text-3); font-weight: 400; }
 @container (min-width: 42rem) {
   .inbox-history .op-notice-open {
@@ -911,5 +917,14 @@
       "mark sender address time";
     column-gap: 12px;
     padding-inline-start: 10px;
+  }
+}
+
+/* Let the reading area, not the viewport, decide how many lines fit. */
+@container (min-width: 59rem) {
+  .inbox-history .op-notice-open {
+    grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.65fr) minmax(0, 1.15fr) auto;
+    grid-template-areas: "mark sender subject address time";
+    column-gap: 16px;
   }
 }

@@ -1,3 +1,5 @@
+import { useListTransition } from '@/hooks/useListTransition';
+import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -7,15 +9,12 @@ import {
   ChevronDown,
   Copy,
   Link2,
-  MailOpen,
   Pencil,
   RefreshCw,
   Star,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Eye, EyeOff } from 'lucide';
-import MorphIcon from '@/components/MorphIcon';
 import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
@@ -38,8 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { TooltipContent } from '@/components/ui/tooltip';
-import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
+import { MailRowMenu } from '@/components/MailRowOverlays';
 import './mail-layout.css';
 import './vault-unread.css';
 import { accountDotStyle } from './accountDotStyle';
@@ -391,18 +389,11 @@ export function VaultPage() {
   useLayoutEffect(() => {
     const viewport = tablePanel.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
     if (viewport) viewport.scrollTop = 0;
-  }, [query, groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly]);
+  }, [query]);
 
-  // Replay on a directory change, never on search keystrokes or live arrivals.
-  useLayoutEffect(() => {
-    if (reducedMotion) return;
-    const body = tablePanel.current?.querySelector('tbody');
-    const enter = body?.animate(
-      [{ opacity: 0.58, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 190, easing: 'cubic-bezier(.2,.8,.25,1)' }
-    );
-    return () => enter?.cancel();
-  }, [groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly, reducedMotion]);
+  useListTransition(tablePanel, JSON.stringify([
+    groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly,
+  ]), 'tbody');
 
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
@@ -659,7 +650,7 @@ export function VaultPage() {
               {/* Direct "All Vault" Folder Tile */}
               <button
                 type="button"
-                className="vault-folder-card vault-all"
+                className="console-lift vault-folder-card vault-all"
                 data-active={selectedCategory.mode === 'all' ? 'true' : undefined}
                 aria-pressed={selectedCategory.mode === 'all'}
                 onClick={() => handleSelectCategory(ALL_CATEGORY)}
@@ -692,7 +683,7 @@ export function VaultPage() {
                   <button
                     key={`${groupMode}-${cat.key}`}
                     type="button"
-                    className="vault-folder-card"
+                    className="console-lift vault-folder-card"
                     data-active={isActive ? 'true' : undefined}
                     aria-pressed={isActive}
                     onClick={() =>
@@ -933,8 +924,6 @@ export function VaultPage() {
                     const checked = selectedIds.has(item.id);
                     const deleting = deletingIds?.has(item.id);
                     const expanded = expandedAliasId === item.id;
-                    const PreviewIcon = expanded ? EyeOff : Eye;
-                    const previewLabel = expanded ? '收起最新来信' : '预览最新来信';
                     const otpUrl = item.short_otp_url?.trim();
                     const otpValue = item.address?.trim() && item.short_code?.trim() &&
                       otpUrl && !/^(?:(?:https?:)?\/\/[^/?#]+)?\/json\/?(?:[?#].*)?$/i.test(otpUrl)
@@ -990,42 +979,8 @@ export function VaultPage() {
                           />
                         </TableCell>
                         <TableCell className="mail-col-address">
-                          <div className="mail-address-cell vault-address-cell flex min-w-0 flex-col">
-                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <MailRowTooltip>
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="xs"
-                                  className="vault-address-btn text-left font-semibold text-[var(--op-text-1)]"
-                                  style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                  title={item.address}
-                                  onClick={() =>
-                                    copyWithFeedback(item.address, '邮箱地址已复制')
-                                  }
-                                >
-                                  {item.address.lastIndexOf('@') > 0 ? (
-                                    <>
-                                      {item.address.slice(0, item.address.lastIndexOf('@'))}
-                                      <wbr />@{item.address.slice(item.address.lastIndexOf('@') + 1)}
-                                    </>
-                                  ) : (
-                                    item.address
-                                  )}
-                                </Button>
-                                <TooltipContent className="max-w-[320px] break-all">
-                                  <span className="block">{item.address}</span>
-                                  <span className="block text-[length:var(--ds-font-xs)] opacity-70">
-                                    点击复制
-                                  </span>
-                                </TooltipContent>
-                              </MailRowTooltip>
-                              {unread > 0 ? (
-                                <span className="op-unread-pill">
-                                  {unread > 99 ? '99+' : unread} 封未读
-                                </span>
-                              ) : null}
-                            </div>
+                          <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
+                            onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
                             <div className="vault-address-meta">
                               <span className="vault-meta-item vault-meta-item--note">
                                 <span className="vault-meta-label">用途：</span>
@@ -1042,7 +997,7 @@ export function VaultPage() {
                                 </span>
                               ) : null}
                             </div>
-                          </div>
+                          </EmailAddressCell>
                         </TableCell>
                         <TableCell className="mail-col-note">
                           <button
@@ -1074,46 +1029,9 @@ export function VaultPage() {
                         </TableCell>
                         <TableCell className="mail-col-actions pr-4 sm:pr-5">
                           <div className="mail-actions">
-                            <MailRowTooltip>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                className="vault-row-action mail-read-action"
-                                onClick={() => openInbox(item.address, true)}
-                                aria-label={
-                                  unread > 0
-                                    ? `查看邮件（${unread} 封未读）`
-                                    : '查看邮件'
-                                }
-                              >
-                                <MailOpen className="size-3" strokeWidth={1.75} />
-                                <span>读信</span>
-                              </Button>
-                              <TooltipContent>
-                                {unread > 0
-                                  ? `查看邮件（${unread} 封未读）`
-                                  : '查看邮件'}
-                              </TooltipContent>
-                            </MailRowTooltip>
-
-                            <MailRowTooltip>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-xs"
-                                className="vault-preview-action"
-                                id={`alias-preview-trigger-${item.id}`}
-                                disabled={deleting}
-                                onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
-                                aria-expanded={expanded}
-                                aria-controls={expanded ? `latest-preview-${item.alias_id}` : undefined}
-                                aria-label={previewLabel}
-                              >
-                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                              </Button>
-                              <TooltipContent>{previewLabel}</TooltipContent>
-                            </MailRowTooltip>
+                            <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
+                            <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
+                              disabled={deleting} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
 
                             <InlineCopyButton
                               value={otpValue}

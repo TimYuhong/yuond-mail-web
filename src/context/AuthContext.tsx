@@ -1,3 +1,4 @@
+import { mergeNotificationHistory, sameRecord } from '../lib/notificationHistory';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
@@ -480,25 +481,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sender: row.sender, subject: row.subject, title: row.sender || '新邮件',
       description: '点击打开邮件', time: formatShortTime(new Date(row.receivedMs).toISOString()),
     }));
-    setNotifications(previous => {
-      const ids = new Set(incoming.map(item => item.id));
-      // A recent record absent from an authoritative snapshot was removed or
-      // lost access. Retain only older, already redacted history beyond the window.
-      // Incomplete snapshots must not drop data that may just be temporarily unreadable.
-      const missing = previous.filter(item => !ids.has(item.id) &&
-        (options?.partial || item.expiresAt <= Date.now()));
-      return [...incoming, ...missing]
-        .sort((a, b) => b.archivedMs - a.archivedMs || b.messageId - a.messageId)
-        .slice(0, 50);
-    });
+    const now = Date.now();
+    setNotifications(previous => mergeNotificationHistory(previous, incoming, Boolean(options?.partial), now));
     setArrival(current => {
       if (options?.freezeArrival) return current;
       const row = newest ?? rows.find(r => r.id === current?.id);
       if (!row) return options?.partial ? current : null;
-      return {
+      const next = {
         id: row.id, address: row.address, isVaulted: row.isVaulted, messageId: row.messageId,
         sender: row.sender, subject: row.subject, codeId: row.otp ? row.id : undefined,
       };
+      return current && sameRecord(current, next) ? current : next;
     });
     if (!newest || !desktopNotifyEnabledRef.current || typeof Notification === 'undefined' ||
         Notification.permission !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;

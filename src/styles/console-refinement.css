@@ -12,27 +12,69 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
       border-color 150ms ease, box-shadow 180ms ease, background-color 150ms ease;
   }
 
-  /* Cover navigation arrows in both standalone links and nested card actions.
-     Trend arrows indicating a change in value are not navigation. */
-  html:not([data-quiet]) :is(a, button) .lucide-arrow-up-right {
+  /* Keep directional feedback on navigation, never on trend indicators. */
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]) :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+    --arrow-x: 3px;
+    --arrow-y: -3px;
     transition: translate 150ms ease;
   }
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]) :is(.lucide-arrow-left, .lucide-arrow-right) {
+    --arrow-y: 0px;
+  }
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]) .lucide-arrow-left {
+    --arrow-x: -3px;
+  }
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]):focus-visible:not([aria-disabled="true"], [aria-busy="true"])
+    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+    translate: var(--arrow-x) var(--arrow-y);
+  }
 
-  html:not([data-quiet]) :is(a, button):focus-visible .lucide-arrow-up-right {
-    translate: 3px -3px;
+  html:not([data-quiet]) .console-disclosure { transition: rotate 150ms ease; }
+
+  /* A single press scale for standard actions, including slotted triggers.
+     Wide row hits and disclosure headers use tint instead of shrinking text. */
+  html:not([data-quiet]) :is(
+    [data-variant][data-size]:not([data-variant="link"], [role="combobox"], .inbox-drawer-thread-hit, .acct-advanced-toggle, .acct-group-head > *),
+    [data-slot="sheet-close"], [data-slot="dialog-close"], .maddy-step-trigger, .dt-select-trigger,
+    .latest-mail-open, .latest-mail-refresh, .latest-mail-close, .latest-mail-otp, .inbox-reader-code, .ov-trend-retry,
+    .op-accent-trigger, .inbox-drawer-thread-delete, .inbox-drawer-otp-badge
+  ) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 120ms;
+    &:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-disabled]) {
+      scale: .97;
+    }
+    &:is([data-size^="icon"], [data-slot$="-close"]):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-disabled]) {
+      scale: .94;
+    }
   }
 }
 
+[aria-expanded="true"] > .console-disclosure.lucide-chevron-right { rotate: 90deg; }
+[aria-expanded="true"] > .console-disclosure.lucide-chevron-down { rotate: 180deg; }
+
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  html:not([data-quiet]) .console-lift:hover {
+  html:not([data-quiet]) .console-lift:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
     translate: 0 -1px;
   }
-
-  html:not([data-quiet]) .console-lift:hover :where(a, button) .lucide-arrow-up-right {
+  html:not([data-quiet]) .console-lift:hover :where(a, button:enabled):not([aria-disabled="true"], [aria-busy="true"])
+    :is(.lucide-arrow-up-right, .lucide-external-link) {
     translate: 1.5px -1.5px;
   }
+  html:not([data-quiet]) :is(a, button:enabled, [role="menuitem"]):hover:not([aria-disabled="true"], [aria-busy="true"])
+    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+    translate: var(--arrow-x) var(--arrow-y);
+  }
+}
 
-  html:not([data-quiet]) :is(a, button:enabled):hover .lucide-arrow-up-right {
-    translate: 3px -3px;
+/* Keep the table geometry while the next query is in flight. A cache hit
+   should not flash a spinner or tint the page. */
+[data-slot="table-body"][data-pending] {
+  pointer-events: none;
+  opacity: .62;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) [data-slot="table-body"][data-pending] {
+    transition: opacity 105ms ease 100ms;
   }
 }

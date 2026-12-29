@@ -1,3 +1,4 @@
+import { useListTransition } from '@/hooks/useListTransition';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import {
   useCallback,
@@ -41,6 +42,7 @@ const PAGE_LIMIT = 40;
 const AUDIT_TABLE_ID = 'audit-table-panel';
 
 interface AuditPageData {
+  scope: string;
   serverFiltered: boolean;
   since: number;
   page: number;
@@ -319,6 +321,9 @@ export function AuditPage() {
   const total = result?.total ?? 0;
   const hasMore = result?.hasMore ?? false;
   const loading = loadingPage !== null;
+  const scope = JSON.stringify([resultFilter, days, urlQuery]);
+  const retaining = Boolean(result && (result.scope !== scope || loading && committedPage !== loadingPage));
+  useListTransition(tablePanelRef, result ? JSON.stringify([result.scope, committedPage]) : null, 'tbody');
 
   const loadPage = useCallback(async (targetPage: number, reveal = false) => {
     const seq = ++reqSeqRef.current;
@@ -351,6 +356,7 @@ export function AuditPage() {
       if (seq !== reqSeqRef.current) return;
       pendingRevealRef.current = reveal;
       setResult({
+        scope,
         page: targetPage,
         since,
         serverFiltered: res.serverFiltered,
@@ -363,14 +369,13 @@ export function AuditPage() {
       if (seq !== reqSeqRef.current) return;
       const message = err instanceof Error && err.message ? err.message : '加载审计日志失败';
       setLoadError(message);
+      setResult(previous => previous?.scope === scope ? previous : null);
       setFailedPage(targetPage);
       toast.error(message);
     } finally {
       if (seq === reqSeqRef.current) setLoadingPage(null);
     }
-  }, [urlQuery, resultFilter, days]);
-
-  useLayoutEffect(() => { setResult(null); setLoadError(null); }, [loadPage]);
+  }, [urlQuery, resultFilter, days, scope]);
 
   useEffect(() => {
     void loadPage(pageParam, pageParam > 0);
@@ -456,7 +461,7 @@ export function AuditPage() {
             <Button type="button" variant="outline" size="sm" className="console-tool-button"
               aria-label={`审计时间范围，当前为${period.label}`}>
               {period.label}
-              <ChevronDown className="size-3.5" aria-hidden="true" />
+              <ChevronDown className="console-disclosure size-3.5" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -501,7 +506,7 @@ export function AuditPage() {
               <TableHead className="audit-col-reqid whitespace-nowrap">请求编号</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody inert={retaining} data-pending={retaining || undefined}>
             {result === null && loadError ? (
               <TableRow className="audit-row-state">
                 <TableCell colSpan={6} className="py-16 text-center text-[13px]">
@@ -568,11 +573,11 @@ export function AuditPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              visibleItems.map((row, idx) => {
+              visibleItems.map((row) => {
                 const result = resultInfo(row.result);
                 const formattedResource = formatResource(row);
                 return (
-                  <TableRow key={`${row.id}-${idx}`} style={{ contentVisibility: 'auto' }}>
+                  <TableRow key={row.id} style={{ contentVisibility: 'auto' }}>
                     <TableCell
                       className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
                       style={{ color: 'var(--op-text-3)' }}

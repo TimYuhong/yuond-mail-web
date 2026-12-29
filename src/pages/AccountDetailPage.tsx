@@ -1,3 +1,4 @@
+import { useListTransition } from '@/hooks/useListTransition';
 import { ConsoleFilter } from '../components/ConsoleFilter';
 import { MailStatLink } from '../components/MailArtwork';
 import { ConsoleRefresh } from '../components/ConsoleRefresh';
@@ -8,7 +9,6 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
-  ChevronDown,
   ChevronRight,
   Clock,
   Download,
@@ -217,6 +217,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [lastUpdate, setLastUpdate] = useState('');
   const vaultSeq = useRef(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const directoryPanel = useRef<HTMLDivElement>(null);
+  useListTransition(directoryPanel, unreadOnly ? 'unread' : 'all');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -1430,7 +1432,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         )}
         {/* Top 5:7 Asymmetric Command Deck */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <section className="op-card acct-identity-card account-surface xl:col-span-5" {...handlers}>
+          <section className="op-card console-lift acct-identity-card account-surface xl:col-span-5" {...handlers}>
             {light}
             <div className="space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
@@ -1660,7 +1662,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           </section>
 
           {/* Right 7 Cols: Elevated Engine Cabin */}
-          <section className="op-card acct-engine-card xl:col-span-7">
+          <section className="op-card console-lift acct-engine-card xl:col-span-7">
             {!custom ? (
               <>
                 <div className="space-y-3">
@@ -2039,7 +2041,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           ) : null}
 
           {/* Date-Grouped Collapsible Table Directories Inside Single Card */}
-          <div id="alias-date-directories">
+          <div id="alias-date-directories" ref={directoryPanel}>
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-4 py-10 text-center sm:py-12">
                 <span className="grid size-12 place-items-center rounded-[14px] border border-[var(--op-border)] bg-[var(--op-recessed)] text-[var(--op-text-2)]" aria-hidden="true">
@@ -2121,17 +2123,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                         onClick={() => toggleGroup(group.key)}
                         className="h-auto min-w-0 flex-1 justify-start gap-2 px-0.5 py-0.5 text-left hover:bg-transparent"
                       >
-                        {open ? (
-                          <ChevronDown
-                            className="size-4 shrink-0 text-[var(--op-text-3)]"
-                            strokeWidth={1.7}
-                          />
-                        ) : (
-                          <ChevronRight
-                            className="size-4 shrink-0 text-[var(--op-text-3)]"
-                            strokeWidth={1.7}
-                          />
-                        )}
+                        <ChevronRight
+                          className="console-disclosure size-4 shrink-0 text-[var(--op-text-3)]"
+                          strokeWidth={1.7}
+                        />
                         <Calendar
                           className="size-3.5 shrink-0 text-[var(--op-text-3)] max-[419px]:hidden"
                           strokeWidth={1.7}

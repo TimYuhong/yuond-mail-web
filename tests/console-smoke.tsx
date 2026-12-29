@@ -1,5 +1,6 @@
 // Run via the esbuild command in docs/console-v4.md. All requests stay in memory.
 import assert from 'node:assert/strict';
+import { createBaseChartOption } from '../src/design-system/tokens/chart.js';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { ImapCopyButton } from '../src/components/ImapCopyButton';
 import { AccountList } from '../src/components/AccountList';
 import { buildAccountRows } from '../src/lib/accountHealth';
 import { AccountToolbar } from '../src/components/AccountToolbar';
+import { EmailAddressCell, MailboxPreviewButton, MailboxReadButton } from '../src/components/MailboxActions';
 import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
 import { TooltipProvider } from '../src/components/ui/tooltip';
@@ -44,6 +46,22 @@ assert.match(unknownSender, /class="account-mark"/);
 assert.doesNotMatch(unknownSender, /#a259ff|example.org|<img/);
 assert.doesNotMatch(render(<SenderMark />), /account-mark|#a259ff/);
 assert.match(render(<StatusPill tone="info">信息</StatusPill>), /var\(--mail-info\)/);
+const quietChart = createBaseChartOption({ tooltip: { trigger: 'item' } }, { reducedMotion: true });
+assert.equal(quietChart.animation, false);
+assert.equal(quietChart.stateAnimation.duration, 0);
+assert.equal(quietChart.tooltip.confine, true);
+assert.equal(quietChart.tooltip.transitionDuration, 0);
+assert.equal(quietChart.tooltip.trigger, 'item');
+const mailAddress = 'long-mailbox-local-name@studio.example';
+const addressRow = render(<EmailAddressCell address={mailAddress} unread={104} onCopy={() => {}} />);
+assert.ok(addressRow.includes(`aria-label="${mailAddress}"`));
+assert.match(addressRow, /99\+ 封未读/);
+for (const layout of ['alias', 'account', 'vault'] as const) {
+  assert.match(render(<MailboxReadButton layout={layout} unread={2} onClick={() => {}} />), /aria-label="查看邮件（2 封未读）"/);
+}
+const vaultPreview = render(<MailboxPreviewButton layout="vault" rowId={7} aliasId={23} expanded onToggle={() => {}} />);
+assert.match(vaultPreview, /id="alias-preview-trigger-7"/);
+assert.match(vaultPreview, /aria-controls="latest-preview-23"/);
 const mailboxFilters = render(<ConsoleStats label="筛选外部邮箱" controls="aliases-table-panel"
   value="all" onChange={() => {}} unit="" options={[
     { value: 'all', label: '全部', count: 0, art: <MailArtwork kind="stack" /> },
@@ -262,6 +280,14 @@ try {
   assert.equal(calls, 3);
   globalThis.fetch = async () => Response.json({ data: { items: [] } });
   assert.equal((await api.listAudit()).serverFiltered, false);
+  const stopLogs = new AbortController();
+  let logSignal: AbortSignal | null | undefined;
+  globalThis.fetch = async (_, init) => {
+    logSignal = init?.signal;
+    return Response.json({ data: { items: [] } });
+  };
+  await api.listLogs({ signal: stopLogs.signal });
+  assert.ok(logSignal, 'log requests should forward cancellation');
   // Hold both endpoints open while a burst of subscribers mounts and some leave.
   let directoryCalls = 0;
   let release!: () => void;

@@ -66,8 +66,8 @@ export const InboxMessageRow = memo(function InboxMessageRow({
       animate={entering ? {
         height: 'auto',
         opacity: 1,
-        paddingTop: 10,
-        paddingBottom: 11,
+        paddingTop: 7,
+        paddingBottom: 7,
         borderTopWidth: 1,
         borderBottomWidth: 1,
       } : undefined}

@@ -1,3 +1,4 @@
+import { useListTransition } from '@/hooks/useListTransition';
 import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -97,6 +98,8 @@ export function TasksPage() {
   const [query, setQuery] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useListTransition(panel, filter);
   const request = useRef<AbortController | null>(null);
   const modals = useLazyModals(loaders);
   useEffect(() => () => request.current?.abort(), []);
@@ -160,7 +163,7 @@ export function TasksPage() {
         <modals.loaded.alias open={modals.openKey === 'alias'} accounts={accounts} initialMode="random"
           onOpenChange={(open) => modals.onOpenChange('alias', open)} onSuccess={reset} />
       )}
-      <div id={TABLE_ID} className="console-flush-table @container">
+      <div ref={panel} id={TABLE_ID} className="console-flush-table @container">
         {visible.length === 0 ? (
           <ConsoleEmptyState
             icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <TaskFlight />}

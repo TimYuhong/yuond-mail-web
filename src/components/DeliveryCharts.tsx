@@ -1,3 +1,4 @@
+import { ConsoleFilter } from './ConsoleFilter';
 import {
   useEffect,
   useMemo,
@@ -912,26 +913,9 @@ function DeliveryCompareCard({
   const headerSlot = (
     <>
       {!fixedMode ? (
-        <div className="dt-seg" role="tablist" aria-label="切换对比维度">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentMode === 'channel'}
-            className="dt-seg-btn"
-            onClick={() => setMode('channel')}
-          >
-            分渠道
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentMode === 'stage'}
-            className="dt-seg-btn"
-            onClick={() => setMode('stage')}
-          >
-            分阶段
-          </button>
-        </div>
+        <ConsoleFilter<'channel' | 'stage'> label="切换对比维度" className="shrink-0 justify-self-end"
+          value={currentMode} onChange={setMode}
+          options={[{ value: 'channel', label: '分渠道' }, { value: 'stage', label: '分阶段' }]} />
       ) : (
         <span className="dt-band-spacer" aria-hidden="true" />
       )}

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useListTransition } from '@/hooks/useListTransition';
+import { useRef, useState, useMemo } from 'react';
 import { Inbox } from 'lucide-react';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -25,12 +26,14 @@ export function InboxPage() {
   const [scope, setScope] = useState<Scope>('all');
   const [query, setQuery] = useState('');
   const keyword = hideDetails ? '' : query.trim().toLowerCase();
-  const rows = items.filter(item => {
+  const list = useRef<HTMLDivElement>(null);
+  useListTransition(list, scope);
+  const rows = useMemo(() => items.filter(item => {
     if (scope === 'unseen' && readIds.includes(item.id)) return false;
     if (scope === 'vault' && !item.isVaulted) return false;
     if (scope === 'external' && item.isVaulted) return false;
     return !keyword || [item.sender, item.subject, item.address].some(value => value?.toLowerCase().includes(keyword));
-  });
+  }), [items, scope, readIds, keyword]);
   const update = async () => {
     setRefreshing(true);
     refresh(false);
@@ -70,10 +73,12 @@ export function InboxPage() {
         {unavailable && <div role="alert" className="flex items-center gap-3 p-3 text-xs text-[var(--op-status-warn-text)]">
           最近来信暂时无法更新<Button size="xs" variant="outline" onClick={update} disabled={refreshing}>重试</Button>
         </div>}
-        {rows.length ? <NotificationList rows={rows} /> : unavailable && !items.length ? null : (
-          <ConsoleEmptyState icon={<Inbox />} title={items.length ? '没有符合条件的通知' : '暂无最近来信'}
-            actions={items.length ? <Button size="xs" variant="outline" onClick={() => { setQuery(''); setScope('all'); }}>清空筛选</Button> : undefined} />
-        )}
+        <div ref={list}>
+          {rows.length ? <NotificationList rows={rows} /> : unavailable && !items.length ? null : (
+            <ConsoleEmptyState icon={<Inbox />} title={items.length ? '没有符合条件的通知' : '暂无最近来信'}
+              actions={items.length ? <Button size="xs" variant="outline" onClick={() => { setQuery(''); setScope('all'); }}>清空筛选</Button> : undefined} />
+          )}
+        </div>
       </section>
       <footer className="op-table-footer text-xs leading-5 text-[var(--op-text-3)]">
         最多显示最近 50 条通知 · 标记通知已看不改变邮件已读状态

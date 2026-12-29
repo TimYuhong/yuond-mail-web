@@ -519,7 +519,7 @@ button.ov-list-row:focus-visible {
 /* Keep long lists cheap to render; preview rows stay outside this selector. */
 .mail-page .mail-table tbody tr[data-alias-row] {
   content-visibility: auto;
-  contain-intrinsic-size: auto 52px;
+  contain-intrinsic-size: auto 47px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -553,8 +553,7 @@ button.ov-list-row:focus-visible {
 }
 
 .mail-page .mail-table [data-slot="table-cell"] {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-block: 5px;
   vertical-align: middle;
 }
 
@@ -684,18 +683,16 @@ button.ov-list-row:focus-visible {
   max-width: 100%;
 }
 
-.mail-page .mail-address-cell [data-slot="button"] {
-  max-width: 100%;
-  height: auto;
-  align-items: flex-start;
-  justify-content: flex-start;
-  text-align: left;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  word-break: break-all;
+.mail-page .mail-address-line > button {
+  flex-shrink: 1;
+  min-width: 0;
+  gap: 0;
+  white-space: nowrap;
   line-height: 1.35;
+}
+
+@media (min-width: 1024px) {
+  #alias-date-directories .mail-address-label { display: none; }
 }
 
 .mail-page .mail-actions {
@@ -749,12 +746,7 @@ button.ov-list-row:focus-visible {
 
 @media (max-width: 639px) {
   .account-page .mail-actions .mail-imap-action { height: 36px; }
-  .mail-page .mail-address-cell button > .truncate {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: normal;
-  }
-  #alias-date-directories .mail-table .mail-col-actions:has(.mail-imap-action) {
+  #alias-date-directories .mail-table .mail-col-actions {
     grid-column: 1 / -1;
     justify-self: end;
   }
@@ -815,8 +807,8 @@ button.ov-list-row:focus-visible {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
-    gap: 8px;
-    padding: 11px 12px;
+    gap: 4px 8px;
+    padding: 7px 10px;
     border-bottom: 1px solid var(--op-border-subtle);
   }
 
@@ -1247,33 +1239,16 @@ button.ov-list-row:focus-visible {
   width: 100%;
 }
 
-.vault-table-panel .vault-table .vault-address-btn {
-  display: block;
-  height: auto;
-  max-width: 100%;
-  min-width: 0;
-  padding: 0 2px;
-  overflow: visible;
-  font-size: 12.5px;
-  line-height: 1.35;
-  text-align: left;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  border: 0;
-  background: transparent;
-}
-
 .vault-address-meta {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 0 8px;
   min-width: 0;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .vault-meta-item {
+  max-width: 100%;
   display: flex;
   align-items: baseline;
   gap: 4px;
@@ -1356,4 +1331,11 @@ button.ov-list-row:focus-visible {
 }
 @container (max-width: 270px) {
   .account-unread .mail-art { display: none; }
+}
+
+.mail-page .mail-table tbody tr:is([data-alias-row], [data-alias-id]):not([data-state="selected"], [inert]):is(:focus-within, :active) {
+  background-color: var(--op-hover);
+}
+@media (max-width: 639px) {
+  .vault-page .mail-table tbody tr[data-alias-row] { contain-intrinsic-size: auto 97px; }
 }

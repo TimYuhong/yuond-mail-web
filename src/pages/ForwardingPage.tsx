@@ -1,4 +1,5 @@
-import { memo, useCallback, useState } from 'react';
+import { useListTransition } from '@/hooks/useListTransition';
+import { memo, useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Inbox, Layers, Send, Server } from 'lucide-react';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -49,6 +50,8 @@ export function ForwardingPage() {
   };
   const visible = groups[channel];
   const gridRows = useAccountGridRows(visible, ready);
+  const panel = useRef<HTMLElement>(null);
+  useListTransition(panel, ready ? channel : null);
   const filtered = channel !== 'all' || !!keyword;
 
   return (
@@ -67,7 +70,7 @@ export function ForwardingPage() {
           </Link>
         </div>
       </section>
-      <section id="forwarding-list" className="account-list forwarding-cards min-w-0 flex-1" aria-label="主号转发配置" aria-busy={pending || refreshing}>
+      <section ref={panel} id="forwarding-list" className="account-list forwarding-cards min-w-0 flex-1" aria-label="主号转发配置" aria-busy={pending || refreshing}>
         {pending ? <p role="status" className="p-5 text-sm">正在读取转发设置…</p> : !ready ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 p-5 text-sm text-[var(--op-status-warn-text)]">
             {listError || domainState === 'failed' ? '暂时无法确认转发配置' : '尚未配置本机收件服务'}

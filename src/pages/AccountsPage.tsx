@@ -1,3 +1,4 @@
+import { useListTransition } from '@/hooks/useListTransition';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -55,6 +56,7 @@ export function AccountsPage() {
   const [deleting, setDeleting] = useState(false);
   const scope = useRef<HTMLDivElement>(null);
   const helperUnavailable = helperAvailable === false;
+  useListTransition(scope, filter, '.account-list, .accounts-page-state');
   const pendingOnboard = useRef(false);
   const modals = useLazyModals(ACCOUNTS_MODAL_LOADERS, { blocked: Boolean(deleteTarget) });
 

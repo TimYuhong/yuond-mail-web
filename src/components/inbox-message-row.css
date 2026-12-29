@@ -8,8 +8,8 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  margin: 0 0 4px;
-  padding: 10px 10px 11px 12px;
+  margin: 0 0 2px;
+  padding: 7px 10px 7px 12px;
   border: 1px solid transparent;
   border-radius: 11px;
   background-color: transparent;
@@ -22,7 +22,7 @@
 .inbox-drawer-rail-list > .contents:not(:first-child) > .inbox-message-row::before {
   content: '';
   position: absolute;
-  inset: -3px 10px auto 12px;
+  inset: -2px 10px auto 12px;
   height: 1px;
   background: var(--in-line-strong);
   pointer-events: none;
@@ -78,7 +78,7 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   height: auto;
   padding: 0;
   margin: 0;
-  gap: 4px;
+  gap: 2px;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
@@ -234,7 +234,7 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   align-self: flex-start;
   height: auto;
   min-height: var(--console-action-height);
-  margin-top: 7px;
+  margin-top: 4px;
   padding: 3px 10px;
   gap: 6px;
   border: 1px solid var(--in-line);
@@ -288,4 +288,8 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge {
     transition: none;
   }
+}
+
+.inbox-drawer-r51 .inbox-message-row[data-active='false']:is(:focus-within, :active) {
+  background-color: var(--in-hover);
 }

@@ -1,8 +1,10 @@
+import { useListTransition } from '@/hooks/useListTransition';
+import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
 import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleStats } from '@/components/ConsoleStats';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Copy,
@@ -11,7 +13,6 @@ import {
   Keyboard,
   Link2,
   Loader2,
-  MailOpen,
   MailPlus,
   MoreHorizontal,
   Plus,
@@ -118,8 +119,8 @@ interface AliasRequest {
 }
 
 type AliasResult =
-  | { request: AliasRequest; data: Awaited<ReturnType<typeof api.listAliases>> }
-  | { request: AliasRequest; error: string };
+  | { request: AliasRequest; sessionGen: number; data: Awaited<ReturnType<typeof api.listAliases>> }
+  | { request: AliasRequest; sessionGen: number; error: string };
 
 const EMPTY_ITEMS: AliasItem[] = [];
 const warmupAliasId = (item: AliasItem) => item.id;
@@ -150,11 +151,18 @@ export function AliasesPage() {
   });
   const [result, setResult] = useState<AliasResult | null>(null);
   const { accountId: acctIdNum, query: activeQuery, filter: quickFilter, page } = request;
-  const current = result?.request === request ? result : null;
+  const scoped = result?.sessionGen === sessionGen ? result : null;
+  const current = scoped?.request === request ? scoped : null;
   const data = current && 'data' in current ? current.data : null;
   const loadError = current && 'error' in current ? current.error : null;
   const loading = !current;
   const visibleItems = data?.items ?? EMPTY_ITEMS;
+  // Retain the old layout only for painting. Selection, exports, shortcuts and
+  // preview warmup must still operate strictly on the committed request.
+  const paintedItems = loading && scoped && 'data' in scoped ? scoped.data.items : visibleItems;
+  const retaining = Boolean(loading && scoped && 'data' in scoped);
+  const tablePanel = useRef<HTMLDivElement>(null);
+  useListTransition(tablePanel, loading ? null : JSON.stringify([quickFilter, acctIdNum, page, activeQuery]), 'tbody');
   const total = data?.pagination.total ?? 0;
   const hasMore = data?.pagination.has_more ?? false;
   const [queryInput, setQueryInput] = useState(initialParams.q);
@@ -253,12 +261,16 @@ export function AliasesPage() {
             : prev);
           return;
         }
-        setResult({ request, data: aliases });
+        const commit = () => setResult({ request, sessionGen, data: aliases });
+        // Keep the indicator and keystrokes responsive while React reconciles
+        // rows. Silent refreshes must still finish before the next live poll.
+        if (silent) commit();
+        else startTransition(commit);
       } catch (err) {
         if (seq !== reqSeq.current) return;
         const error = err instanceof Error && err.message ? err.message : '加载邮箱列表失败';
         setResult((prev) =>
-          silent && prev?.request === request && 'data' in prev ? prev : { request, error }
+          silent && prev?.request === request && prev.sessionGen === sessionGen && 'data' in prev ? prev : { request, sessionGen, error }
         );
         if (silent) setRefreshError(error);
       } finally {
@@ -837,8 +849,8 @@ export function AliasesPage() {
       : 0;
 
   // Keep tab widths stable in flight only when the search scope is unchanged.
-  const priorCounts = result && 'data' in result && result.request.accountId === acctIdNum &&
-    result.request.query === activeQuery ? result.data.counts : undefined;
+  const priorCounts = scoped && 'data' in scoped && scoped.request.accountId === acctIdNum &&
+    scoped.request.query === activeQuery ? scoped.data.counts : undefined;
   const quickOptions = ([
     ['all', '全部', 'stack'], ['unread', '有未读', 'unread'],
     ['custom', '自建域名', 'tray'], ['icloud', 'iCloud', 'cloud'],
@@ -876,7 +888,8 @@ export function AliasesPage() {
     <>
       <PageTopbar
         title={<span className="aliases-page-title">外部邮箱</span>}
-        badge={data && <span className="op-count-badge hidden sm:inline-flex">{total}</span>}
+        badge={scoped && 'data' in scoped && <span className="op-count-badge hidden sm:inline-flex"
+          aria-busy={loading}>{scoped.data.pagination.total}</span>}
         flush
         actions={
           <>
@@ -1135,7 +1148,7 @@ export function AliasesPage() {
         ) : null}
 
         {/* Full-Bleed Table Panel */}
-        <div id={ALIASES_TABLE_ID} className="flex flex-1 flex-col">
+        <div id={ALIASES_TABLE_ID} ref={tablePanel} aria-busy={loading} className="flex flex-1 flex-col">
           <div className="mail-mobile-select">
             <Checkbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -1147,7 +1160,7 @@ export function AliasesPage() {
             <span className="mail-mobile-select-count">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
           </div>
 
-          <Table className="mail-table aliases-table" data-imap={visibleImapCount > 0 || undefined}>
+          <Table className="mail-table aliases-table" data-imap={paintedItems.some(hasImapCredentials) || undefined}>
             <TableHeader>
               <TableRow>
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
@@ -1159,7 +1172,7 @@ export function AliasesPage() {
                   />
                 </TableHead>
                 <TableHead className="mail-col-address">外部邮箱 / 标签</TableHead>
-                <TableHead className="mail-col-account">所属主号</TableHead>
+                <TableHead className="mail-col-account">所属主号<span className="alias-inline-time sr-only"> / 最新来信</span></TableHead>
                 <TableHead className="mail-col-created">创建时间</TableHead>
                 <TableHead className="mail-col-accessed">最近调用</TableHead>
                 <TableHead className="mail-col-latest">最新来信</TableHead>
@@ -1167,8 +1180,8 @@ export function AliasesPage() {
                 <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">快捷操作</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {loading && visibleItems.length === 0 ? (
+            <TableBody inert={retaining} data-pending={retaining || undefined}>
+              {loading && !retaining ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <TableRow key={i} className="mail-empty-row">
                     <TableCell colSpan={8} className="px-5 py-3.5">
@@ -1185,7 +1198,7 @@ export function AliasesPage() {
                     </div>
                   </TableCell>
                 </TableRow>
-              ) : visibleItems.length === 0 ? (
+              ) : paintedItems.length === 0 ? (
                 <TableRow className="mail-empty-row">
                   <TableCell colSpan={8} className="aliases-empty-cell">
                     <div className="aliases-empty">
@@ -1228,14 +1241,15 @@ export function AliasesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                visibleItems.map((item) => {
+                paintedItems.map((item) => {
                   const checked = selectedIds.has(item.id);
                   const unread = warmupUnread(item);
                   const acct = accountMap.get(item.account_id);
                   const acctLabel = formatAccountDisplay(acct, item.account_email);
+                  const latestTime = formatShortTime(item.latest_received_at);
                   const imapReady = hasImapCredentials(item);
                   const legacyReady = hasLegacyDirectLink(item);
-                  const expanded = expandedAliasId === item.id;
+                  const expanded = !retaining && expandedAliasId === item.id;
                   const PreviewIcon = expanded ? EyeOff : Eye;
                   return (
                     <Fragment key={item.id}>
@@ -1265,41 +1279,12 @@ export function AliasesPage() {
                         </label>
                       </TableCell>
                       <TableCell className="mail-col-address">
-                        <div className="mail-address-cell relative flex min-w-0 flex-col">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <MailRowTooltip>
-                              <Button
-                                type="button"
-                                variant="link"
-                                size="xs"
-                                className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
-                                style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                onClick={() => void copyAddress(item.address)}
-                              >
-                                <span className="truncate">{item.address}</span>
-                              </Button>
-                              <TooltipContent className="max-w-[320px] break-all">
-                                <span className="block">{item.address}</span>
-                                <span className="block text-[length:var(--ds-font-xs)] opacity-70">
-                                  点击复制地址
-                                </span>
-                              </TooltipContent>
-                            </MailRowTooltip>
-                            {unread > 0 ? (
-                              <span className="op-unread-pill">
-                                {unread > 99 ? '99+' : unread} 封未读
-                              </span>
-                            ) : null}
-                          </div>
-                          {item.label ? (
-                            <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)]">
-                              {item.label}
-                            </span>
-                          ) : null}
-                        </div>
+                        <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={copyAddress} />
                       </TableCell>
                       <TableCell className="mail-col-account">
+                        {item.label && <span className="alias-mobile-label truncate" title={item.label}>{item.label}</span>}
                         <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+                        <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
                       </TableCell>
                       <TableCell className="mail-col-created mail-col-time">
                         {formatShortTime(item.created_at)}
@@ -1308,7 +1293,7 @@ export function AliasesPage() {
                         {formatShortTime(item.last_accessed_at)}
                       </TableCell>
                       <TableCell className="mail-col-latest mail-col-time">
-                        {formatShortTime(item.latest_received_at)}
+                        {latestTime}
                       </TableCell>
                       <TableCell className="mail-col-status">
                         <SyncStatusBadge
@@ -1319,41 +1304,9 @@ export function AliasesPage() {
                       </TableCell>
                       <TableCell className="mail-col-actions pr-4 sm:pr-5">
                         <div className="mail-actions">
-                          <MailRowTooltip>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
-                              className="aliases-r51-action mail-read-action"
-                              onClick={() => openInbox(item.address, false)}
-                              aria-label={
-                                unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
-                              }
-                            >
-                              <MailOpen className="size-3" strokeWidth={1.75} />
-                              <span className="max-[419px]:sr-only md:sr-only">读信</span>
-                            </Button>
-                            <TooltipContent>
-                              {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
-                            </TooltipContent>
-                          </MailRowTooltip>
-
-                          <MailRowTooltip>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
-                              className="aliases-r51-action size-8"
-                              id={`alias-preview-trigger-${item.id}`}
-                              onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
-                              aria-expanded={expanded}
-                              aria-controls={expanded ? `latest-preview-${item.id}` : undefined}
-                              aria-label={expanded ? '收起最新来信' : '预览最新来信'}
-                            >
-                              <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                            </Button>
-                            <TooltipContent>{expanded ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
-                          </MailRowTooltip>
+                          <MailboxReadButton layout="alias" unread={unread} onClick={() => openInbox(item.address, false)} />
+                          <MailboxPreviewButton layout="alias" rowId={item.id} aliasId={item.id}
+                            expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
 
                           <InlineCopyButton
                             key={item.address}
@@ -1495,9 +1448,9 @@ export function AliasesPage() {
 
           {/* Sticky Bottom Table Footer */}
           <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
-            <span className="tabular-nums">
+            <span role="status" className="tabular-nums">
               {data && `第 ${page + 1} 页 · `}
-              {!data ? (loading ? '加载中…' : '加载失败') : !hasPageItems
+              {!data ? (retaining ? '筛选中，暂显示上次结果…' : loading ? '加载中…' : '加载失败') : !hasPageItems
                 ? `共 ${total} 条`
                 : hasExactTotal
                   ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条`

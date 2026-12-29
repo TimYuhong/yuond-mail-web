@@ -1,3 +1,4 @@
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useEffect, useMemo, useState } from 'react';
 import EChartCard from '@/design-system/patterns/EChartCard.jsx';
 import { AnimatedCircularProgressBar } from '@/components/ui/animated-circular-progress-bar';
@@ -99,6 +100,7 @@ export default function PerformanceCharts({
   activeWindowLabel,
 }: PerformanceChartsProps) {
   const isDark = useIsDark();
+  const reduced = usePrefersReducedMotion();
 
   const activeMetrics = useMemo(
     () => metrics.filter((m) => m.stats.count > 0),
@@ -332,6 +334,8 @@ export default function PerformanceCharts({
         {
           name: '样本分布',
           type: 'pie',
+          emphasis: { focus: 'self', scale: !reduced, scaleSize: 4 },
+          blur: { itemStyle: { opacity: 0.5 } },
           radius: ['48%', '68%'],
           center: ['50%', '39%'],
           padAngle: 1.5,
@@ -347,7 +351,7 @@ export default function PerformanceCharts({
         },
       ],
     };
-  }, [sampleData, totalSamples, isDark]);
+  }, [sampleData, totalSamples, isDark, reduced]);
 
   if (activeMetrics.length === 0 && ratios.length === 0) return null;
 
@@ -360,7 +364,7 @@ export default function PerformanceCharts({
             return (
               <div
                 key={item.id}
-                className="op-card-recessed flex items-center gap-3 px-3.5 py-2.5"
+                className="op-card-recessed console-lift flex items-center gap-3 px-3.5 py-2.5"
               >
                 <AnimatedCircularProgressBar
                   max={100}

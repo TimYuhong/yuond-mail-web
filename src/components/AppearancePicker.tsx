@@ -62,7 +62,7 @@ export function AppearancePicker({ collapsed, showName }: Props) {
           {!collapsed && (
             <>
               {showName ? current.label : '外观'}
-              <ChevronDown size={12} aria-hidden="true" />
+              <ChevronDown className="console-disclosure" size={12} aria-hidden="true" />
             </>
           )}
         </button>

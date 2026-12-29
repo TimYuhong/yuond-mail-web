@@ -304,7 +304,7 @@ export function SettingsPage() {
       >
         <div className="console-settings-status-grid">
           {/* Left 7fr: Connection, Session, Notifications & API Docs */}
-          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <div className="op-card console-lift flex min-w-0 flex-col gap-4 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="console-settings-heading">
                 <span className="console-settings-icon" aria-hidden="true">
@@ -470,7 +470,7 @@ export function SettingsPage() {
           </div>
 
           {/* Right 5fr: Active Domain IDLE Listeners */}
-          <div className="op-card flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
+          <div className="op-card console-lift flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="console-settings-heading flex-[1_1_180px]">
                 <span className="console-settings-icon" aria-hidden="true">
@@ -670,7 +670,7 @@ export function SettingsPage() {
         hidden={activeTab !== 'security'}
       >
         <div className="console-settings-security-grid">
-          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <div className="op-card console-lift flex min-w-0 flex-col gap-4 p-4 sm:p-5">
             <div className="flex items-start gap-3">
               <span className="console-account-icon size-8 rounded-[8px]">
                 <KeyRound className="size-3.5" strokeWidth={1.7} />
@@ -835,7 +835,7 @@ export function SettingsPage() {
             </form>
           </div>
 
-          <div className="op-card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <div className="op-card console-lift flex min-w-0 flex-col gap-4 p-4 sm:p-5">
             <div className="flex items-start gap-3">
               <span
                 className="grid size-8 shrink-0 place-items-center rounded-[8px] border"

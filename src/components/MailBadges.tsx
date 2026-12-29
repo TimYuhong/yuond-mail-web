@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 type PillTone = 'neutral' | 'success' | 'warning' | 'danger' | 'blue' | 'gold' | 'info';
@@ -174,48 +173,5 @@ export function SyncStatusBadge({
       </TooltipTrigger>
       <TooltipContent className="max-w-[320px] break-all">{tooltip}</TooltipContent>
     </Tooltip>
-  );
-}
-
-export function EmailAddressCell({
-  address,
-  label = '',
-  onCopy,
-  className = '',
-}: {
-  address: string;
-  label?: string;
-  onCopy: (address: string) => void;
-  className?: string;
-}) {
-  return (
-    <div className={`flex min-w-0 flex-col ${className}`.trim()}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="link"
-            size="xs"
-            className="h-auto max-w-full justify-start whitespace-normal break-all px-0.5 py-0 text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] sm:max-w-[320px] sm:truncate sm:whitespace-nowrap sm:break-normal lg:max-w-[380px]"
-            style={{ fontFamily: 'var(--ds-font-mono)' }}
-            onClick={() => onCopy(address)}
-          >
-            {address}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-[320px] break-all">
-          <span className="block">{address}</span>
-          <span className="block text-[length:var(--ds-font-xs)] opacity-70">点击复制</span>
-        </TooltipContent>
-      </Tooltip>
-      {label ? (
-        <span
-          className="truncate px-0.5 text-[11.5px]"
-          style={{ color: 'var(--op-text-3)' }}
-        >
-          {label}
-        </span>
-      ) : null}
-    </div>
   );
 }

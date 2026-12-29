@@ -1,9 +1,9 @@
+import { EmailAddressCell, MailboxReadButton } from '@/components/MailboxActions';
 import { memo, type KeyboardEvent } from 'react';
 import {
   Copy,
   KeyRound,
   Link2,
-  MailOpen,
   MoreHorizontal,
   Pencil,
   Star,
@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { TableCell, TableRow } from '@/components/ui/table';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ImapCopyButton } from '@/components/ImapCopyButton';
 import { InlineCopyButton } from './InlineCopyButton';
 import { SyncStatusBadge } from './MailBadges';
@@ -105,40 +104,8 @@ export const AccountAliasRow = memo(function AccountAliasRow({
         </label>
       </TableCell>
       <TableCell className="mail-col-address">
-        <div className="mail-address-cell flex min-w-0 flex-col">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="link"
-                  size="xs"
-                  className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
-                  style={{ fontFamily: 'var(--ds-font-mono)' }}
-                  onClick={() => onCopy(item.address, '邮箱地址已复制')}
-                >
-                  <span className="truncate">{item.address}</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-[320px] break-all">
-                <span className="block">{item.address}</span>
-                <span className="block text-[length:var(--ds-font-xs)] opacity-70">
-                  点击复制
-                </span>
-              </TooltipContent>
-            </Tooltip>
-            {unread > 0 ? (
-              <span className="op-unread-pill">
-                {unread > 99 ? '99+' : unread} 封未读
-              </span>
-            ) : null}
-          </div>
-          {item.label ? (
-            <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)] lg:hidden">
-              {item.label}
-            </span>
-          ) : null}
-        </div>
+        <EmailAddressCell address={item.address} label={item.label} unread={unread}
+          onCopy={address => onCopy(address, '邮箱地址已复制')} />
       </TableCell>
       <TableCell className="mail-col-note max-w-[200px]">
         <button
@@ -176,30 +143,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       </TableCell>
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                className="mail-read-action h-9 gap-1 px-2 text-[11.5px] sm:h-[26px]"
-                onClick={() => onOpenInbox(item.address, false)}
-                aria-label={
-                  unread > 0
-                    ? `查看邮件（${unread} 封未读）`
-                    : '查看邮件'
-                }
-              >
-                <MailOpen className="size-3" strokeWidth={1.75} />
-                <span>读信</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {unread > 0
-                ? `查看邮件（${unread} 封未读）`
-                : '查看邮件'}
-            </TooltipContent>
-          </Tooltip>
+          <MailboxReadButton layout="account" unread={unread} onClick={() => onOpenInbox(item.address, false)} />
           <Button
             type="button"
             variant="outline"

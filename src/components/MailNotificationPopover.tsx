@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode, type Ref, memo, useMemo, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, type ReactNode, type Ref, memo, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
@@ -14,14 +14,17 @@ type Props = {
 function useHistoryState(items: MailNotification[]) {
   const [readIds, setReadIds] = useState<string[]>([]);
   const [beforeAll, setBeforeAll] = useState<string[] | null>(null);
+  const latest = useRef(items);
+  useLayoutEffect(() => { latest.current = items; }, [items]);
+  const mark = useCallback((id: string, read: boolean) => {
+    setBeforeAll(null);
+    const snapshot = latest.current;
+    setReadIds(previous => snapshot.filter(item =>
+      item.id === id ? read : previous.includes(item.id)
+    ).map(item => item.id));
+  }, []);
   return useMemo(() => {
     const unread = items.filter(item => !readIds.includes(item.id)).length;
-    function mark(id: string, read: boolean) {
-      setBeforeAll(null);
-      // Keep local state bounded by the current notification history.
-      setReadIds(items.filter(item => item.id === id ? read : readIds.includes(item.id)).map(item => item.id));
-    }
-
     function toggleAll() {
       if (unread) {
         setBeforeAll(readIds);
@@ -33,7 +36,7 @@ function useHistoryState(items: MailNotification[]) {
     }
 
     return { items, readIds, unread, mark, toggleAll };
-  }, [items, readIds, beforeAll]);
+  }, [items, readIds, beforeAll, mark]);
 }
 
 const HistoryContext = createContext<ReturnType<typeof useHistoryState> | null>(null);
@@ -66,58 +69,71 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
     </div>
   ) : (
     <ul className="op-notices-list min-h-0 overflow-y-auto overscroll-contain">
-      {items.map((item, index) => {
-        const { id, sender, subject, address, time, isVaulted } = item;
-        const read = readIds.includes(id);
-        const vaulted = Boolean(isVaulted);
-        const title = hideDetails ? '新邮件' : sender || subject || (!address && item.title) || '新邮件';
-        const detail = !hideDetails && sender && subject ? subject : undefined;
-        const action = read ? '标为未看' : '标为已看';
-        const tooltip = hideDetails
-          ? '新邮件，内容已隐藏'
-          : [title, detail, address].filter(Boolean).join('\n');
-        return (
-          <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
-            <button
-              type="button"
-              disabled={!address}
-              className="op-notice-open"
-              title={tooltip}
-              onClick={() => {
-                if (!address) return;
-                if (!read) mark(id, true);
-                onOpen?.();
-                openInbox(address, Boolean(item.isVaulted), item.messageId);
-              }}
-            >
-              <SenderMark sender={hideDetails ? undefined : sender} />
-              <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
-              <span className="op-notice-heading">
-                <bdi className="op-notice-title truncate">{title}</bdi>
-                {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
-              </span>
-              <span className="op-notice-time text-[11px] tabular-nums">{time}</span>
-              {detail && <bdi className="op-notice-detail truncate">{detail}</bdi>}
-              <span className="op-notice-address flex items-center gap-1 text-[11.5px]">
-                <Inbox size={12} className="shrink-0" aria-hidden="true" />
-                <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="op-notice-toggle"
-              title={`将通知${action}`}
-              aria-label={`将「${title}」的通知${action}`}
-              onClick={() => mark(id, !read)}
-            >
-              {read ? <MailOpen size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
-            </button>
-          </li>
-        );
-      })}
+      {items.map((item, index) => (
+        <NoticeRow key={item.id} item={item} read={readIds.includes(item.id)}
+          rowRef={index === 0 ? firstRow : undefined} hideDetails={hideDetails}
+          mark={mark} onOpen={onOpen} openInbox={openInbox} />
+      ))}
     </ul>
   );
 }
+
+const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mark, onOpen, openInbox }: {
+  item: MailNotification;
+  read: boolean;
+  rowRef?: Ref<HTMLLIElement>;
+  hideDetails: boolean;
+  mark: (id: string, read: boolean) => void;
+  onOpen?: () => void;
+  openInbox: ReturnType<typeof useAuthCore>['openInbox'];
+}) {
+  const { id, sender, subject, address, time, isVaulted } = item;
+  const vaulted = Boolean(isVaulted);
+  const title = hideDetails ? '新邮件' : sender || subject || (!address && item.title) || '新邮件';
+  const detail = !hideDetails && sender && subject ? subject : undefined;
+  const action = read ? '标为未看' : '标为已看';
+  const tooltip = hideDetails
+    ? '新邮件，内容已隐藏'
+    : [title, detail, address].filter(Boolean).join('\n');
+  return (
+    <li ref={rowRef} className="op-notice" data-read={read}>
+      <button
+        type="button"
+        disabled={!address}
+        className="op-notice-open"
+        title={tooltip}
+        onClick={() => {
+          if (!address) return;
+          if (!read) mark(id, true);
+          onOpen?.();
+          openInbox(address, Boolean(item.isVaulted), item.messageId);
+        }}
+      >
+        <SenderMark sender={hideDetails ? undefined : sender} />
+        <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
+        <span className="op-notice-heading">
+          <bdi className="op-notice-title truncate">{title}</bdi>
+          {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
+        </span>
+        <span className="op-notice-time text-[11px] tabular-nums">{time}</span>
+        {detail && <bdi className="op-notice-detail truncate">{detail}</bdi>}
+        <span className="op-notice-address flex items-center gap-1 text-[11.5px]">
+          <Inbox size={12} className="shrink-0" aria-hidden="true" />
+          <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
+        </span>
+      </button>
+      <button
+        type="button"
+        className="op-notice-toggle"
+        title={`将通知${action}`}
+        aria-label={`将「${title}」的通知${action}`}
+        onClick={() => mark(id, !read)}
+      >
+        {read ? <MailOpen size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
+      </button>
+    </li>
+  );
+});
 
 export function NoticeBulkAction() {
   const { toggleAll, unread } = useNoticeHistory();
@@ -143,6 +159,10 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
   const bell = useRef<SVGSVGElement>(null);
   const firstRow = useRef<HTMLLIElement>(null);
   const openingInbox = useRef(false);
+  const closeForInbox = useCallback(() => {
+    openingInbox.current = true;
+    setOpen(false);
+  }, []);
   const newestId = items[0]?.id;
   const previousId = useRef(newestId);
   function refreshCodes() {
@@ -228,10 +248,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
                   const item = codes.find(code => code.id === id);
                   return (
                     <li key={id} className="op-code-item">
-                      {item ? <CodeRow item={item} onOpen={() => {
-                        openingInbox.current = true;
-                        setOpen(false);
-                      }} /> : <div className="op-code-unavailable">此条已不在展示范围</div>}
+                      {item ? <CodeRow item={item} onOpen={closeForInbox} /> : <div className="op-code-unavailable">此条已不在展示范围</div>}
                     </li>
                   );
                 })}
@@ -239,10 +256,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             )}
           </section>
         ) : null}
-        <NotificationList firstRow={firstRow} onOpen={() => {
-          openingInbox.current = true;
-          setOpen(false);
-        }} />
+        <NotificationList firstRow={firstRow} onOpen={closeForInbox} />
         <div className="op-notices-pref">
           <label
             htmlFor={prefId}

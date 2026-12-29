@@ -1302,6 +1302,7 @@ class MailWebApi {
       limit?: number;
       offset?: number;
       beforeId?: number | null;
+      signal?: AbortSignal;
     } = {}
   ): Promise<LogsResponse> {
     const qs = new URLSearchParams();
@@ -1312,7 +1313,7 @@ class MailWebApi {
     qs.set('limit', String(params.limit ?? 50));
     qs.set('offset', String(params.offset ?? 0));
     if (params.beforeId) qs.set('before_id', String(params.beforeId));
-    const raw = await this.requestJson<unknown>(`${getApiBase()}/logs?${qs.toString()}`);
+    const raw = await this.requestJson<unknown>(`${getApiBase()}/logs?${qs.toString()}`, { signal: params.signal });
     const unwrapped = this.unwrapData<unknown>(raw);
     const dataRec = asRecord(unwrapped);
     const rawItems = Array.isArray(unwrapped)

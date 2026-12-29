@@ -308,7 +308,7 @@
   font-weight: 500;
   line-height: 1.2;
   touch-action: manipulation;
-  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease, transform 150ms ease;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease, scale 120ms ease;
 }
 
 .account-list .account-list-card-foot .account-list-detail-link {
@@ -344,15 +344,6 @@
 .account-list .account-list-btn[aria-disabled='true'] {
   opacity: 0.6;
   cursor: default;
-}
-
-.account-list .account-list-detail-link:active,
-.account-list .account-list-relay-btn:active {
-  transform: scale(0.97);
-}
-
-.account-list .account-list-btn:active:not([aria-disabled='true']) {
-  transform: scale(0.94);
 }
 
 .account-list .account-list-spin {
@@ -457,12 +448,6 @@
   .account-list .account-list-issue-toggle,
   .account-list .account-list-issue-chevron {
     transition: none;
-  }
-
-  .account-list .account-list-detail-link:active,
-  .account-list .account-list-relay-btn:active,
-  .account-list .account-list-btn:active:not([aria-disabled='true']) {
-    transform: none;
   }
 
   .account-list .account-list-spin {

@@ -1,3 +1,4 @@
+import { useListTransition } from '@/hooks/useListTransition';
 import { StatusPill } from '../components/MailBadges';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -144,6 +145,12 @@ export function LogsPage() {
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
   const reqSeq = useRef(0);
   const loadedRef = useRef(false);
+  const activeRequest = useRef<AbortController | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [committed, setCommitted] = useState<string | null>(null);
+  const scope = JSON.stringify([level, accountId, activeQuery, page]);
+  const retaining = items.length > 0 && (pendingQuery || scope !== committed);
+  useListTransition(panel, committed, 'tbody');
   const accountsReqRef = useRef<AbortController | null>(null);
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
 
@@ -214,6 +221,9 @@ export function LogsPage() {
     async (silent = false) => {
       if (pendingQuery) return;
       const seq = ++reqSeq.current;
+      activeRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
       if (!silent) setLoading(true);
       try {
         const res = await api.listLogs({
@@ -222,12 +232,14 @@ export function LogsPage() {
           accountId: acctIdNum,
           limit: PAGE_SIZE,
           offset: page * PAGE_SIZE,
+          signal: controller.signal,
         });
         if (seq !== reqSeq.current) return;
         loadedRef.current = true;
         setLoadError(null);
         setRefreshError(null);
         setLastSuccessAt(new Date().toISOString());
+        setCommitted(scope);
         setItems(res.items);
         setTotal(res.pagination.total || res.items.length);
         setHasMore(Boolean(res.pagination.has_more));
@@ -253,21 +265,19 @@ export function LogsPage() {
         if (seq === reqSeq.current) setLoading(false);
       }
     },
-    [level, activeQuery, acctIdNum, page, pendingQuery]
+    [level, activeQuery, acctIdNum, page, pendingQuery, scope]
   );
 
   useLayoutEffect(() => {
     loadedRef.current = false;
-    setItems([]);
-    setHasMore(false);
-    setTotal(0);
+    // Keep the prior page visible and inert while the new filter is pending.
     setLoading(true);
     setLoadError(null);
     setRefreshError(null);
     setLastSuccessAt(null);
     setDetailTarget(null);
     void loadLogs(false);
-    return () => { reqSeq.current++; };
+    return () => { reqSeq.current++; activeRequest.current?.abort(); };
   }, [loadLogs]);
 
   useLayoutEffect(() => {
@@ -400,7 +410,7 @@ export function LogsPage() {
       </div>
 
       {/* Full-Bleed High-Density Log Table */}
-      <div id={LOGS_TABLE_ID} className="console-logs-table console-flush-table">
+      <div ref={panel} aria-busy={loading} id={LOGS_TABLE_ID} className="console-logs-table console-flush-table">
         <Table>
           <TableHeader>
             <TableRow>
@@ -418,7 +428,7 @@ export function LogsPage() {
               <TableHead className="logs-col-action text-right whitespace-nowrap">操作</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody inert={retaining} data-pending={retaining || undefined}>
             {loading && items.length === 0 ? (
               Array.from({ length: 10 }).map((_, i) => (
                 <TableRow key={i} className="logs-row-state">
@@ -481,7 +491,7 @@ export function LogsPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((row, idx) => {
+              items.map((row) => {
                 const info = levelInfo(row.level);
                 const targetLabel =
                   row.address ||
@@ -494,7 +504,7 @@ export function LogsPage() {
 
                 return (
                   <TableRow
-                    key={`${row.id}-${idx}`}
+                    key={row.id}
                     style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 44px' }}
                   >
                     <TableCell
@@ -607,8 +617,8 @@ export function LogsPage() {
         style={{ color: 'var(--op-text-3)' }}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="tabular-nums">
-            {loading && !items.length ? '加载中…' : loadError ? '加载失败' : items.length > 0
+          <span role="status" className="tabular-nums">
+            {retaining ? '筛选中，暂显示上次结果…' : loading && !items.length ? '加载中…' : loadError ? '加载失败' : items.length > 0
               ? `显示 ${rangeStart} - ${rangeEnd} 条，共 ${total} 条 · 第 ${page + 1} 页`
               : `共 ${total} 条 · 第 ${page + 1} 页`}
           </span>
