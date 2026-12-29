@@ -1,6 +1,7 @@
 "use client";
 import { useRef } from "react"
-import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useInView } from "motion/react";
+import usePrefersReducedMotion from "@/lib/usePrefersReducedMotion";
 
 export function BlurFade({
   children,
@@ -15,7 +16,7 @@ export function BlurFade({
   blur,
   ...props
 }) {
-  const reduce = useReducedMotion()
+  const reduce = usePrefersReducedMotion()
   const ref = useRef(null)
   const inViewResult = useInView(ref, { once: true, margin: inViewMargin })
   const isInView = !inView || inViewResult

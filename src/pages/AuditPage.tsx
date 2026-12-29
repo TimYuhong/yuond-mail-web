@@ -1,4 +1,4 @@
-import { SlidingSegments } from '@/components/SlidingSegments';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
 import {
   useCallback,
   useEffect,
@@ -6,14 +6,17 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
 } from 'react';
-import { RefreshCw, RotateCcw, Search, SearchX, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, RefreshCw, RotateCcw, Search, SearchX, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -46,6 +49,13 @@ interface AuditPageData {
 }
 
 const EMPTY_ITEMS: AuditEntry[] = [];
+
+const PERIODS = [
+  { days: 0, label: '全部时间' },
+  { days: 1, label: '近 24 小时' },
+  { days: 7, label: '近 7 天' },
+  { days: 30, label: '近 30 天' },
+] as const;
 
 const RESULT_FILTERS = [
   { value: 'all', label: '全部' },
@@ -266,7 +276,8 @@ export function AuditPage() {
     : 'all';
   const urlQuery = searchParams.get('q') ?? '';
   const daysParam = searchParams.get('days');
-  const days = daysParam === '1' || daysParam === '7' || daysParam === '30' ? Number(daysParam) : 0;
+  const period = PERIODS.find((item) => String(item.days) === daysParam) ?? PERIODS[0];
+  const days = period.days;
   const parsedPage = Number.parseInt(searchParams.get('page') ?? '', 10);
   const pageParam = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 0;
   const [filterInput, setFilterInput] = useState(urlQuery);
@@ -301,7 +312,6 @@ export function AuditPage() {
   const activeRequest = useRef<AbortController | null>(null);
   const pendingRevealRef = useRef(false);
   const tablePanelRef = useRef<HTMLDivElement | null>(null);
-  const filterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const items = result?.items ?? EMPTY_ITEMS;
   const committedPage = result?.page ?? 0;
@@ -419,23 +429,6 @@ export function AuditPage() {
     updateParams({ q: null, result: null, days: null });
   };
 
-  const handleFilterKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      nextIndex = (index + 1) % RESULT_FILTERS.length;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      nextIndex = (index - 1 + RESULT_FILTERS.length) % RESULT_FILTERS.length;
-    } else if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = RESULT_FILTERS.length - 1;
-    }
-    if (nextIndex < 0) return;
-    e.preventDefault();
-    updateParams({ result: RESULT_FILTERS[nextIndex].value === 'all' ? null : RESULT_FILTERS[nextIndex].value });
-    filterTabRefs.current[nextIndex]?.focus();
-  };
-
   const rangeStart = items.length > 0 ? committedPage * PAGE_LIMIT + 1 : 0;
   const rangeEnd = items.length > 0 ? committedPage * PAGE_LIMIT + items.length : 0;
   const failedPageNumber = (failedPage ?? committedPage) + 1;
@@ -515,48 +508,38 @@ export function AuditPage() {
           </div>
 
           <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-            <select aria-label="审计时间范围" className="ym-period" value={days}
-              onChange={event => updateParams({ days: event.target.value === '0' ? null : event.target.value })}>
-              <option value={0}>全部时间</option>
-              <option value={1}>近 24 小时</option>
-              <option value={7}>近 7 天</option>
-              <option value={30}>近 30 天</option>
-            </select>
-            <span className="ym-scope" role="status">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="sm" className="text-xs"
+                  aria-label={`审计时间范围，当前为${period.label}`}>
+                  {period.label}
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuRadioGroup
+                  value={String(days)}
+                  onValueChange={(value) => updateParams({ days: value === '0' ? null : value })}
+                >
+                  {PERIODS.map((item) => (
+                    <DropdownMenuRadioItem key={item.days} value={String(item.days)}>
+                      {item.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <span className="text-xs whitespace-nowrap text-[var(--op-text-3)] tabular-nums" role="status">
               {loading || filterInput.trim() !== urlQuery.trim() ? '筛选中…' : !result ? '范围未确认'
                 : result.serverFiltered ? `跨页匹配 ${total} 条` : `仅本页 · ${visibleItems.length} / ${items.length} 条`}
             </span>
-            <SlidingSegments
-              selection={resultFilter}
-              role="radiogroup"
-              aria-label="按执行结果筛选"
-              className="op-seg-tabs"
-            >
-              {RESULT_FILTERS.map((opt, idx) => {
-                const active = resultFilter === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    ref={(el) => {
-                      filterTabRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    aria-controls={AUDIT_TABLE_ID}
-                    tabIndex={active ? 0 : -1}
-                    data-active={active ? 'true' : 'false'}
-                    className="op-seg-tab"
-                    onClick={() =>
-                      updateParams({ result: opt.value === 'all' ? null : opt.value })
-                    }
-                    onKeyDown={(e) => handleFilterKeyDown(e, idx)}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </SlidingSegments>
+            <ConsoleFilter
+              label="按执行结果筛选"
+              controls={AUDIT_TABLE_ID}
+              options={RESULT_FILTERS}
+              value={resultFilter}
+              onChange={(value) => updateParams({ result: value === 'all' ? null : value })}
+            />
           </div>
         </div>
       </div>

@@ -327,7 +327,8 @@ const SidebarNav = React.memo(function SidebarNav({
           {group.items.map((item) => {
             const Icon = item.icon;
             const isActive = activeId === item.id;
-            const navLabel = item.badge ? `${item.label} · ${item.badge} 封未读邮件` : item.label;
+            const unit = item.id === 'tasks' ? '项任务需处理' : '封未读邮件';
+            const navLabel = item.badge ? `${item.label} · ${item.badge} ${unit}` : item.label;
 
             const link = (
               <Link
@@ -360,7 +361,7 @@ const SidebarNav = React.memo(function SidebarNav({
                     : 'h-9 w-full gap-2.5 px-3.5 text-[13.5px]'
                 } ${
                   isActive
-                    ? 'font-semibold text-[var(--ym-selected)]'
+                    ? 'font-semibold text-[var(--op-accent)]'
                     : `font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]${
                         isMobile ? '' : ' focus:text-[var(--op-text-1)]'
                       }`
@@ -381,7 +382,7 @@ const SidebarNav = React.memo(function SidebarNav({
                   >
                     <span
                       className="absolute top-1/2 left-[3px] h-4 w-[3px] -translate-y-1/2 rounded-full"
-                      style={{ backgroundColor: 'var(--ym-selected)' }}
+                      style={{ backgroundColor: 'var(--op-accent)' }}
                     />
                   </motion.span>
                 ) : null}

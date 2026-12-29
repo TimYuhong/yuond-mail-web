@@ -7,11 +7,24 @@ import { api } from '../src/lib/api';
 import { getTasks } from '../src/lib/tasks';
 import { TasksPage } from '../src/pages/TasksPage';
 import { OverviewTrend } from '../src/components/OverviewTrend';
+import { LogsPage } from '../src/pages/LogsPage';
 import { AuditPage } from '../src/pages/AuditPage';
 import { DesignPreferences } from '../src/components/DesignPreferences';
 
 const render = (element: ReactElement) => renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
-assert.match(render(<TasksPage />), /暂无任务/);
+const emptyTasks = render(<TasksPage />);
+assert.match(emptyTasks, /暂无任务/);
+assert.match(emptyTasks, /console-topbar-count|console-flush-page/);
+for (const [html, count, panel] of [
+  [emptyTasks, 4, 'tasks-table-panel'],
+  [render(<AuditPage />), 3, 'audit-table-panel'],
+  [render(<LogsPage />), 5, 'logs-table-panel'],
+] as const) {
+  assert.match(html, /data-sliding-segments/);
+  assert.match(html, /class="op-seg-plate"/);
+  assert.equal(html.split(`aria-controls="${panel}"`).length - 1, count);
+  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
+}
 assert.match(render(<DesignPreferences />), /减少动效/);
 assert.match(render(<AuditPage />), /筛选审计记录/);
 for (const scale of [0, 1]) {
@@ -51,10 +64,15 @@ try {
   assert.equal(await first, 1);
   assert.equal(getTasks()[0].requestId, 'demo-1');
   assert.ok(!JSON.stringify(getTasks()).includes('excluded-field'));
-  assert.match(render(<TasksPage />), /已生成 1 个邮箱/);
+  const completed = render(<TasksPage />);
+  assert.match(completed, /已生成 1 个邮箱/);
+  assert.match(completed, /op-status-dot is-ok/);
+  assert.match(completed, /data-slot="table-row"/);
+  assert.doesNotMatch(completed, /excluded-field/);
   globalThis.fetch = async () => { calls++; throw new Error('lost response'); };
   await assert.rejects(api.createRandomAliases(99, 1), /避免重复生成/);
   assert.equal(getTasks()[0].state, 'verify');
+  assert.match(render(<TasksPage />), /op-status-dot is-warn/);
   assert.equal(calls, 3);
   globalThis.fetch = async () => Response.json({ data: { items: [] } });
   assert.equal((await api.listAudit()).serverFiltered, false);

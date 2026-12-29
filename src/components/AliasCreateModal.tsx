@@ -259,8 +259,8 @@ export function AliasCreateModal({
                   />
                 </div>
                 {review && selectedAccount && (
-                  <div className="ym-review" role="status">
-                    <strong>主号 #{selectedAccount.id} · {amount} 个邮箱</strong>
+                  <div className="op-card-recessed grid gap-1 p-3 text-xs leading-relaxed text-[var(--op-text-2)] [overflow-wrap:anywhere]" role="status">
+                    <strong className="text-[13px] font-semibold text-[var(--op-text-1)]">主号 #{selectedAccount.id} · {amount} 个邮箱</strong>
                     后缀 @{(selectedAccount.email_suffix || selectedAccount.email).replace(/^.*@/, '')}
                     <span>提交后由服务器分配地址，可在任务中心查看结果。</span>
                   </div>

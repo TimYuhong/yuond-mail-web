@@ -1154,7 +1154,7 @@ export function AliasesPage() {
               </Button>
             </div>
             {selectedVisibleIds.length > 0 && <div className="mail-batch-bar__actions" key={selectedVisibleIds.join(',')}>
-              <span className="ym-scope">仅本页</span>
+              <span className="text-xs font-medium whitespace-nowrap text-[var(--op-text-2)]">仅本页</span>
               <InlineCopyButton
                 variant="outline"
                 className="tabular-nums"

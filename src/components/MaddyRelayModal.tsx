@@ -339,8 +339,8 @@ export function MaddyRelayModal({
             <DialogTitle>Maddy 转发设置</DialogTitle>
             <DialogDescription>当前主号已配置本机收件服务。</DialogDescription>
           </DialogHeader>
-          <div className="ym-review">
-            <span>转发目标</span><strong>{target}</strong>
+          <div className="op-card-recessed grid gap-1 p-3 text-xs leading-relaxed text-[var(--op-text-2)] [overflow-wrap:anywhere]">
+            <span>转发目标</span><strong className="text-[13px] font-semibold text-[var(--op-text-1)]">{target}</strong>
             <span>绑定信息来自 IMAP 配置。请在收件箱确认实际收信情况。</span>
           </div>
           <DialogFooter>

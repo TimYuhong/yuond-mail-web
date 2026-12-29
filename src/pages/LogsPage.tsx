@@ -1,5 +1,5 @@
-import { SlidingSegments } from '@/components/SlidingSegments';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListFilter, RefreshCw, RotateCcw, ScrollText, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
@@ -181,7 +181,6 @@ export function LogsPage() {
   const reqSeq = useRef(0);
   const loadedRef = useRef(false);
   const accountsReqRef = useRef<AbortController | null>(null);
-  const levelTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
 
   const acctIdNum = accountId === 'all' ? null : Number(accountId);
@@ -358,24 +357,6 @@ export function LogsPage() {
     updateParams({ level: null, account: null, q: null, page: null });
   };
 
-  const handleLevelKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      nextIndex = (index + 1) % LEVEL_OPTIONS.length;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      nextIndex = (index - 1 + LEVEL_OPTIONS.length) % LEVEL_OPTIONS.length;
-    } else if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = LEVEL_OPTIONS.length - 1;
-    }
-    if (nextIndex < 0) return;
-    e.preventDefault();
-    const nextOption = LEVEL_OPTIONS[nextIndex];
-    setLevel(nextOption.value);
-    levelTabRefs.current[nextIndex]?.focus();
-  };
-
   const detailAccountLabel = detailTarget
     ? detailTarget.account_id
       ? accountMap.has(Number(detailTarget.account_id))
@@ -526,35 +507,13 @@ export function LogsPage() {
           </div>
 
           <div className="console-logs-levels flex flex-wrap items-center justify-between gap-2">
-            <SlidingSegments
-              selection={level}
-              role="radiogroup"
-              aria-label="按日志级别筛选"
-              className="op-seg-tabs overflow-x-auto"
-            >
-              {LEVEL_OPTIONS.map((opt, idx) => {
-                const active = level === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    ref={(el) => {
-                      levelTabRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    aria-controls={LOGS_TABLE_ID}
-                    tabIndex={active ? 0 : -1}
-                    data-active={active ? 'true' : 'false'}
-                    className="op-seg-tab"
-                    onClick={() => setLevel(opt.value)}
-                    onKeyDown={(e) => handleLevelKeyDown(e, idx)}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </SlidingSegments>
+            <ConsoleFilter
+              label="按日志级别筛选"
+              controls={LOGS_TABLE_ID}
+              options={LEVEL_OPTIONS}
+              value={level}
+              onChange={setLevel}
+            />
 
             <div className="sm:hidden">
               <label className="console-topbar-switch" title="自动刷新 (5s)">
