@@ -1,21 +1,83 @@
-# Yuond Mail Web Admin
+<p align="center">
+  <img src="./src/assets/favicon.svg" width="54" height="54" alt="">
+</p>
 
-完整服务端源码、配置模板和版本对应关系见 [mail-stack](mail-stack/README.md)。根目录仍是当前 React 管理端，`deploy/uapi-mail-viewer` 保留了早期增量补丁，完整源码已经包含这些功能。
+<h1 align="center">Yuond Mail</h1>
 
-React 19 + Vite + Tailwind CSS v4 admin console built strictly on top of original **TimYu'ui V1.2** components and `--ds-*` tokens from `my-design-system`.
+<p align="center">
+  自托管的隐私邮箱控制台<br>
+  集中管理 iCloud 隐藏邮箱和自建域名地址，查收邮件、复制验证码、追踪收件延迟。
+</p>
 
-## Features
+<p align="center">
+  <a href="./mail-stack/README.md#新环境准备">部署邮局</a> &nbsp;·&nbsp;
+  <a href="#本地开发">本地开发</a> &nbsp;·&nbsp;
+  <a href="./mail-stack/icloud-api/docs/openapi.yaml">OpenAPI</a> &nbsp;·&nbsp;
+  <a href="#项目结构">项目结构</a>
+</p>
 
-- Runtime dynamic admin prefix detection from `window.location.pathname` (zero private paths, domains, or credentials stored in the repository)
-- Light / Dark dual-track theming via `AnimatedThemeToggler` and `tokens.css`
-- Original `my-design-system` shell: `FloatingSidebar`, `CommandCombobox` (`Ctrl/Cmd + K`), `NotificationPopover`, `Sheet`, `CursorFeedbackToast`, `Toaster`
-- Full admin parity: Overview KPIs (`StatKpiCard` + `NumberTicker` + `MagicCard`), All Aliases (filter via `JellyRadio`, search, paginate, SSE live unread, copy OTP/view short links, batch export/copy/delete, rotate credentials), Self-Use Vault (grouped directory by purpose note / main account + drill-in batch delete), Accounts (custom domain one-click onboarding + iCloud add/edit + Apple 2FA + random batch aliases), Audit log, and Settings.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/overview-dark.png">
+  <img src="./docs/images/overview.png" width="100%" alt="Yuond Mail 总览，展示外部邮箱、自用收藏、未读邮件、收件趋势和域名监听状态">
+</picture>
 
-## Development
+<p align="center"><sub>控制台实拍 · 使用模拟数据 · 支持浅色与深色外观</sub></p>
 
-```bash
-npm install
-npm run build
+## 从新邮件到验证码
+
+**查收最新来信**　从总览的未读数进入「全部邮箱」或「自用收藏」。点击邮箱所在行的空白处即可展开最新来信，点击「读信」查看邮件列表和邮件正文。
+
+**同时收到多个验证码**　展开顶部通知，按平台、用途备注和收件地址找到对应邮件。开启隐私模式后，验证码数字会隐藏，仍可直接复制。
+
+**管理自用地址**　把个人邮箱转入「自用收藏」，按用途或所属主号整理。你仍会收到新邮件通知，总览也会统计未读数。外部取码和查看链接无法访问这些邮件，「全部邮箱」的批量操作也不会选中自用地址。
+
+**排查收件延迟**　在「设置与状态 → 性能监控」查看同步请求、归档、事件排队和浏览器通知的耗时。结合域名 IDLE 连接状态、运行日志和操作审计，判断延迟发生在哪一段。
+
+> 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>（macOS 使用 <kbd>⌘</kbd> + <kbd>K</kbd>）可以快速切换页面。
+
+## 部署邮局
+
+首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。完整收件流程需要核心 API、数据库和读信服务。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
+
+| 你要做的事 | 从这里开始 |
+| --- | --- |
+| 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
+| 配置邮件事件和实时通知 | [事件迁移](./mail-stack/uapi-mail-viewer/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/uapi-mail-viewer/.env.example) |
+| 接入自建域名 | [Maddy 配置](./mail-stack/maddy/maddy.conf) · [域名管理助手](./mail-stack/maddy/maddy-admin-helper.service) |
+| 发布管理端和公开短链 | [控制台反向代理](./mail-stack/nginx/console.conf.example) · [短链反向代理](./mail-stack/nginx/links.conf.example) |
+
+> [!IMPORTANT]
+> iCloud 接入依赖 Apple 的服务，属于非官方集成。建议先用测试账号验证同步和收件。配置模板中的站点与账号均为示例。请独立保管主密钥、安装状态、数据库、邮件归档和证书，避免将真实凭据或带访问权限的链接提交到 Git。
+
+## 本地开发
+
+在仓库根目录使用 Node.js 22 和 npm。前端使用 React 19、TypeScript、Vite 和 Tailwind CSS 4。
+
+```sh
+npm ci
+npm run dev
 ```
 
-For local proxying, copy `.env.example` to `.env.local` and supply your own private target.
+以上命令只启动 Web 开发服务器。要登录和查看邮件，请先准备测试后端，将 [`.env.example`](./.env.example) 复制为 `.env.local`，设置 `VITE_DEV_PROXY_TARGET` 后重启 Vite。
+
+默认开发代理只转发 `/admin/api`。如果设置了 `VITE_ADMIN_BASE`，请同步检查 [Vite 代理规则](./vite.config.ts) 是否匹配。生产环境由 Nginx 托管 `dist/`，浏览器从访问路径识别管理入口。
+
+```sh
+npm run typecheck
+npm run build
+npm run preview
+```
+
+`npm run preview` 用于本地检查构建产物。各服务的测试命令见 [本地检查](./mail-stack/README.md#本地检查)。
+
+## 项目结构
+
+| 目录 | 职责 |
+| --- | --- |
+| [`src/`](./src/) | React 管理端，包含总览、邮箱列表、主号管理、读信抽屉和性能监控 |
+| [`mail-stack/icloud-api/`](./mail-stack/icloud-api/) | Go 核心服务，管理主号、同步邮件、归档正文并提供 API 和只读 IMAPS |
+| [`mail-stack/uapi-mail-viewer/`](./mail-stack/uapi-mail-viewer/) | Python 读信服务，处理邮件预览、验证码识别、未读状态、自用隔离和 SSE 推送 |
+| [`mail-stack/maddy/`](./mail-stack/maddy/) | 自建域名收件、中转邮箱管理和归档后清理 |
+| [`mail-stack/nginx/`](./mail-stack/nginx/) | 静态资源、管理 API、实时连接及公开短链的路由模板 |
+
+当前管理界面统一由 React 提供。新部署使用 `mail-stack/` 中的完整源码，`deploy/` 下的历史补丁无需再次应用。
