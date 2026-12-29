@@ -83,7 +83,7 @@ export function ForwardingPage() {
           </div>}
       </section>
       <footer className="op-table-footer text-xs leading-5 text-[var(--op-text-3)]" role="status">
-        {ready && `显示 ${visible.length} / ${accountsInScope.length} 个主号 · `}收件方式依据 IMAP 配置判断，实际投递请在收件箱确认。
+        {ready && `显示 ${visible.length} / ${accountsInScope.length} 个主号 · `}按 IMAP 配置分类，投递结果以收件箱为准。
       </footer>
       {target && modals.loaded.relay && <modals.loaded.relay open={modals.openKey === 'relay'} accountId={target.id} accountEmail={target.email}
         boundTarget={usesLocalRelay(target, mailHost) ? target.imap_username || '已配置' : undefined}
@@ -112,19 +112,15 @@ export const ForwardingCard = memo(function ForwardingCard({ account, mailHost, 
       id={account.id}
       name={name}
       secondary={account.email && account.email !== name ? account.email : undefined}
-      status={account.enabled ? undefined : 'disabled'}
+      status={!account.enabled ? 'disabled' : host ? undefined : 'warning'}
       tone={!account.enabled ? 'muted' : relay ? 'ok' : host ? 'muted' : 'warn'}
       label={account.enabled ? mode : `已停用 · ${mode}`}
       relay={{ label: action, description: `${action} · ${name}`, onClick: () => onConfigure(account) }}
     >
-      <div className="op-card-recessed account-list-body flex min-w-0 items-center gap-2.5 text-[var(--op-text-3)]">
-        <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-        <div className="min-w-0 space-y-0.5">
-          <div className="text-xs">{relay ? '转发至' : 'IMAP 服务器'}</div>
-          <bdi className="block text-[13px] font-medium text-[var(--op-text-1)] [overflow-wrap:anywhere]">
-            {relay ? maskedRelayTarget(account.imap_username) : host || '未提供 IMAP 主机'}
-          </bdi>
-        </div>
+      <div className="account-list-metrics account-forward-target">
+        <Icon aria-hidden="true" />
+        <span className="sr-only">{relay ? '转发至' : 'IMAP 服务器'}</span>
+        <bdi>{relay ? maskedRelayTarget(account.imap_username) : host || '未提供 IMAP 主机'}</bdi>
       </div>
     </AccountCard>
   );

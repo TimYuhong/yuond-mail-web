@@ -107,7 +107,13 @@ function ForwardingSample({ sample }: { sample: Account }) {
 const relayAccount = { ...account, id: 24, enabled: true, name: '示例主号', email: 'tim@icloud.example', imap_username: 'relay-private@domain.example' };
 const relayCard = render(<ForwardingSample sample={relayAccount} />);
 assert.match(relayCard, /account-list-card/);
+for (const card of [relayCard, unreadLink]) {
+  assert.match(card, /console-lift/);
+  assert.match(card, /lucide-arrow-up-right/);
+}
 assert.match(relayCard, /account-list-status/);
+assert.match(relayCard, /account-list-metrics account-forward-target/);
+assert.doesNotMatch(relayCard, /op-card-recessed/);
 assert.match(relayCard, /account-list-relay-btn/);
 assert.match(toolbar, /data-count="5"/);
 assert.doesNotMatch(toolbar, /待确认/);
@@ -166,6 +172,24 @@ assert.equal(accountSuffix({ ...account, email_suffix: '@custom.example' }), 'cu
 const distribution = render(<OverviewDistribution external={2} vault={1} cloud={1} custom={2} loading={false} />);
 assert.match(distribution, /aria-label="统计维度"/);
 assert.match(distribution, /data-sliding-segments/);
+assert.equal(distribution.match(/ov-dist-ring-arc/g)?.length, 2);
+assert.equal(distribution.match(/aria-pressed="false"/g)?.length, 2);
+assert.match(distribution, /66.7%/);
+assert.match(distribution, /33.3%/);
+const oneSegment = render(<OverviewDistribution external={0} vault={3} cloud={1} custom={2} loading={false} />);
+assert.equal(oneSegment.match(/ov-dist-ring-arc/g)?.length, 1);
+assert.equal(oneSegment.match(/aria-pressed="false"/g)?.length, 1);
+for (const [external, vault, cloud, custom, expected] of [
+  [null, null, null, null, '加载中'],
+  [0, 0, 0, 0, '0.0%'],
+  [1, 2, null, 1, '数据不完整'],
+  [1, 2, 1, 1, '合计不一致'],
+] as const) {
+  const chart = render(<OverviewDistribution external={external} vault={vault}
+    cloud={cloud} custom={custom} loading={external === null} />);
+  assert.ok(chart.includes(expected));
+  assert.doesNotMatch(chart, /ov-dist-ring-arc|aria-pressed|NaN|Infinity/);
+}
 assert.match(emptyTasks, /console-topbar-count|console-flush-page/);
 for (const [html, count, panel] of [
   [emptyTasks, 4, 'tasks-table-panel'],
@@ -238,14 +262,39 @@ try {
   assert.equal(calls, 3);
   globalThis.fetch = async () => Response.json({ data: { items: [] } });
   assert.equal((await api.listAudit()).serverFiltered, false);
+  // Hold both endpoints open while a burst of subscribers mounts and some leave.
   let directoryCalls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
   globalThis.fetch = async url => {
     directoryCalls++;
+    await gate;
     return Response.json(String(url).endsWith('/domains')
       ? { domains: [], mail_host: 'mx.example.com' }
       : { data: { items: [relayAccount] } });
   };
-  const cached = await Promise.all([api.listAccounts(), api.listDomains()]);
+  const callers = Array.from({ length: 1000 }, () => new AbortController());
+  const pendingReads = callers.map(({ signal }) =>
+    Promise.all([api.listAccounts(signal), api.listDomains(signal)] as const)
+  );
+  assert.equal(directoryCalls, 2);
+  const outcomes = Promise.allSettled(pendingReads);
+  callers.forEach((controller, i) => { if (i % 4 === 0) controller.abort(); });
+  release();
+  const results = await outcomes;
+  const cached = await pendingReads[1];
+  results.forEach((result, i) => {
+    if (i % 4 === 0) {
+      assert.equal(result.status, 'rejected');
+      assert.equal(result.reason.name, 'AbortError');
+    } else {
+      assert.equal(result.status, 'fulfilled');
+      assert.equal(result.value[0], cached[0]);
+      assert.equal(result.value[1], cached[1]);
+    }
+  });
+  assert.equal(directoryCalls, 2);
+  console.log('PASS 1000 directory pairs, 250 cancellations, 750 complete, 2 mock fetches');
   assert.equal(api.peekDirectory().accounts, cached[0]);
   assert.equal(api.peekDirectory().domains, cached[1]);
   await Promise.all([api.listAccounts(), api.listDomains()]);

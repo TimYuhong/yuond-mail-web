@@ -1,4 +1,5 @@
 .ov-distribution {
+  --ov-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ov-blue: #2e8fc9;
   --ov-teal: #18a08f;
   --ov-muted: var(--r51-muted, var(--op-text-3));
@@ -88,7 +89,8 @@
 }
 
 .ov-dist-ring-base {
-  stroke: var(--ov-teal);
+  stroke: var(--op-recessed);
+  pointer-events: none;
 }
 
 .ov-dist-ring-base[data-empty="true"] {
@@ -123,7 +125,7 @@
   font-weight: 500;
 }
 
-.ov-distribution:has(.ov-dist-note) .ov-dist-center span {
+.ov-distribution:has(.ov-dist-note) .ov-dist-center > span {
   margin-top: 4px;
   padding: 2px 7px;
   border-radius: 999px;
@@ -133,9 +135,23 @@
   font-weight: 550;
 }
 
+/* Use the same category color on the ring and in the legend. */
+.ov-dist-body [data-tone="a"] { --segment: var(--ov-blue); }
+.ov-dist-body [data-tone="b"] { --segment: var(--ov-teal); }
+
 .ov-dist-ring-arc {
-  stroke: var(--ov-blue);
-  transition: stroke-dasharray 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+  stroke: var(--segment);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: stroke-dasharray 300ms var(--ov-ease), stroke-dashoffset 300ms var(--ov-ease),
+    stroke-width 160ms ease-out, opacity 160ms ease-out;
+}
+
+.ov-dist-ring-arc[data-active="true"] { stroke-width: 17; }
+.ov-dist-ring-arc[data-active="false"] { opacity: .42; }
+
+@starting-style {
+  .ov-dist-ring-arc { stroke-dasharray: 0 100; }
 }
 
 .ov-dist-center {
@@ -161,6 +177,12 @@
   overflow-wrap: anywhere;
 }
 
+.ov-dist-center .acct-tb-stat-value {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
 .ov-dist-center strong[data-size="md"] {
   font-size: 21px;
 }
@@ -173,7 +195,7 @@
   font-size: 13px;
 }
 
-.ov-dist-center span {
+.ov-dist-center > span {
   max-width: 100%;
   margin-top: 2px;
   color: var(--ov-muted);
@@ -197,14 +219,41 @@
   min-width: 0;
 }
 
-.ov-dist-rows > * {
+.ov-dist-rows > .ov-dist-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0;
   min-width: 0;
-  padding-top: 9px;
-  padding-bottom: 9px;
+  height: auto;
+  min-height: var(--console-control-height);
+  padding: 9px 6px;
+  border-radius: var(--console-action-radius);
+  text-align: left;
+  font-weight: 400;
+  line-height: 1.45;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
-.ov-dist-rows > :nth-child(n + 4) {
-  border-top: 1px solid var(--op-border-subtle);
+@supports (grid-template-columns: subgrid) {
+  .ov-dist-rows > .ov-dist-row { grid-template-columns: subgrid; }
+}
+
+.ov-dist-row + .ov-dist-row {
+  box-shadow: 0 -1px var(--op-border-subtle);
+}
+
+.ov-dist-row:disabled { opacity: 1; }
+.ov-dist-rows .ov-dist-row[data-active="true"] {
+  background: color-mix(in srgb, var(--segment) 9%, transparent);
+}
+
+.ov-dist-row[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--segment) 32%, transparent);
+}
+
+.ov-dist-row[data-active="true"] .ov-dist-dot {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--segment) 15%, transparent);
 }
 
 .ov-dist-legend {
@@ -220,11 +269,8 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--ov-blue);
-}
-
-.ov-dist-legend[data-tone="b"] .ov-dist-dot {
-  background: var(--ov-teal);
+  background: var(--segment);
+  transition: box-shadow 160ms ease;
 }
 
 .ov-dist-name {
@@ -275,6 +321,7 @@
 
 @container (max-width: 360px) {
   .ov-dist-head {
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -307,55 +354,12 @@
   }
 }
 
-@container (max-width: 305px) {
-  .ov-dist-title {
-    font-size: 14.5px;
-  }
+@container (max-width: 310px) {
+  .ov-dist-title { font-size: 14.5px; }
+  .ov-dist-switch > .op-seg-tab { padding: 0 7px; }
+  .ov-dist-rows > .ov-dist-row { padding: 8px 6px; }
+  .ov-dist-center strong[data-size="lg"] { font-size: 23px; }
 
-  .ov-dist-switch > .op-seg-tab {
-    padding: 0 7px;
-    font-size: 11px;
-  }
-
-  .ov-dist-body {
-    column-gap: 8px;
-  }
-
-  .ov-dist-disk {
-    width: 108px;
-  }
-
-  .ov-dist-rows > * {
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
-
-  .ov-dist-legend {
-    gap: 5px;
-    font-size: 11px;
-  }
-
-  .ov-dist-dot {
-    width: 7px;
-    height: 7px;
-  }
-
-  .ov-dist-pct,
-  .ov-dist-count {
-    padding-left: 5px;
-    font-size: 11px;
-  }
-
-  .ov-dist-count b {
-    font-size: 13px;
-  }
-
-  .ov-dist-center strong[data-size="lg"] {
-    font-size: 23px;
-  }
-}
-
-@container (max-width: 250px) {
   .ov-dist-body {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 8px;

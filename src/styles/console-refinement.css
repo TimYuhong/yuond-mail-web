@@ -4,3 +4,35 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Keep Motion's transform free for list entry and position changes. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) .console-lift {
+    transition: translate 160ms ease-out, scale 160ms ease-out,
+      border-color 150ms ease, box-shadow 180ms ease, background-color 150ms ease;
+  }
+
+  /* Cover navigation arrows in both standalone links and nested card actions.
+     Trend arrows indicating a change in value are not navigation. */
+  html:not([data-quiet]) :is(a, button) .lucide-arrow-up-right {
+    transition: translate 150ms ease;
+  }
+
+  html:not([data-quiet]) :is(a, button):focus-visible .lucide-arrow-up-right {
+    translate: 3px -3px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) .console-lift:hover {
+    translate: 0 -1px;
+  }
+
+  html:not([data-quiet]) .console-lift:hover :where(a, button) .lucide-arrow-up-right {
+    translate: 1.5px -1.5px;
+  }
+
+  html:not([data-quiet]) :is(a, button:enabled):hover .lucide-arrow-up-right {
+    translate: 3px -3px;
+  }
+}

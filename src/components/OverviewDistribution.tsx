@@ -1,4 +1,6 @@
-import { Fragment, useId, useState } from 'react';
+import { useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { StatValue } from './StatValue';
 import { ConsoleFilter } from './ConsoleFilter';
 import './overview-distribution.css';
 
@@ -40,6 +42,34 @@ export function OverviewDistribution({
 }: OverviewDistributionProps) {
   const [mode, setMode] = useState<Mode>('purpose');
   const titleId = useId();
+  const legend = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+
+  function resetSelection() {
+    setPreview(null);
+    setPinned(null);
+  }
+
+  // The ring and its keyboard-accessible legend share one selection.
+  // Move only on a segment boundary, never on each mousemove.
+  function interaction(key: string, arcIndex?: number) {
+    return {
+      onPointerEnter(event: PointerEvent) {
+        if (event.pointerType === 'mouse') setPreview(key);
+      },
+      onPointerLeave() { setPreview(null); },
+      onPointerCancel() { setPreview(null); },
+      onClick() {
+        // Pointing at the SVG and using the legend should leave Escape in the same scope.
+        if (arcIndex !== undefined) {
+          legend.current?.querySelectorAll('button')[arcIndex]?.focus({ preventScroll: true });
+        }
+        setPreview(null);
+        setPinned(previous => previous === key ? null : key);
+      },
+    };
+  }
 
   const ext = safeCount(external);
   const vaultCount = safeCount(vault);
@@ -76,14 +106,16 @@ export function OverviewDistribution({
       ? (firstValue / unifiedTotal) * 100
       : null;
 
-  const centerValue = initialLoading ? '…' : unifiedTotal !== null ? String(unifiedTotal) : '—';
-  const centerLabel = initialLoading
+  const active = firstShare === null ? undefined :
+    rows.find(row => row.key === (preview ?? pinned) && row.value);
+  const centerValue = initialLoading ? '…' : String(active?.value ?? unifiedTotal ?? '—');
+  const centerLabel = active?.label ?? (initialLoading
     ? '加载中'
     : unifiedTotal !== null
       ? '全部地址'
       : anyMissing
         ? '数据不完整'
-        : '合计不一致';
+        : '合计不一致');
   const centerSize =
     centerValue.length <= 4 ? 'lg' : centerValue.length <= 6 ? 'md' : centerValue.length <= 8 ? 'sm' : 'xs';
 
@@ -111,10 +143,15 @@ export function OverviewDistribution({
         </h2>
         <ConsoleFilter<Mode> label="统计维度" className="ov-dist-switch"
           options={[{ value: 'source', label: '按来源' }, { value: 'purpose', label: '按用途' }]}
-          value={mode} onChange={setMode} />
+          value={mode} onChange={next => {
+            resetSelection();
+            setMode(next);
+          }} />
       </div>
 
-      <div className="ov-dist-body">
+      <div className="ov-dist-body" onKeyDown={e => {
+        if (e.key === 'Escape') resetSelection();
+      }}>
         <div className="ov-dist-disk" role="img" aria-label={diskLabel}>
           <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
             <circle
@@ -125,30 +162,51 @@ export function OverviewDistribution({
               r="51"
               pathLength="100"
             />
-            {firstShare !== null && (
-              <circle
-                className="ov-dist-ring-arc"
-                cx="60"
-                cy="60"
-                r="51"
-                pathLength="100"
-                style={{ strokeDasharray: `${firstShare} 100` }}
-              />
-            )}
+            {firstShare !== null && rows.map((row, i) => {
+              const share = i === 0 ? firstShare : 100 - firstShare;
+              if (share <= 0) return null;
+              return (
+                <circle
+                  key={row.tone}
+                  className="ov-dist-ring-arc"
+                  data-tone={row.tone}
+                  data-active={active && active.key === row.key}
+                  cx="60" cy="60" r="51" pathLength="100"
+                  strokeDasharray={`${share} 100`}
+                  strokeDashoffset={i === 0 ? 0 : -firstShare}
+                  {...interaction(row.key, i)}
+                />
+              );
+            })}
           </svg>
           <div className="ov-dist-center" aria-hidden="true">
-            <strong data-size={centerSize}>{centerValue}</strong>
+            <strong data-size={centerSize}><StatValue value={centerValue} /></strong>
             <span>{centerLabel}</span>
           </div>
         </div>
 
         <div className="ov-dist-side">
-          <div className="ov-dist-rows" aria-live="polite">
+          <div ref={legend} className="ov-dist-rows" aria-live="polite">
             {rows.map((row) => {
               const isEmpty = initialLoading || row.value === null;
+              const selectable = firstShare !== null && Boolean(row.value);
               return (
-                <Fragment key={row.key}>
-                  <span className="ov-dist-legend" data-tone={row.tone}>
+                <Button
+                  key={row.key}
+                  variant="ghost"
+                  type="button"
+                  className="ov-dist-row"
+                  disabled={!selectable}
+                  data-tone={row.tone}
+                  data-active={active?.key === row.key}
+                  aria-pressed={selectable ? pinned === row.key : undefined}
+                  onFocus={(event: FocusEvent<HTMLButtonElement>) => {
+                    if (event.currentTarget.matches(':focus-visible')) setPreview(row.key);
+                  }}
+                  onBlur={() => setPreview(null)}
+                  {...(selectable ? interaction(row.key) : {})}
+                >
+                  <span className="ov-dist-legend">
                     <i className="ov-dist-dot" aria-hidden="true" />
                     <span className="ov-dist-name" title={row.label}>
                       {row.label}
@@ -163,7 +221,7 @@ export function OverviewDistribution({
                     </b>
                     {!isEmpty && ' 个'}
                   </span>
-                </Fragment>
+                </Button>
               );
             })}
           </div>

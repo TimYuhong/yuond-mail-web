@@ -17,7 +17,7 @@ export function MailStatLink({ label, value, to, art }: {
   label: string; value: number | string; to: string; art: MailArt;
 }) {
   return (
-    <Link to={to} data-art={art} className="op-card mail-stat-tile">
+    <Link to={to} data-art={art} className="op-card mail-stat-tile console-lift">
       <span className="grid gap-1">
         <small className="flex items-center gap-1">{label}<ArrowUpRight size={13} /></small>
         <strong>{value} <small>封</small></strong>

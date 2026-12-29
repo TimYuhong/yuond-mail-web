@@ -88,7 +88,13 @@
 }
 
 .r51-dist-slot {
-  display: contents;
+  /* Keep the chart and its optional warning in one moving surface. */
+  display: grid;
+  min-width: 0;
+}
+
+.r51-dist-slot > .ov-distribution {
+  transition: inherit;
 }
 
 .r51-dist-slot[data-incomplete="true"] {
@@ -366,8 +372,6 @@
     transition: transform .46s cubic-bezier(.2, .8, .24, 1), opacity .35s;
   }
 
-  .r51-card,
-  .r51-dist-slot[data-incomplete="true"],
   .r51-domains tbody tr,
   .r51-heading button,
   .r51-dist-guide-btn,
@@ -388,12 +392,8 @@
     opacity: .6;
   }
 
-  .r51-overview :is(a.r51-card, .r51-metric) {
-    transition: transform .16s ease-out, border-color .16s ease, box-shadow .18s ease, background-color .16s ease;
-  }
-
-  a.r51-metric:active {
-    transform: scale(.988);
+  html:not([data-quiet]) a.r51-metric:active {
+    scale: .988;
   }
 }
 
@@ -410,15 +410,10 @@
     transform: scaleX(.88);
     opacity: .6;
   }
-
-  .r51-overview[data-reduced-motion="false"] a.r51-card:hover,
-  .r51-overview[data-reduced-motion="false"] .r51-metric:has(.r51-unread-split a:hover) {
-    transform: translateY(-1px);
-  }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .r51-card:where(:not(div.r51-metric)):hover,
+  .r51-card:not([aria-hidden="true"]):hover,
   .r51-dist-slot[data-incomplete="true"]:hover {
     border-color: color-mix(in srgb, var(--op-text-1) 13%, transparent);
     box-shadow:
@@ -427,7 +422,7 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.95);
   }
 
-  .dark .r51-card:where(:not(div.r51-metric)):hover,
+  .dark .r51-card:not([aria-hidden="true"]):hover,
   .dark .r51-dist-slot[data-incomplete="true"]:hover {
     border-color: rgba(255, 255, 255, 0.14);
     box-shadow:
@@ -449,7 +444,7 @@
   }
 
   .r51-overview a.r51-card:hover,
-  .r51-metric:has(.r51-unread-split a:hover) {
+  .r51-metric:has(.r51-unread-split a):hover {
     box-shadow:
       0 3px 8px -2px rgba(15, 23, 42, 0.075),
       0 12px 24px -14px rgba(15, 23, 42, 0.14),
@@ -457,7 +452,7 @@
   }
 
   .dark .r51-overview a.r51-card:hover,
-  .dark .r51-metric:has(.r51-unread-split a:hover) {
+  .dark .r51-metric:has(.r51-unread-split a):hover {
     box-shadow:
       0 3px 10px -2px rgba(0, 0, 0, 0.56),
       0 14px 28px -14px rgba(0, 0, 0, 0.78),

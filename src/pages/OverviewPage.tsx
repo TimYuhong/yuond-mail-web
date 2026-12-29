@@ -179,9 +179,9 @@ function MetricCard({
     </>
   );
   return to ? (
-    <Link to={to} className="r51-card r51-metric" data-art={icon} data-alert={alert}>{content}</Link>
+    <Link to={to} className="r51-card r51-metric console-lift" data-art={icon} data-alert={alert}>{content}</Link>
   ) : (
-    <div className="r51-card r51-metric" data-art={icon} data-alert={alert}>{content}</div>
+    <div className="r51-card r51-metric console-lift" data-art={icon} data-alert={alert}>{content}</div>
   );
 }
 
@@ -771,7 +771,7 @@ export function OverviewPage() {
               <Skeleton className="mt-4 h-5 w-3/4" />
             </div>
           ) : (
-            <Link className="r51-card r51-hero" to="/aliases">
+            <Link className="r51-card r51-hero console-lift" to="/aliases">
               <span className="r51-label">
                 外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
                 <span className="sr-only">进入外部邮箱</span>
@@ -967,7 +967,7 @@ export function OverviewPage() {
             error={trendErrorForCard}
             onRetry={trend.onRetry}
           />
-          <div className="r51-dist-slot" data-incomplete={distIncomplete || undefined}>
+          <div className="r51-dist-slot console-lift" data-incomplete={distIncomplete || undefined}>
             <OverviewDistribution
               external={distInitialLoading ? null : distExternal}
               vault={distInitialLoading ? null : vaultTotal}
@@ -998,7 +998,7 @@ export function OverviewPage() {
           </div>
         </div>
 
-        <section className="r51-card r51-panel r51-recent" aria-labelledby="recent-mail-title">
+        <section className="r51-card r51-panel console-lift r51-recent" aria-labelledby="recent-mail-title">
           <div className="r51-heading">
             <h2 id="recent-mail-title">最近来信</h2>
             {hideDetails && <span className="text-xs text-[var(--op-text-3)]">已隐藏详情</span>}
@@ -1009,7 +1009,7 @@ export function OverviewPage() {
           <NotificationList limit={5} />
         </section>
 
-        <section className="r51-card r51-panel r51-domains">
+        <section className="r51-card r51-panel console-lift r51-domains">
           <div className="r51-heading">
             <h2 id="r51-listeners" title={mailHost ? `MX: ${mailHost}` : undefined}>域名 IDLE 监听</h2>
             <div className="flex shrink-0 items-center gap-2">

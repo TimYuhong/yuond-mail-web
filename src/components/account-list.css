@@ -46,7 +46,6 @@
   border-radius: 12px;
   background-color: var(--op-sheet);
   box-shadow: var(--op-shadow-card);
-  transition: translate 160ms ease-out, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .account-list .account-list-content {
@@ -157,14 +156,8 @@
   height: 6px;
 }
 
-.account-list .account-list-card[data-status="ok"] .account-list-status > span:last-child {
+.account-list .account-list-status .op-status-dot.is-ok + span {
   color: var(--op-status-ok-text);
-}
-
-.account-list .account-list-body {
-  padding: 9px 11px;
-  min-height: 60px;
-  border-radius: var(--console-control-radius);
 }
 
 .account-list .account-list-metrics {
@@ -206,6 +199,23 @@
   flex: none;
   stroke-width: 1.7;
   color: var(--op-text-3);
+}
+
+/* Use the same baseline and divider as the mailbox metrics. */
+.account-list .account-forward-target {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 7px;
+  line-height: 21px;
+}
+
+.account-forward-target bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-list .account-forward-target > svg {
+  color: var(--op-accent);
 }
 
 /* --- Issue disclosure --- */
@@ -310,10 +320,6 @@
 .account-list .account-list-card-foot .account-list-btn {
   width: var(--card-control);
   padding: 0;
-}
-
-.account-list .account-list-detail-link svg {
-  transition: transform 150ms ease;
 }
 
 .account-list .account-list-detail-link:focus-visible,
@@ -442,34 +448,12 @@
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  /* Leave transform to Motion's entry and layout animations. */
-  .account-list-card:hover {
-    translate: 0 -1px;
-  }
-
-  .account-list-card:hover .account-list-detail-link svg {
-    transform: translate(1.5px, -1.5px);
-  }
-
-  .account-list .account-list-detail-link:hover svg {
-    transform: translate(3px, -3px);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .account-list .account-list-detail-link:focus-visible svg {
-    transform: translate(3px, -3px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .account-list .account-list-card-foot :is(a, button),
   .account-list .account-list-card,
   .account-list .account-list-btn,
   .account-list .account-list-relay-btn,
   .account-list .account-list-detail-link,
-  .account-list .account-list-detail-link svg,
   .account-list .account-list-issue-toggle,
   .account-list .account-list-issue-chevron {
     transition: none;

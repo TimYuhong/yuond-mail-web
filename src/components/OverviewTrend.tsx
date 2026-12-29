@@ -166,7 +166,7 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
 
   return (
     <section
-      className="r51-card ov-trend"
+      className="r51-card ov-trend console-lift"
       aria-labelledby={titleId}
       aria-busy={loading}
     >

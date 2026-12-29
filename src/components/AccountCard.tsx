@@ -77,7 +77,7 @@ export function AccountCard({
 
   return (
     <motion.article
-      className="account-list-card account-surface"
+      className="account-list-card account-surface console-lift"
       data-status={status}
       aria-labelledby={nameId}
       {...handlers}
@@ -103,7 +103,7 @@ export function AccountCard({
           <div className="account-list-card-title">
             <div className="account-list-heading">
               <StatusDot
-                pill={status !== 'ok'}
+                pill={Boolean(status && status !== 'ok')}
                 className="account-list-status"
                 tone={tone}
                 label={status === 'ok' ? (
