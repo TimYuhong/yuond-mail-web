@@ -18,7 +18,7 @@
 - 通过派生取码 URL 或 Bearer API Key 重复读取最近 100 条验证码。
 - 通过密码或 XOAUTH2 登录只读 IMAPS，读取完整 MIME、稳定本地 UID 和归档占位邮件。
 - 原始 MIME 按 SHA-256 去重保存到独立卷，容量超限时只淘汰最早正文，永久保留邮件元数据。
-- 管理界面和首选管理 API 使用首次启动生成的随机路径；固定 `/admin/api/v1` 仅作为旧客户端兼容 API 入口。
+- 首选管理 API 使用首次启动生成的随机路径；固定 `/admin/api/v1` 仅作为旧客户端兼容 API 入口。
 
 ```text
 iCloud 主号 INBOX
@@ -47,9 +47,9 @@ docker compose exec -T icloud-api cat /app/keys/oauth-token
 docker compose exec -T icloud-api cat /app/keys/public-imap-cert.pem
 ```
 
-`admin-path` 的值形如 `/<32位小写十六进制>/admin/`。管理界面、静态资源和前端路由跟随这个随机前缀，管理 API 的首选入口是去掉该值结尾 `/` 后再拼接 `/api/v1`。OpenAPI 的 `{admin_path}` 变量则使用去掉首尾 `/` 的值。为兼容升级前客户端，同一套 JSON 管理 API 也保留在固定 `/admin/api/v1`；固定 `/admin` 不提供管理界面。登录成功会为两个 API 路径签发同一会话的受限 Cookie，两个入口都执行相同的登录限流、会话认证和 CSRF 校验。管理响应默认使用 `Cache-Control: no-store, private`，返回明文凭证的处理器会覆盖为 `no-store`。随机路径只能降低未授权扫描噪声，不应被当作访问控制边界。
+`admin-path` 的值形如 `/<32位小写十六进制>/admin/`。管理端由 Nginx 独立托管 React 静态文件。Go 只处理 API、健康检查及公开文档。管理 API 的首选入口是去掉该值结尾 `/` 后再拼接 `/api/v1`。OpenAPI 的 `{admin_path}` 变量则使用去掉首尾 `/` 的值。为兼容升级前客户端，同一套 JSON 管理 API 也保留在固定 `/admin/api/v1`；固定 `/admin` 不提供管理界面。登录成功会为两个 API 路径签发同一会话的受限 Cookie，两个入口都执行相同的登录限流、会话认证和 CSRF 校验。管理响应默认使用 `Cache-Control: no-store, private`，返回明文凭证的处理器会覆盖为 `no-store`。随机路径只能降低未授权扫描噪声，不应被当作访问控制边界。
 
-使用 `admin` 和首次生成的密码登录随机管理路径，添加 iCloud 主号后同步或手动登记隐私邮箱。公开接口说明位于 <http://127.0.0.1:8080/docs/>，机器可读契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。
+配置反向代理和 React 静态站点后，使用管理员账号和首次生成的密码登录，添加 iCloud 主号后同步或手动登记隐私邮箱。公开接口说明位于 <http://127.0.0.1:8080/docs/>，机器可读契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。
 
 ### 按目标数量生成 iCloud 隐私邮箱
 
@@ -283,17 +283,13 @@ docker compose exec -T icloud-api cat /app/keys/admin-path
 
 ## 本地开发验证
 
-本仓库使用 Go 1.26、Node.js 22。常用命令：
+本仓库使用 Go 1.26。常用命令：
 
 ```bash
 go test ./...
 go vet ./...
 go build ./cmd/icloud-api
 
-cd web
-npm ci
-npm test
-npm run build
 ```
 
 集成回归应使用隔离的 iCloud 测试账号和真实 Apple IMAP 端点；生产进程不会接受测试 IMAP 地址、TLS 名称或 CA 覆盖。

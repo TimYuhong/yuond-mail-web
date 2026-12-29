@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -261,49 +259,6 @@ func TestV2PublicRoutesHideManagementAndProtectLegacyMailAPIs(t *testing.T) {
 		if response.Code != http.StatusUnauthorized {
 			t.Errorf("legacy route %s status = %d", legacyPath, response.Code)
 		}
-	}
-}
-
-func TestAdminV2DeepLinksUseInstallationBasePathAllowedByCSP(t *testing.T) {
-	env := newAdminAPITestEnv(t)
-	const adminPath = "/0123456789abcdef0123456789abcdef/admin"
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "assets"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(root, "index.html"),
-		[]byte(`<!doctype html><base href="./"><script src="./assets/app.js"></script>`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "assets", "app.js"), []byte("export {};"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	spa, err := loadAdminSPA(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env.server.adminSPA = spa
-	env.server.cfg.AdminPath = adminPath
-	router, err := env.server.Router()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deepLink := serveV2Request(router, http.MethodGet, adminPath+"/accounts/42", "", nil)
-	if deepLink.Code != http.StatusOK ||
-		!strings.Contains(deepLink.Body.String(), `<base href="`+adminPath+`/">`) {
-		t.Fatalf("admin deep link = status %d body %q", deepLink.Code, deepLink.Body.String())
-	}
-	csp := deepLink.Header().Get("Content-Security-Policy")
-	if !strings.Contains(csp, "base-uri 'self'") || strings.Contains(csp, "base-uri 'none'") {
-		t.Fatalf("admin deep-link CSP = %q", csp)
-	}
-	asset := serveV2Request(router, http.MethodGet, adminPath+"/assets/app.js", "", nil)
-	if asset.Code != http.StatusOK || strings.TrimSpace(asset.Body.String()) != "export {};" {
-		t.Fatalf("admin asset = status %d body %q", asset.Code, asset.Body.String())
 	}
 }
 

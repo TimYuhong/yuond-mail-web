@@ -20,7 +20,6 @@ type Config struct {
 	Addr             string
 	DatabaseURL      string
 	LegacySQLitePath string
-	WebRoot          string
 	MasterKeyFile    string
 	// OAuthToken authenticates the legacy external alias-registration API.
 	// It is hashed into the HTTP server at startup and never retained in cfg.
@@ -55,7 +54,6 @@ func Load() (Config, error) {
 		Addr:                  env("ICLOUD_API_ADDR", "127.0.0.1:8080"),
 		DatabaseURL:           env("ICLOUD_API_DATABASE_URL", "postgres://icloud_api@/icloud_api?host=/var/run/postgresql&sslmode=disable"),
 		LegacySQLitePath:      strings.TrimSpace(os.Getenv("ICLOUD_API_LEGACY_SQLITE")),
-		WebRoot:               strings.TrimSpace(os.Getenv("ICLOUD_API_WEB_ROOT")),
 		OAuthToken:            strings.TrimSpace(os.Getenv("ICLOUD_API_OAUTH_TOKEN")),
 		AdminPath:             strings.TrimSpace(os.Getenv("ICLOUD_API_ADMIN_PATH")),
 		AdminPathFile:         env("ICLOUD_API_ADMIN_PATH_FILE", "/app/keys/admin-path"),

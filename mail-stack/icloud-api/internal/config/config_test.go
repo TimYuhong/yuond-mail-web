@@ -10,7 +10,6 @@ var configEnvironment = []string{
 	"ICLOUD_API_ADDR",
 	"ICLOUD_API_DATABASE_URL",
 	"ICLOUD_API_LEGACY_SQLITE",
-	"ICLOUD_API_WEB_ROOT",
 	"ICLOUD_API_MASTER_KEY_FILE",
 	"ICLOUD_API_OAUTH_TOKEN",
 	"ICLOUD_API_ADMIN_USER",
@@ -136,18 +135,6 @@ func TestLegacyOAuthTokenConfiguration(t *testing.T) {
 	}
 	if cfg.OAuthToken != token {
 		t.Fatalf("OAuth token = %q, want configured token", cfg.OAuthToken)
-	}
-}
-
-func TestWebRootOverride(t *testing.T) {
-	clearConfigEnvironment(t)
-	t.Setenv("ICLOUD_API_WEB_ROOT", "  /app/web  ")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.WebRoot != "/app/web" {
-		t.Fatalf("前端目录 = %q, want %q", cfg.WebRoot, "/app/web")
 	}
 }
 

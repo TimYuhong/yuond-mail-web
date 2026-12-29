@@ -7,7 +7,6 @@ services:
       args:
         DOCKER_HUB_MIRROR: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}
         GOPROXY: ${GOPROXY:-https://goproxy.cn}
-        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
         ALPINE_MIRROR: ${ALPINE_MIRROR:-mirrors.aliyun.com}
     image: icloud-api:local
     restart: unless-stopped
@@ -43,12 +42,12 @@ services:
       - "imap.gmail.com:192.179.26.108"
       - "imap.gmail.com:192.179.26.109"
     environment:
+      ICLOUD_API_WEB_ROOT: ""
       GIN_MODE: release
       ICLOUD_API_ADDR: 0.0.0.0:8080
       ICLOUD_API_DATABASE_CONFIG_DIR: /run/icloud-api-database
       ICLOUD_API_INSTALLATION_STATE_DIR: /run/icloud-api-installation
       ICLOUD_API_LEGACY_SQLITE: /app/legacy/icloud-api.db
-      ICLOUD_API_WEB_ROOT: /app/web
       ICLOUD_API_MASTER_KEY: ${ICLOUD_API_MASTER_KEY:-}
       ICLOUD_API_MASTER_KEY_FILE: /app/keys/master.key
       ICLOUD_API_ADMIN_PATH_FILE: /app/keys/admin-path
@@ -81,7 +80,6 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - ./runtime/adaptive-1221/icloud-api:/app/icloud-api:ro
-      - ./runtime/generation-task-5-cycle-20260914/web:/app/web:ro
       - postgres_socket:/var/run/postgresql:ro
       - postgres_config:/run/icloud-api-database:ro
       - installation_state:/run/icloud-api-installation

@@ -5,10 +5,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +38,6 @@ type Server struct {
 	lockAccount     func(context.Context, int64, func() error) error
 	seenNotify      func()
 	ready           func() bool
-	adminSPA        *adminSPA
 
 	createNowMu    sync.Mutex
 	createNowUntil map[int64]time.Time // Zero while creation is in flight.
@@ -79,12 +76,6 @@ func (s *Server) SetAliasAutoCreationService(service AliasAutoCreationService) {
 // name introduced during the worker integration.
 func (s *Server) SetAutoCreationService(service AliasAutoCreationService) {
 	s.SetAliasAutoCreationService(service)
-}
-
-type adminSPA struct {
-	index        []byte
-	assets       fs.FS
-	assetHandler http.Handler
 }
 
 // SetAccountLocker makes account mutations share the sync manager's keyed
@@ -178,19 +169,16 @@ func New(st *store.Store, cipher *secure.Cipher, cfg config.Config, logger *slog
 	if logger == nil {
 		logger = slog.Default()
 	}
-	spa, err := loadAdminSPA(cfg.WebRoot)
-	if err != nil {
-		return nil, err
-	}
 	if strings.TrimSpace(cfg.AdminPath) == "" {
 		// Direct unit embedders do not run the process bootstrap. Production
 		// startup always replaces this fixture prefix from the keys volume.
 		cfg.AdminPath = "/00000000000000000000000000000000/admin"
 	}
-	cfg.AdminPath, err = secure.NormalizeAdminPath(cfg.AdminPath)
+	adminPath, err := secure.NormalizeAdminPath(cfg.AdminPath)
 	if err != nil {
 		return nil, fmt.Errorf("配置管理路径: %w", err)
 	}
+	cfg.AdminPath = adminPath
 	oauthTokenConfigured := strings.TrimSpace(cfg.OAuthToken) != ""
 	oauthTokenHash := secure.HashToken(cfg.OAuthToken)
 	cfg.OAuthToken = ""
@@ -201,7 +189,6 @@ func New(st *store.Store, cipher *secure.Cipher, cfg config.Config, logger *slog
 		logger:               logger,
 		now:                  time.Now,
 		sync:                 syncFn,
-		adminSPA:             spa,
 		loginLimiter:         newWindowLimiter(8, 10*time.Minute),
 		loginRequestLimiter:  newWindowLimiter(60, time.Minute),
 		apiLimiter:           newWindowLimiter(120, time.Minute),
@@ -209,38 +196,6 @@ func New(st *store.Store, cipher *secure.Cipher, cfg config.Config, logger *slog
 		externalAPILimiter:   newWindowLimiter(300, time.Minute),
 		oauthTokenHash:       oauthTokenHash,
 		oauthTokenConfigured: oauthTokenConfigured,
-	}, nil
-}
-
-func loadAdminSPA(webRoot string) (*adminSPA, error) {
-	webRoot = strings.TrimSpace(webRoot)
-	if webRoot == "" {
-		return nil, nil
-	}
-
-	root := os.DirFS(webRoot)
-	index, err := fs.ReadFile(root, "index.html")
-	if err != nil {
-		return nil, fmt.Errorf("读取 Vue 管理端首页 %q: %w", webRoot, err)
-	}
-	if len(index) == 0 {
-		return nil, fmt.Errorf("Vue 管理端首页 %q 为空", webRoot)
-	}
-	assetInfo, err := fs.Stat(root, "assets")
-	if err != nil {
-		return nil, fmt.Errorf("读取 Vue 管理端资源目录 %q: %w", webRoot, err)
-	}
-	if !assetInfo.IsDir() {
-		return nil, fmt.Errorf("Vue 管理端资源路径 %q 不是目录", webRoot)
-	}
-	assets, err := fs.Sub(root, "assets")
-	if err != nil {
-		return nil, fmt.Errorf("打开 Vue 管理端资源目录 %q: %w", webRoot, err)
-	}
-	return &adminSPA{
-		index:        index,
-		assets:       assets,
-		assetHandler: http.FileServer(http.FS(assets)),
 	}, nil
 }
 
@@ -278,54 +233,8 @@ func (s *Server) Router() (*gin.Engine, error) {
 		s.registerAdminAPIRoutes(router.Group(legacyAdminAPIBasePath))
 	}
 
-	if s.adminSPA != nil {
-		s.registerAdminSPA(router)
-	}
-
 	router.NoRoute(s.notFound)
 	return router, nil
-}
-
-func (s *Server) registerAdminSPA(router *gin.Engine) {
-	redirect := func(c *gin.Context) {
-		c.Redirect(http.StatusPermanentRedirect, s.cfg.AdminPath+"/")
-	}
-	router.GET(s.cfg.AdminPath, redirect)
-	router.HEAD(s.cfg.AdminPath, redirect)
-	router.GET(s.cfg.AdminPath+"/", s.serveAdminIndex)
-	router.HEAD(s.cfg.AdminPath+"/", s.serveAdminIndex)
-	router.GET(s.cfg.AdminPath+"/assets", s.pageNotFound)
-	router.HEAD(s.cfg.AdminPath+"/assets", s.pageNotFound)
-	router.GET(s.cfg.AdminPath+"/assets/*filepath", s.serveAdminAsset)
-	router.HEAD(s.cfg.AdminPath+"/assets/*filepath", s.serveAdminAsset)
-}
-
-func (s *Server) serveAdminIndex(c *gin.Context) {
-	c.Header("Content-Type", "text/html; charset=utf-8")
-	c.Header("Cache-Control", "no-store, private")
-	if c.Request.Method == http.MethodHead {
-		c.Status(http.StatusOK)
-		return
-	}
-	baseElement := `<base href="` + s.cfg.AdminPath + `/">`
-	index := strings.Replace(string(s.adminSPA.index), `<base href="./">`, baseElement, 1)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(index))
-}
-
-func (s *Server) serveAdminAsset(c *gin.Context) {
-	name := strings.TrimPrefix(c.Param("filepath"), "/")
-	if name == "" || !fs.ValidPath(name) {
-		s.pageNotFound(c)
-		return
-	}
-	info, err := fs.Stat(s.adminSPA.assets, name)
-	if err != nil || !info.Mode().IsRegular() {
-		s.pageNotFound(c)
-		return
-	}
-	c.Writer.Header().Del("Pragma")
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	http.StripPrefix(s.cfg.AdminPath+"/assets", s.adminSPA.assetHandler).ServeHTTP(c.Writer, c.Request)
 }
 
 func (s *Server) notFound(c *gin.Context) {
@@ -335,13 +244,6 @@ func (s *Server) notFound(c *gin.Context) {
 		pathWithin(requestPath, legacyAdminAPIBasePath) {
 		c.Header("Cache-Control", "no-store")
 		s.writeAPIError(c, http.StatusNotFound, "NOT_FOUND", "接口不存在")
-		return
-	}
-	if s.adminSPA != nil &&
-		(c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) &&
-		strings.HasPrefix(requestPath, s.cfg.AdminPath+"/") &&
-		!pathWithin(requestPath, s.cfg.AdminPath+"/assets") {
-		s.serveAdminIndex(c)
 		return
 	}
 	s.pageNotFound(c)
@@ -378,7 +280,7 @@ func (s *Server) redactedRequestPath(requestPath string) string {
 
 func (s *Server) pageNotFound(c *gin.Context) {
 	if c.Request.Method == http.MethodHead {
-		c.Status(http.StatusNotFound)
+		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
 	c.String(http.StatusNotFound, "页面不存在")

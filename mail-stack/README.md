@@ -7,10 +7,9 @@
 | 目录 | 内容 |
 | --- | --- |
 | 仓库根目录 | React 管理端，基于已发布的 `7705af0`，保留五路性能优化 |
-| `icloud-api/` | Go 核心服务、PostgreSQL 初始化脚本、内置 Vue 管理端、OpenAPI 和测试。取自本地 `prod/yuond-custom` 的 `9ab4f425f0fcad3e9e52e228f79996e06aabf3cd` |
+| `icloud-api/` | Go 核心服务、PostgreSQL 初始化脚本、OpenAPI 和测试。基于 `prod/yuond-custom` 的 `9ab4f425f0fcad3e9e52e228f79996e06aabf3cd`，已移除内置管理界面 |
 | `uapi-mail-viewer/` | Python 读信、收件事件、验证码、实时通知、自用隔离、接口代理、迁移和测试。包含主号详情自用数量统计 |
 | `maddy/` | 收件配置、域名接入、管理助手、证书同步、归档后清理及测试 |
-| `frontend/` | 部署过的旧版收件箱扩展，已与服务器文件核对。当前 React 入口无需手动注入 |
 | `nginx/` | 管理站点和公开短链站点的反向代理模板，包括 SSE、静态资源与缓存规则 |
 | `ops/` | 服务器源码差异、原挂载布局示例、PostgreSQL 备份程序。未收录备份数据 |
 
@@ -18,9 +17,9 @@
 
 ### Go 版本边界
 
-服务器使用独立挂载的可执行文件和预构建 Vue 目录。当前二进制没有可核对的 VCS 提交号。机器上的 Go 源码目录与本地生产分支有差异，不能据此确认运行二进制来自哪个提交。常规构建使用 `icloud-api/` 的完整本地生产分支源码。
+管理端仅由 Nginx 托管根目录的 React 构建产物。Go 服务保留管理 API、公开接口、文档及健康检查。常规源码构建只需要 Go。服务器独立挂载的 Go 可执行文件没有可核对的 VCS 提交号，与磁盘源码可能存在差异。使用原有二进制时，在运行配置中将 `ICLOUD_API_WEB_ROOT` 显式置空，避免继承旧镜像的静态目录设置。
 
-`ops/server-source.patch` 记录从上述基线到服务器磁盘源码的差异，包含服务器缺少的测试和旧版 Vue 文件差异。只在需要比对磁盘版本时使用。可在本仓库根目录执行以下只读检查。
+`ops/server-source.patch` 记录本目录与服务器磁盘源码的差异。只在需要比对磁盘版本时使用。可在本仓库根目录执行以下只读检查。
 
 ```sh
 git apply --check --directory=mail-stack/icloud-api mail-stack/ops/server-source.patch
@@ -45,7 +44,6 @@ git apply --check --directory=mail-stack/icloud-api mail-stack/ops/server-source
 npm run build
 node --experimental-strip-types --test tests/directoryCache.test.ts
 (cd mail-stack/icloud-api && go test ./...)
-(cd mail-stack/icloud-api/web && npm ci && npm test)
 (cd mail-stack/uapi-mail-viewer && python -m unittest discover -s tests)
 (cd mail-stack/maddy && python -m unittest discover -s tests)
 ```
