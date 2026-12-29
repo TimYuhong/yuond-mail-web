@@ -1,0 +1,44 @@
+.mail-art {
+  display: block;
+  width: var(--art-width, 54px);
+  height: auto;
+  flex: none;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px color-mix(in srgb, var(--art-tone) 23%, transparent));
+}
+[data-art="tray"] { --art-tone: var(--op-status-ok); }
+[data-art="star"] { --art-tone: var(--op-status-warn); }
+[data-art="stack"] { --art-tone: #9466e2; }
+[data-art="unread"] { --art-tone: #4699ed; }
+
+.mail-stat-row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+}
+.mail-stat-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 12px 18px;
+  text-align: left;
+  background-image: radial-gradient(ellipse at top right, color-mix(in srgb, var(--art-tone) 10%, transparent), transparent 75%);
+}
+.mail-stat-tile:hover { border-color: var(--op-hover-border); }
+.mail-stat-tile:focus-visible { outline: 2px solid var(--ds-border-focus); }
+.mail-stat-tile small { font-size: 12px; color: var(--op-text-2); }
+.mail-stat-tile strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .mail-stat-row { gap: 8px; }
+  .mail-stat-tile { padding: 10px; gap: 4px; --art-width: 34px; }
+  .mail-stat-tile strong { font-size: 20px; }
+}
+@media (max-width: 359px) {
+  .mail-stat-tile { --art-width: 24px; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .mail-art { transition: transform 180ms ease; }
+  html:not([data-quiet]) :is(.mail-stat-tile, .r51-metric, .op-seg-tab, .vault-folder-card):hover .mail-art { transform: translateY(-2px) rotate(4deg); }
+}

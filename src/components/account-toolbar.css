@@ -387,3 +387,5 @@
     animation: none;
   }
 }
+
+.acct-tb-search input::-webkit-search-cancel-button { display: none; }

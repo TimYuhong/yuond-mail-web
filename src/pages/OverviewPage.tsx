@@ -10,10 +10,12 @@ import './overview-r51.css';
 import { AccountMark } from '../components/AccountMark';
 import { StatusDot } from '../components/MailBadges';
 import { OverviewDistribution } from '../components/OverviewDistribution';
+import { MailArtwork, type MailArt } from '../components/MailArtwork';
 import { NotificationList } from '../components/MailNotificationPopover';
 import { needsAttention, useTasks } from '../lib/tasks';
 import { OverviewTrend } from '../components/OverviewTrend';
-import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
+import { useUnreadSummary } from '../hooks/useUnreadSummary';
+import { useAuthCore, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { useLazyModals } from '../hooks/useLazyModals';
 import { api } from '../lib/api';
@@ -158,7 +160,7 @@ function MetricCard({
 }: {
   to?: string;
   title: string;
-  icon: ReactNode;
+  icon: MailArt;
   value: ReactNode;
   children: ReactNode;
   alert?: 'unread' | 'error';
@@ -166,9 +168,7 @@ function MetricCard({
   const content = (
     <>
       <span className="r51-label">
-        <span className="r51-icon" aria-hidden="true">
-          <svg viewBox="0 0 30 30" fill="currentColor">{icon}</svg>
-        </span>
+        <MailArtwork kind={icon} />
         {title}
       </span>
       <span className="r51-value">
@@ -178,9 +178,9 @@ function MetricCard({
     </>
   );
   return to ? (
-    <Link to={to} className="r51-card r51-metric" data-alert={alert}>{content}</Link>
+    <Link to={to} className="r51-card r51-metric" data-art={icon} data-alert={alert}>{content}</Link>
   ) : (
-    <div className="r51-card r51-metric" data-alert={alert}>{content}</div>
+    <div className="r51-card r51-metric" data-art={icon} data-alert={alert}>{content}</div>
   );
 }
 
@@ -201,24 +201,7 @@ function TableLoading() {
   );
 }
 
-function useUnreadSummary() {
-  const unreadMap = useUnreadMap();
-  return useMemo(() => {
-    let mails = 0;
-    let mailboxes = 0;
-    for (const entry of Object.values(unreadMap)) {
-      const count =
-        typeof entry?.unread === 'number' && Number.isFinite(entry.unread)
-          ? Math.max(0, entry.unread)
-          : 0;
-      if (count > 0) {
-        mails += count;
-        mailboxes += 1;
-      }
-    }
-    return { mails, mailboxes };
-  }, [unreadMap]);
-}
+
 
 function useArrivalTrend() {
   const { subscribeMail } = useAuthCore();
@@ -875,13 +858,7 @@ export function OverviewPage() {
                 title="未读邮件"
                 alert={hasExternal || hasVault ? 'unread' : undefined}
                 value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
-                icon={
-                  <>
-                    <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />
-                    <path d="M4 9L15 17L26 9" fill="none" stroke="white" strokeWidth="1.7" />
-                    <circle cx="24" cy="6" r="5" stroke="white" strokeWidth="2" />
-                  </>
-                }
+                icon="unread"
               >
                 <span className="sr-only">
                   {vaultUnread ? `${unread.mailboxes + vaultUnread.mailboxes} 个邮箱有未读邮件` : '自用未读未知，暂无合计'}
@@ -916,14 +893,7 @@ export function OverviewPage() {
                 value={domains === null ? '—' : (
                   <>{connectedCount}<span className="r51-ratio"> / {activeDomains.length}</span></>
                 )}
-                icon={
-                  <>
-                    <rect x="3" y="18" width="4.5" height="9" rx="2" opacity=".46" />
-                    <rect x="10" y="13" width="4.5" height="14" rx="2" opacity=".63" />
-                    <rect x="17" y="8" width="4.5" height="19" rx="2" opacity=".8" />
-                    <rect x="24" y="3" width="4.5" height="24" rx="2" />
-                  </>
-                }
+                icon="tray"
               >
                 {domains === null ? (domainsError ? '暂未获取' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
                   <>
@@ -953,16 +923,7 @@ export function OverviewPage() {
                 title="已配置主号"
                 alert={accountHealth.errorCount > 0 || (Boolean(accountsError) && accounts.length === 0) ? 'error' : undefined}
                 value={accountsError && accounts.length === 0 ? '—' : accounts.length}
-                icon={
-                  <>
-                    <g opacity=".48">
-                      <circle cx="21" cy="10" r="5.6" />
-                      <rect x="13" y="16" width="16" height="9" rx="5" />
-                    </g>
-                    <circle cx="11" cy="10" r="6" />
-                    <path d="M1 24C1 13 21 13 21 24Q21 26 19 26H3Q1 26 1 24" />
-                  </>
-                }
+                icon="stack"
               >
                 {accountsError && accounts.length === 0 ? '暂未获取' : accounts.length === 0 ? '暂未配置' : (
                   <>
@@ -983,12 +944,7 @@ export function OverviewPage() {
                 to="/vault"
                 title="自用收藏"
                 value={vaultTotal ?? '—'}
-                icon={
-                  <>
-                    <path d="M15 2L19 10L29 12L22 19L23 28L15 24L7 28L8 19L1 12L11 10Z" />
-                    <path d="M15 2V24L7 28L8 19L1 12L11 10Z" fill="white" opacity=".38" />
-                  </>
-                }
+                icon="star"
               >
                 {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? `${vaultUnread.mails} 封未读` : '未读未知'}
               </MetricCard>
@@ -1050,7 +1006,7 @@ export function OverviewPage() {
             <h2 id="recent-mail-title">最近来信</h2>
             {hideDetails && <span className="text-xs text-[var(--op-text-3)]">已隐藏详情</span>}
             <Button asChild variant="ghost" size="xs" className="ml-auto">
-              <Link to="/aliases?filter=unread">查看未读<ArrowUpRight className="size-3.5" /></Link>
+              <Link to="/inbox">打开收件箱<ArrowUpRight className="size-3.5" /></Link>
             </Button>
           </div>
           <NotificationList limit={5} />

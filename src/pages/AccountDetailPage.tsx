@@ -1,3 +1,5 @@
+import { ConsoleFilter } from '../components/ConsoleFilter';
+import { MailStatLink } from '../components/MailArtwork';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { BatchQuantity, useBatchGeneration } from '../components/BatchGeneration';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -9,7 +11,6 @@ import {
   ChevronRight,
   Clock,
   Download,
-  Globe,
   Inbox,
   KeyRound,
   Loader2,
@@ -208,6 +209,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [detailError, setDetailError] = useState('');
   const [lastUpdate, setLastUpdate] = useState('');
   const vaultSeq = useRef(0);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -373,11 +375,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return aliases;
-    return aliases.filter(
-      (a) => a.address.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q)
-    );
-  }, [aliases, query]);
+    if (!q && !unreadOnly) return aliases;
+    return aliases.filter(a => (!unreadOnly || unreadMap[a.address.toLowerCase()]?.unread > 0) &&
+      (!q || a.address.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q)));
+  }, [aliases, query, unreadOnly, unreadMap]);
 
   const groups = useMemo(() => groupAliasesByDate(filtered), [filtered]);
   const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
@@ -404,7 +405,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, [groups]);
 
   useLayoutEffect(() => {
-    const q = query.trim();
+    const q = unreadOnly ? 'unread:' + query.trim() : query.trim();
     const prev = prevQueryRef.current;
     if (q && q !== prev) {
       const nextKeys = groups.map((g) => g.key);
@@ -414,7 +415,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       setOpenGroupKeys((current) => (sameGroupKeys(current, nextKeys) ? current : new Set(nextKeys)));
     }
     prevQueryRef.current = q;
-  }, [query, groups]);
+  }, [query, unreadOnly, groups]);
 
   useEffect(() => {
     const pendingId = pendingFocusIdRef.current;
@@ -1089,7 +1090,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     filtered.length > 0 && filtered.every((x) => selectedIds.has(x.id));
   const someFilteredSelected = selectedIds.size > 0 && !allFilteredSelected;
   const allGroupsOpen = groups.length > 0 && groups.every((g) => openGroupKeys.has(g.key));
-  const hasQuery = Boolean(query.trim());
+  const hasQuery = unreadOnly || Boolean(query.trim());
   const clearSearch = () => {
     setQuery('');
     setVisibleCounts({});
@@ -1502,7 +1503,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
 
             <div
-              className="grid grid-cols-3 gap-3 border-t pt-3.5 [&_.acct-metric-label]:text-[var(--op-text-2)]"
+              className="grid grid-cols-2 min-[480px]:grid-cols-[1fr_1fr_1.25fr] gap-3 border-t pt-3.5 [&_.acct-metric-label]:text-[var(--op-text-2)]"
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <div className="min-w-0">
@@ -1529,7 +1530,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 </div>
               </div>
 
-              <div className="min-w-0">
+              <div className="min-w-0 max-[480px]:col-span-2">
                 <div className="acct-metric-label">
                   {custom ? <Inbox aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
                   {custom ? '收信通道' : 'Apple 会话'}
@@ -1550,54 +1551,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               </div>
             </div>
 
-            <div
-              className="grid grid-cols-3 gap-3 border-t border-[var(--op-border-subtle)] pt-3.5 [&_.acct-metric-label]:text-[var(--op-text-2)]"
-              aria-label="本主号未读概览"
-            >
-              <div className="min-w-0">
-                <div className="acct-metric-label"><Globe aria-hidden="true" />外部未读</div>
-                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
-                  {externalUnread}{' '}
-                  <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
-                </div>
+            <section className="account-unread space-y-2" aria-label="本主号未读概览">
+              <div className="flex items-center justify-between text-xs text-[var(--op-text-3)]">
+                <span>未读合计</span>
+                <strong className="text-[var(--op-text-1)] tabular-nums">{totalUnread === null ? '未知' : `${totalUnread} 封`}</strong>
               </div>
-              <div className="min-w-0">
-                <div className="acct-metric-label"><Star aria-hidden="true" />自用未读</div>
-                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
-                  {vaultAccountUnread === null ? (
-                    '未知'
-                  ) : vaultAccountUnread > 0 ? (
-                    <Link
-                      to={`/vault?account=${account.id}&unread=1`}
-                      className="inline-flex items-center gap-0.5 text-[var(--op-accent)] underline-offset-2 hover:underline"
-                      aria-label={`查看本主号自用未读（${vaultAccountUnread} 封）`}
-                    >
-                      {vaultAccountUnread}{' '}
-                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
-                      <ChevronRight className="size-3.5 shrink-0" strokeWidth={1.7} />
-                    </Link>
-                  ) : (
-                    <>
-                      0{' '}
-                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
-                    </>
-                  )}
-                </div>
+              <div className="mail-stat-row">
+                <MailStatLink label="外部未读" value={externalUnread} art="unread" to={`/aliases?account=${account.id}&filter=unread`} />
+                <MailStatLink label="自用未读" value={vaultAccountUnread ?? '—'} art="star" to={`/vault?account=${account.id}&unread=1`} />
               </div>
-              <div className="min-w-0">
-                <div className="acct-metric-label"><Mails aria-hidden="true" />未读合计</div>
-                <div className="mt-1 text-[18px] leading-tight font-semibold text-[var(--op-text-1)] tabular-nums sm:text-[20px]">
-                  {totalUnread === null ? (
-                    '未知'
-                  ) : (
-                    <>
-                      {totalUnread}{' '}
-                      <span className="text-[11.5px] font-normal text-[var(--op-text-3)]">封</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
+            </section>
 
             {!custom && appleAuthenticated && appleSession?.apple_id ? (
               <div
@@ -1940,6 +1903,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     找到 {filtered.length} 个
                   </span>
                 ) : null}
+                <ConsoleFilter<'all' | 'unread'> label="主号下的邮箱范围"
+                  options={[{ value: 'all', label: '全部' }, { value: 'unread', label: '只看未读' }]}
+                  value={unreadOnly ? 'unread' : 'all'}
+                  onChange={value => { setVisibleCounts({}); setUnreadOnly(value === 'unread'); }} />
                 {groups.length > 1 ? (
                   <Button
                     type="button"
@@ -2089,15 +2056,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   </h3>
                   <p className="text-xs leading-relaxed text-[var(--op-text-2)]">
                     {hasQuery
-                      ? '试试其他邮箱地址或标签，或清空搜索查看全部外部邮箱。'
+                      ? '试试其他邮箱地址或标签，或清空筛选查看全部外部邮箱。'
                       : custom
                         ? '可自定义邮箱前缀，也可以一次生成多个随机地址。'
                         : '新建外部邮箱后，可在这里按日期查看和管理。'}
                   </p>
                 </div>
                 {hasQuery ? (
-                  <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
-                    清空搜索
+                  <Button type="button" variant="outline" size="sm" onClick={() => { setUnreadOnly(false); clearSearch(); }}>
+                    清空筛选
                   </Button>
                 ) : (
                   <div className="flex flex-wrap justify-center gap-2">
@@ -2350,7 +2317,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           open={batchDeleteOpen && selectedItems.length > 0}
           onOpenChange={setBatchDeleteOpen}
           title={`批量删除 ${selectedItems.length} 个外部邮箱`}
-          description={`主号：${formatAccountDisplay(account)}\n将永久删除${hasQuery ? '搜索结果中' : '本主号下'}选中的 ${selectedItems.length} 个外部邮箱及邮件记录，其中折叠组内有 ${collapsedCount} 个。操作不可恢复。`}
+          description={`主号：${formatAccountDisplay(account)}\n将永久删除${hasQuery ? '筛选结果中' : '本主号下'}选中的 ${selectedItems.length} 个外部邮箱及邮件记录，其中折叠组内有 ${collapsedCount} 个。操作不可恢复。`}
           confirmLabel="确认删除"
           destructive
           loading={batchBusy}

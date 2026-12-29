@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 
 interface Props {
   id?: string;
+  type?: "text" | "search";
   label: string;
   placeholder: string;
   value: string;
@@ -14,7 +15,7 @@ interface Props {
 }
 
 // The parent owns URL updates, debouncing and form submission.
-export function ConsoleSearch({ id, label, placeholder, value, onChange, onClear, maxLength }: Props) {
+export function ConsoleSearch({ id, type, label, placeholder, value, onChange, onClear, maxLength }: Props) {
   const input = useRef<HTMLInputElement>(null);
   function clear() {
     onClear();
@@ -25,6 +26,7 @@ export function ConsoleSearch({ id, label, placeholder, value, onChange, onClear
       <Search aria-hidden="true" className="mail-search-icon pointer-events-none absolute left-2.5 size-3.5 text-[var(--op-text-3)]" strokeWidth={1.7} />
       <Input
         id={id}
+        type={type}
         ref={input}
         autoComplete="off"
         spellCheck={false}

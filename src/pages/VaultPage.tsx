@@ -1,3 +1,4 @@
+import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -167,7 +168,6 @@ export function VaultPage() {
       if (seq !== vaultSeq.current) return;
       const msg = err instanceof Error ? err.message : '加载自用收藏失败';
       setLoadError(msg);
-      if (!silent) toast.error(msg);
     } finally {
       if (seq === vaultSeq.current) setLoading(false);
     }
@@ -223,7 +223,7 @@ export function VaultPage() {
         const raw = (it.note || '').trim();
         const isEmpty = !raw;
         const key = vaultNoteKey(it.note);
-        const sample = (it.label || it.account_name || it.account_email || '').trim();
+        const sample = [it.label, it.account_name, it.account_email].map(v => v?.trim()).find(v => v && v !== raw);
         const unread = vaultItemUnread(it, byAlias);
         const ex = map.get(key);
         if (ex) {
@@ -358,10 +358,8 @@ export function VaultPage() {
     });
   }, [items, selectedCategory, query]);
 
-  const visibleItems = useMemo(
-    () => (unreadOnly ? scopedItems.filter((it) => vaultItemUnread(it, byAlias) > 0) : scopedItems),
-    [scopedItems, unreadOnly, byAlias]
-  );
+  const unreadItems = useMemo(() => scopedItems.filter(it => vaultItemUnread(it, byAlias) > 0), [scopedItems, byAlias]);
+  const visibleItems = unreadOnly ? unreadItems : scopedItems;
 
   const warmupUnread = useCallback(
     (item: VaultItem) => vaultItemUnread(item, byAlias),
@@ -645,10 +643,10 @@ export function VaultPage() {
                   aria-controls={`${VAULT_CATEGORY_PANEL_ID}-grid`}
                   onClick={() => setCategoriesOpen((open) => !open)}
                 >
-                  <VaultFolderMark stacked />
+                  <MailArtwork kind="star" />
                   <span className="min-w-0 flex-1 text-left">
                     <span className="vault-folder-toggle-meta">
-                      {groupMode === 'note' ? '按用途' : '按主号'} · {categories.length + 1} 个目录
+                      {groupMode === 'note' ? '按用途' : '按主号'} · {categories.length} 个目录
                     </span>
                   </span>
                   <span className="vault-folder-toggle-action">
@@ -665,20 +663,20 @@ export function VaultPage() {
               {/* Direct "All Vault" Folder Tile */}
               <button
                 type="button"
-                className="vault-folder-card"
+                className="vault-folder-card vault-all"
                 data-active={selectedCategory.mode === 'all' ? 'true' : undefined}
                 aria-pressed={selectedCategory.mode === 'all'}
                 onClick={() => handleSelectCategory(ALL_CATEGORY)}
               >
                 <span className="vault-folder-icon" aria-hidden="true">
-                  <VaultFolderMark stacked />
+                  <MailArtwork kind="star" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
                     全部自用
                   </div>
                   <div className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">
-                    查看所有自用邮箱
+                    {categories.length} 个{groupMode === 'note' ? '用途' : '主号'}目录
                   </div>
                 </div>
                 <span className="vault-folder-meta">
@@ -710,7 +708,7 @@ export function VaultPage() {
                     }
                   >
                     <span className="vault-folder-icon" aria-hidden="true">
-                      <VaultFolderMark />
+                      {cat.unread > 0 ? <MailArtwork kind="unread" /> : <VaultFolderMark />}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
@@ -763,9 +761,7 @@ export function VaultPage() {
                   <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
                     {selectedCategory.title}
                   </h2>
-                  <span className="op-count-badge" title="当前筛选下可见邮箱数">
-                    {visibleItems.length} 个邮箱
-                  </span>
+                  <span className="sr-only" role="status">当前可见 {visibleItems.length} 个邮箱</span>
                   {selectedCategory.mode !== 'all' ? (
                     <Button
                       type="button"
@@ -777,21 +773,9 @@ export function VaultPage() {
                       查看全部
                     </Button>
                   ) : null}
-                  <span className="vault-unread-summary" title="自用收藏未读总封数">
-                    自用总未读 <strong>{vaultUnreadMails}</strong> 封
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    className="vault-unread-toggle"
-                    data-active={unreadOnly ? 'true' : undefined}
-                    aria-pressed={unreadOnly}
-                    title={unreadOnly ? '关闭只看未读，返回当前目录全部邮箱' : '只看有未读的自用邮箱'}
-                    onClick={() => setUnreadFilter(!unreadOnly)}
-                  >
-                    只看未读
-                  </Button>
+                  <ConsoleFilter<'all' | 'unread'> label="目录内筛选" value={unreadOnly ? 'unread' : 'all'}
+                    options={[{ value: 'all', label: `全部 ${scopedItems.length}` }, { value: 'unread', label: `只看未读 ${unreadItems.length}` }]}
+                    onChange={next => { if ((next === 'unread') !== unreadOnly) setUnreadFilter(next === 'unread'); }} />
                 </div>
 
                 <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
@@ -804,7 +788,7 @@ export function VaultPage() {
                   </div>
 
                   <span className="hidden shrink-0 text-[11.5px] text-[var(--op-text-3)] xl:inline">
-                    已隔离外部短链访问 · 仅后台管理可见
+                    自用总未读 {vaultUnreadMails} 封 · 仅后台管理可见
                   </span>
                 </div>
               </div>
@@ -1055,7 +1039,7 @@ export function VaultPage() {
                                   {item.note || '未填写'}
                                 </span>
                               </span>
-                              {item.label ? (
+                              {item.label && item.label.trim() !== item.note?.trim() ? (
                                 <span className="vault-meta-item vault-meta-item--label">
                                   <span className="vault-meta-label">标签：</span>
                                   <span className="vault-meta-value" title={item.label}>

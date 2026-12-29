@@ -1400,3 +1400,13 @@ button.ov-list-row:focus-visible {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.account-unread { container-type: inline-size; }
+.account-unread .mail-stat-tile { padding: 10px 12px; gap: 5px; --art-width: 40px; box-shadow: none; }
+.account-unread .mail-stat-tile strong { font-size: 21px; }
+@container (max-width: 355px) {
+  .account-unread .mail-stat-tile { --art-width: 29px; padding: 8px; }
+}
+@container (max-width: 270px) {
+  .account-unread .mail-art { display: none; }
+}

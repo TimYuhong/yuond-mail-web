@@ -1,3 +1,4 @@
+import { useUnreadSummary } from '../hooks/useUnreadSummary';
 import { useAttentionCount } from '../lib/tasks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -6,6 +7,8 @@ import { useTheme } from 'next-themes';
 import { animate, motion, useMotionValue } from 'motion/react';
 import {
   FileText,
+  Inbox,
+  Send,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -110,11 +113,13 @@ interface NavGroupDef {
 }
 
 function getFallbackRouteTitle(pathname: string): string {
+  if (pathname === '/inbox') return '收件箱';
+  if (pathname === '/forwarding') return '转发设置';
   if (pathname.startsWith('/aliases')) return '外部邮箱';
   if (pathname.startsWith('/vault')) return '自用收藏';
   if (pathname.startsWith('/accounts/')) return '主号详情';
   if (pathname.startsWith('/accounts')) return '主号管理';
-  if (pathname.startsWith('/logs')) return '全部日志';
+  if (pathname.startsWith('/logs')) return '运行日志';
   if (pathname.startsWith('/tasks')) return '任务中心';
   if (pathname.startsWith('/audit')) return '操作审计';
   if (pathname.startsWith('/settings')) return '设置与状态';
@@ -330,6 +335,11 @@ const SidebarNav = React.memo(function SidebarNav({
             const unit = item.id === 'tasks' ? '项任务需处理' : '封未读邮件';
             const navLabel = item.badge ? `${item.label} · ${item.badge} ${unit}` : item.label;
 
+            const counter = item.badge ? (
+              <span className="op-nav-counter relative z-10 ml-auto" data-warn={item.id === 'tasks'}>
+                {item.badge}
+              </span>
+            ) : null;
             const link = (
               <Link
                 key={item.id}
@@ -394,17 +404,7 @@ const SidebarNav = React.memo(function SidebarNav({
                 {isMobile ? (
                   <>
                     <span className="relative z-10 min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.badge ? (
-                      <span
-                        className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
-                        style={{
-                          backgroundColor: 'var(--op-action)',
-                          color: 'var(--op-action-text)',
-                        }}
-                      >
-                        {item.badge}
-                      </span>
-                    ) : null}
+                    {counter}
                   </>
                 ) : (
                   <>
@@ -413,23 +413,13 @@ const SidebarNav = React.memo(function SidebarNav({
                       aria-hidden={isCollapsed || undefined}
                     >
                       <span className="shrink-0 whitespace-nowrap">{item.label}</span>
-                      {item.badge ? (
-                        <span
-                          className="relative z-10 inline-flex h-[18px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10.5px] leading-none font-semibold tabular-nums"
-                          style={{
-                            backgroundColor: 'var(--op-action)',
-                            color: 'var(--op-action-text)',
-                          }}
-                        >
-                          {item.badge}
-                        </span>
-                      ) : null}
+                      {counter}
                     </span>
                     {item.badge ? (
                       <span
                         className="op-nav-dot absolute top-1.5 right-2.5 z-10 size-[7px] rounded-full border"
                         style={{
-                          backgroundColor: 'var(--op-action)',
+                          backgroundColor: item.id === 'tasks' ? 'var(--op-status-warn)' : 'var(--op-action)',
                           borderColor: isActive ? 'var(--op-nav-active-bg)' : 'var(--op-sheet)',
                         }}
                         aria-hidden="true"
@@ -462,7 +452,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const accent = useAccent();
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, unreadMap, notifications, arrival, logout, session, sessionGen } = useAuth();
+  const { sseConnected, notifications, arrival, logout, session, sessionGen } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   // Radix menus have their own anchor. Centered portals only need a short cue
@@ -623,13 +613,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const attentionCount = useAttentionCount();
   const vaultUnread = useVaultUnread()?.mails ?? 0;
-  const externalUnread = useMemo(
-    () => Object.values(unreadMap).reduce((sum, entry) => sum + (entry?.unread || 0), 0),
-    [unreadMap]
-  );
+  const { mails: externalUnread } = useUnreadSummary();
 
   const activeId = useMemo<RouteChunkKey>(() => {
     const p = location.pathname;
+    if (p === '/inbox') return 'inbox';
+    if (p === '/forwarding') return 'forwarding';
     if (p.startsWith('/aliases')) return 'aliases';
     if (p.startsWith('/vault')) return 'vault';
     if (p.startsWith('/accounts')) return 'accounts';
@@ -651,21 +640,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         label: '工作台',
         items: [
           { id: 'overview', label: '总览', icon: LayoutDashboard },
-          {
-            id: 'aliases',
-            label: '外部邮箱',
-            icon: Mail,
-            badge: unreadBadge(externalUnread),
-          },
-          { id: 'vault', label: '自用收藏', icon: Star, badge: unreadBadge(vaultUnread) },
+          { id: 'inbox', label: '收件箱', icon: Inbox, badge: unreadBadge(externalUnread + vaultUnread) },
+          { id: 'tasks', label: '任务中心', icon: ListChecks, badge: unreadBadge(attentionCount) },
+          { id: 'aliases', label: '外部邮箱', icon: Mail },
+          { id: 'vault', label: '自用收藏', icon: Star },
+        ],
+      },
+      {
+        label: '邮箱管理',
+        items: [
           { id: 'accounts', label: '主号管理', icon: Layers },
+          { id: 'forwarding', label: '转发设置', icon: Send },
         ],
       },
       {
         label: '系统',
         items: [
-          { id: 'logs', label: '全部日志', icon: FileText },
-          { id: 'tasks', label: '任务中心', icon: ListChecks, badge: unreadBadge(attentionCount) },
+          { id: 'logs', label: '运行日志', icon: FileText },
           { id: 'audit', label: '操作审计', icon: ShieldCheck },
           { id: 'settings', label: '设置与状态', icon: Settings },
         ],
@@ -680,10 +671,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         heading: '页面导航',
         items: [
           { id: 'nav:/overview', label: '总览', meta: 'KPI 与实时状态' },
+          { id: 'nav:/inbox', label: '收件箱', meta: '最近来信与未读邮件' },
+          { id: 'nav:/forwarding', label: '转发设置', meta: 'iCloud 与 Maddy 转发' },
           { id: 'nav:/aliases', label: '外部邮箱', meta: '不含自用收藏', keywords: '全部邮箱 全部隐私邮箱 隐私邮箱 别名' },
           { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号隔离' },
           { id: 'nav:/accounts', label: '主号管理', meta: 'iCloud 与域名接入' },
-          { id: 'nav:/logs', label: '全部日志', meta: '运行日志与筛选' },
+          { id: 'nav:/logs', label: '运行日志', meta: '全部日志与筛选' },
           { id: 'nav:/tasks', label: '任务中心', meta: '本次会话的操作结果' },
           { id: 'nav:/audit', label: '操作审计', meta: '历史变更日志' },
           { id: 'nav:/settings', label: '设置与状态', meta: '安全、IDLE 与监控' },

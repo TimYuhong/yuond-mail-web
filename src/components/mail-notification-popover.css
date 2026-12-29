@@ -333,3 +333,24 @@
   .op-notices { overflow-y: auto; }
   .op-notices-list { flex: none; }
 }
+
+.sender-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 35px;
+  height: 35px;
+  margin-left: 7px;
+  overflow: hidden;
+  background: var(--op-sheet);
+  border: 1px solid var(--op-border-subtle);
+  border-radius: 11px;
+  color: var(--op-text-3);
+}
+.op-notice-open > span { min-width: 0; max-width: 100%; }
+.op-notice-open .op-notice-detail { max-width: 100%; }
+@media (max-width: 480px) {
+  .sender-mark { margin-left: 2px; width: 29px; height: 29px; border-radius: 9px; }
+  .op-notice .op-notice-open { padding-inline: 7px 2px; }
+  .op-notice .op-notice-toggle { width: 32px; }
+}

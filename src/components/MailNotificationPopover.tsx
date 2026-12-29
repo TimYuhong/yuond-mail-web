@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode, type Ref, memo, useMemo, use
 import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
+import { SenderMark } from './SenderMark';
 import { CodeRow } from './CodeRow';
 import { useAuthCore, useRecentCodes, type MailNotification } from '../context/AuthContext';
 import './mail-notification-popover.css';
@@ -42,21 +43,22 @@ export function NoticeHistoryProvider({ items, children }: { items: MailNotifica
   return <HistoryContext.Provider value={history}>{children}</HistoryContext.Provider>;
 }
 
-function useNoticeHistory() {
+export function useNoticeHistory() {
   const history = useContext(HistoryContext);
   if (!history) throw new Error('Missing notice history');
   return history;
 }
 
 // The dashboard shares the bell's privacy, read state, and exact message target.
-export function NotificationList({ firstRow, onOpen, limit }: {
+export function NotificationList({ firstRow, onOpen, limit, rows }: {
   firstRow?: Ref<HTMLLIElement>;
   onOpen?: () => void;
   limit?: number;
+  rows?: MailNotification[];
 }) {
   const { items: history, readIds, mark } = useNoticeHistory();
   const { hideDetails, openInbox } = useAuthCore();
-  const items = limit ? history.slice(0, limit) : history;
+  const items = rows ?? (limit ? history.slice(0, limit) : history);
   return items.length === 0 ? (
     <div className="op-notices-empty">
       <Inbox size={25} strokeWidth={1.5} aria-hidden="true" />
@@ -76,6 +78,7 @@ export function NotificationList({ firstRow, onOpen, limit }: {
           : [title, detail, address].filter(Boolean).join('\n');
         return (
           <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
+            <SenderMark sender={hideDetails ? undefined : sender} />
             <button
               type="button"
               disabled={!address}

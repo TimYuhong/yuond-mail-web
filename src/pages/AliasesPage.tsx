@@ -1,4 +1,7 @@
+import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
+import { StatValue } from '../components/StatValue';
+import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -836,16 +839,25 @@ export function AliasesPage() {
   // Keep tab widths stable in flight only when the search scope is unchanged.
   const priorCounts = result && 'data' in result && result.request.accountId === acctIdNum &&
     result.request.query === activeQuery ? result.data.counts : undefined;
-  const countLabel = (filter: QuickFilter, label: string) => {
-    const count = data?.counts?.[filter] ?? priorCounts?.[filter];
-    return count == null ? label : `${label} ${count}`;
-  };
-  const quickOptions = [
-    { value: 'all', label: countLabel('all', '全部') },
-    { value: 'unread', label: countLabel('unread', '有未读') },
-    { value: 'custom', label: countLabel('custom', '自建域名') },
-    { value: 'icloud', label: countLabel('icloud', 'iCloud') },
-  ] as const;
+  const quickOptions = ([
+    ['all', '全部', 'stack'], ['unread', '有未读', 'unread'],
+    ['custom', '自建域名', 'tray'], ['icloud', 'iCloud', 'cloud'],
+  ] as const).map(([value, title, art]) => {
+    const count = data?.counts?.[value] ?? priorCounts?.[value];
+    return {
+      value,
+      name: count == null ? title : `${title} ${count}`,
+      label: (
+        <>
+          <span className="grid min-w-0 gap-1 text-left">
+            <span>{title}</span>
+            <StatValue value={count ?? '—'} />
+          </span>
+          {art === 'cloud' ? <AccountMark name="iCloud" custom={false} /> : <MailArtwork kind={art} />}
+        </>
+      ),
+    };
+  });
   const hasPageItems = visibleItems.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = hasPageItems ? page * PAGE_SIZE + visibleItems.length : 0;
@@ -992,7 +1004,16 @@ export function AliasesPage() {
       <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page aliases-page aliases-flush-page">
         {/* Seamless Full-Bleed Toolbar Strip */}
         <div className="op-toolbar-strip space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <ConsoleFilter
+            value={quickFilter}
+            options={quickOptions}
+            className="mail-source-stats" buttonClassName="tabular-nums"
+            label="筛选外部邮箱"
+            controls={ALIASES_TABLE_ID}
+            onChange={setQuickFilter}
+          />
+
+          <div className="aliases-search-row flex flex-wrap items-center gap-2">
             <form
               className="mail-search min-w-[200px] flex-1 sm:max-w-[340px]"
               onSubmit={(e) => {
@@ -1017,15 +1038,6 @@ export function AliasesPage() {
                 placeholder="筛选主号…"
               />
             ) : null}
-
-            <ConsoleFilter
-              value={quickFilter}
-              options={quickOptions}
-              buttonClassName="tabular-nums"
-              label="筛选外部邮箱"
-              controls={ALIASES_TABLE_ID}
-              onChange={setQuickFilter}
-            />
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
               <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">

@@ -5,6 +5,8 @@ export type ComponentLoader = () => Promise<LoadedComponentModule>;
 
 export type RouteChunkKey =
   | 'overview'
+  | 'inbox'
+  | 'forwarding'
   | 'aliases'
   | 'vault'
   | 'accounts'
@@ -42,6 +44,8 @@ export const HOVER_PRELOAD_DELAY_MS = 85;
 
 const RAW_LOADERS: Record<PreloadChunkKey, ComponentLoader> = {
   overview: () => import('../pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+  inbox: () => import('../pages/InboxPage').then((m) => ({ default: m.InboxPage })),
+  forwarding: () => import('../pages/ForwardingPage').then((m) => ({ default: m.ForwardingPage })),
   aliases: () => import('../pages/AliasesPage').then((m) => ({ default: m.AliasesPage })),
   vault: () => import('../pages/VaultPage').then((m) => ({ default: m.VaultPage })),
   accounts: () => import('../pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
@@ -126,6 +130,8 @@ export function preloadChunk(key: PreloadChunkKey, trigger: PreloadTrigger = 'ho
 
 export const ROUTE_LOADERS: Record<RouteChunkKey, ComponentLoader> = {
   overview: () => loadChunk('overview'),
+  inbox: () => loadChunk('inbox'),
+  forwarding: () => loadChunk('forwarding'),
   aliases: () => loadChunk('aliases'),
   vault: () => loadChunk('vault'),
   accounts: () => loadChunk('accounts'),

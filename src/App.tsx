@@ -204,6 +204,8 @@ function AuthenticatedRoutes() {
         <RouteTransition pathname={location.pathname}>
           <Routes>
             <Route path="/" element={<LazyRoute loader={ROUTE_LOADERS.overview} />} />
+            <Route path="/inbox" element={<LazyRoute loader={ROUTE_LOADERS.inbox} />} />
+            <Route path="/forwarding" element={<LazyRoute loader={ROUTE_LOADERS.forwarding} />} />
             <Route path="/aliases" element={<LazyRoute loader={ROUTE_LOADERS.aliases} />} />
             <Route path="/vault" element={<LazyRoute loader={ROUTE_LOADERS.vault} />} />
             <Route path="/accounts" element={<LazyRoute loader={ROUTE_LOADERS.accounts} />} />

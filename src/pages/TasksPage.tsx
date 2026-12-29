@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
-import { StatusDot } from '@/components/MailBadges';
+import { StatusDot, StatusPill } from '@/components/MailBadges';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,7 +19,7 @@ import { useLazyModals } from '../hooks/useLazyModals';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import type { Account } from '../lib/types';
-import balloon from '@/assets/yuond-balloon.webp';
+import { TaskFlight } from '../components/TaskFlight';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import { needsAttention, useTasks, type Task } from '../lib/tasks';
 import './console-layout.css';
@@ -33,8 +33,8 @@ const STATUS = {
 } as const;
 const FILTERS = [
   { value: 'all', label: '全部', Icon: ListChecks },
-  { value: 'running', label: '进行中', Icon: Clock3 },
   { value: 'attention', label: '需处理', Icon: CircleAlert },
+  { value: 'running', label: '进行中', Icon: Clock3 },
   { value: 'done', label: '已完成', Icon: CircleCheck },
 ] as const;
 type Filter = (typeof FILTERS)[number]['value'];
@@ -177,7 +177,7 @@ export function TasksPage() {
               label: (
                 <>
                   <span className="inline-flex items-center gap-1.5">
-                    <Icon className="hidden size-4 @md:inline" strokeWidth={1.7} aria-hidden="true" />{label}
+                    <Icon data-filter={value} className="hidden size-4 @md:inline" strokeWidth={1.7} aria-hidden="true" />{label}
                   </span>
                   <StatValue value={groups[value].length} />
                 </>
@@ -186,12 +186,12 @@ export function TasksPage() {
             value={filter}
             onChange={setFilter}
           />
-          <img src={balloon} alt="" className="hidden @2xl:block" />
+          <TaskFlight />
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[13px] font-medium text-[var(--op-text-1)]">本次会话</span>
-            <span className="text-xs text-[var(--op-text-3)]">保留最近 30 项任务，刷新或退出后清空</span>
+            <span className="text-[13px] font-medium text-[var(--op-text-1)]">{FILTERS.find(option => option.value === filter)?.label}任务</span>
+            <span className="text-xs text-[var(--op-text-3)]">本次会话保留最近 30 项，刷新或退出后清空</span>
           </div>
           <div className="relative flex min-w-0 flex-auto items-center @2xl:max-w-[360px]">
             <ConsoleSearch label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
@@ -242,7 +242,12 @@ export function TasksPage() {
                       <div className="mt-1 text-xs text-[var(--op-text-2)] @2xl:hidden"><TaskResult task={task} /></div>
                       <span className="console-mono text-xs text-[var(--op-text-3)] @2xl:hidden">{time}</span>
                     </TableCell>
-                    <TableCell><StatusDot {...STATUS[task.state]} /></TableCell>
+                    <TableCell>
+                      <StatusPill tone={task.state === 'done' ? 'success' : task.state === 'failed' ? 'danger' :
+                        task.state === 'verify' ? 'warning' : 'info'}>
+                        <StatusDot {...STATUS[task.state]} />
+                      </StatusPill>
+                    </TableCell>
                     <TableCell className="hidden whitespace-normal [overflow-wrap:anywhere] @2xl:table-cell">
                       <TaskResult task={task} />
                     </TableCell>

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-type PillTone = 'neutral' | 'success' | 'warning' | 'danger' | 'blue' | 'gold';
+type PillTone = 'neutral' | 'success' | 'warning' | 'danger' | 'blue' | 'gold' | 'info';
 export type StatusDotTone = 'ok' | 'warn' | 'err' | 'muted';
 
 const PILL_TONE_STYLES: Record<PillTone, CSSProperties> = {
@@ -30,6 +30,10 @@ const PILL_TONE_STYLES: Record<PillTone, CSSProperties> = {
     backgroundColor: 'var(--op-recessed)',
     borderColor: 'var(--op-border)',
     color: 'var(--op-text-2)',
+  },
+  info: {
+    backgroundColor: 'color-mix(in srgb, var(--mail-info) 11%, var(--op-sheet))',
+    color: 'var(--mail-info)',
   },
   gold: {
     backgroundColor: 'var(--ds-accent-gold-soft)',

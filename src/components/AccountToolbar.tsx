@@ -177,7 +177,7 @@ export function AccountToolbar({
           className="acct-tb-search"
           onSubmit={(event) => event.preventDefault()}
         >
-          <ConsoleSearch label="搜索主号、域名或邮箱" placeholder="搜索主号、域名或邮箱"
+          <ConsoleSearch type="search" label="搜索主号、域名或邮箱" placeholder="搜索主号、域名或邮箱"
             value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
         </form>
       </div>

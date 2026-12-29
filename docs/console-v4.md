@@ -6,6 +6,10 @@
 
 | 页面 | 如何使用 | 范围和限制 |
 | --- | --- | --- |
+| 收件箱 | 按外部、自用、未看通知筛选，搜索发件人、主题或地址。顶部两张卡片分别进入两类未读列表 | 汇总最近最多 50 条来信通知。通知已看与邮件已读独立。隐藏详情时关闭搜索并隐藏发件方标识 |
+| 转发设置 | 按收件方式浏览 iCloud 主号，复用主号管理的转发向导 | 自建域名仍在主号管理配置 |
+| 自用收藏与主号详情 | 收藏目录显示未读数。主号未读卡片直达对应主号和范围，详情列表支持只看未读 | 收藏的保护规则和批量操作范围保持不变 |
+| 运行日志 | 信息、警告、错误分别使用蓝、黄、红色标签并显示文字 | 详情保留原始级别 |
 | 外部邮箱 | 快捷导航可搜索外部邮箱、全部邮箱、全部隐私邮箱或别名 | 不含自用收藏 |
 | 外部邮箱批量操作 | 勾选后翻页继续选，批量标签弹窗会列出本页和其他页数量 | 修改标签会覆盖旧值。更换主号、筛选或关键词会清空选择。勾选删除与复制只处理本页，更多菜单中另有明确标注的跨页导出 |
 | 主号详情、新建邮箱与任务中心 | 同一主号的批量生成数量在当前会话共享，默认 5 个，范围 1–1000 | 先确认数量和域名，再由服务端生成。若响应丢失，先查主号和审计，避免重复创建 |
@@ -19,6 +23,8 @@
 
 新增界面先对照相邻页面，查找已有组件、样式变量和反馈方式。只有现有实现无法满足功能时才扩展，并保持操作方式、键盘行为、主题和动效一致。
 
+- 侧栏分为工作台、邮箱管理、系统。收件箱角标合计外部与自用未读邮件，任务角标统计失败和待核对任务。通知铃单独显示未看通知。
+- 来信列表的发件方标识由本地显示名匹配，未知发件方复用首字母图标。图标仅辅助识别，不能验证身份。总览、收件箱和主号详情共用本地邮件插图。
 - 总览的图表切换组、主号、外部邮箱、自用收藏、任务、日志、审计和新建邮箱的单选筛选共用 `ConsoleFilter`，选中底板和弹簧动画由 `SlidingSegments` 处理。支持方向键、Home、End 和减少动效。
 - 列表搜索复用 `ConsoleSearch`，保留邮箱快捷键、各页的地址栏参数和查询时机。批量入口复用 `BatchQuantity`，进度用 `Progress`。
 - 列表复用 `console-flush-page`、`Table`、`StatusDot` 和 `ConsoleEmptyState`。任务详情沿用日志页的 `Dialog` 和详情布局，地址复制使用 `InlineCopyButton`。
@@ -38,7 +44,7 @@
 npm ci
 npm run build
 node --test tests/*.test.ts
-node_modules/.bin/esbuild tests/console-smoke.tsx --bundle --packages=external --platform=node --format=esm --define:import.meta.env='{}' --loader:.css=empty --loader:.webp=dataurl --outfile=node_modules/.cache/yuond-smoke.mjs
+node_modules/.bin/esbuild tests/console-smoke.tsx --bundle --packages=external --platform=node --format=esm --define:import.meta.env='{}' --loader:.css=empty --loader:.webp=dataurl --loader:.svg=dataurl --outfile=node_modules/.cache/yuond-smoke.mjs
 node node_modules/.cache/yuond-smoke.mjs
 (cd mail-stack/icloud-api && go test ./...)
 ```

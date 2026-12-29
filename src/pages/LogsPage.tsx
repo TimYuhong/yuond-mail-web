@@ -1,3 +1,4 @@
+import { StatusPill } from '../components/MailBadges';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
@@ -43,48 +44,16 @@ const LEVEL_OPTIONS = [
   { value: 'debug', label: '调试' },
 ] as const;
 
-type LogDotKind = 'err' | 'warn' | 'info' | 'debug';
-
-function levelInfo(level?: string): {
-  label: string;
-  dotKind: LogDotKind;
-  textColor: string;
-} {
+function levelInfo(level?: string) {
   const raw = (level || '').trim();
   const key = raw.toLowerCase();
   if (['error', 'err', 'fatal', 'panic', 'critical', 'crit'].includes(key)) {
-    return {
-      label: raw ? raw.toUpperCase() : 'ERROR',
-      dotKind: 'err',
-      textColor: 'var(--op-status-err-text)',
-    };
+    return { label: '错误', tone: 'danger' } as const;
   }
-  if (['warn', 'warning'].includes(key)) {
-    return {
-      label: raw ? raw.toUpperCase() : 'WARN',
-      dotKind: 'warn',
-      textColor: 'var(--op-status-warn-text)',
-    };
-  }
-  if (['info', 'information', 'notice'].includes(key)) {
-    return {
-      label: raw ? raw.toUpperCase() : 'INFO',
-      dotKind: 'info',
-      textColor: 'var(--op-text-1)',
-    };
-  }
-  if (['debug', 'trace', 'verbose'].includes(key)) {
-    return {
-      label: raw ? raw.toUpperCase() : 'DEBUG',
-      dotKind: 'debug',
-      textColor: 'var(--op-text-3)',
-    };
-  }
-  return {
-    label: raw ? raw.toUpperCase() : '—',
-    dotKind: 'debug',
-    textColor: 'var(--op-text-3)',
-  };
+  if (['warn', 'warning'].includes(key)) return { label: '警告', tone: 'warning' } as const;
+  if (['info', 'information', 'notice'].includes(key)) return { label: '信息', tone: 'info' } as const;
+  if (['debug', 'trace', 'verbose'].includes(key)) return { label: '调试', tone: 'neutral' } as const;
+  return { label: raw || '—', tone: 'neutral' } as const;
 }
 
 function getLocalTimeZoneLabel(): string {
@@ -372,7 +341,7 @@ export function LogsPage() {
           value: `${formatLocalDateTime(detailTarget.created_at)} · ${tzLabel}`,
           mono: true,
         },
-        { label: '级别', value: levelInfo(detailTarget.level).label, mono: true },
+        { label: '级别', value: detailTarget.level?.toUpperCase() || '—', mono: true },
         { label: '来源', value: detailTarget.source || '—', mono: true },
         { label: '主号', value: detailAccountLabel, mono: false },
         {
@@ -402,7 +371,7 @@ export function LogsPage() {
     <BlurFade duration={0.25} offset={3} blur="2px" className="console-logs-scope console-flush-page">
       <PageTopbar
         flush
-        title="全部日志"
+        title="运行日志"
         badge={(!loading || items.length > 0) && !loadError && (
           <span className="console-topbar-count">{total} 条</span>
         )}
@@ -631,16 +600,7 @@ export function LogsPage() {
                     </TableCell>
 
                     <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
-                      <span
-                        className="console-mono inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.02em]"
-                        style={{ color: info.textColor }}
-                      >
-                        <span
-                          className={`console-log-dot is-${info.dotKind}`}
-                          aria-hidden="true"
-                        />
-                        <span>{info.label}</span>
-                      </span>
+                      <span title={row.level}><StatusPill tone={info.tone} className="console-level">{info.label}</StatusPill></span>
                     </TableCell>
 
                     <TableCell

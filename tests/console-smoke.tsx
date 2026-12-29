@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
+import { MailStatLink, MailArtwork } from '../src/components/MailArtwork';
+import { SenderMark } from '../src/components/SenderMark';
+import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { BatchQuantity } from '../src/components/BatchGeneration';
@@ -17,6 +20,19 @@ import { AuditPage } from '../src/pages/AuditPage';
 import { DesignPreferences } from '../src/components/DesignPreferences';
 
 const render = (element: ReactElement) => renderToStaticMarkup(<MemoryRouter><TooltipProvider>{element}</TooltipProvider></MemoryRouter>);
+for (const kind of ['tray', 'stack', 'unread', 'star'] as const) {
+  const icon = render(<MailArtwork kind={kind} />);
+  assert.match(icon, /src="data:image\/svg/);
+  assert.match(icon, /alt=""/);
+}
+const unreadLink = render(<MailStatLink label="自用未读" value={3} to="/vault?account=1&unread=1" art="star" />);
+assert.match(unreadLink, /href="\/vault\?account=1&amp;unread=1"/);
+assert.match(render(<SenderMark sender=" Figma " />), /#a259ff/);
+const unknownSender = render(<SenderMark sender="Figma Support &lt;user@example.org&gt;" />);
+assert.match(unknownSender, /class="account-mark"/);
+assert.doesNotMatch(unknownSender, /#a259ff|example.org|<img/);
+assert.doesNotMatch(render(<SenderMark />), /account-mark|#a259ff/);
+assert.match(render(<StatusPill tone="info">信息</StatusPill>), /var\(--mail-info\)/);
 const emptyTasks = render(<TasksPage />);
 assert.match(emptyTasks, /暂无任务/);
 assert.match(emptyTasks, /aria-label="搜索任务"/);

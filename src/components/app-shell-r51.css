@@ -501,3 +501,20 @@ a[aria-current='page'] .op-nav-icon {
     transition: none;
   }
 }
+
+.op-nav-counter {
+  min-width: 21px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--op-tint);
+  color: var(--op-accent);
+}
+.op-nav-counter[data-warn="true"] {
+  background: color-mix(in srgb, var(--op-status-warn) 13%, var(--op-sheet));
+  color: var(--op-status-warn-text);
+}
