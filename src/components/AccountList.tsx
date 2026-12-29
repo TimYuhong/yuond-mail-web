@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import { useIntentPreloader } from '@/lib/routePreload';
 import { Check, RefreshCw } from 'lucide';
 import {
   ArrowUpRight,
@@ -111,11 +112,20 @@ function getChannelLabel(channel: string): string {
   return CHANNEL_LABEL[raw] || raw;
 }
 
+interface DetailPreloadHandlers {
+  onPointerEnter: (event: ReactPointerEvent<HTMLAnchorElement>) => void;
+  onPointerLeave: () => void;
+  onPointerCancel: () => void;
+  onPointerDown: (event: ReactPointerEvent<HTMLAnchorElement>) => void;
+  onFocus: () => void;
+}
+
 function AccountListCard({
   row,
   syncing,
   enableEnter,
   reduce,
+  detailPreload,
   onSync,
   onEdit,
   onDelete,
@@ -125,6 +135,7 @@ function AccountListCard({
   syncing: boolean;
   enableEnter: boolean;
   reduce: boolean;
+  detailPreload: DetailPreloadHandlers;
   onSync: (a: Account) => Promise<boolean>;
   onEdit: (a: Account) => void;
   onDelete: (a: Account) => void;
@@ -241,6 +252,7 @@ function AccountListCard({
                 id={nameId}
                 data-account-name=""
                 onClick={transition.capture}
+                {...detailPreload}
                 to={`/accounts/${account.id}`}
                 state={{ accountsSearch: search }}
                 className="account-list-name"
@@ -349,6 +361,7 @@ function AccountListCard({
             state={{ accountsSearch: search }}
             className="account-list-detail-link"
             onClick={transition.capture}
+            {...detailPreload}
             aria-label={`进入 ${name} 详情`}
           >
             进入详情
@@ -442,6 +455,17 @@ export function AccountList({
 }: AccountListProps) {
   const reduce = usePrefersReducedMotion();
   const [ready, setReady] = useState(false);
+  const intentPreload = useIntentPreloader();
+  const detailPreload = useMemo<DetailPreloadHandlers>(
+    () => ({
+      onPointerEnter: (event) => intentPreload.onHoverStart('accountDetail', event),
+      onPointerLeave: intentPreload.cancel,
+      onPointerCancel: intentPreload.cancel,
+      onPointerDown: (event) => intentPreload.onPress('accountDetail', event),
+      onFocus: () => intentPreload.onFocus('accountDetail'),
+    }),
+    [intentPreload]
+  );
 
   useEffect(() => {
     setReady(true);
@@ -459,6 +483,7 @@ export function AccountList({
             syncing={syncingIds.has(row.account.id)}
             enableEnter={ready}
             reduce={reduce}
+            detailPreload={detailPreload}
             onSync={onSync}
             onEdit={onEdit}
             onDelete={onDelete}

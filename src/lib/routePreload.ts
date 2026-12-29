@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useMemo, useRef, type ComponentType } from 'react';
+
+export type LoadedComponentModule = { default: ComponentType };
+export type ComponentLoader = () => Promise<LoadedComponentModule>;
+
+export type RouteChunkKey =
+  | 'overview'
+  | 'aliases'
+  | 'vault'
+  | 'accounts'
+  | 'accountDetail'
+  | 'logs'
+  | 'audit'
+  | 'settings';
+
+export type PreloadChunkKey = RouteChunkKey | 'inboxDrawer';
+export type PreloadTrigger = 'hover' | 'focus' | 'press';
+
+interface NetworkInformationLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+type NavigatorWithConnection = Navigator & {
+  connection?: NetworkInformationLike;
+  mozConnection?: NetworkInformationLike;
+  webkitConnection?: NetworkInformationLike;
+};
+
+export interface PreloadPointerEventLike {
+  pointerType?: string;
+  isPrimary?: boolean;
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}
+
+export const HOVER_PRELOAD_DELAY_MS = 85;
+
+const RAW_LOADERS: Record<PreloadChunkKey, ComponentLoader> = {
+  overview: () => import('../pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+  aliases: () => import('../pages/AliasesPage').then((m) => ({ default: m.AliasesPage })),
+  vault: () => import('../pages/VaultPage').then((m) => ({ default: m.VaultPage })),
+  accounts: () => import('../pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+  accountDetail: () =>
+    import('../pages/AccountDetailPage').then((m) => ({ default: m.AccountDetailPage })),
+  logs: () => import('../pages/LogsPage').then((m) => ({ default: m.LogsPage })),
+  audit: () => import('../pages/AuditPage').then((m) => ({ default: m.AuditPage })),
+  settings: () => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  inboxDrawer: () =>
+    import('../components/InboxDrawer').then((m) => ({ default: m.InboxDrawer })),
+};
+
+// Keeps both in-flight and resolved promises; failed promises are evicted so retries re-import.
+const chunkPromises = new Map<PreloadChunkKey, Promise<LoadedComponentModule>>();
+const activePreloads = new Set<PreloadChunkKey>();
+
+function getConnection(): NetworkInformationLike | null {
+  if (typeof navigator === 'undefined') return null;
+  try {
+    const nav = navigator as NavigatorWithConnection;
+    return nav.connection ?? nav.mozConnection ?? nav.webkitConnection ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getPreloadPolicy(): 'off' | '3g' | 'normal' {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'off';
+  if (navigator.onLine === false) return 'off';
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return 'off';
+
+  const conn = getConnection();
+  if (!conn) return 'normal';
+  if (conn.saveData === true) return 'off';
+  if (conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g') return 'off';
+  if (conn.effectiveType === '3g') return '3g';
+  return 'normal';
+}
+
+export function hasChunk(key: PreloadChunkKey): boolean {
+  return chunkPromises.has(key);
+}
+
+export function loadChunk(key: PreloadChunkKey): Promise<LoadedComponentModule> {
+  const existing = chunkPromises.get(key);
+  if (existing) return existing;
+
+  let raw: Promise<LoadedComponentModule>;
+  try {
+    raw = RAW_LOADERS[key]();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+
+  const promise = raw.catch((err) => {
+    if (chunkPromises.get(key) === promise) {
+      chunkPromises.delete(key);
+    }
+    throw err;
+  });
+
+  chunkPromises.set(key, promise);
+  return promise;
+}
+
+export function preloadChunk(key: PreloadChunkKey, trigger: PreloadTrigger = 'hover'): void {
+  if (chunkPromises.has(key)) return;
+
+  const policy = getPreloadPolicy();
+  if (policy === 'off') return;
+  if (policy === '3g' && trigger === 'hover') return;
+  if (activePreloads.size >= (policy === '3g' ? 1 : 2)) return;
+
+  activePreloads.add(key);
+  void loadChunk(key)
+    .catch(() => {})
+    .finally(() => {
+      activePreloads.delete(key);
+    });
+}
+
+export const ROUTE_LOADERS: Record<RouteChunkKey, ComponentLoader> = {
+  overview: () => loadChunk('overview'),
+  aliases: () => loadChunk('aliases'),
+  vault: () => loadChunk('vault'),
+  accounts: () => loadChunk('accounts'),
+  accountDetail: () => loadChunk('accountDetail'),
+  logs: () => loadChunk('logs'),
+  audit: () => loadChunk('audit'),
+  settings: () => loadChunk('settings'),
+};
+
+export const loadInboxDrawer: ComponentLoader = () => loadChunk('inboxDrawer');
+
+export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
+  const timerRef = useRef<number | null>(null);
+
+  const cancel = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancel, [cancel]);
+
+  const onHoverStart = useCallback(
+    (key: PreloadChunkKey | null, event?: PreloadPointerEventLike) => {
+      if (!key) {
+        cancel();
+        return;
+      }
+      if (event?.pointerType && event.pointerType !== 'mouse') return;
+      cancel();
+      if (hasChunk(key)) return;
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        preloadChunk(key, 'hover');
+      }, hoverDelayMs);
+    },
+    [cancel, hoverDelayMs]
+  );
+
+  const onFocus = useCallback(
+    (key: PreloadChunkKey | null) => {
+      cancel();
+      if (key) preloadChunk(key, 'focus');
+    },
+    [cancel]
+  );
+
+  const onPress = useCallback(
+    (key: PreloadChunkKey | null, event?: PreloadPointerEventLike) => {
+      if (!key) return;
+      if (event) {
+        if (event.isPrimary === false) return;
+        if (
+          event.pointerType === 'mouse' &&
+          (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        ) {
+          return;
+        }
+      }
+      cancel();
+      preloadChunk(key, 'press');
+    },
+    [cancel]
+  );
+
+  return useMemo(
+    () => ({ onHoverStart, cancel, onFocus, onPress }),
+    [onHoverStart, cancel, onFocus, onPress]
+  );
+}

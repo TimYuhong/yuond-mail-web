@@ -7,7 +7,6 @@ import {
   Copy,
   Link2,
   MailOpen,
-  MoreHorizontal,
   Pencil,
   RefreshCw,
   Search,
@@ -25,11 +24,8 @@ import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -42,7 +38,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipContent } from '@/components/ui/tooltip';
+import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
 import './mail-layout.css';
 import './vault-unread.css';
 import { accountDotStyle } from './accountDotStyle';
@@ -1076,36 +1073,34 @@ export function VaultPage() {
                         <TableCell className="mail-col-address">
                           <div className="mail-address-cell vault-address-cell flex min-w-0 flex-col">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="link"
-                                    size="xs"
-                                    className="vault-address-btn text-left font-semibold text-[var(--op-text-1)]"
-                                    style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                    title={item.address}
-                                    onClick={() =>
-                                      copyWithFeedback(item.address, '邮箱地址已复制')
-                                    }
-                                  >
-                                    {item.address.lastIndexOf('@') > 0 ? (
-                                      <>
-                                        {item.address.slice(0, item.address.lastIndexOf('@'))}
-                                        <wbr />@{item.address.slice(item.address.lastIndexOf('@') + 1)}
-                                      </>
-                                    ) : (
-                                      item.address
-                                    )}
-                                  </Button>
-                                </TooltipTrigger>
+                              <MailRowTooltip>
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  size="xs"
+                                  className="vault-address-btn text-left font-semibold text-[var(--op-text-1)]"
+                                  style={{ fontFamily: 'var(--ds-font-mono)' }}
+                                  title={item.address}
+                                  onClick={() =>
+                                    copyWithFeedback(item.address, '邮箱地址已复制')
+                                  }
+                                >
+                                  {item.address.lastIndexOf('@') > 0 ? (
+                                    <>
+                                      {item.address.slice(0, item.address.lastIndexOf('@'))}
+                                      <wbr />@{item.address.slice(item.address.lastIndexOf('@') + 1)}
+                                    </>
+                                  ) : (
+                                    item.address
+                                  )}
+                                </Button>
                                 <TooltipContent className="max-w-[320px] break-all">
                                   <span className="block">{item.address}</span>
                                   <span className="block text-[length:var(--ds-font-xs)] opacity-70">
                                     点击复制
                                   </span>
                                 </TooltipContent>
-                              </Tooltip>
+                              </MailRowTooltip>
                               {unread > 0 ? (
                                 <span className="op-unread-pill">
                                   {unread > 99 ? '99+' : unread} 封未读
@@ -1160,50 +1155,46 @@ export function VaultPage() {
                         </TableCell>
                         <TableCell className="mail-col-actions pr-4 sm:pr-5">
                           <div className="mail-actions">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="xs"
-                                  className="vault-row-action mail-read-action"
-                                  onClick={() => openInbox(item.address, true)}
-                                  aria-label={
-                                    unread > 0
-                                      ? `查看邮件（${unread} 封未读）`
-                                      : '查看邮件'
-                                  }
-                                >
-                                  <MailOpen className="size-3" strokeWidth={1.75} />
-                                  <span>读信</span>
-                                </Button>
-                              </TooltipTrigger>
+                            <MailRowTooltip>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                className="vault-row-action mail-read-action"
+                                onClick={() => openInbox(item.address, true)}
+                                aria-label={
+                                  unread > 0
+                                    ? `查看邮件（${unread} 封未读）`
+                                    : '查看邮件'
+                                }
+                              >
+                                <MailOpen className="size-3" strokeWidth={1.75} />
+                                <span>读信</span>
+                              </Button>
                               <TooltipContent>
                                 {unread > 0
                                   ? `查看邮件（${unread} 封未读）`
                                   : '查看邮件'}
                               </TooltipContent>
-                            </Tooltip>
+                            </MailRowTooltip>
 
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon-xs"
-                                  className="vault-preview-action"
-                                  id={`alias-preview-trigger-${item.id}`}
-                                  disabled={deleting}
-                                  onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
-                                  aria-expanded={expanded}
-                                  aria-controls={expanded ? `latest-preview-${item.alias_id}` : undefined}
-                                  aria-label={previewLabel}
-                                >
-                                  <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                                </Button>
-                              </TooltipTrigger>
+                            <MailRowTooltip>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-xs"
+                                className="vault-preview-action"
+                                id={`alias-preview-trigger-${item.id}`}
+                                disabled={deleting}
+                                onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
+                                aria-expanded={expanded}
+                                aria-controls={expanded ? `latest-preview-${item.alias_id}` : undefined}
+                                aria-label={previewLabel}
+                              >
+                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
+                              </Button>
                               <TooltipContent>{previewLabel}</TooltipContent>
-                            </Tooltip>
+                            </MailRowTooltip>
 
                             <InlineCopyButton
                               value={otpValue}
@@ -1213,52 +1204,42 @@ export function VaultPage() {
                               className="vault-row-action vault-otp-action"
                             />
 
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  className="size-[26px]"
-                                  id={`alias-more-${item.id}`}
-                                  aria-label="更多操作"
-                                >
-                                  <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-44">
-                                <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
-                                  <Copy className="size-3.5" strokeWidth={1.7} />
-                                  复制取码
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    copyWithFeedback(item.short_view_url, '已复制查看链接')
-                                  }
-                                >
-                                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                                  复制查看链接
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
-                                  <Pencil className="size-3.5" strokeWidth={1.7} />
-                                  编辑用途备注
-                                </DropdownMenuItem>
-                                <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
-                                  <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                                  移出自用收藏
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  disabled={deleting}
-                                  onClick={() => setPurgeTarget(item)}
-                                >
-                                  <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                  永久删除
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                            <MailRowMenu id={item.id} label="更多操作">
+                              {() => (
+                                <>
+                                  <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
+                                    <Copy className="size-3.5" strokeWidth={1.7} />
+                                    复制取码
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      copyWithFeedback(item.short_view_url, '已复制查看链接')
+                                    }
+                                  >
+                                    <Link2 className="size-3.5" strokeWidth={1.7} />
+                                    复制查看链接
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
+                                    <Pencil className="size-3.5" strokeWidth={1.7} />
+                                    编辑用途备注
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
+                                    <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                                    移出自用收藏
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    variant="destructive"
+                                    disabled={deleting}
+                                    onClick={() => setPurgeTarget(item)}
+                                  >
+                                    <Trash2 className="size-3.5" strokeWidth={1.7} />
+                                    永久删除
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </MailRowMenu>
                           </div>
                         </TableCell>
                         </TableRow>

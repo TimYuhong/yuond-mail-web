@@ -1,0 +1,94 @@
+import { cloneElement, useCallback, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { MoreHorizontal } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip';
+
+// Keep real buttons in the tab order and let the browser handle nested scrollports.
+const pending = new Map<Element, () => void>();
+let observer: IntersectionObserver | undefined;
+
+function observeButton(button: HTMLButtonElement, mount: () => void) {
+  observer ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      // Adding a Radix wrapper replaces the button. Never interrupt a press or focus.
+      if (target.matches(':active, :focus, [aria-expanded="true"]')) continue;
+      pending.get(target)?.();
+    }
+  }, { rootMargin: '160px 0px' });
+  pending.set(button, mount);
+  observer.observe(button);
+  return () => {
+    observer?.unobserve(button);
+    pending.delete(button);
+    if (!pending.size) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+  };
+}
+
+export function MailRowTooltip({ children }: {
+  children: [ReactElement<ComponentProps<typeof Button>>, ReactElement];
+}) {
+  const [ready, setReady] = useState(() => typeof IntersectionObserver === 'undefined');
+  const observe = useCallback((button: HTMLButtonElement | null) => {
+    if (button) return observeButton(button, () => setReady(true));
+  }, []);
+  const [button, content] = children;
+  if (!ready) return cloneElement(button, { ref: observe });
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      {content}
+    </Tooltip>
+  );
+}
+
+export function MailRowMenu({ id, label, children }: {
+  id: number;
+  label: string;
+  children: () => ReactNode;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="size-[26px]"
+      id={`alias-more-${id}`}
+      aria-label={label}
+    >
+      <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
+    </Button>
+  );
+
+  // Match the trigger's first activation, then retain Radix for focus restoration and reopening.
+  if (!mounted) {
+    return cloneElement<ComponentProps<typeof Button>>(button, {
+      'aria-haspopup': 'menu',
+      'aria-expanded': false,
+      onPointerDown: (event) => {
+        if (event.button !== 0 || event.ctrlKey) return;
+        event.preventDefault();
+        setMounted(true);
+      },
+      onKeyDown: (event) => {
+        if (!['Enter', ' ', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        setMounted(true);
+      },
+      onClick: () => setMounted(true),
+    });
+  }
+  return (
+    <DropdownMenu defaultOpen>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        {children()}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

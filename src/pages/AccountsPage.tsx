@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Globe, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
@@ -11,13 +11,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { AccountList } from '../components/AccountList';
-import { AccountModal } from '../components/AccountModal';
 import { AccountToolbar } from '../components/AccountToolbar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { DomainOnboardModal } from '../components/DomainOnboardModal';
-import { MaddyRelayModal } from '../components/MaddyRelayModal';
+import { useAuthCore } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { useAccounts } from '../hooks/useAccounts';
+import { useLazyModals } from '../hooks/useLazyModals';
+import { useAccountsReturnPosition } from '../hooks/useReturnPosition';
 import { buildAccountRows, type AccountFilter } from '../lib/accountHealth';
 import { api } from '../lib/api';
 import { formatAccountDisplay } from '../lib/format';
@@ -26,6 +26,12 @@ import './console-layout.css';
 import './accounts-r51.css';
 
 const ACCOUNT_FILTERS: readonly AccountFilter[] = ['all', 'custom', 'icloud', 'attention'];
+
+const ACCOUNTS_MODAL_LOADERS = {
+  onboard: () => import('../components/DomainOnboardModal').then((m) => m.DomainOnboardModal),
+  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
+  relay: () => import('../components/MaddyRelayModal').then((m) => m.MaddyRelayModal),
+};
 
 function parseAccountSearch(params: URLSearchParams) {
   const rawFilter = params.get('filter') || '';
@@ -46,6 +52,8 @@ function listErrorReason(message: string) {
 }
 
 export function AccountsPage() {
+  const { sessionGen } = useAuthCore();
+  const { search } = useLocation();
   const {
     accounts, domains, mailHost, loading, refreshing, listError, domainsError,
     domainState, helperAvailable, refresh, sync, syncingIds,
@@ -60,8 +68,6 @@ export function AccountsPage() {
     else next.set('filter', nextFilter);
     setSearchParams(next, { replace: true });
   }
-  const [onboardOpen, setOnboardOpen] = useState(false);
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [maddyTarget, setMaddyTarget] = useState<Account | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
@@ -69,6 +75,7 @@ export function AccountsPage() {
   const scope = useRef<HTMLDivElement>(null);
   const helperUnavailable = helperAvailable === false;
   const pendingOnboard = useRef(false);
+  const modals = useLazyModals(ACCOUNTS_MODAL_LOADERS, { blocked: Boolean(deleteTarget) });
 
   const menuProps = {
     align: 'end' as const,
@@ -76,7 +83,7 @@ export function AccountsPage() {
       if (!pendingOnboard.current) return;
       pendingOnboard.current = false;
       // 保留菜单默认的焦点归还，让弹窗在菜单退出后接管焦点。
-      if (!helperUnavailable) setOnboardOpen(true);
+      if (!helperUnavailable) void modals.open('onboard', 'mobile-menu');
     },
   };
 
@@ -101,9 +108,22 @@ export function AccountsPage() {
     });
   }, [rows, filter, keyword]);
 
-  const openAccount = (account: Account | null) => {
-    setEditingAccount(account);
-    setAccountModalOpen(true);
+  const openAccount = (account: Account | null, trigger = 'card-edit') => {
+    void modals.open('account', trigger, {
+      beforeOpen: () => setEditingAccount(account),
+      toastOnSlow: trigger === 'card-edit',
+    });
+  };
+
+  const openRelay = (account: Account) => {
+    void modals.open('relay', 'card-relay', {
+      beforeOpen: () => setMaddyTarget(account),
+      toastOnSlow: true,
+    });
+  };
+
+  const requestDelete = (account: Account) => {
+    if (!modals.isBusy()) setDeleteTarget(account);
   };
 
   const clearFilters = () => {
@@ -140,6 +160,8 @@ export function AccountsPage() {
   const domainFailed = domainState === 'failed' || Boolean(domainsError);
   const waitingForHealth = filter === 'attention' && domainState === 'loading';
 
+  useAccountsReturnPosition(sessionGen, search, !loading && !waitingForHealth);
+
   return (
     <BlurFade className="console-accounts-scope" duration={0.16}>
       <PageTopbar
@@ -164,19 +186,39 @@ export function AccountsPage() {
               size="xs"
               className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
               disabled={helperUnavailable}
-              onClick={() => setOnboardOpen(true)}
+              aria-busy={modals.slowTrigger === 'topbar-onboard' || undefined}
+              aria-disabled={
+                modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-onboard'
+                  ? true
+                  : undefined
+              }
+              onClick={() => void modals.open('onboard', 'topbar-onboard')}
             >
-              <Globe className="size-3.5" strokeWidth={1.7} />
-              接入域名
+              {modals.slowTrigger === 'topbar-onboard' ? (
+                <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+              ) : (
+                <Globe className="size-3.5" strokeWidth={1.7} />
+              )}
+              {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入域名'}
             </Button>
             <Button
               type="button"
               size="xs"
               className="h-[30px] rounded-[7px] px-2 text-[12px] sm:px-2.5"
-              onClick={() => openAccount(null)}
+              aria-busy={modals.slowTrigger === 'topbar-account' || undefined}
+              aria-disabled={
+                modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-account'
+                  ? true
+                  : undefined
+              }
+              onClick={() => openAccount(null, 'topbar-account')}
             >
-              <Plus className="size-3.5 max-[360px]:hidden" strokeWidth={1.75} />
-              添加主号
+              {modals.slowTrigger === 'topbar-account' ? (
+                <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.75} />
+              ) : (
+                <Plus className="size-3.5 max-[360px]:hidden" strokeWidth={1.75} />
+              )}
+              {modals.slowTrigger === 'topbar-account' ? '加载中…' : '添加主号'}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -186,8 +228,13 @@ export function AccountsPage() {
                   size="icon-xs"
                   className="size-[30px] rounded-[7px] sm:hidden"
                   aria-label="更多主号操作"
+                  aria-busy={modals.slowTrigger === 'mobile-menu' || undefined}
                 >
-                  <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                  {modals.slowTrigger === 'mobile-menu' ? (
+                    <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                  )}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent {...menuProps} className="w-40">
@@ -211,7 +258,7 @@ export function AccountsPage() {
       />
 
       <span role="status" className="sr-only">
-        {domainState === 'loading' && '正在获取域名状态…'}
+        {modals.slowTrigger ? '正在加载弹窗…' : domainState === 'loading' ? '正在获取域名状态…' : ''}
       </span>
       {(listError || domainFailed || helperUnavailable) && (
         <div className="accounts-page-notice" role="status">
@@ -235,9 +282,18 @@ export function AccountsPage() {
         !listError && (
           <div className="accounts-page-state">
             <p>暂未添加主号</p>
-            <Button type="button" size="sm" onClick={() => openAccount(null)}>
-              <Plus className="size-4" />
-              添加主号
+            <Button
+              type="button"
+              size="sm"
+              aria-busy={modals.slowTrigger === 'empty-account' || undefined}
+              onClick={() => openAccount(null, 'empty-account')}
+            >
+              {modals.slowTrigger === 'empty-account' ? (
+                <Loader2 className="size-4 motion-safe:animate-spin" />
+              ) : (
+                <Plus className="size-4" />
+              )}
+              {modals.slowTrigger === 'empty-account' ? '加载中…' : '添加主号'}
             </Button>
           </div>
         )
@@ -256,8 +312,8 @@ export function AccountsPage() {
               syncingIds={syncingIds}
               onSync={sync}
               onEdit={openAccount}
-              onDelete={setDeleteTarget}
-              onRelay={setMaddyTarget}
+              onDelete={requestDelete}
+              onRelay={openRelay}
             />
           ) : (
             <div className="accounts-page-state">
@@ -277,26 +333,32 @@ export function AccountsPage() {
         </div>
       )}
 
-      <DomainOnboardModal
-        open={onboardOpen}
-        mailHost={mailHost}
-        onOpenChange={setOnboardOpen}
-        onSuccess={refresh}
-      />
-      <AccountModal
-        open={accountModalOpen}
-        editing={editingAccount}
-        defaultMailHost={mailHost}
-        onOpenChange={setAccountModalOpen}
-        onSuccess={refresh}
-      />
-      <MaddyRelayModal
-        open={Boolean(maddyTarget)}
-        accountId={maddyTarget?.id ?? 0}
-        accountEmail={maddyTarget ? maddyTarget.email || formatAccountDisplay(maddyTarget) : ''}
-        onOpenChange={open => !open && setMaddyTarget(null)}
-        onBound={refresh}
-      />
+      {modals.loaded.onboard && (
+        <modals.loaded.onboard
+          open={modals.openKey === 'onboard'}
+          mailHost={mailHost}
+          onOpenChange={(open) => modals.onOpenChange('onboard', open)}
+          onSuccess={refresh}
+        />
+      )}
+      {modals.loaded.account && (
+        <modals.loaded.account
+          open={modals.openKey === 'account'}
+          editing={editingAccount}
+          defaultMailHost={mailHost}
+          onOpenChange={(open) => modals.onOpenChange('account', open)}
+          onSuccess={refresh}
+        />
+      )}
+      {modals.loaded.relay && (
+        <modals.loaded.relay
+          open={modals.openKey === 'relay'}
+          accountId={maddyTarget?.id ?? 0}
+          accountEmail={maddyTarget ? maddyTarget.email || formatAccountDisplay(maddyTarget) : ''}
+          onOpenChange={(open) => modals.onOpenChange('relay', open)}
+          onBound={refresh}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={open => !open && !deleting && setDeleteTarget(null)}

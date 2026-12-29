@@ -189,6 +189,7 @@ export function SettingsPage() {
         toast.error(err instanceof Error && err.message ? err.message : '会话检查失败');
         return;
       }
+      api.invalidateDirectory();
       const domainResult = await loadDomains();
       if (domainResult === 'stale') return;
       if (domainResult === 'ok') {
@@ -207,6 +208,7 @@ export function SettingsPage() {
   };
 
   const handleRetryDomains = async () => {
+    api.invalidateDirectory();
     const result = await loadDomains();
     if (result === 'ok') toast.success('域名状态已更新');
     else if (result === 'error') toast.error('域名状态获取失败');

@@ -247,6 +247,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resetDeliveryTiming();
         resetVault();
         mailCache.clearAll();
+        // 只清目录并隔离旧会话请求，保留 getSession/login 刚写入的新 CSRF。
+        api.resetDirectorySession();
         inboxPrefetchRef.current?.abort();
         inboxPrefetchRef.current = null;
         setInboxTarget(null);

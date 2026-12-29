@@ -26,27 +26,11 @@ import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
-
-type ComponentLoader = () => Promise<{ default: ComponentType }>;
-
-const loadInboxDrawer: ComponentLoader = () =>
-  import('./components/InboxDrawer').then((m) => ({ default: m.InboxDrawer }));
-const loadOverviewPage: ComponentLoader = () =>
-  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage }));
-const loadAliasesPage: ComponentLoader = () =>
-  import('./pages/AliasesPage').then((m) => ({ default: m.AliasesPage }));
-const loadVaultPage: ComponentLoader = () =>
-  import('./pages/VaultPage').then((m) => ({ default: m.VaultPage }));
-const loadAccountsPage: ComponentLoader = () =>
-  import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage }));
-const loadAccountDetailPage: ComponentLoader = () =>
-  import('./pages/AccountDetailPage').then((m) => ({ default: m.AccountDetailPage }));
-const loadLogsPage: ComponentLoader = () =>
-  import('./pages/LogsPage').then((m) => ({ default: m.LogsPage }));
-const loadAuditPage: ComponentLoader = () =>
-  import('./pages/AuditPage').then((m) => ({ default: m.AuditPage }));
-const loadSettingsPage: ComponentLoader = () =>
-  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+import {
+  loadInboxDrawer,
+  ROUTE_LOADERS,
+  type ComponentLoader,
+} from './lib/routePreload';
 
 const RouteRetryContext = createContext(0);
 
@@ -219,14 +203,14 @@ function AuthenticatedRoutes() {
       <Suspense fallback={<RouteLoadingFallback />}>
         <RouteTransition pathname={location.pathname}>
           <Routes>
-            <Route path="/" element={<LazyRoute loader={loadOverviewPage} />} />
-            <Route path="/aliases" element={<LazyRoute loader={loadAliasesPage} />} />
-            <Route path="/vault" element={<LazyRoute loader={loadVaultPage} />} />
-            <Route path="/accounts" element={<LazyRoute loader={loadAccountsPage} />} />
-            <Route path="/accounts/:id" element={<LazyRoute loader={loadAccountDetailPage} />} />
-            <Route path="/logs" element={<LazyRoute loader={loadLogsPage} />} />
-            <Route path="/audit" element={<LazyRoute loader={loadAuditPage} />} />
-            <Route path="/settings" element={<LazyRoute loader={loadSettingsPage} />} />
+            <Route path="/" element={<LazyRoute loader={ROUTE_LOADERS.overview} />} />
+            <Route path="/aliases" element={<LazyRoute loader={ROUTE_LOADERS.aliases} />} />
+            <Route path="/vault" element={<LazyRoute loader={ROUTE_LOADERS.vault} />} />
+            <Route path="/accounts" element={<LazyRoute loader={ROUTE_LOADERS.accounts} />} />
+            <Route path="/accounts/:id" element={<LazyRoute loader={ROUTE_LOADERS.accountDetail} />} />
+            <Route path="/logs" element={<LazyRoute loader={ROUTE_LOADERS.logs} />} />
+            <Route path="/audit" element={<LazyRoute loader={ROUTE_LOADERS.audit} />} />
+            <Route path="/settings" element={<LazyRoute loader={ROUTE_LOADERS.settings} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </RouteTransition>

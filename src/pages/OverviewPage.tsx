@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Globe, Plus, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Globe, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { YuondMark } from '@/components/YuondMark';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -8,17 +8,21 @@ import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import './overview-r51.css';
 import { AccountMark } from '../components/AccountMark';
-import { AccountModal } from '../components/AccountModal';
-import { AliasCreateModal } from '../components/AliasCreateModal';
-import { DomainOnboardModal } from '../components/DomainOnboardModal';
 import { StatusDot } from '../components/MailBadges';
 import { OverviewDistribution } from '../components/OverviewDistribution';
 import { OverviewTrend } from '../components/OverviewTrend';
 import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
+import { useLazyModals } from '../hooks/useLazyModals';
 import { api } from '../lib/api';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
+
+const OVERVIEW_MODAL_LOADERS = {
+  onboard: () => import('../components/DomainOnboardModal').then((m) => m.DomainOnboardModal),
+  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
+  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
+};
 
 function LetterArtwork() {
   return (
@@ -178,6 +182,15 @@ function MetricCard({
   );
 }
 
+function MetricCardSkeleton() {
+  return (
+    <div className="r51-card r51-metric" aria-hidden="true">
+      <Skeleton className="h-6 w-2/3" />
+      <Skeleton className="h-8 w-1/3" />
+    </div>
+  );
+}
+
 function TableLoading() {
   return (
     <div className="space-y-3 p-3" aria-hidden="true">
@@ -318,63 +331,110 @@ export function OverviewPage() {
   const [externalError, setExternalError] = useState<string | null>(null);
   const [domainsError, setDomainsError] = useState<string | null>(null);
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
-  const [loadState, setLoadState] = useState<'initial' | 'refreshing' | 'idle'>('initial');
-  const initialLoading = loadState === 'initial';
-  const loading = loadState !== 'idle';
+  const [accountsLoad, setAccountsLoad] = useState<'initial' | 'refreshing' | 'idle'>('initial');
+  const [externalLoad, setExternalLoad] = useState<'initial' | 'refreshing' | 'idle'>('initial');
+  const [domainsLoad, setDomainsLoad] = useState<'initial' | 'refreshing' | 'idle'>('initial');
+  const [unreadRefreshing, setUnreadRefreshing] = useState(false);
 
-  const [onboardOpen, setOnboardOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
-  const [aliasOpen, setAliasOpen] = useState(false);
+  const accountsInitial = accountsLoad === 'initial';
+  const externalInitial = externalLoad === 'initial';
+  const domainsInitial = domainsLoad === 'initial';
+  const vaultInitial = vaultUnread === null && (externalInitial || accountsInitial || domainsInitial);
+  const distInitialLoading = externalInitial || accountsInitial || vaultInitial;
+  const loading =
+    accountsLoad !== 'idle' ||
+    externalLoad !== 'idle' ||
+    domainsLoad !== 'idle' ||
+    unreadRefreshing;
+
+  const modals = useLazyModals(OVERVIEW_MODAL_LOADERS);
 
   const overviewRequest = useRef<AbortController | null>(null);
 
   const loadOverview = useCallback(async (mode: 'initial' | 'refresh' | 'silent' = 'refresh') => {
     const silent = mode === 'silent';
+    if (mode === 'refresh') {
+      api.invalidateDirectory();
+    }
     overviewRequest.current?.abort();
     const controller = new AbortController();
     overviewRequest.current = controller;
     const { signal } = controller;
-    if (!silent) setLoadState((state) => state === 'initial' ? state : 'refreshing');
-    const toError = (message: string) => (err: unknown) =>
-      err instanceof Error ? err : new Error(message);
-    const [accts, aliasRes, domRes] = await Promise.all([
-      api.listAccounts(signal).catch(toError('加载主号失败')),
-      api.listAliases({ limit: 1, offset: 0, signal, requireTotal: true }).catch(toError('加载邮箱总数失败')),
-      api.listDomains(signal).catch(toError('加载域名失败')),
-      mode === 'refresh' && refreshUnread(),
-      mode === 'refresh' && refreshVaultUnread(),
-    ]);
+    if (!silent) {
+      setAccountsLoad((state) => (state === 'initial' ? state : 'refreshing'));
+      setExternalLoad((state) => (state === 'initial' ? state : 'refreshing'));
+      setDomainsLoad((state) => (state === 'initial' ? state : 'refreshing'));
+    }
+    setUnreadRefreshing(mode === 'refresh');
+
+    let hadError = false;
+    const accountsTask = api.listAccounts(signal).then(
+      (accts) => {
+        if (signal.aborted) return;
+        setAccounts(accts);
+        setAccountsError(null);
+        setAccountsLoad('idle');
+      },
+      (err) => {
+        if (signal.aborted) return;
+        hadError = true;
+        setAccountsError(err instanceof Error ? err.message : '加载主号失败');
+        setAccountsLoad('idle');
+      }
+    );
+
+    const externalTask = api
+      .listAliases({ limit: 1, offset: 0, signal, requireTotal: true })
+      .then(
+        (aliasRes) => {
+          if (signal.aborted) return;
+          setExternalTotal(aliasRes.pagination.total);
+          setExternalError(null);
+          setExternalLoad('idle');
+        },
+        (err) => {
+          if (signal.aborted) return;
+          hadError = true;
+          setExternalError(err instanceof Error ? err.message : '加载邮箱总数失败');
+          setExternalLoad('idle');
+        }
+      );
+
+    const domainsTask = api.listDomains(signal).then(
+      (domRes) => {
+        if (signal.aborted) return;
+        if (!Array.isArray(domRes.domains)) {
+          hadError = true;
+          setDomainsError('域名数据异常');
+        } else {
+          setDomains(domRes.domains);
+          setMailHost(domRes.mail_host || '');
+          setDomainsError(null);
+        }
+        setDomainsLoad('idle');
+      },
+      (err) => {
+        if (signal.aborted) return;
+        hadError = true;
+        setDomainsError(err instanceof Error ? err.message : '加载域名失败');
+        setDomainsLoad('idle');
+      }
+    );
+
+    const unreadTask =
+      mode === 'refresh'
+        ? Promise.all([refreshUnread(), refreshVaultUnread()])
+            .catch(() => null)
+            .finally(() => {
+              if (!signal.aborted) setUnreadRefreshing(false);
+            })
+        : null;
+
+    await Promise.all([accountsTask, externalTask, domainsTask, unreadTask]);
     if (signal.aborted) return;
-    const errors: string[] = [];
-    if (accts instanceof Error) {
-      setAccountsError(accts.message);
-      errors.push(accts.message);
-    } else {
-      setAccounts(accts);
-      setAccountsError(null);
-    }
-    if (aliasRes instanceof Error) {
-      setExternalError(aliasRes.message);
-      errors.push(aliasRes.message);
-    } else {
-      setExternalTotal(aliasRes.pagination.total);
-      setExternalError(null);
-    }
-    if (domRes instanceof Error) {
-      setDomainsError(domRes.message);
-      errors.push(domRes.message);
-    } else if (!Array.isArray(domRes.domains)) {
-      setDomainsError('域名数据异常');
-      errors.push('域名数据异常');
-    } else {
-      setDomains(domRes.domains);
-      setMailHost(domRes.mail_host || '');
-      setDomainsError(null);
-    }
-    if (errors.length === 0) {
+    if (!hadError) {
       setLastSuccessAt(Date.now());
     }
-    setLoadState('idle');
   }, [refreshUnread, refreshVaultUnread]);
 
   useEffect(() => {
@@ -418,11 +478,11 @@ export function OverviewPage() {
     };
   }, [accounts]);
 
-  const sourceUnavailable = initialLoading || accountsError !== null || sourceTotals.unknown;
+  const sourceUnavailable = accountsInitial || accountsError !== null || sourceTotals.unknown;
   const sourceUnknown =
-    sourceTotals.unknown || (Boolean(accountsError) && accounts.length === 0);
+    accountsInitial || sourceTotals.unknown || (Boolean(accountsError) && accounts.length === 0);
 
-  const distExternal = externalError !== null ? null : externalTotal;
+  const distExternal = externalInitial || externalError !== null ? null : externalTotal;
   const distCloud = sourceUnavailable ? null : sourceTotals.cloud;
   const distCustom = sourceUnavailable ? null : sourceTotals.custom;
   const distPurposeTotal =
@@ -433,12 +493,14 @@ export function OverviewPage() {
     distPurposeTotal !== null && distSourceTotal !== null && distPurposeTotal === distSourceTotal
       ? distPurposeTotal
       : null;
-  const distIncomplete = !initialLoading && distUnifiedTotal === null;
+  const distIncomplete = !distInitialLoading && distUnifiedTotal === null;
   const distAnyMissing =
     distExternal === null || vaultTotal === null || distCloud === null || distCustom === null;
 
   const hasOverviewError = Boolean(accountsError || externalError || domainsError);
   const channelsLoadedHealthy =
+    !accountsInitial &&
+    !domainsInitial &&
     domains !== null &&
     !domainsError &&
     !accountsError &&
@@ -461,10 +523,15 @@ export function OverviewPage() {
     actionLabel: string;
     retryTrend: boolean;
   } | null>(() => {
-    if (initialLoading || !hasOverviewError) return null;
+    if (!hasOverviewError) return null;
 
     if (externalError && !accountsError && !domainsError) {
-      const restText = channelsLoadedHealthy ? '其余通道状态正常' : '主号与域名状态已加载';
+      const restText =
+        accountsInitial || domainsInitial
+          ? '其余概览数据加载中'
+          : channelsLoadedHealthy
+            ? '其余通道状态正常'
+            : '主号与域名状态已加载';
       return {
         tone: 'warn',
         message: `${trend.error ? '统计摘要与收件趋势读取失败' : '统计摘要读取失败'}，${restText}${lastSuccessSuffix}`,
@@ -474,18 +541,22 @@ export function OverviewPage() {
     }
 
     if (domainsError && !accountsError && !externalError) {
+      const restText =
+        accountsInitial || externalInitial ? '其余概览数据加载中' : '其余概览数据已加载';
       return {
         tone: 'err',
-        message: `域名监听状态读取失败，其余概览数据已加载${lastSuccessSuffix}`,
+        message: `域名监听状态读取失败，${restText}${lastSuccessSuffix}`,
         actionLabel: '重试域名',
         retryTrend: Boolean(trend.error),
       };
     }
 
     if (accountsError && !domainsError && !externalError) {
+      const restText =
+        domainsInitial || externalInitial ? '其余概览数据加载中' : '其余通道状态已加载';
       return {
         tone: 'err',
-        message: `主号列表读取失败，其余通道状态已加载${lastSuccessSuffix}`,
+        message: `主号列表读取失败，${restText}${lastSuccessSuffix}`,
         actionLabel: '重试主号',
         retryTrend: Boolean(trend.error),
       };
@@ -515,11 +586,13 @@ export function OverviewPage() {
     };
   }, [
     accountsError,
+    accountsInitial,
     channelsLoadedHealthy,
     domainsError,
+    domainsInitial,
     externalError,
+    externalInitial,
     hasOverviewError,
-    initialLoading,
     lastSuccessSuffix,
     trend.error,
   ]);
@@ -631,28 +704,63 @@ export function OverviewPage() {
               type="button"
               size="sm"
               className="r51-action rounded-full max-sm:size-9 max-sm:px-0"
-              onClick={() => setAliasOpen(true)}
+              onClick={() => void modals.open('alias', 'topbar-alias')}
+              aria-busy={modals.slowTrigger === 'topbar-alias' || undefined}
+              aria-disabled={
+                modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-alias'
+                  ? true
+                  : undefined
+              }
               aria-label="新建隐私邮箱"
             >
-              <Plus className="size-3.5" strokeWidth={1.7} />
-              <span className="hidden sm:inline">新建邮箱</span>
+              {modals.slowTrigger === 'topbar-alias' ? (
+                <Loader2
+                  className={`size-3.5 ${!reducedMotion ? 'animate-spin' : ''}`}
+                  strokeWidth={1.7}
+                />
+              ) : (
+                <Plus className="size-3.5" strokeWidth={1.7} />
+              )}
+              <span className="hidden sm:inline">
+                {modals.slowTrigger === 'topbar-alias' ? '加载中…' : '新建邮箱'}
+              </span>
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="r51-action max-sm:size-9 max-sm:px-0"
-              onClick={() => setOnboardOpen(true)}
+              onClick={() => void modals.open('onboard', 'topbar-onboard')}
+              aria-busy={modals.slowTrigger === 'topbar-onboard' || undefined}
+              aria-disabled={
+                modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-onboard'
+                  ? true
+                  : undefined
+              }
               aria-label="接入域名"
             >
-              <Globe className="size-3.5" strokeWidth={1.7} />
-              <span className="hidden sm:inline">接入域名</span>
+              {modals.slowTrigger === 'topbar-onboard' ? (
+                <Loader2
+                  className={`size-3.5 ${!reducedMotion ? 'animate-spin' : ''}`}
+                  strokeWidth={1.7}
+                />
+              ) : (
+                <Globe className="size-3.5" strokeWidth={1.7} />
+              )}
+              <span className="hidden sm:inline">
+                {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入域名'}
+              </span>
             </Button>
           </>
         }
       />
 
       <div className="r51-overview" data-reduced-motion={reducedMotion} aria-busy={loading}>
+        {modals.slowTrigger && (
+          <span role="status" className="sr-only">
+            正在加载弹窗…
+          </span>
+        )}
         {topNotice && (
           <div className="r51-notice" data-tone={topNotice.tone} role="status">
             <span className="r51-notice-text">{topNotice.message}</span>
@@ -669,205 +777,217 @@ export function OverviewPage() {
         )}
 
         <div className="r51-summary">
-          {initialLoading ? (
-            <>
-              <div className="r51-card r51-hero" aria-hidden="true">
-                <Skeleton className="h-5 w-36" />
-                <Skeleton className="mt-5 h-16 w-32" />
-                <Skeleton className="mt-auto h-2 w-full" />
-                <Skeleton className="mt-4 h-5 w-3/4" />
-              </div>
-              <div className="r51-metrics" aria-hidden="true">
-                {Array.from({ length: 4 }, (_, i) => (
-                  <div key={i} className="r51-card r51-metric">
-                    <Skeleton className="h-6 w-2/3" />
-                    <Skeleton className="h-8 w-1/3" />
-                  </div>
-                ))}
-              </div>
-            </>
+          {externalInitial ? (
+            <div className="r51-card r51-hero" aria-hidden="true">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="mt-5 h-16 w-32" />
+              <Skeleton className="mt-auto h-2 w-full" />
+              <Skeleton className="mt-4 h-5 w-3/4" />
+            </div>
           ) : (
-            <>
-              <Link className="r51-card r51-hero" to="/aliases">
-                <span className="r51-label">
-                  外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
-                  <span className="sr-only">进入全部邮箱</span>
-                </span>
-                <strong
-                  className="r51-total"
-                  data-long={String(externalTotal ?? '').length > 4}
-                  data-empty={externalTotal === null || undefined}
-                >
-                  {externalTotal ?? '—'}
-                </strong>
-                <span className="r51-sub">
-                  {externalTotal === null ? (
-                    <>
-                      <span>{externalError ? '外部统计暂未返回' : '暂无数据'}</span>
-                      {vaultTotal !== null && <span>自用 {vaultTotal} 个</span>}
-                      {(!accountsError || accounts.length > 0) && (
-                        <span>{accounts.length} 个主号</span>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        {vaultTotal !== null
-                          ? `共 ${externalTotal + vaultTotal} 个地址`
-                          : `外部共 ${externalTotal} 个地址`}
-                      </span>
-                      <span>{vaultTotal !== null ? `自用 ${vaultTotal} 个` : '自用数量未知'}</span>
-                      <span>
-                        {accountsError && accounts.length === 0
+            <Link className="r51-card r51-hero" to="/aliases">
+              <span className="r51-label">
+                外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
+                <span className="sr-only">进入全部邮箱</span>
+              </span>
+              <strong
+                className="r51-total"
+                data-long={String(externalTotal ?? '').length > 4}
+                data-empty={externalTotal === null || undefined}
+              >
+                {externalTotal ?? '—'}
+              </strong>
+              <span className="r51-sub">
+                {externalTotal === null ? (
+                  <>
+                    <span>{externalError ? '外部统计暂未返回' : '暂无数据'}</span>
+                    {vaultTotal !== null && <span>自用 {vaultTotal} 个</span>}
+                    {!accountsInitial && (!accountsError || accounts.length > 0) && (
+                      <span>{accounts.length} 个主号</span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {vaultTotal !== null
+                        ? `共 ${externalTotal + vaultTotal} 个地址`
+                        : `外部共 ${externalTotal} 个地址`}
+                    </span>
+                    <span>
+                      {vaultTotal !== null
+                        ? `自用 ${vaultTotal} 个`
+                        : vaultInitial
+                          ? '自用加载中'
+                          : '自用数量未知'}
+                    </span>
+                    <span>
+                      {accountsInitial
+                        ? '主号加载中'
+                        : accountsError && accounts.length === 0
                           ? '主号数量未知'
                           : `${accounts.length} 个主号`}
-                      </span>
-                    </>
-                  )}
-                </span>
-                <LetterArtwork />
-                {externalTotal !== null && (
-                  <span className="r51-breakdown">
-                    <span className="r51-breakdown-label">全部地址按来源</span>
-                    <span className="r51-track" aria-hidden="true">
-                      {!sourceUnknown && sourceTotals.cloud + sourceTotals.custom > 0 && (
-                        <>
-                          {sourceTotals.cloud > 0 && (
-                            <span style={{ flex: sourceTotals.cloud, backgroundColor: '#93b6e8' }} />
-                          )}
-                          {sourceTotals.custom > 0 && (
-                            <span style={{ flex: sourceTotals.custom, backgroundColor: '#93c9bf' }} />
-                          )}
-                        </>
-                      )}
                     </span>
-                    <span className="r51-legend">
-                      <span>
-                        <i aria-hidden="true" style={{ backgroundColor: '#93b6e8' }} />
-                        iCloud 隐私 <b>{sourceUnknown ? '—' : sourceTotals.cloud}</b>
-                      </span>
-                      <span>
-                        <i aria-hidden="true" style={{ backgroundColor: '#93c9bf' }} />
-                        自建域名 <b>{sourceUnknown ? '—' : sourceTotals.custom}</b>
-                      </span>
-                    </span>
-                  </span>
+                  </>
                 )}
-              </Link>
-
-              <div className="r51-metrics">
-                <MetricCard
-                  title="未读邮件"
-                  alert={hasExternal || hasVault ? 'unread' : undefined}
-                  value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
-                  icon={
-                    <>
-                      <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />
-                      <path d="M4 9L15 17L26 9" fill="none" stroke="white" strokeWidth="1.7" />
-                      <circle cx="24" cy="6" r="5" stroke="white" strokeWidth="2" />
-                    </>
-                  }
-                >
-                  <span className="sr-only">
-                    {vaultUnread ? `${unread.mailboxes + vaultUnread.mailboxes} 个邮箱有未读邮件` : '自用未读未知，暂无合计'}
+              </span>
+              <LetterArtwork />
+              {externalTotal !== null && (
+                <span className="r51-breakdown">
+                  <span className="r51-breakdown-label">全部地址按来源</span>
+                  <span className="r51-track" aria-hidden="true">
+                    {!sourceUnknown && sourceTotals.cloud + sourceTotals.custom > 0 && (
+                      <>
+                        {sourceTotals.cloud > 0 && (
+                          <span style={{ flex: sourceTotals.cloud, backgroundColor: '#93b6e8' }} />
+                        )}
+                        {sourceTotals.custom > 0 && (
+                          <span style={{ flex: sourceTotals.custom, backgroundColor: '#93c9bf' }} />
+                        )}
+                      </>
+                    )}
                   </span>
-                  <span className="r51-unread-split">
-                    <Link
-                      to="/aliases?filter=unread"
-                      aria-label={`查看外部 ${unread.mails} 封未读邮件`}
-                    >
-                      <span>外部 <b>{unread.mails}</b></span>
-                    </Link>
-                    <Link
-                      to="/vault?unread=1"
-                      aria-label={
-                        vaultUnread
-                          ? `查看自用 ${vaultUnread.mails} 封未读邮件`
-                          : '查看自用未读邮件，数量未知'
-                      }
-                    >
-                      <span>自用 <b>{vaultUnread ? vaultUnread.mails : '—'}</b></span>
-                    </Link>
+                  <span className="r51-legend">
+                    <span>
+                      <i aria-hidden="true" style={{ backgroundColor: '#93b6e8' }} />
+                      iCloud 隐私 <b>{sourceUnknown ? '—' : sourceTotals.cloud}</b>
+                    </span>
+                    <span>
+                      <i aria-hidden="true" style={{ backgroundColor: '#93c9bf' }} />
+                      自建域名 <b>{sourceUnknown ? '—' : sourceTotals.custom}</b>
+                    </span>
                   </span>
-                </MetricCard>
-                <MetricCard
-                  to="/settings"
-                  title="域名 IDLE 监听"
-                  alert={domainsError ? 'error' : undefined}
-                  value={domains === null ? '—' : (
-                    <>{connectedCount}<span className="r51-ratio"> / {activeDomains.length}</span></>
-                  )}
-                  icon={
-                    <>
-                      <rect x="3" y="18" width="4.5" height="9" rx="2" opacity=".46" />
-                      <rect x="10" y="13" width="4.5" height="14" rx="2" opacity=".63" />
-                      <rect x="17" y="8" width="4.5" height="19" rx="2" opacity=".8" />
-                      <rect x="24" y="3" width="4.5" height="24" rx="2" />
-                    </>
-                  }
-                >
-                  {domains === null ? (domainsError ? '暂未获取' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
-                    <>
-                      <span>
-                        {unknownCount > 0
-                          ? `${unknownCount} 个待确认`
-                          : connectedCount === activeDomains.length
-                            ? '在线'
-                            : `${activeDomains.length - connectedCount} 个未连接`}
-                      </span>
-                      {activeDomains.length <= 5 && !unknownCount && (
-                        <span className="r51-lights" aria-hidden="true">
-                          {activeDomains.map((d) => (
-                            <i key={d.domain} data-connected={d.idle?.connected} />
-                          ))}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </MetricCard>
-                <MetricCard
-                  to="/accounts"
-                  title="已配置主号"
-                  alert={accountHealth.errorCount > 0 || (Boolean(accountsError) && accounts.length === 0) ? 'error' : undefined}
-                  value={accountsError && accounts.length === 0 ? '—' : accounts.length}
-                  icon={
-                    <>
-                      <g opacity=".48">
-                        <circle cx="21" cy="10" r="5.6" />
-                        <rect x="13" y="16" width="16" height="9" rx="5" />
-                      </g>
-                      <circle cx="11" cy="10" r="6" />
-                      <path d="M1 24C1 13 21 13 21 24Q21 26 19 26H3Q1 26 1 24" />
-                    </>
-                  }
-                >
-                  {accountsError && accounts.length === 0 ? '暂未获取' : accounts.length === 0 ? '暂未配置' : (
-                    <>
-                      {customCount} 自建 + {accounts.length - customCount} iCloud
-                      {accountHealth.errorCount > 0
-                        ? ` · ${accountHealth.errorCount} 个同步异常`
-                        : accountHealth.pendingCount > 0
-                          ? ` · ${accountHealth.pendingCount} 个待同步`
-                          : ''}
-                    </>
-                  )}
-                </MetricCard>
-                <MetricCard
-                  to="/vault"
-                  title="自用收藏"
-                  value={vaultTotal ?? '—'}
-                  icon={
-                    <>
-                      <path d="M15 2L19 10L29 12L22 19L23 28L15 24L7 28L8 19L1 12L11 10Z" />
-                      <path d="M15 2V24L7 28L8 19L1 12L11 10Z" fill="white" opacity=".38" />
-                    </>
-                  }
-                >
-                  {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? `${vaultUnread.mails} 封未读` : '未读未知'}
-                </MetricCard>
-              </div>
-            </>
+                </span>
+              )}
+            </Link>
           )}
+
+          <div className="r51-metrics">
+            {vaultInitial ? (
+              <MetricCardSkeleton />
+            ) : (
+              <MetricCard
+                title="未读邮件"
+                alert={hasExternal || hasVault ? 'unread' : undefined}
+                value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
+                icon={
+                  <>
+                    <rect x="3" y="6" width="24" height="19" rx="4" opacity=".76" />
+                    <path d="M4 9L15 17L26 9" fill="none" stroke="white" strokeWidth="1.7" />
+                    <circle cx="24" cy="6" r="5" stroke="white" strokeWidth="2" />
+                  </>
+                }
+              >
+                <span className="sr-only">
+                  {vaultUnread ? `${unread.mailboxes + vaultUnread.mailboxes} 个邮箱有未读邮件` : '自用未读未知，暂无合计'}
+                </span>
+                <span className="r51-unread-split">
+                  <Link
+                    to="/aliases?filter=unread"
+                    aria-label={`查看外部 ${unread.mails} 封未读邮件`}
+                  >
+                    <span>外部 <b>{unread.mails}</b></span>
+                  </Link>
+                  <Link
+                    to="/vault?unread=1"
+                    aria-label={
+                      vaultUnread
+                        ? `查看自用 ${vaultUnread.mails} 封未读邮件`
+                        : '查看自用未读邮件，数量未知'
+                    }
+                  >
+                    <span>自用 <b>{vaultUnread ? vaultUnread.mails : '—'}</b></span>
+                  </Link>
+                </span>
+              </MetricCard>
+            )}
+            {domainsInitial ? (
+              <MetricCardSkeleton />
+            ) : (
+              <MetricCard
+                to="/settings"
+                title="域名 IDLE 监听"
+                alert={domainsError ? 'error' : undefined}
+                value={domains === null ? '—' : (
+                  <>{connectedCount}<span className="r51-ratio"> / {activeDomains.length}</span></>
+                )}
+                icon={
+                  <>
+                    <rect x="3" y="18" width="4.5" height="9" rx="2" opacity=".46" />
+                    <rect x="10" y="13" width="4.5" height="14" rx="2" opacity=".63" />
+                    <rect x="17" y="8" width="4.5" height="19" rx="2" opacity=".8" />
+                    <rect x="24" y="3" width="4.5" height="24" rx="2" />
+                  </>
+                }
+              >
+                {domains === null ? (domainsError ? '暂未获取' : '暂无数据') : activeDomains.length === 0 ? '待接入' : (
+                  <>
+                    <span>
+                      {unknownCount > 0
+                        ? `${unknownCount} 个待确认`
+                        : connectedCount === activeDomains.length
+                          ? '在线'
+                          : `${activeDomains.length - connectedCount} 个未连接`}
+                    </span>
+                    {activeDomains.length <= 5 && !unknownCount && (
+                      <span className="r51-lights" aria-hidden="true">
+                        {activeDomains.map((d) => (
+                          <i key={d.domain} data-connected={d.idle?.connected} />
+                        ))}
+                      </span>
+                    )}
+                  </>
+                )}
+              </MetricCard>
+            )}
+            {accountsInitial ? (
+              <MetricCardSkeleton />
+            ) : (
+              <MetricCard
+                to="/accounts"
+                title="已配置主号"
+                alert={accountHealth.errorCount > 0 || (Boolean(accountsError) && accounts.length === 0) ? 'error' : undefined}
+                value={accountsError && accounts.length === 0 ? '—' : accounts.length}
+                icon={
+                  <>
+                    <g opacity=".48">
+                      <circle cx="21" cy="10" r="5.6" />
+                      <rect x="13" y="16" width="16" height="9" rx="5" />
+                    </g>
+                    <circle cx="11" cy="10" r="6" />
+                    <path d="M1 24C1 13 21 13 21 24Q21 26 19 26H3Q1 26 1 24" />
+                  </>
+                }
+              >
+                {accountsError && accounts.length === 0 ? '暂未获取' : accounts.length === 0 ? '暂未配置' : (
+                  <>
+                    {customCount} 自建 + {accounts.length - customCount} iCloud
+                    {accountHealth.errorCount > 0
+                      ? ` · ${accountHealth.errorCount} 个同步异常`
+                      : accountHealth.pendingCount > 0
+                        ? ` · ${accountHealth.pendingCount} 个待同步`
+                        : ''}
+                  </>
+                )}
+              </MetricCard>
+            )}
+            {vaultInitial ? (
+              <MetricCardSkeleton />
+            ) : (
+              <MetricCard
+                to="/vault"
+                title="自用收藏"
+                value={vaultTotal ?? '—'}
+                icon={
+                  <>
+                    <path d="M15 2L19 10L29 12L22 19L23 28L15 24L7 28L8 19L1 12L11 10Z" />
+                    <path d="M15 2V24L7 28L8 19L1 12L11 10Z" fill="white" opacity=".38" />
+                  </>
+                }
+              >
+                {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? `${vaultUnread.mails} 封未读` : '未读未知'}
+              </MetricCard>
+            )}
+          </div>
         </div>
 
         <div className="r51-charts">
@@ -879,11 +999,11 @@ export function OverviewPage() {
           />
           <div className="r51-dist-slot" data-incomplete={distIncomplete || undefined}>
             <OverviewDistribution
-              external={distExternal}
-              vault={vaultTotal}
-              cloud={distCloud}
-              custom={distCustom}
-              loading={initialLoading}
+              external={distInitialLoading ? null : distExternal}
+              vault={distInitialLoading ? null : vaultTotal}
+              cloud={distInitialLoading ? null : distCloud}
+              custom={distInitialLoading ? null : distCustom}
+              loading={distInitialLoading}
             />
             {distGuidance && (
               <div className="r51-dist-guide">
@@ -912,21 +1032,54 @@ export function OverviewPage() {
           <div className="r51-heading">
             <h2 id="r51-listeners" title={mailHost ? `MX: ${mailHost}` : undefined}>域名 IDLE 监听</h2>
             <div className="flex shrink-0 items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setAccountOpen(true)}>
-                <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} /> 添加主号
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void modals.open('account', 'panel-account')}
+                aria-busy={modals.slowTrigger === 'panel-account' || undefined}
+                aria-disabled={
+                  modals.slowTrigger !== null && modals.slowTrigger !== 'panel-account'
+                    ? true
+                    : undefined
+                }
+              >
+                {modals.slowTrigger === 'panel-account' ? (
+                  <Loader2
+                    className={`size-3.5 ${!reducedMotion ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                ) : (
+                  <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} />
+                )}{' '}
+                {modals.slowTrigger === 'panel-account' ? '加载中…' : '添加主号'}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 aria-label="接入域名"
-                onClick={() => setOnboardOpen(true)}
+                onClick={() => void modals.open('onboard', 'panel-onboard')}
+                aria-busy={modals.slowTrigger === 'panel-onboard' || undefined}
+                aria-disabled={
+                  modals.slowTrigger !== null && modals.slowTrigger !== 'panel-onboard'
+                    ? true
+                    : undefined
+                }
               >
-                <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} /> 接入
+                {modals.slowTrigger === 'panel-onboard' ? (
+                  <Loader2
+                    className={`size-3.5 ${!reducedMotion ? 'animate-spin' : ''}`}
+                    strokeWidth={1.7}
+                  />
+                ) : (
+                  <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} />
+                )}{' '}
+                {modals.slowTrigger === 'panel-onboard' ? '加载中…' : '接入'}
               </Button>
             </div>
           </div>
-          {initialLoading ? <TableLoading /> : domainsError && domains === null ? (
+          {domainsInitial ? <TableLoading /> : domainsError && domains === null ? (
             <div className="r51-empty">
               <p>域名监听状态暂未获取</p>
               <Button type="button" variant="outline" size="sm" onClick={() => loadOverview()}>
@@ -1000,24 +1153,30 @@ export function OverviewPage() {
         </section>
       </div>
 
-      <DomainOnboardModal
-        open={onboardOpen}
-        mailHost={mailHost}
-        onOpenChange={setOnboardOpen}
-        onSuccess={() => loadOverview('silent')}
-      />
-      <AccountModal
-        open={accountOpen}
-        defaultMailHost={mailHost}
-        onOpenChange={setAccountOpen}
-        onSuccess={() => loadOverview('silent')}
-      />
-      <AliasCreateModal
-        open={aliasOpen}
-        accounts={accounts}
-        onOpenChange={setAliasOpen}
-        onSuccess={() => loadOverview('silent')}
-      />
+      {modals.loaded.onboard && (
+        <modals.loaded.onboard
+          open={modals.openKey === 'onboard'}
+          mailHost={mailHost}
+          onOpenChange={(open) => modals.onOpenChange('onboard', open)}
+          onSuccess={() => loadOverview('silent')}
+        />
+      )}
+      {modals.loaded.account && (
+        <modals.loaded.account
+          open={modals.openKey === 'account'}
+          defaultMailHost={mailHost}
+          onOpenChange={(open) => modals.onOpenChange('account', open)}
+          onSuccess={() => loadOverview('silent')}
+        />
+      )}
+      {modals.loaded.alias && (
+        <modals.loaded.alias
+          open={modals.openKey === 'alias'}
+          accounts={accounts}
+          onOpenChange={(open) => modals.onOpenChange('alias', open)}
+          onSuccess={() => loadOverview('silent')}
+        />
+      )}
     </>
   );
 }

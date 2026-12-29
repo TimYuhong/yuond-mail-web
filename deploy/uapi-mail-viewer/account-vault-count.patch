@@ -1,0 +1,120 @@
+diff --git a/app/main.py b/app/main.py
+--- a/app/main.py
++++ b/app/main.py
+@@ -3410,6 +3410,28 @@
+         )
+ 
+ 
++async def _account_vault_count(
++    request: Request, account_id: int, vault_ids: set[int]
++) -> int | None:
++    if not vault_ids:
++        return 0
++    # Match /vault against current ownership, even for partial upstream lists.
++    try:
++        async with request.app.state.pg_pool.connection() as conn:
++            async with conn.cursor() as cur:
++                await cur.execute(
++                    "SELECT COUNT(*) AS c FROM aliases "
++                    "WHERE id = ANY(%s) AND account_id = %s",
++                    (list(vault_ids), account_id),
++                )
++                row = await cur.fetchone()
++    except Exception as exc:
++        logger.warning("Account vault count unavailable: %s", type(exc).__name__)
++        return None
++    count = row.get("c") if row else None
++    return count if type(count) is int and 0 <= count <= len(vault_ids) else None
++
++
+ @app.get(
+     f"{ADMIN_PREFIX}/api/v1/accounts/{{account_id}}",
+     dependencies=[Depends(require_admin)],
+@@ -3439,6 +3461,7 @@
+         if vault_ids:
+             return _go_error_json(502, "UPSTREAM_INVALID_RESPONSE", invalid_msg)
+         return _no_store_json(payload)
++    data.pop("account_vault_count", None)
+     if "aliases" in data and not isinstance(data.get("aliases"), list):
+         if vault_ids:
+             return _go_error_json(502, "UPSTREAM_INVALID_RESPONSE", invalid_msg)
+@@ -3462,6 +3485,17 @@
+             except (TypeError, ValueError):
+                 reported = 0
+             account["alias_count"] = max(len(filtered), reported - removed)
++    account = data.get("account")
++    if (
++        reads is not None
++        and account_id > 0
++        and isinstance(account, dict)
++        and type(account.get("id")) is int
++        and account["id"] == account_id
++    ):
++        count = await _account_vault_count(request, account_id, vault_ids)
++        if count is not None:
++            data["account_vault_count"] = count
+     return _no_store_json(payload)
+ 
+ 
+diff --git a/tests/test_vault.py b/tests/test_vault.py
+--- a/tests/test_vault.py
++++ b/tests/test_vault.py
+@@ -1034,7 +1034,50 @@
+         data = resp.json()["data"]
+         self.assertEqual([a["id"] for a in data["aliases"]], [1, 3])
+         self.assertEqual(data["account"]["alias_count"], 2)
++        self.assertEqual(data["account_vault_count"], 1)
+         self.assertTrue(client.calls[0]["url"].endswith("/accounts/1"))
++
++    def test_account_detail_counts_current_ownership_even_with_partial_aliases(self):
++        self.store.add_vault_alias(2, "two@yuond.com", 2)
++        self.store.add_vault_alias(3, "three@icloud.com", 1)
++        self.store.add_vault_alias(99, "gone@yuond.com", 1)
++        payload = {"data": {
++            "account": {"id": 1, "alias_count": 2},
++            "aliases": [{"id": 1}],
++            "account_vault_count": 99,
++        }}
++        client = FakeUpstreamClient(lambda *args: FakeResponse(200, payload))
++        self.set_state(self.make_pool(), client)
++        resp = self.client.get(f"{main_mod.ADMIN_PREFIX}/api/v1/accounts/1")
++        self.assertEqual(resp.status_code, 200)
++        data = resp.json()["data"]
++        self.assertEqual(data["account_vault_count"], 1)
++        self.assertEqual(data["aliases"], [{"id": 1}])
++
++    def test_account_detail_empty_vault_skips_pg(self):
++        pool = self.make_pool()
++        payload = {"data": {"account": {"id": 1}, "aliases": []}}
++        self.set_state(pool, FakeUpstreamClient(lambda *args: FakeResponse(200, payload)))
++        resp = self.client.get(f"{main_mod.ADMIN_PREFIX}/api/v1/accounts/1")
++        self.assertEqual(resp.json()["data"]["account_vault_count"], 0)
++        self.assertEqual(pool.executed, [])
++
++    def test_account_detail_count_failure_still_filters_and_omits_upstream_count(self):
++        self.store.add_vault_alias(2, "two@yuond.com", 1)
++        pool = self.make_pool()
++        pool.fail_queries.add("select count(*) as c from aliases")
++        payload = {"data": {
++            "account": {"id": 1, "alias_count": 2},
++            "aliases": [{"id": 1}, {"id": 2, "address": "two@yuond.com"}],
++            "account_vault_count": 99,
++        }}
++        self.set_state(pool, FakeUpstreamClient(lambda *args: FakeResponse(200, payload)))
++        resp = self.client.get(f"{main_mod.ADMIN_PREFIX}/api/v1/accounts/1")
++        self.assertEqual(resp.status_code, 200)
++        data = resp.json()["data"]
++        self.assertNotIn("account_vault_count", data)
++        self.assertEqual(data["aliases"], [{"id": 1}])
++        self.assertEqual(data["account"]["alias_count"], 1)
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -1167,6 +1210,7 @@
+         data = resp.json()["data"]
+         self.assertEqual([a["id"] for a in data["aliases"]], [1])
+         self.assertEqual(data["account"]["alias_count"], 1)
++        self.assertEqual(data["account_vault_count"], 1)
+ 
+     def test_invalid_alias_action_returns_404_without_upstream(self):
+         client = FakeUpstreamClient(

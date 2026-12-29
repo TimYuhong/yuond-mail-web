@@ -99,6 +99,7 @@ export function useAccounts() {
     );
 
     async function refresh() {
+      api.invalidateDirectory();
       await Promise.all([loadAccounts(), loadDomains()]);
     }
 
@@ -123,7 +124,8 @@ export function useAccounts() {
     }
 
     actions.current = { refresh, sync };
-    void refresh();
+    void loadAccounts();
+    void loadDomains();
     return () => {
       actions.current = null;
       controller.abort();

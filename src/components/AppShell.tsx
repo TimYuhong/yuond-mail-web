@@ -32,7 +32,21 @@ import { StatusDot } from './MailBadges';
 import { useAuth, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
+import { hasChunk, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
 import './app-shell-r51.css';
+
+const INBOX_TRIGGER_SELECTOR =
+  '.mail-read-action, .latest-mail-open, .op-arrival-open, .op-code-open, .op-notice-open';
+
+function matchInboxTrigger(target: EventTarget | null, hasNotifications: boolean): Element | null {
+  if (!(target instanceof Element)) return null;
+  const selector = hasNotifications
+    ? `${INBOX_TRIGGER_SELECTOR}, .op-notice-bell`
+    : INBOX_TRIGGER_SELECTOR;
+  const match = target.closest(selector);
+  if (!match || match.matches(':disabled, [aria-disabled="true"]')) return null;
+  return match;
+}
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
 const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
@@ -82,7 +96,7 @@ function unreadBadge(count: number) {
 }
 
 interface NavItemDef {
-  id: string;
+  id: RouteChunkKey;
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   badge?: string;
@@ -108,7 +122,7 @@ type SidebarVariant = 'desktop' | 'collapsed' | 'mobile';
 
 interface SidebarNavProps {
   navGroups: NavGroupDef[];
-  activeId: string;
+  activeId: RouteChunkKey;
   variant: SidebarVariant;
   collapsed: boolean;
   reducedMotion: boolean;
@@ -147,6 +161,7 @@ const SidebarNav = React.memo(function SidebarNav({
   const hoverX = useMotionValue(0);
   const hoverY = useMotionValue(0);
   const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
+  const navPreload = useIntentPreloader();
 
   const measureGeometry = useCallback(() => {
     const nav = navRef.current;
@@ -263,7 +278,11 @@ const SidebarNav = React.memo(function SidebarNav({
       ref={navRef}
       aria-label={isMobile ? '移动端导航' : '后台主导航'}
       className="relative flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-2.5 py-1"
-      onPointerLeave={hideHover}
+      onPointerLeave={() => {
+        hideHover();
+        navPreload.cancel();
+      }}
+      onPointerCancel={navPreload.cancel}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           hideHover();
@@ -319,9 +338,16 @@ const SidebarNav = React.memo(function SidebarNav({
                 aria-label={navLabel}
                 onPointerEnter={(event) => {
                   if (!isMobile && event.pointerType === 'mouse') showHover(item.id);
+                  navPreload.onHoverStart(item.id, event);
+                }}
+                onPointerLeave={navPreload.cancel}
+                onPointerCancel={navPreload.cancel}
+                onPointerDown={(event) => {
+                  navPreload.onPress(item.id, event);
                 }}
                 onFocus={() => {
                   if (!isMobile) showHover(item.id);
+                  navPreload.onFocus(item.id);
                 }}
                 onClick={onLinkClick}
                 onKeyDown={handleSidebarLinkKeyDown}
@@ -472,6 +498,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeAnimRef = useRef<Animation | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const brandPreload = useIntentPreloader();
+  const inboxPreload = useIntentPreloader();
+  const hoveredInboxTriggerRef = useRef<Element | null>(null);
+  const hasNotifications = notifications.length > 0;
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -531,6 +561,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname, vaultAccountParam]);
 
+  useEffect(() => {
+    hoveredInboxTriggerRef.current = null;
+    inboxPreload.cancel();
+  }, [location.pathname, inboxPreload]);
+
   // Focus desktop search after expanding from collapsed state
   useEffect(() => {
     if (!collapsed && pendingDesktopSearchFocusRef.current) {
@@ -588,7 +623,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [unreadMap]
   );
 
-  const activeId = useMemo(() => {
+  const activeId = useMemo<RouteChunkKey>(() => {
     const p = location.pathname;
     if (p.startsWith('/aliases')) return 'aliases';
     if (p.startsWith('/vault')) return 'vault';
@@ -800,6 +835,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <Link
             to="/"
+            onPointerEnter={(event) => brandPreload.onHoverStart('overview', event)}
+            onPointerLeave={brandPreload.cancel}
+            onPointerCancel={brandPreload.cancel}
+            onPointerDown={(event) => brandPreload.onPress('overview', event)}
+            onFocus={() => brandPreload.onFocus('overview')}
             onClick={onLinkClick}
             onKeyDown={handleSidebarLinkKeyDown}
             aria-label="Yuond Mail 返回总览"
@@ -1062,8 +1102,81 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const handleFramePointerOver = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.pointerType !== 'mouse' || hasChunk('inboxDrawer')) {
+        hoveredInboxTriggerRef.current = null;
+        return;
+      }
+      const trigger = matchInboxTrigger(event.target, hasNotifications);
+      if (!trigger) {
+        if (hoveredInboxTriggerRef.current) {
+          hoveredInboxTriggerRef.current = null;
+          inboxPreload.cancel();
+        }
+        return;
+      }
+      if (hoveredInboxTriggerRef.current === trigger) return;
+      hoveredInboxTriggerRef.current = trigger;
+      inboxPreload.onHoverStart('inboxDrawer', event);
+    },
+    [hasNotifications, inboxPreload]
+  );
+
+  const handleFramePointerOut = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.pointerType !== 'mouse' || !hoveredInboxTriggerRef.current) return;
+      if (hasChunk('inboxDrawer')) {
+        hoveredInboxTriggerRef.current = null;
+        return;
+      }
+      if (
+        event.relatedTarget instanceof Node &&
+        hoveredInboxTriggerRef.current.contains(event.relatedTarget)
+      ) {
+        return;
+      }
+      hoveredInboxTriggerRef.current = null;
+      inboxPreload.cancel();
+    },
+    [inboxPreload]
+  );
+
+  const handleFramePointerLeaveOrCancel = useCallback(() => {
+    if (!hoveredInboxTriggerRef.current) return;
+    hoveredInboxTriggerRef.current = null;
+    inboxPreload.cancel();
+  }, [inboxPreload]);
+
+  const handleFramePointerDownCapture = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target, hasNotifications)) return;
+      hoveredInboxTriggerRef.current = null;
+      inboxPreload.onPress('inboxDrawer', event);
+    },
+    [hasNotifications, inboxPreload]
+  );
+
+  const handleFrameFocusCapture = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>) => {
+      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target, hasNotifications)) return;
+      hoveredInboxTriggerRef.current = null;
+      inboxPreload.onFocus('inboxDrawer');
+    },
+    [hasNotifications, inboxPreload]
+  );
+
   return (
-    <div className="op-app-frame op-app-frame-r51" onClickCapture={rememberOverlayTrigger}>
+    <div
+      className="op-app-frame op-app-frame-r51"
+      onClickCapture={rememberOverlayTrigger}
+      onPointerOver={handleFramePointerOver}
+      onPointerOut={handleFramePointerOut}
+      onPointerLeave={handleFramePointerLeaveOrCancel}
+      onPointerCancel={handleFramePointerLeaveOrCancel}
+      onPointerDownCapture={handleFramePointerDownCapture}
+      onFocusCapture={handleFrameFocusCapture}
+    >
       {/* Desktop Static Floating Sidebar Sheet (symmetric with right .op-sheet, zero jelly motion) */}
       <aside
         data-collapsed={collapsed ? 'true' : 'false'}

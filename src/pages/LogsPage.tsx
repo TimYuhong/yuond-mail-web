@@ -180,6 +180,7 @@ export function LogsPage() {
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
   const reqSeq = useRef(0);
   const loadedRef = useRef(false);
+  const accountsReqRef = useRef<AbortController | null>(null);
   const levelTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
 
@@ -213,12 +214,25 @@ export function LogsPage() {
     updateParams({ page: next > 0 ? String(next) : null });
   };
 
-  useEffect(() => {
-    api
-      .listAccounts()
-      .then((list) => setAccounts(list))
+  const loadAccounts = useCallback(() => {
+    accountsReqRef.current?.abort();
+    const controller = new AbortController();
+    accountsReqRef.current = controller;
+    void api
+      .listAccounts(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setAccounts(list);
+      })
       .catch(() => null);
   }, []);
+
+  useEffect(() => {
+    loadAccounts();
+    return () => {
+      accountsReqRef.current?.abort();
+      accountsReqRef.current = null;
+    };
+  }, [loadAccounts]);
 
   useEffect(() => {
     const next = queryInput.trim();
@@ -325,6 +339,13 @@ export function LogsPage() {
 
   const applyQueryNow = () => {
     updateParams({ q: queryInput.trim(), page: null });
+  };
+
+  const handleManualRefresh = () => {
+    api.invalidateDirectory();
+    loadAccounts();
+    if (pendingQuery) applyQueryNow();
+    else void loadLogs(false);
   };
 
   const clearQuery = () => {
@@ -442,7 +463,7 @@ export function LogsPage() {
               variant="outline"
               size="xs"
               className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={() => pendingQuery ? applyQueryNow() : void loadLogs(false)}
+              onClick={handleManualRefresh}
               aria-label="刷新日志"
             >
               <RefreshCw
@@ -633,7 +654,7 @@ export function LogsPage() {
                           variant="outline"
                           size="xs"
                           className="h-7 rounded-[7px] px-2.5 text-[12px]"
-                          onClick={() => void loadLogs(false)}
+                          onClick={handleManualRefresh}
                         >
                           <RefreshCw className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                           立即刷新

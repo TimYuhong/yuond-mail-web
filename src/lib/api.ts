@@ -1,3 +1,4 @@
+import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
 import type {
@@ -290,6 +291,23 @@ class MailWebApi {
     this.sessionSeq += 1;
     this.csrfToken = '';
     mailCache.clearAll();
+    directoryCache.clearAll();
+  }
+
+  invalidateDirectory(): void {
+    directoryCache.invalidate();
+  }
+
+  resetDirectorySession(): void {
+    directoryCache.clearAll();
+  }
+
+  private handleUnauthorized(reqSeq: number, reqCsrf: string): void {
+    if (this.sessionSeq !== reqSeq || this.csrfToken !== reqCsrf) return;
+    this.resetSession();
+    if (this.onUnauthorized) {
+      this.onUnauthorized();
+    }
   }
 
   private buildHeaders(extra: Record<string, string> = {}, isWrite = false): Record<string, string> {
@@ -305,14 +323,29 @@ class MailWebApi {
 
   private async requestJson<T>(
     url: string,
-    opts: RequestInit & { isWrite?: boolean; skipAuthCallback?: boolean } = {}
+    opts: RequestInit & {
+      isWrite?: boolean;
+      skipAuthCallback?: boolean;
+      invalidateDirectory?: boolean;
+    } = {}
   ): Promise<T> {
-    const { isWrite = false, skipAuthCallback = false, headers: customHeaders, ...rest } = opts;
+    const {
+      isWrite = false,
+      skipAuthCallback = false,
+      invalidateDirectory = false,
+      headers: customHeaders,
+      ...rest
+    } = opts;
+    const reqSeq = this.sessionSeq;
+    const reqCsrf = this.csrfToken;
     const res = await fetch(url, {
       ...rest,
       credentials: 'include',
       headers: this.buildHeaders((customHeaders as Record<string, string>) || {}, isWrite),
     });
+    if (res.ok && invalidateDirectory) {
+      directoryCache.invalidate();
+    }
     if (res.ok && isWrite && (rest.method === 'DELETE' || rest.method === 'PATCH' ||
         url.endsWith('/vault') || url.endsWith('/vault/batch-delete'))) {
       window.dispatchEvent(new Event('yuond:mail-updated'));
@@ -335,10 +368,7 @@ class MailWebApi {
 
     if (!res.ok) {
       if (res.status === 401 && !skipAuthCallback) {
-        this.resetSession();
-        if (this.onUnauthorized) {
-          this.onUnauthorized();
-        }
+        this.handleUnauthorized(reqSeq, reqCsrf);
       }
       let message = `HTTP ${res.status}`;
       let code = '';
@@ -456,7 +486,21 @@ class MailWebApi {
   }
 
   // ---------- Accounts ----------
+  peekAccount(accountId: number): Account | undefined {
+    if (!Number.isSafeInteger(accountId) || accountId <= 0) return undefined;
+    return directoryCache.peek<Account[]>('accounts')?.find((account) => account.id === accountId);
+  }
+
   async listAccounts(signal?: AbortSignal): Promise<Account[]> {
+    return directoryCache.load(
+      'accounts',
+      ACCOUNTS_CACHE_TTL_MS,
+      (fetchSignal) => this.fetchAccounts(fetchSignal),
+      signal
+    );
+  }
+
+  private async fetchAccounts(signal: AbortSignal): Promise<Account[]> {
     const all: Account[] = [];
     let offset = 0;
     const limit = 200;
@@ -501,10 +545,16 @@ class MailWebApi {
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}`
     );
     const data = asRecord(this.unwrapData<unknown>(raw));
+    const vaultCountRaw = data.account_vault_count;
+    const accountVaultCount =
+      typeof vaultCountRaw === 'number' && Number.isSafeInteger(vaultCountRaw) && vaultCountRaw >= 0
+        ? vaultCountRaw
+        : undefined;
     return {
       account: normalizeAccount(data.account),
       aliases: Array.isArray(data.aliases) ? data.aliases.map(normalizeAliasItem) : [],
       sync_pending: typeof data.sync_pending === 'boolean' ? data.sync_pending : undefined,
+      account_vault_count: accountVaultCount,
       apple_session: normalizeAppleSession(data.apple_session ?? data.appleSession),
       auto_creation: normalizeAutoCreation(data.auto_creation ?? data.autoCreation),
     };
@@ -514,6 +564,7 @@ class MailWebApi {
     const raw = await this.requestJson<unknown>(`${getApiBase()}/accounts`, {
       method: 'POST',
       isWrite: true,
+      invalidateDirectory: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -527,6 +578,7 @@ class MailWebApi {
       {
         method: 'PUT',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }
@@ -539,13 +591,14 @@ class MailWebApi {
     await this.requestJson(`${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}`, {
       method: 'DELETE',
       isWrite: true,
+      invalidateDirectory: true,
     });
   }
 
   async syncAccount(accountId: number, signal?: AbortSignal): Promise<void> {
     const result = await this.requestJson(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/sync`,
-      { method: 'POST', isWrite: true, signal }
+      { method: 'POST', isWrite: true, invalidateDirectory: true, signal }
     );
     checkAccountResponse(result);
   }
@@ -611,6 +664,7 @@ class MailWebApi {
       {
         method: 'PUT',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           enabled,
@@ -628,6 +682,7 @@ class MailWebApi {
       {
         method: 'POST',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       }
@@ -646,7 +701,7 @@ class MailWebApi {
   async syncAppleAliases(accountId: number): Promise<{ total?: number; created_count?: number }> {
     const raw = await this.requestJson<unknown>(
       `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/aliases/sync`,
-      { method: 'POST', isWrite: true }
+      { method: 'POST', isWrite: true, invalidateDirectory: true }
     );
     const data = this.unwrapData<{ summary?: { total?: number; created_count?: number } }>(raw);
     return data?.summary || {};
@@ -658,6 +713,7 @@ class MailWebApi {
       {
         method: 'POST',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ count }),
       }
@@ -799,6 +855,7 @@ class MailWebApi {
       {
         method: 'POST',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ address: address.trim(), label: label.trim() }),
       }
@@ -820,6 +877,7 @@ class MailWebApi {
     await this.requestJson(`${getApiBase()}/aliases/${encodeURIComponent(String(aliasId))}`, {
       method: 'DELETE',
       isWrite: true,
+      invalidateDirectory: true,
     });
   }
 
@@ -938,6 +996,7 @@ class MailWebApi {
       {
         method: 'POST',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }
@@ -987,6 +1046,7 @@ class MailWebApi {
       {
         method: 'POST',
         isWrite: true,
+        invalidateDirectory: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload || {}),
       }
@@ -1026,15 +1086,14 @@ class MailWebApi {
   }
 
   async getMessageHtml(msgId: number, address: string, signal?: AbortSignal): Promise<string> {
+    const reqSeq = this.sessionSeq;
+    const reqCsrf = this.csrfToken;
     const res = await fetch(
       `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}/html?address=${encodeURIComponent(address)}`,
       { signal, credentials: 'include', headers: { Accept: 'text/html' } }
     );
     if (res.status === 401) {
-      this.resetSession();
-      if (this.onUnauthorized) {
-        this.onUnauthorized();
-      }
+      this.handleUnauthorized(reqSeq, reqCsrf);
       throw new ApiError('登录已过期', 401);
     }
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
@@ -1077,6 +1136,7 @@ class MailWebApi {
     await this.requestJson(`${getMailBoxBase()}/vault`, {
       method: 'POST',
       isWrite: true,
+      invalidateDirectory: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ address, note: note.trim() }),
     });
@@ -1095,13 +1155,14 @@ class MailWebApi {
     await this.requestJson(`${getMailBoxBase()}/vault/${encodeURIComponent(String(aliasId))}`, {
       method: 'DELETE',
       isWrite: true,
+      invalidateDirectory: true,
     });
   }
 
   async purgeVaultedAlias(aliasId: number): Promise<void> {
     await this.requestJson(
       `${getMailBoxBase()}/vault/${encodeURIComponent(String(aliasId))}/alias`,
-      { method: 'DELETE', isWrite: true }
+      { method: 'DELETE', isWrite: true, invalidateDirectory: true }
     );
   }
 
@@ -1109,6 +1170,7 @@ class MailWebApi {
     return this.requestJson<VaultBatchDeleteResponse>(`${getMailBoxBase()}/vault/batch-delete`, {
       method: 'POST',
       isWrite: true,
+      invalidateDirectory: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ alias_ids: aliasIds }),
     });
@@ -1116,6 +1178,15 @@ class MailWebApi {
 
   // ---------- Domains ----------
   async listDomains(signal?: AbortSignal): Promise<DomainsResponse> {
+    return directoryCache.load(
+      'domains',
+      DOMAINS_CACHE_TTL_MS,
+      (fetchSignal) => this.fetchDomains(fetchSignal),
+      signal
+    );
+  }
+
+  private async fetchDomains(signal: AbortSignal): Promise<DomainsResponse> {
     const data = await this.requestJson<DomainsResponse>(`${getMailBoxBase()}/domains`, { signal });
     checkAccountResponse(data);
     if (!Array.isArray(data?.domains) ||
@@ -1150,6 +1221,7 @@ class MailWebApi {
     return this.requestJson<DomainCreateResponse>(`${getMailBoxBase()}/domains`, {
       method: 'POST',
       isWrite: true,
+      invalidateDirectory: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ domain: domain.trim(), name: name.trim() }),
     });

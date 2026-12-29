@@ -7,6 +7,7 @@ import {
   KeyRound,
   Keyboard,
   Link2,
+  Loader2,
   MailOpen,
   MailPlus,
   MoreHorizontal,
@@ -48,13 +49,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipContent } from '@/components/ui/tooltip';
+import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { accountDotStyle } from './accountDotStyle';
 import './mail-layout.css';
 import './aliases-r51.css';
-import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SyncStatusBadge } from '../components/MailBadges';
 import { RotateCredentialDialog, type RotationTarget } from '../components/RotateCredentialDialog';
@@ -63,6 +64,7 @@ import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useUnreadMap } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
+import { useLazyModals } from '../hooks/useLazyModals';
 import { api } from '../lib/api';
 import {
   downloadTextFile,
@@ -118,6 +120,9 @@ type AliasResult =
 
 const EMPTY_ITEMS: AliasItem[] = [];
 const warmupAliasId = (item: AliasItem) => item.id;
+const ALIASES_MODAL_LOADERS = {
+  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
+};
 
 interface BatchProgress {
   label: string;
@@ -157,12 +162,14 @@ export function AliasesPage() {
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number> | null>(null);
   const busyBatch = copyBusy || deletingIds !== null;
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
   const [rotation, setRotation] = useState<RotationTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AliasItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const modals = useLazyModals(ALIASES_MODAL_LOADERS, {
+    blocked: Boolean(vaultTarget || labelTarget || rotation || deleteTarget || batchDeleteOpen),
+  });
   const reqSeq = useRef(0);
   const otpCopySeq = useRef(0);
 
@@ -206,6 +213,7 @@ export function AliasesPage() {
   }, [reading, refreshing, data]);
   const reloadLatest = () => reloadRef.current?.();
   const refresh = () => {
+    api.invalidateDirectory();
     setAccountRevision((n) => n + 1);
     void refreshUnread();
     if (data) void reloadLatest();
@@ -865,11 +873,25 @@ export function AliasesPage() {
               size="sm"
               className="op-topbar-btn aliases-create"
               aria-label="新建邮箱"
-              onClick={() => setCreateOpen(true)}
+              aria-busy={modals.slowTrigger === 'topbar-alias' || undefined}
+              aria-disabled={
+                modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-alias'
+                  ? true
+                  : undefined
+              }
+              onClick={() => void modals.open('alias', 'topbar-alias')}
             >
-              <Plus className="size-3.5" strokeWidth={1.7} />
-              <span className="hidden sm:inline">新建邮箱</span>
-              <span className="hidden min-[410px]:inline sm:hidden">新建</span>
+              {modals.slowTrigger === 'topbar-alias' ? (
+                <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+              ) : (
+                <Plus className="size-3.5" strokeWidth={1.7} />
+              )}
+              <span className="hidden sm:inline">
+                {modals.slowTrigger === 'topbar-alias' ? '加载中…' : '新建邮箱'}
+              </span>
+              <span className="hidden min-[410px]:inline sm:hidden">
+                {modals.slowTrigger === 'topbar-alias' ? '加载中' : '新建'}
+              </span>
             </Button>
 
             <DropdownMenu key={data ? 'ready' : 'pending'}>
@@ -1201,9 +1223,23 @@ export function AliasesPage() {
                             重置筛选
                           </Button>
                         ) : (
-                          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                            <Plus className="size-3.5" strokeWidth={1.7} />
-                            新建邮箱
+                          <Button
+                            type="button"
+                            size="sm"
+                            aria-busy={modals.slowTrigger === 'empty-alias' || undefined}
+                            aria-disabled={
+                              modals.slowTrigger !== null && modals.slowTrigger !== 'empty-alias'
+                                ? true
+                                : undefined
+                            }
+                            onClick={() => void modals.open('alias', 'empty-alias')}
+                          >
+                            {modals.slowTrigger === 'empty-alias' ? (
+                              <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                            ) : (
+                              <Plus className="size-3.5" strokeWidth={1.7} />
+                            )}
+                            {modals.slowTrigger === 'empty-alias' ? '加载中…' : '新建邮箱'}
                           </Button>
                         )}
                       </div>
@@ -1250,26 +1286,24 @@ export function AliasesPage() {
                       <TableCell className="mail-col-address">
                         <div className="mail-address-cell relative flex min-w-0 flex-col">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="xs"
-                                  className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
-                                  style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                  onClick={() => void copyAddress(item.address)}
-                                >
-                                  <span className="truncate">{item.address}</span>
-                                </Button>
-                              </TooltipTrigger>
+                            <MailRowTooltip>
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="xs"
+                                className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
+                                style={{ fontFamily: 'var(--ds-font-mono)' }}
+                                onClick={() => void copyAddress(item.address)}
+                              >
+                                <span className="truncate">{item.address}</span>
+                              </Button>
                               <TooltipContent className="max-w-[320px] break-all">
                                 <span className="block">{item.address}</span>
                                 <span className="block text-[length:var(--ds-font-xs)] opacity-70">
                                   点击复制地址
                                 </span>
                               </TooltipContent>
-                            </Tooltip>
+                            </MailRowTooltip>
                             {unread > 0 ? (
                               <span className="op-unread-pill">
                                 {unread > 99 ? '99+' : unread} 封未读
@@ -1304,45 +1338,41 @@ export function AliasesPage() {
                       </TableCell>
                       <TableCell className="mail-col-actions pr-4 sm:pr-5">
                         <div className="mail-actions">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-xs"
-                                className="aliases-r51-action mail-read-action"
-                                onClick={() => openInbox(item.address, false)}
-                                aria-label={
-                                  unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
-                                }
-                              >
-                                <MailOpen className="size-3" strokeWidth={1.75} />
-                                <span className="md:sr-only">读信</span>
-                              </Button>
-                            </TooltipTrigger>
+                          <MailRowTooltip>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-xs"
+                              className="aliases-r51-action mail-read-action"
+                              onClick={() => openInbox(item.address, false)}
+                              aria-label={
+                                unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'
+                              }
+                            >
+                              <MailOpen className="size-3" strokeWidth={1.75} />
+                              <span className="md:sr-only">读信</span>
+                            </Button>
                             <TooltipContent>
                               {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
                             </TooltipContent>
-                          </Tooltip>
+                          </MailRowTooltip>
 
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-xs"
-                                className="aliases-r51-action size-8"
-                                id={`alias-preview-trigger-${item.id}`}
-                                onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
-                                aria-expanded={expanded}
-                                aria-controls={expanded ? `latest-preview-${item.id}` : undefined}
-                                aria-label={expanded ? '收起最新来信' : '预览最新来信'}
-                              >
-                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                              </Button>
-                            </TooltipTrigger>
+                          <MailRowTooltip>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-xs"
+                              className="aliases-r51-action size-8"
+                              id={`alias-preview-trigger-${item.id}`}
+                              onClick={(event) => toggleLatestPreview(item, event.currentTarget)}
+                              aria-expanded={expanded}
+                              aria-controls={expanded ? `latest-preview-${item.id}` : undefined}
+                              aria-label={expanded ? '收起最新来信' : '预览最新来信'}
+                            >
+                              <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
+                            </Button>
                             <TooltipContent>{expanded ? '收起最新来信' : '预览最新来信'}（O）</TooltipContent>
-                          </Tooltip>
+                          </MailRowTooltip>
 
                           <InlineCopyButton
                             key={item.address}
@@ -1364,110 +1394,98 @@ export function AliasesPage() {
                             />
                           ) : null}
 
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-xs"
-                                className="aliases-r51-action size-8"
-                                onClick={() => setVaultTarget(item)}
-                                aria-label="收藏为自用"
-                              >
-                                <Star
-                                  className="size-3.5"
-                                  strokeWidth={1.7}
-                                />
-                              </Button>
-                            </TooltipTrigger>
+                          <MailRowTooltip>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-xs"
+                              className="aliases-r51-action size-8"
+                              onClick={() => setVaultTarget(item)}
+                              aria-label="收藏为自用"
+                            >
+                              <Star
+                                className="size-3.5"
+                                strokeWidth={1.7}
+                              />
+                            </Button>
                             <TooltipContent>移入自用收藏</TooltipContent>
-                          </Tooltip>
+                          </MailRowTooltip>
 
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="size-[26px]"
-                                id={`alias-more-${item.id}`}
-                                aria-label={`更多操作 · ${item.address}`}
-                              >
-                                <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              <DropdownMenuItem onSelect={() => {
-                                const trigger = document.getElementById(`alias-more-${item.id}`);
-                                if (trigger) toggleLatestPreview(item, trigger);
-                              }}>
-                                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                                {expanded ? '收起最新来信' : '预览最新来信'}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
-                                <Copy className="size-3.5" strokeWidth={1.7} />
-                                复制取码
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleCopyView(item)}>
-                                <Link2 className="size-3.5" strokeWidth={1.7} />
-                                复制查看链接
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => setVaultTarget(item)}>
-                                <Star className="size-3.5" strokeWidth={1.7} />
-                                移入自用收藏
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              {imapReady ? (
-                                <DropdownMenuItem onClick={() => handleCopyImap(item)}>
-                                  <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                  复制 IMAP 格式
+                          <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
+                            {() => (
+                              <>
+                                <DropdownMenuItem onSelect={() => {
+                                  const trigger = document.getElementById(`alias-more-${item.id}`);
+                                  if (trigger) toggleLatestPreview(item, trigger);
+                                }}>
+                                  <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
+                                  {expanded ? '收起最新来信' : '预览最新来信'}
                                 </DropdownMenuItem>
-                              ) : null}
-                              {legacyReady ? (
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    copyWithFeedback(
-                                      formatLegacyDirectLink(item),
-                                      '已复制旧直达链接'
-                                    )
-                                  }
-                                >
+                                <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
+                                  <Copy className="size-3.5" strokeWidth={1.7} />
+                                  复制取码
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleCopyView(item)}>
                                   <Link2 className="size-3.5" strokeWidth={1.7} />
-                                  复制旧直达链接
+                                  复制查看链接
                                 </DropdownMenuItem>
-                              ) : null}
-                              <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                                编辑邮箱标签
-                              </DropdownMenuItem>
-                              <DropdownMenuCheckboxItem
-                                checked={item.enabled}
-                                onCheckedChange={() => handleToggleEnabled(item)}
-                              >
-                                启用邮箱
-                              </DropdownMenuCheckboxItem>
-                              <DropdownMenuItem
-                                onClick={() => navigate(`/accounts/${item.account_id}`)}
-                              >
-                                管理所属主号
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => handleRotate(item, 'key')}>
-                                <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                轮换 API Key
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => handleRotate(item, 'credentials')}>
-                                轮换整套凭证
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setDeleteTarget(item)}
-                              >
-                                <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                删除邮箱
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                <DropdownMenuItem onClick={() => setVaultTarget(item)}>
+                                  <Star className="size-3.5" strokeWidth={1.7} />
+                                  移入自用收藏
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                {imapReady ? (
+                                  <DropdownMenuItem onClick={() => handleCopyImap(item)}>
+                                    <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                    复制 IMAP 格式
+                                  </DropdownMenuItem>
+                                ) : null}
+                                {legacyReady ? (
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      copyWithFeedback(
+                                        formatLegacyDirectLink(item),
+                                        '已复制旧直达链接'
+                                      )
+                                    }
+                                  >
+                                    <Link2 className="size-3.5" strokeWidth={1.7} />
+                                    复制旧直达链接
+                                  </DropdownMenuItem>
+                                ) : null}
+                                <DropdownMenuItem onClick={() => setLabelTarget(item)}>
+                                  编辑邮箱标签
+                                </DropdownMenuItem>
+                                <DropdownMenuCheckboxItem
+                                  checked={item.enabled}
+                                  onCheckedChange={() => handleToggleEnabled(item)}
+                                >
+                                  启用邮箱
+                                </DropdownMenuCheckboxItem>
+                                <DropdownMenuItem
+                                  onClick={() => navigate(`/accounts/${item.account_id}`)}
+                                >
+                                  管理所属主号
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onSelect={() => handleRotate(item, 'key')}>
+                                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                                  轮换 API Key
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleRotate(item, 'credentials')}>
+                                  轮换整套凭证
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => setDeleteTarget(item)}
+                                >
+                                  <Trash2 className="size-3.5" strokeWidth={1.7} />
+                                  删除邮箱
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </MailRowMenu>
                         </div>
                       </TableCell>
                       </TableRow>
@@ -1536,13 +1554,21 @@ export function AliasesPage() {
           </footer>
         </div>
 
-        <AliasCreateModal
-          open={createOpen}
-          accounts={accounts}
-          {...(acctIdNum === null ? {} : { fixedAccountId: acctIdNum })}
-          onOpenChange={setCreateOpen}
-          onSuccess={() => reloadLatest()}
-        />
+        {modals.slowTrigger && (
+          <span role="status" className="sr-only">
+            正在加载弹窗…
+          </span>
+        )}
+
+        {modals.loaded.alias && (
+          <modals.loaded.alias
+            open={modals.openKey === 'alias'}
+            accounts={accounts}
+            {...(acctIdNum === null ? {} : { fixedAccountId: acctIdNum })}
+            onOpenChange={(open) => modals.onOpenChange('alias', open)}
+            onSuccess={() => reloadLatest()}
+          />
+        )}
 
         {rotation && (
           <RotateCredentialDialog

@@ -111,6 +111,7 @@ export interface AutoCreationInfo {
 export interface AccountDetailResponse {
   account: Account;
   aliases: AliasItem[];
+  account_vault_count?: number;
   sync_pending?: boolean;
   apple_session?: AppleSessionInfo | null;
   auto_creation?: AutoCreationInfo | null;

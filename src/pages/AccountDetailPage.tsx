@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,12 +6,11 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Copy,
   Download,
   Globe,
   Inbox,
   KeyRound,
-  Link2,
+  Loader2,
   LogOut,
   Mail,
   MailOpen,
@@ -40,7 +39,6 @@ import {
 } from '@/components/ui/dialog';
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -49,11 +47,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
@@ -62,14 +58,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
 import './aliases-r51.css';
+import { AccountAliasRow } from '../components/AccountAliasRow';
 import { AccountMark } from '../components/AccountMark';
 import { useAccountTransition } from '../components/accountTransition';
 import { useAccountLight } from '../components/useAccountLight';
-import { AccountModal } from '../components/AccountModal';
-import { AliasCreateModal } from '../components/AliasCreateModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
-import { MaddyRelayModal } from '../components/MaddyRelayModal';
 import {
   StatusDot,
   SyncStatusBadge,
@@ -80,26 +74,45 @@ import { useAliasMailRefresh } from '../components/useAliasMailRefresh';
 import { NoteModal } from '../components/NoteModal';
 import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
+import { useLazyModals } from '../hooks/useLazyModals';
 import { api, ApiError } from '../lib/api';
+import { reconcileAliasItems } from '../lib/aliasReconcile';
 import {
   downloadTextFile,
   formatAccountDisplay,
   formatImapExportLine,
-  formatLegacyDirectLink,
   formatShortTime,
   groupAliasesByDate,
   hasImapCredentials,
-  hasLegacyDirectLink,
   isCustomAccount,
   parseStrictPositiveInt,
   resolveAbsoluteUrl,
+  type AliasDateGroup,
 } from '../lib/format';
-import type { Account, AliasItem, AppleSessionInfo, AutoCreationInfo } from '../lib/types';
+import type {
+  Account,
+  AliasItem,
+  AppleSessionInfo,
+  AutoCreationInfo,
+} from '../lib/types';
 
 interface BatchProgress {
   label: string;
   completed: number;
   total: number;
+}
+
+const DETAIL_MODAL_LOADERS = {
+  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
+  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
+  relay: () => import('../components/MaddyRelayModal').then((m) => m.MaddyRelayModal),
+};
+
+const INITIAL_VISIBLE_ALIAS_ROWS = 10;
+const VISIBLE_ALIAS_ROW_BATCH = 30;
+
+function sameGroupKeys(current: Set<string>, nextKeys: string[]): boolean {
+  return current.size === nextKeys.length && nextKeys.every((key) => current.has(key));
 }
 
 function isAutoCreationActive(info: AutoCreationInfo | null): boolean {
@@ -212,17 +225,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [openGroupKeys, setOpenGroupKeys] = useState<Set<string>>(new Set());
+  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
+  const pendingFocusIdRef = useRef<number | null>(null);
+  const groupsRef = useRef<AliasDateGroup[]>([]);
   const initialGroupRef = useRef(false);
   const prevQueryRef = useRef('');
   const reqSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const syncTimerRef = useRef<number | null>(null);
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const pendingMenuModal = useRef<'account' | 'alias' | null>(null);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [appleLogoutOpen, setAppleLogoutOpen] = useState(false);
-  const [maddyOpen, setMaddyOpen] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
   const [deleteAliasTarget, setDeleteAliasTarget] = useState<AliasItem | null>(null);
@@ -299,17 +313,24 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       if (!accountId) return;
       const seq = ++reqSeqRef.current;
       if (!silent) setLoading(true);
+      if (silent && !mailOnly) api.invalidateDirectory();
       try {
-        if (!mailOnly) void loadVaultCount();
         const res = await api.getAccountDetail(accountId);
         if (!mountedRef.current || seq !== reqSeqRef.current) return;
         if (res.account.id !== accountId) throw new Error('主号详情与请求不匹配');
         setDetailError('');
         setLastUpdate(new Date().toLocaleTimeString());
         setAccount(res.account);
-        setAliases(res.aliases);
+        setAliases((prev) => reconcileAliasItems(prev, res.aliases));
         setAppleSession(res.apple_session || null);
         setAutoCreation(res.auto_creation || null);
+        if (res.account_vault_count !== undefined) {
+          vaultSeq.current += 1;
+          setVaultCount(res.account_vault_count);
+          setVaultError('');
+        } else if (!mailOnly) {
+          void loadVaultCount();
+        }
         if (mailOnly) return;
         if (
           isAutoCreationActive(res.auto_creation || null) &&
@@ -325,6 +346,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         }
       } catch (err) {
         if (!mountedRef.current || seq !== reqSeqRef.current) return;
+        if (!mailOnly) void loadVaultCount();
         if (err instanceof ApiError && err.status === 404) {
           setAccount(null);
           setAliases([]);
@@ -355,6 +377,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const groups = useMemo(() => groupAliasesByDate(filtered), [filtered]);
   const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
+  useLayoutEffect(() => {
+    groupsRef.current = groups;
+  }, [groups]);
 
   useEffect(() => {
     setSelectedIds((prev) => {
@@ -367,23 +392,126 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     });
   }, [filteredIds]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (initialGroupRef.current) return;
     if (groups.length === 0) return;
     initialGroupRef.current = true;
     setOpenGroupKeys(new Set([groups[0].key]));
   }, [groups]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const q = query.trim();
     const prev = prevQueryRef.current;
     if (q && q !== prev) {
-      setOpenGroupKeys(new Set(groups.map((g) => g.key)));
+      const nextKeys = groups.map((g) => g.key);
+      setOpenGroupKeys((current) => (sameGroupKeys(current, nextKeys) ? current : new Set(nextKeys)));
     } else if (!q && prev) {
-      setOpenGroupKeys(new Set(groups[0] ? [groups[0].key] : []));
+      const nextKeys = groups[0] ? [groups[0].key] : [];
+      setOpenGroupKeys((current) => (sameGroupKeys(current, nextKeys) ? current : new Set(nextKeys)));
     }
     prevQueryRef.current = q;
   }, [query, groups]);
+
+  useEffect(() => {
+    const pendingId = pendingFocusIdRef.current;
+    if (pendingId === null) return;
+    pendingFocusIdRef.current = null;
+    document
+      .querySelector<HTMLElement>(`#alias-date-directories tr[data-alias-id="${pendingId}"]`)
+      ?.focus();
+  }, [groups, openGroupKeys, visibleCounts]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const container = document.getElementById('alias-date-directories');
+    if (!container) return;
+    const sentinels = container.querySelectorAll<HTMLElement>('[data-alias-reveal]');
+    if (sentinels.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const keys: string[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const key = entry.target.getAttribute('data-alias-reveal');
+          if (key && !keys.includes(key)) keys.push(key);
+        }
+        if (keys.length === 0) return;
+        setVisibleCounts((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const key of keys) {
+            const group = groupsRef.current.find((entry) => entry.key === key);
+            if (!group) continue;
+            const current = prev[key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
+            const limit = Math.min(group.items.length, current + VISIBLE_ALIAS_ROW_BATCH);
+            if (limit > current) {
+              next[key] = limit;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      },
+      { rootMargin: '320px 0px' }
+    );
+    sentinels.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [groups, openGroupKeys, visibleCounts]);
+
+  const revealGroupCount = useCallback((key: string, minimum: number) => {
+    setVisibleCounts((prev) => {
+      const current = prev[key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
+      if (minimum <= current) return prev;
+      return { ...prev, [key]: minimum };
+    });
+  }, []);
+
+  const handleRowKeyDown = useCallback(
+    (
+      event: React.KeyboardEvent<HTMLTableRowElement>,
+      item: AliasItem,
+      groupKey: string,
+      rowIndex: number,
+      groupTotal: number
+    ) => {
+      if (
+        event.target !== event.currentTarget ||
+        event.nativeEvent.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      ) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (event.key === 'ArrowDown' && rowIndex + 1 < groupTotal) {
+          const group = groupsRef.current.find((entry) => entry.key === groupKey);
+          const nextItem = group?.items[rowIndex + 1];
+          if (nextItem) {
+            const existing = document.querySelector<HTMLElement>(
+              `#alias-date-directories tr[data-alias-id="${nextItem.id}"]`
+            );
+            if (existing) {
+              existing.focus();
+              return;
+            }
+            pendingFocusIdRef.current = nextItem.id;
+            revealGroupCount(groupKey, rowIndex + 1 + VISIBLE_ALIAS_ROW_BATCH);
+            return;
+          }
+        }
+        const rows = Array.from(
+          document.querySelectorAll<HTMLElement>('#alias-date-directories tr[tabindex]')
+        );
+        rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+      } else if (!event.repeat && event.key === 'Enter') {
+        openInbox(item.address, false);
+      } else if (!event.repeat && event.key.toLowerCase() === 'c') {
+        void copyWithFeedback(item.address, '邮箱地址已复制');
+      }
+    },
+    [copyWithFeedback, openInbox, revealGroupCount]
+  );
 
   const appleAuthenticated = useMemo(() => {
     if (!appleSession) return false;
@@ -428,6 +556,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const handleSync = async () => {
     if (!account) return;
+    api.invalidateDirectory();
     setSyncing(true);
     try {
       await api.syncAccount(account.id);
@@ -628,7 +757,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     }
   };
 
-  const getLinkCopyValue = async (item: AliasItem, kind: 'otp' | 'view') => {
+  const getLinkCopyValue = useCallback(async (item: AliasItem, kind: 'otp' | 'view') => {
     try {
       const link = await api.getViewLink(item.address);
       if (kind === 'view') return link.short_view_url;
@@ -643,14 +772,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       toast.error(err instanceof Error ? err.message : '获取失败');
       return null;
     }
-  };
+  }, []);
 
-  const copyMenuLink = async (item: AliasItem, kind: 'otp' | 'view') => {
+  const copyMenuLink = useCallback(async (item: AliasItem, kind: 'otp' | 'view') => {
     const value = await getLinkCopyValue(item, kind);
     if (value !== null) {
       await copyWithFeedback(value, kind === 'otp' ? '已复制取码短链' : '已复制查看链接');
     }
-  };
+  }, [copyWithFeedback, getLinkCopyValue]);
 
   const handleVaultAdd = async (note: string) => {
     if (!vaultTarget) return;
@@ -670,7 +799,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     loadDetail(true);
   };
 
-  const handleToggleEnabled = async (item: AliasItem) => {
+  const handleToggleEnabled = useCallback(async (item: AliasItem) => {
     try {
       await api.patchAlias(item.id, { enabled: !item.enabled });
       toast.success(item.enabled ? '已停用' : '已启用');
@@ -678,12 +807,33 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }
-  };
+  }, [loadDetail]);
 
   const [rotation, setRotation] = useState<RotationTarget | null>(null);
-  const handleRotate = ({ id, address }: AliasItem, mode: RotationTarget['mode']) => {
-    setRotation({ id, address, mode });
+  const modals = useLazyModals(DETAIL_MODAL_LOADERS, {
+    blocked: Boolean(
+      deleteAccountOpen ||
+        appleLogoutOpen ||
+        batchDeleteOpen ||
+        appleOpen ||
+        vaultTarget ||
+        labelTarget ||
+        deleteAliasTarget ||
+        rotation
+    ),
+  });
+  const menuProps = {
+    align: 'end' as const,
+    onCloseAutoFocus() {
+      const next = pendingMenuModal.current;
+      if (!next) return;
+      pendingMenuModal.current = null;
+      void modals.open(next, 'topbar-menu');
+    },
   };
+  const handleRotate = useCallback(({ id, address }: AliasItem, mode: RotationTarget['mode']) => {
+    setRotation({ id, address, mode });
+  }, []);
 
   const handleDeleteAlias = async () => {
     if (!deleteAliasTarget) return;
@@ -810,22 +960,31 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   };
 
   const toggleGroup = (key: string) => {
+    const closing = openGroupKeys.has(key);
     setOpenGroupKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
+      if (closing) next.delete(key);
       else next.add(key);
       return next;
     });
+    if (closing) {
+      setVisibleCounts((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
   };
 
-  const toggleOne = (id: number, checked: boolean) => {
+  const toggleOne = useCallback((id: number, checked: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
       else next.delete(id);
       return next;
     });
-  };
+  }, []);
 
   const groupSelectionState = (items: AliasItem[]): boolean | 'indeterminate' => {
     const count = items.filter((x) => selectedIds.has(x.id)).length;
@@ -862,10 +1021,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     </Button>
   );
 
+  const supportsScrollReveal = typeof IntersectionObserver !== 'undefined';
+
   if (loading && !account) {
+    const cachedAccount = api.peekAccount(accountId);
     return (
       <>
-        <PageTopbar leading={backButton} title="主号详情" />
+        <PageTopbar
+          leading={backButton}
+          title={cachedAccount ? formatAccountDisplay(cachedAccount) : '主号详情'}
+        />
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <div className="op-card-recessed space-y-3 p-5 xl:col-span-5">
@@ -931,6 +1096,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const hasQuery = Boolean(query.trim());
   const clearSearch = () => {
     setQuery('');
+    setVisibleCounts({});
     document.getElementById('account-alias-search')?.focus();
   };
   const selectLabel = `${hasQuery ? '全选匹配的' : '全选'} ${filtered.length} 个${allGroupsOpen ? '' : '（含折叠组）'}`;
@@ -938,9 +1104,46 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     ? sum
     : sum + group.items.filter((item) => selectedIds.has(item.id)).length, 0);
   const revealSelected = () => {
-    setOpenGroupKeys(new Set(groups.filter((group) =>
-      group.items.some((item) => selectedIds.has(item.id))).map((group) => group.key)));
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('#alias-date-directories [data-state="selected"]')?.focus());
+    const nextOpen = new Set<string>();
+    const minVisible: Record<string, number> = {};
+    let firstSelectedId: number | null = null;
+    for (const group of groups) {
+      let lastSelectedIndex = -1;
+      for (let index = 0; index < group.items.length; index += 1) {
+        const item = group.items[index];
+        if (!selectedIds.has(item.id)) continue;
+        if (firstSelectedId === null) firstSelectedId = item.id;
+        lastSelectedIndex = index;
+      }
+      if (lastSelectedIndex >= 0) {
+        nextOpen.add(group.key);
+        minVisible[group.key] = lastSelectedIndex + 1;
+      }
+    }
+    setOpenGroupKeys(nextOpen);
+    setVisibleCounts((prev) => {
+      const next: Record<string, number> = {};
+      let changed = false;
+      for (const [key, minimum] of Object.entries(minVisible)) {
+        const base = prev[key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
+        const limit = Math.max(base, minimum);
+        if (limit > INITIAL_VISIBLE_ALIAS_ROWS) next[key] = limit;
+        if (limit !== base) changed = true;
+      }
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (prevKeys.length !== nextKeys.length) changed = true;
+      if (!changed) {
+        for (const key of nextKeys) {
+          if (prev[key] !== next[key]) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+    pendingFocusIdRef.current = firstSelectedId;
   };
   const batchPct =
     batchProgress && batchProgress.total > 0
@@ -1025,23 +1228,47 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   variant="outline"
                   size="sm"
                   className="op-topbar-btn hidden xl:inline-flex"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={() => void modals.open('alias', 'topbar-alias-icloud')}
+                  aria-busy={modals.slowTrigger === 'topbar-alias-icloud' || undefined}
+                  aria-disabled={
+                    modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-alias-icloud'
+                      ? true
+                      : undefined
+                  }
                   aria-label="手动新建邮箱"
                 >
-                  <Plus className="size-3.5" strokeWidth={1.7} />
-                  <span>新建</span>
+                  {modals.slowTrigger === 'topbar-alias-icloud' ? (
+                    <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Plus className="size-3.5" strokeWidth={1.7} />
+                  )}
+                  <span>{modals.slowTrigger === 'topbar-alias-icloud' ? '加载中…' : '新建'}</span>
                 </Button>
 
                 <Button
                   type="button"
                   size="sm"
                   className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
-                  onClick={() => setMaddyOpen(true)}
+                  onClick={() => void modals.open('relay', 'topbar-relay')}
+                  aria-busy={modals.slowTrigger === 'topbar-relay' || undefined}
+                  aria-disabled={
+                    modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-relay'
+                      ? true
+                      : undefined
+                  }
                   aria-label={maddyConnected ? 'Maddy 转发设置' : '接入 Maddy 转发'}
                 >
-                  <Server className="size-3.5" strokeWidth={1.7} />
+                  {modals.slowTrigger === 'topbar-relay' ? (
+                    <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Server className="size-3.5" strokeWidth={1.7} />
+                  )}
                   <span className="hidden sm:inline">
-                    {maddyConnected ? 'Maddy 转发' : '接入 Maddy'}
+                    {modals.slowTrigger === 'topbar-relay'
+                      ? '加载中…'
+                      : maddyConnected
+                        ? 'Maddy 转发'
+                        : '接入 Maddy'}
                   </span>
                 </Button>
               </>
@@ -1050,11 +1277,23 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 type="button"
                 size="sm"
                 className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
-                onClick={() => setCreateOpen(true)}
+                onClick={() => void modals.open('alias', 'topbar-alias-custom')}
+                aria-busy={modals.slowTrigger === 'topbar-alias-custom' || undefined}
+                aria-disabled={
+                  modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-alias-custom'
+                    ? true
+                    : undefined
+                }
                 aria-label="新建隐私邮箱"
               >
-                <Plus className="size-3.5" strokeWidth={1.7} />
-                <span className="hidden sm:inline">新建邮箱</span>
+                {modals.slowTrigger === 'topbar-alias-custom' ? (
+                  <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                ) : (
+                  <Plus className="size-3.5" strokeWidth={1.7} />
+                )}
+                <span className="hidden sm:inline">
+                  {modals.slowTrigger === 'topbar-alias-custom' ? '加载中…' : '新建邮箱'}
+                </span>
               </Button>
             )}
 
@@ -1066,11 +1305,16 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   size="icon-sm"
                   className="op-topbar-btn w-[30px]"
                   aria-label="主号更多操作"
+                  aria-busy={modals.slowTrigger === 'topbar-menu' || undefined}
                 >
-                  <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                  {modals.slowTrigger === 'topbar-menu' ? (
+                    <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <MoreHorizontal className="size-4" strokeWidth={1.7} />
+                  )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent {...menuProps} className="w-48">
                 <DropdownMenuItem
                   className="xl:hidden"
                   onClick={handleSync}
@@ -1099,13 +1343,22 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                         ? `立即创建 (${createNowCooldown}s)`
                         : '立即创建 1 个隐藏邮箱'}
                     </DropdownMenuItem>
-                    <DropdownMenuItem className="xl:hidden" onClick={() => setCreateOpen(true)}>
+                    <DropdownMenuItem
+                      className="xl:hidden"
+                      onSelect={() => {
+                        pendingMenuModal.current = 'alias';
+                      }}
+                    >
                       <Plus className="size-3.5" strokeWidth={1.7} />
                       手动新建邮箱
                     </DropdownMenuItem>
                   </>
                 ) : null}
-                <DropdownMenuItem onClick={() => setEditOpen(true)}>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    pendingMenuModal.current = 'account';
+                  }}
+                >
                   <Pencil className="size-3.5" strokeWidth={1.7} />
                   编辑主号
                 </DropdownMenuItem>
@@ -1155,13 +1408,31 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         {vaultError && (
           <div role="alert" className="op-card flex flex-wrap items-center gap-2 break-all p-3 text-xs">
             <span>自用收藏数量未知 · {vaultError}</span>
-            <Button variant="outline" size="xs" onClick={() => void loadVaultCount()}>重试</Button>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                api.invalidateDirectory();
+                void loadVaultCount();
+              }}
+            >
+              重试
+            </Button>
           </div>
         )}
         {mailHostState === 'error' && (
           <div role="alert" className="op-card flex flex-wrap items-center gap-2 p-3 text-xs">
             转发配置读取失败
-            <Button variant="outline" size="xs" onClick={refreshMailHost}>重试</Button>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                api.invalidateDirectory();
+                refreshMailHost();
+              }}
+            >
+              重试
+            </Button>
           </div>
         )}
         {/* Top 5:7 Asymmetric Command Deck */}
@@ -1414,10 +1685,20 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   variant="outline"
                   size="xs"
                   className="h-7 bg-[var(--op-sheet)] text-[11.5px]"
-                  onClick={() => setEditOpen(true)}
+                  onClick={() => void modals.open('account', 'card-edit')}
+                  aria-busy={modals.slowTrigger === 'card-edit' || undefined}
+                  aria-disabled={
+                    modals.slowTrigger !== null && modals.slowTrigger !== 'card-edit'
+                      ? true
+                      : undefined
+                  }
                 >
-                  <Pencil className="size-3" strokeWidth={1.7} />
-                  编辑主号配置
+                  {modals.slowTrigger === 'card-edit' ? (
+                    <Loader2 className="size-3 motion-safe:animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Pencil className="size-3" strokeWidth={1.7} />
+                  )}
+                  {modals.slowTrigger === 'card-edit' ? '加载中…' : '编辑主号配置'}
                 </Button>
               </div>
             )}
@@ -1636,9 +1917,22 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       variant="outline"
                       size="sm"
                       className="h-8 px-3 text-[12.5px]"
-                      onClick={() => setCreateOpen(true)}
+                      onClick={() => void modals.open('alias', 'engine-alias')}
+                      aria-busy={modals.slowTrigger === 'engine-alias' || undefined}
+                      aria-disabled={
+                        modals.slowTrigger !== null && modals.slowTrigger !== 'engine-alias'
+                          ? true
+                          : undefined
+                      }
                     >
-                      自定义前缀
+                      {modals.slowTrigger === 'engine-alias' ? (
+                        <>
+                          <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.7} />
+                          加载中…
+                        </>
+                      ) : (
+                        '自定义前缀'
+                      )}
                     </Button>
                   </div>
                   <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
@@ -1670,11 +1964,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     variant="ghost"
                     size="xs"
                     className="h-6 px-2 text-[11.5px] text-[var(--op-text-2)]"
-                    onClick={() =>
+                    onClick={() => {
+                      const nextOpen = !allGroupsOpen;
                       setOpenGroupKeys(
-                        allGroupsOpen ? new Set() : new Set(groups.map((g) => g.key))
-                      )
-                    }
+                        nextOpen ? new Set(groups.map((g) => g.key)) : new Set()
+                      );
+                      if (!nextOpen) setVisibleCounts({});
+                    }}
                   >
                     {allGroupsOpen ? '全部折叠' : '全部展开'}
                   </Button>
@@ -1687,7 +1983,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   <Input
                     id="account-alias-search"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      const nextQuery = e.target.value;
+                      if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) {
+                        setVisibleCounts({});
+                      }
+                      setQuery(nextQuery);
+                    }}
                     placeholder="搜索外部邮箱地址或标签…"
                     aria-label="搜索本主号的外部邮箱地址或标签"
                     className="mail-search-input"
@@ -1838,8 +2140,23 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   </Button>
                 ) : (
                   <div className="flex flex-wrap justify-center gap-2">
-                    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-                      <Plus aria-hidden="true" />新建邮箱
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void modals.open('alias', 'empty-alias')}
+                      aria-busy={modals.slowTrigger === 'empty-alias' || undefined}
+                      aria-disabled={
+                        modals.slowTrigger !== null && modals.slowTrigger !== 'empty-alias'
+                          ? true
+                          : undefined
+                      }
+                    >
+                      {modals.slowTrigger === 'empty-alias' ? (
+                        <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Plus aria-hidden="true" />
+                      )}
+                      {modals.slowTrigger === 'empty-alias' ? '加载中…' : '新建邮箱'}
                     </Button>
                     {custom && (
                       <Button
@@ -1859,6 +2176,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               groups.map((group, groupIdx) => {
                 const open = openGroupKeys.has(group.key);
                 const groupChecked = groupSelectionState(group.items);
+                const visibleLimit = supportsScrollReveal
+                  ? Math.min(
+                      group.items.length,
+                      visibleCounts[group.key] ?? INITIAL_VISIBLE_ALIAS_ROWS
+                    )
+                  : group.items.length;
+                const visibleGroupItems = open ? group.items.slice(0, visibleLimit) : [];
                 return (
                   <div
                     key={group.key}
@@ -1913,293 +2237,57 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       style={{ borderColor: 'var(--op-border-subtle)' }}
                     >
                       {open ? (
-                        <Table className="mail-table">
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
-                                <span className="sr-only">选择</span>
-                              </TableHead>
-                              <TableHead className="mail-col-address">隐私邮箱</TableHead>
-                              <TableHead className="mail-col-note">邮箱标签</TableHead>
-                              <TableHead className="mail-col-latest">最新来信</TableHead>
-                              <TableHead className="mail-col-status">同步状态</TableHead>
-                              <TableHead className="mail-col-enabled w-16">启用</TableHead>
-                              <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">
-                                操作
-                              </TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {group.items.map((item) => {
-                              const unread = unreadMap[item.address.toLowerCase()]?.unread || 0;
-                              const checked = selectedIds.has(item.id);
-                              const imapReady = hasImapCredentials(item);
-                              const legacyReady = hasLegacyDirectLink(item);
-                              return (
-                                <TableRow
+                        <>
+                          <Table className="mail-table">
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
+                                  <span className="sr-only">选择</span>
+                                </TableHead>
+                                <TableHead className="mail-col-address">隐私邮箱</TableHead>
+                                <TableHead className="mail-col-note">邮箱标签</TableHead>
+                                <TableHead className="mail-col-latest">最新来信</TableHead>
+                                <TableHead className="mail-col-status">同步状态</TableHead>
+                                <TableHead className="mail-col-enabled w-16">启用</TableHead>
+                                <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">
+                                  操作
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {visibleGroupItems.map((item, rowIndex) => (
+                                <AccountAliasRow
                                   key={item.id}
-                                  tabIndex={0}
-                                  aria-label={`邮箱 ${item.address}`}
-                                  onKeyDown={(event) => {
-                                    if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
-                                      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-                                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                                      event.preventDefault();
-                                      const rows = Array.from(document.querySelectorAll<HTMLElement>('#alias-date-directories tr[tabindex]'));
-                                      rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
-                                    } else if (!event.repeat && event.key === 'Enter') {
-                                      openInbox(item.address, false);
-                                    } else if (!event.repeat && event.key.toLowerCase() === 'c') {
-                                      void copyWithFeedback(item.address, '邮箱地址已复制');
-                                    }
-                                  }}
-                                  data-state={checked ? 'selected' : undefined}
-                                  data-unread={unread > 0 ? 'true' : undefined}
-                                >
-                                  <TableCell className="mail-col-check pl-4 sm:pl-5">
-                                    <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
-                                      <Checkbox
-                                        disabled={batchBusy}
-                                        checked={checked}
-                                        onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                                        aria-label={`选择 ${item.address}`}
-                                      />
-                                    </label>
-                                  </TableCell>
-                                  <TableCell className="mail-col-address">
-                                    <div className="mail-address-cell flex min-w-0 flex-col">
-                                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                        <Tooltip>
-                                          <TooltipTrigger asChild>
-                                            <Button
-                                              type="button"
-                                              variant="link"
-                                              size="xs"
-                                              className="h-auto max-w-full justify-start px-0.5 py-0 text-left text-[12.5px] leading-snug font-semibold text-[var(--op-text-1)]"
-                                              style={{ fontFamily: 'var(--ds-font-mono)' }}
-                                              onClick={() =>
-                                                copyWithFeedback(item.address, '邮箱地址已复制')
-                                              }
-                                            >
-                                              <span className="truncate">{item.address}</span>
-                                            </Button>
-                                          </TooltipTrigger>
-                                          <TooltipContent className="max-w-[320px] break-all">
-                                            <span className="block">{item.address}</span>
-                                            <span className="block text-[length:var(--ds-font-xs)] opacity-70">
-                                              点击复制
-                                            </span>
-                                          </TooltipContent>
-                                        </Tooltip>
-                                        {unread > 0 ? (
-                                          <span className="op-unread-pill">
-                                            {unread > 99 ? '99+' : unread} 封未读
-                                          </span>
-                                        ) : null}
-                                      </div>
-                                      {item.label ? (
-                                        <span className="mt-0.5 truncate px-0.5 text-[11.5px] text-[var(--op-text-3)] lg:hidden">
-                                          {item.label}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  </TableCell>
-                                  <TableCell className="mail-col-note max-w-[200px]">
-                                    <button
-                                      type="button"
-                                      onClick={() => setLabelTarget(item)}
-                                      className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
-                                    >
-                                      <span className="truncate">
-                                        {item.label || (
-                                          <span className="text-[var(--op-text-3)]">添加标签</span>
-                                        )}
-                                      </span>
-                                      <Pencil
-                                        className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70"
-                                        strokeWidth={1.7}
-                                      />
-                                    </button>
-                                  </TableCell>
-                                  <TableCell className="mail-col-latest mail-col-time">
-                                    {formatShortTime(item.latest_received_at)}
-                                  </TableCell>
-                                  <TableCell className="mail-col-status">
-                                    <SyncStatusBadge
-                                      enabled={item.enabled}
-                                      status={item.last_sync_status}
-                                      error={item.last_sync_error}
-                                    />
-                                  </TableCell>
-                                  <TableCell className="mail-col-enabled">
-                                    <Switch
-                                      checked={item.enabled}
-                                      onCheckedChange={() => handleToggleEnabled(item)}
-                                      aria-label={`${item.enabled ? '停用' : '启用'} ${item.address}`}
-                                    />
-                                  </TableCell>
-                                  <TableCell className="mail-col-actions pr-4 sm:pr-5">
-                                    <div className="mail-actions">
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="xs"
-                                            className="mail-read-action h-9 gap-1 px-2 text-[11.5px] sm:h-[26px]"
-                                            onClick={() => openInbox(item.address, false)}
-                                            aria-label={
-                                              unread > 0
-                                                ? `查看邮件（${unread} 封未读）`
-                                                : '查看邮件'
-                                            }
-                                          >
-                                            <MailOpen className="size-3" strokeWidth={1.75} />
-                                            <span>读信</span>
-                                          </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          {unread > 0
-                                            ? `查看邮件（${unread} 封未读）`
-                                            : '查看邮件'}
-                                        </TooltipContent>
-                                      </Tooltip>
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="xs"
-                                        className="h-9 gap-1 px-2 text-[11.5px] sm:hidden"
-                                        aria-label="复制邮箱地址"
-                                        onClick={() => void copyWithFeedback(item.address, '邮箱地址已复制')}
-                                      >
-                                        <Copy className="size-3" />复制
-                                      </Button>
-                                      <InlineCopyButton
-                                        variant="outline"
-                                        className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-                                        resolveValue={() => getLinkCopyValue(item, 'otp')}
-                                        label="复制取码"
-                                        text="取码"
-                                      />
-                                      <InlineCopyButton
-                                        variant="outline"
-                                        className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-                                        resolveValue={() => getLinkCopyValue(item, 'view')}
-                                        label="复制查看链接"
-                                        text="查看链接"
-                                      />
-                                      {imapReady ? (
-                                        <InlineCopyButton
-                                          variant="outline"
-                                          className="hidden h-[26px] gap-1 px-2 text-[11.5px] min-[1440px]:inline-flex"
-                                          resolveValue={async () => formatImapExportLine(item)}
-                                          label="复制 IMAP 格式"
-                                          text="IMAP"
-                                        />
-                                      ) : null}
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="xs"
-                                        className="mail-action-wide h-[26px] px-2 text-[11.5px]"
-                                        onClick={() => setVaultTarget(item)}
-                                      >
-                                        转自用
-                                      </Button>
-                                      <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-xs"
-                                            className="size-9 sm:size-[26px]"
-                                            aria-label={`更多操作 · ${item.address}`}
-                                          >
-                                            <MoreHorizontal
-                                              className="size-3.5"
-                                              strokeWidth={1.7}
-                                            />
-                                          </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end" className="w-48">
-                                          <DropdownMenuItem onClick={() => copyMenuLink(item, 'otp')}>
-                                            <Copy className="size-3.5" strokeWidth={1.7} />
-                                            复制取码
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => copyMenuLink(item, 'view')}>
-                                            <Link2 className="size-3.5" strokeWidth={1.7} />
-                                            复制查看链接
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem onClick={() => setVaultTarget(item)}>
-                                            <Star className="size-3.5" strokeWidth={1.7} />
-                                            移入自用收藏
-                                          </DropdownMenuItem>
-                                          <DropdownMenuSeparator />
-                                          {imapReady ? (
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                copyWithFeedback(
-                                                  formatImapExportLine(item),
-                                                  '已复制 IMAP 格式'
-                                                )
-                                              }
-                                            >
-                                              <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                              复制 IMAP 格式
-                                            </DropdownMenuItem>
-                                          ) : null}
-                                          {legacyReady ? (
-                                            <DropdownMenuItem
-                                              onClick={() =>
-                                                copyWithFeedback(
-                                                  formatLegacyDirectLink(item),
-                                                  '已复制旧直达链接'
-                                                )
-                                              }
-                                            >
-                                              <Link2 className="size-3.5" strokeWidth={1.7} />
-                                              复制旧直达链接
-                                            </DropdownMenuItem>
-                                          ) : null}
-                                          <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                                            <Pencil className="size-3.5" strokeWidth={1.7} />
-                                            编辑邮箱标签
-                                          </DropdownMenuItem>
-                                          <DropdownMenuCheckboxItem
-                                            checked={item.enabled}
-                                            onCheckedChange={() => handleToggleEnabled(item)}
-                                          >
-                                            启用邮箱
-                                          </DropdownMenuCheckboxItem>
-                                          <DropdownMenuSeparator />
-                                          <DropdownMenuItem
-                                            onSelect={() => handleRotate(item, 'key')}
-                                          >
-                                            <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                            轮换 API Key
-                                          </DropdownMenuItem>
-                                          <DropdownMenuItem
-                                            onSelect={() => handleRotate(item, 'credentials')}
-                                          >
-                                            轮换整套凭证
-                                          </DropdownMenuItem>
-                                          <DropdownMenuSeparator />
-                                          <DropdownMenuItem
-                                            variant="destructive"
-                                            onClick={() => setDeleteAliasTarget(item)}
-                                          >
-                                            <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                            永久删除
-                                          </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                      </DropdownMenu>
-                                    </div>
-                                  </TableCell>
-                                </TableRow>
-                              );
-                            })}
-                          </TableBody>
-                        </Table>
+                                  item={item}
+                                  unread={unreadMap[item.address.toLowerCase()]?.unread || 0}
+                                  checked={selectedIds.has(item.id)}
+                                  batchBusy={batchBusy}
+                                  rowIndex={rowIndex}
+                                  groupKey={group.key}
+                                  groupTotal={group.items.length}
+                                  onToggle={toggleOne}
+                                  onOpenInbox={openInbox}
+                                  onCopy={copyWithFeedback}
+                                  onToggleEnabled={handleToggleEnabled}
+                                  onSelectLabel={setLabelTarget}
+                                  onSelectVault={setVaultTarget}
+                                  onSelectDelete={setDeleteAliasTarget}
+                                  onRotate={handleRotate}
+                                  onCopyMenuLink={copyMenuLink}
+                                  onGetLinkCopyValue={getLinkCopyValue}
+                                  onRowKeyDown={handleRowKeyDown}
+                                />
+                              ))}
+                            </TableBody>
+                          </Table>
+                          {visibleLimit < group.items.length ? (
+                            <div
+                              data-alias-reveal={group.key}
+                              aria-hidden="true"
+                              style={{ height: 1, marginTop: -1, pointerEvents: 'none' }}
+                            />
+                          ) : null}
+                        </>
                       ) : null}
                     </div>
                   </div>
@@ -2209,20 +2297,30 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           </div>
         </section>
 
-        <AccountModal
-          open={editOpen}
-          editing={account}
-          onOpenChange={setEditOpen}
-          onSuccess={() => loadDetail(true)}
-        />
+        {modals.slowTrigger && (
+          <span role="status" className="sr-only">
+            正在加载弹窗…
+          </span>
+        )}
 
-        <AliasCreateModal
-          open={createOpen}
-          accounts={singleAccountList}
-          fixedAccountId={account.id}
-          onOpenChange={setCreateOpen}
-          onSuccess={() => loadDetail(true)}
-        />
+        {modals.loaded.account && (
+          <modals.loaded.account
+            open={modals.openKey === 'account'}
+            editing={account}
+            onOpenChange={(open) => modals.onOpenChange('account', open)}
+            onSuccess={() => loadDetail(true)}
+          />
+        )}
+
+        {modals.loaded.alias && (
+          <modals.loaded.alias
+            open={modals.openKey === 'alias'}
+            accounts={singleAccountList}
+            fixedAccountId={account.id}
+            onOpenChange={(open) => modals.onOpenChange('alias', open)}
+            onSuccess={() => loadDetail(true)}
+          />
+        )}
 
         {rotation && (
           <RotateCredentialDialog
@@ -2295,16 +2393,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           onConfirm={handleAppleLogout}
         />
 
-        <MaddyRelayModal
-          open={maddyOpen}
-          accountId={account.id}
-          accountEmail={account.email}
-          onOpenChange={setMaddyOpen}
-          onBound={() => {
-            refreshMailHost();
-            loadDetail(true);
-          }}
-        />
+        {modals.loaded.relay && (
+          <modals.loaded.relay
+            open={modals.openKey === 'relay'}
+            accountId={account.id}
+            accountEmail={account.email}
+            onOpenChange={(open) => modals.onOpenChange('relay', open)}
+            onBound={() => {
+              refreshMailHost();
+              loadDetail(true);
+            }}
+          />
+        )}
 
         <Dialog
           open={appleOpen}

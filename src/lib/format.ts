@@ -130,22 +130,30 @@ function parseDateValue(raw?: string | null): Date | null {
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
-function shanghaiDateKey(raw?: string | null): string | null {
-  const dt = parseDateValue(raw);
-  if (!dt) return null;
+const shanghaiDateFormatter = (() => {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat('en-US', {
       timeZone: 'Asia/Shanghai',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).formatToParts(dt);
-    const year = parts.find((p) => p.type === 'year')?.value;
-    const month = parts.find((p) => p.type === 'month')?.value;
-    const day = parts.find((p) => p.type === 'day')?.value;
-    if (year && month && day) return `${year}-${month}-${day}`;
+    });
   } catch {
-    // fall back to local timezone when Asia/Shanghai is unsupported
+    return null;
+  }
+})();
+
+function shanghaiDateKey(dt: Date): string {
+  if (shanghaiDateFormatter) {
+    try {
+      const parts = shanghaiDateFormatter.formatToParts(dt);
+      const year = parts.find((p) => p.type === 'year')?.value;
+      const month = parts.find((p) => p.type === 'month')?.value;
+      const day = parts.find((p) => p.type === 'day')?.value;
+      if (year && month && day) return `${year}-${month}-${day}`;
+    } catch {
+      // fall back to local timezone when Asia/Shanghai is unsupported
+    }
   }
   const year = String(dt.getFullYear());
   const month = String(dt.getMonth() + 1).padStart(2, '0');
@@ -154,12 +162,14 @@ function shanghaiDateKey(raw?: string | null): string | null {
 }
 
 export function groupAliasesByDate(aliases: AliasItem[]): AliasDateGroup[] {
-  const map = new Map<string, AliasItem[]>();
+  const map = new Map<string, Array<{ item: AliasItem; time: number }>>();
   for (const item of aliases) {
-    const key = shanghaiDateKey(item.created_at) || 'unknown';
+    const dt = parseDateValue(item.created_at);
+    const key = dt ? shanghaiDateKey(dt) : 'unknown';
+    const entry = { item, time: dt ? dt.getTime() : 0 };
     const bucket = map.get(key);
-    if (bucket) bucket.push(item);
-    else map.set(key, [item]);
+    if (bucket) bucket.push(entry);
+    else map.set(key, [entry]);
   }
   const keys = Array.from(map.keys()).sort((a, b) => {
     if (a === 'unknown') return 1;
@@ -167,12 +177,12 @@ export function groupAliasesByDate(aliases: AliasItem[]): AliasDateGroup[] {
     return b.localeCompare(a);
   });
   return keys.map((key) => {
-    const items = [...(map.get(key) || [])].sort((a, b) => {
-      const ta = parseDateValue(a.created_at)?.getTime() ?? 0;
-      const tb = parseDateValue(b.created_at)?.getTime() ?? 0;
-      if (ta !== tb) return tb - ta;
-      return a.address.localeCompare(b.address);
+    const bucket = map.get(key) || [];
+    bucket.sort((a, b) => {
+      if (a.time !== b.time) return b.time - a.time;
+      return a.item.address.localeCompare(b.item.address);
     });
+    const items = bucket.map((entry) => entry.item);
     const label =
       key === 'unknown'
         ? '历史账号（无创建日期）'
