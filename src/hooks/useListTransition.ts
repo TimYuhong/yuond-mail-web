@@ -15,12 +15,12 @@ export function useListTransition(
     if (!changed) return;
     const viewport = panel.current.querySelector('[data-slot="table-container"]') ?? panel.current;
     viewport.scrollTop = 0;
-    // On phones the document owns scrolling. A committed change of history
-    // page starts at the first row, while a drawer refresh keeps its position.
-    if (viewport.classList.contains('inbox-history') && getComputedStyle(viewport).overflowY !== 'auto') {
-      const workspace = viewport.closest<HTMLElement>('.yuond-workspace-scroll');
-      if (workspace) workspace.scrollTop = 0;
-      window.scrollTo({ top: 0, behavior: 'instant' });
+    // Paging uses either a nested list, the workspace, or the document.
+    // Do not move the outer page on a background refresh or a drawer close.
+    if (panel.current.matches('.console-flush-table, #aliases-table-panel')) {
+      const workspace = panel.current.closest<HTMLElement>('.yuond-workspace-scroll');
+      if (workspace?.scrollTop) workspace.scrollTop = 0;
+      if (window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
     }
     if (reduced) return;
     const body = selector ? panel.current.querySelector(selector) : panel.current;

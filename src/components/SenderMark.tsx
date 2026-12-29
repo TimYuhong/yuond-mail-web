@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import { CalendarDays, Mail } from 'lucide-react';
 import { YuondMark } from './YuondMark';
 import { AccountMark } from './AccountMark';
 
 // Presentation only. Never send private sender names or addresses to an icon service.
-export function SenderMark({ sender }: { sender?: string }) {
+export const SenderMark = memo(function SenderMark({ sender }: { sender?: string }) {
   const name = sender?.trim() || '';
   const key = name.toLowerCase();
   let mark;
@@ -53,4 +54,4 @@ export function SenderMark({ sender }: { sender?: string }) {
       return <span className="sender-mark" aria-hidden="true"><AccountMark name={name} custom size="sm" /></span>;
   }
   return <span className="sender-mark" aria-hidden="true">{mark}</span>;
-}
+});

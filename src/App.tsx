@@ -180,6 +180,8 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
     lastPath.current = pathname;
   }, [pathname]);
 
+  // The route owns the sole entry animation. Nested page fades used to
+  // restart from transparent after the new chunk and toolbar were ready.
   const enteringDetail = (from === '/accounts' || from === '/forwarding') && matchPath('/accounts/:id', pathname);
   const leavingDetail = matchPath('/accounts/:id', from) && (pathname === '/accounts' || pathname === '/forwarding');
   const x = enteringDetail ? 8 : leavingDetail ? -8 : 0;

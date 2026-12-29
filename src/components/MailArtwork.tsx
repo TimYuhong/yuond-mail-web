@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import tray from '@/assets/mail-tray.svg';
@@ -9,9 +10,9 @@ import './mail-artwork.css';
 const illustrations = { tray, unread, stack, star };
 export type MailArt = keyof typeof illustrations;
 
-export function MailArtwork({ kind }: { kind: MailArt }) {
+export const MailArtwork = memo(function MailArtwork({ kind }: { kind: MailArt }) {
   return <img className="mail-art" data-art={kind} width="56" height="52" src={illustrations[kind]} alt="" draggable={false} />;
-}
+});
 
 export function MailStatLink({ label, value, to, art }: {
   label: string; value: number | string; to: string; art: MailArt;

@@ -1,3 +1,4 @@
+import { modalLoaders, type ModalKey } from './modalLoaders';
 import { useCallback, useEffect, useMemo, useRef, type ComponentType } from 'react';
 
 export type LoadedComponentModule = { default: ComponentType };
@@ -17,6 +18,10 @@ export type RouteChunkKey =
   | 'settings';
 
 export type PreloadChunkKey = RouteChunkKey | 'inboxDrawer';
+type IntentKey = PreloadChunkKey | ModalKey;
+function isModal(key: IntentKey): key is ModalKey {
+  return Object.prototype.hasOwnProperty.call(modalLoaders, key);
+}
 export type PreloadTrigger = 'hover' | 'focus' | 'press';
 
 interface NetworkInformationLike {
@@ -68,7 +73,7 @@ export function getLoadedComponent(loader: ComponentLoader) {
   return loadedComponents.get(loader);
 }
 
-const activePreloads = new Set<PreloadChunkKey>();
+const activePreloads = new Set<IntentKey>();
 
 function getConnection(): NetworkInformationLike | null {
   if (typeof navigator === 'undefined') return null;
@@ -93,8 +98,8 @@ function getPreloadPolicy(): 'off' | '3g' | 'normal' {
   return 'normal';
 }
 
-export function hasChunk(key: PreloadChunkKey): boolean {
-  return chunkPromises.has(key);
+export function hasChunk(key: IntentKey): boolean {
+  return isModal(key) ? modalLoaders[key].started() : chunkPromises.has(key);
 }
 
 export function loadChunk(key: PreloadChunkKey): Promise<LoadedComponentModule> {
@@ -123,8 +128,8 @@ export function loadChunk(key: PreloadChunkKey): Promise<LoadedComponentModule> 
   return promise;
 }
 
-export function preloadChunk(key: PreloadChunkKey, trigger: PreloadTrigger = 'hover'): void {
-  if (chunkPromises.has(key)) return;
+export function preloadChunk(key: IntentKey, trigger: PreloadTrigger = 'hover'): void {
+  if (hasChunk(key)) return;
 
   const policy = getPreloadPolicy();
   if (policy === 'off') return;
@@ -132,7 +137,8 @@ export function preloadChunk(key: PreloadChunkKey, trigger: PreloadTrigger = 'ho
   if (activePreloads.size >= (policy === '3g' ? 1 : 2)) return;
 
   activePreloads.add(key);
-  void loadChunk(key)
+  const job = isModal(key) ? modalLoaders[key]() : loadChunk(key);
+  void job
     .catch(() => {})
     .finally(() => {
       activePreloads.delete(key);
@@ -168,7 +174,7 @@ export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
   useEffect(() => cancel, [cancel]);
 
   const onHoverStart = useCallback(
-    (key: PreloadChunkKey | null, event?: PreloadPointerEventLike) => {
+    (key: IntentKey | null, event?: PreloadPointerEventLike) => {
       if (!key) {
         cancel();
         return;
@@ -185,7 +191,7 @@ export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
   );
 
   const onFocus = useCallback(
-    (key: PreloadChunkKey | null) => {
+    (key: IntentKey | null) => {
       cancel();
       if (key) preloadChunk(key, 'focus');
     },
@@ -193,7 +199,7 @@ export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
   );
 
   const onPress = useCallback(
-    (key: PreloadChunkKey | null, event?: PreloadPointerEventLike) => {
+    (key: IntentKey | null, event?: PreloadPointerEventLike) => {
       if (!key) return;
       if (event) {
         if (event.isPrimary === false) return;
@@ -211,7 +217,15 @@ export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
   );
 
   return useMemo(
-    () => ({ onHoverStart, cancel, onFocus, onPress }),
+    () => ({ onHoverStart, cancel, onFocus, onPress,
+      bind: (key: IntentKey) => ({
+        onPointerEnter: (event: PreloadPointerEventLike) => onHoverStart(key, event),
+        onPointerLeave: cancel,
+        onPointerCancel: cancel,
+        onPointerDown: (event: PreloadPointerEventLike) => onPress(key, event),
+        onFocus: () => onFocus(key),
+      }),
+    }),
     [onHoverStart, cancel, onFocus, onPress]
   );
 }

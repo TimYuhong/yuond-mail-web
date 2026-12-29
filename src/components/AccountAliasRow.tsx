@@ -1,10 +1,10 @@
 import { EmailAddressCell, MailboxReadButton } from '@/components/MailboxActions';
+import { MailRowMenu } from './MailRowOverlays';
 import { memo, type KeyboardEvent } from 'react';
 import {
   Copy,
   KeyRound,
   Link2,
-  MoreHorizontal,
   Pencil,
   Star,
   Trash2,
@@ -12,12 +12,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  DropdownMenu,
   DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { TableCell, TableRow } from '@/components/ui/table';
@@ -111,6 +108,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
         <button
           type="button"
           onClick={() => onSelectLabel(item)}
+          title={item.label || undefined}
           className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
         >
           <span className="truncate">
@@ -119,7 +117,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
             )}
           </span>
           <Pencil
-            className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70"
+            className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
             strokeWidth={1.7}
           />
         </button>
@@ -178,93 +176,81 @@ export const AccountAliasRow = memo(function AccountAliasRow({
           >
             转自用
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="size-9 sm:size-[26px]"
-                aria-label={`更多操作 · ${item.address}`}
-              >
-                <MoreHorizontal
-                  className="size-3.5"
-                  strokeWidth={1.7}
-                />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={() => onCopyMenuLink(item, 'otp')}>
-                <Copy className="size-3.5" strokeWidth={1.7} />
-                复制取码
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onCopyMenuLink(item, 'view')}>
-                <Link2 className="size-3.5" strokeWidth={1.7} />
-                复制查看链接
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onSelectVault(item)}>
-                <Star className="size-3.5" strokeWidth={1.7} />
-                移入自用收藏
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {imapReady ? (
+          <MailRowMenu variant="detail" id={item.id} label={`更多操作 · ${item.address}`}>
+            {() => (
+              <>
+                <DropdownMenuItem onClick={() => onCopyMenuLink(item, 'otp')}>
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  复制取码
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onCopyMenuLink(item, 'view')}>
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  复制查看链接
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onSelectVault(item)}>
+                  <Star className="size-3.5" strokeWidth={1.7} />
+                  移入自用收藏
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {imapReady ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      onCopy(
+                        formatImapExportLine(item),
+                        '已复制 IMAP 格式'
+                      )
+                    }
+                  >
+                    <KeyRound className="size-3.5" strokeWidth={1.7} />
+                    复制 IMAP 格式
+                  </DropdownMenuItem>
+                ) : null}
+                {legacyReady ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      onCopy(
+                        formatLegacyDirectLink(item),
+                        '已复制旧直达链接'
+                      )
+                    }
+                  >
+                    <Link2 className="size-3.5" strokeWidth={1.7} />
+                    复制旧直达链接
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onClick={() => onSelectLabel(item)}>
+                  <Pencil className="size-3.5" strokeWidth={1.7} />
+                  编辑邮箱标签
+                </DropdownMenuItem>
+                <DropdownMenuCheckboxItem
+                  checked={item.enabled}
+                  onCheckedChange={() => onToggleEnabled(item)}
+                >
+                  启用邮箱
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={() =>
-                    onCopy(
-                      formatImapExportLine(item),
-                      '已复制 IMAP 格式'
-                    )
-                  }
+                  onSelect={() => onRotate(item, 'key')}
                 >
                   <KeyRound className="size-3.5" strokeWidth={1.7} />
-                  复制 IMAP 格式
+                  轮换 API Key
                 </DropdownMenuItem>
-              ) : null}
-              {legacyReady ? (
                 <DropdownMenuItem
-                  onClick={() =>
-                    onCopy(
-                      formatLegacyDirectLink(item),
-                      '已复制旧直达链接'
-                    )
-                  }
+                  onSelect={() => onRotate(item, 'credentials')}
                 >
-                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                  复制旧直达链接
+                  轮换整套凭证
                 </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem onClick={() => onSelectLabel(item)}>
-                <Pencil className="size-3.5" strokeWidth={1.7} />
-                编辑邮箱标签
-              </DropdownMenuItem>
-              <DropdownMenuCheckboxItem
-                checked={item.enabled}
-                onCheckedChange={() => onToggleEnabled(item)}
-              >
-                启用邮箱
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => onRotate(item, 'key')}
-              >
-                <KeyRound className="size-3.5" strokeWidth={1.7} />
-                轮换 API Key
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => onRotate(item, 'credentials')}
-              >
-                轮换整套凭证
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => onSelectDelete(item)}
-              >
-                <Trash2 className="size-3.5" strokeWidth={1.7} />
-                永久删除
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => onSelectDelete(item)}
+                >
+                  <Trash2 className="size-3.5" strokeWidth={1.7} />
+                  永久删除
+                </DropdownMenuItem>
+              </>
+            )}
+          </MailRowMenu>
         </div>
       </TableCell>
     </TableRow>

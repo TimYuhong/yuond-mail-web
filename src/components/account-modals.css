@@ -1,14 +1,5 @@
 /* Local styles shared by the account management modals. */
 
-.acct-advanced-toggle svg {
-  flex: 0 0 auto;
-  transition: transform 0.15s ease;
-}
-
-.acct-advanced-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-
 .acct-advanced-panel {
   padding-top: 4px;
 }
@@ -207,8 +198,10 @@
   border-top: 1px solid var(--op-border-subtle);
 }
 
-.maddy-step-trigger:hover:not(:disabled) {
-  background: var(--op-hover);
+@media (hover: hover) and (pointer: fine) {
+  .maddy-step-trigger:hover:not(:disabled, [data-active='true']) {
+    background: var(--op-hover);
+  }
 }
 
 .maddy-step-trigger[data-active='true'] {
@@ -363,8 +356,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .acct-advanced-toggle svg {
-    transition: none;
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) .maddy-step-panel {
+    animation: op-inline-in 150ms ease-out;
   }
 }

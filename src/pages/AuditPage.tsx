@@ -3,7 +3,6 @@ import { ConsoleFilter } from '@/components/ConsoleFilter';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +11,6 @@ import { ChevronDown, RefreshCw, RotateCcw, SearchX, ShieldCheck } from 'lucide-
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
 import {
@@ -29,7 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipContent } from '@/components/ui/tooltip';
+import { MailRowTooltip } from '@/components/MailRowOverlays';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
 import { InlineCopyButton } from '../components/InlineCopyButton';
 import { PageTopbar } from '../context/TopbarContext';
@@ -192,50 +191,6 @@ function actionLabel(action?: string, resourceType?: string): string {
   return raw;
 }
 
-function revealAuditFirstRow(panel: HTMLElement | null) {
-  if (!panel) return;
-  const row = panel.querySelector<HTMLElement>(
-    '[data-slot="table-body"] [data-slot="table-row"]:not(.audit-row-state)'
-  );
-  const anchor = row ?? panel;
-  const gap = 8;
-  const bars = document.querySelectorAll<HTMLElement>(
-    '[data-r51-shell-topbar="true"], .console-audit-scope .op-toolbar-strip'
-  );
-
-  let scroller: HTMLElement | null = panel.parentElement;
-  while (scroller) {
-    const style = window.getComputedStyle(scroller);
-    if (/(auto|scroll)/.test(style.overflowY) && scroller.scrollHeight > scroller.clientHeight + 1) break;
-    scroller = scroller.parentElement;
-  }
-
-  if (scroller) {
-    const scrollerRect = scroller.getBoundingClientRect();
-    let stickyTop = 0;
-    bars.forEach((el) => {
-      const style = window.getComputedStyle(el);
-      if (style.position !== 'sticky' && style.position !== 'fixed') return;
-      const rect = el.getBoundingClientRect();
-      if (rect.top <= scrollerRect.top + 2 && rect.bottom > scrollerRect.top) {
-        stickyTop = Math.max(stickyTop, rect.bottom - scrollerRect.top);
-      }
-    });
-    const delta = anchor.getBoundingClientRect().top - (scrollerRect.top + stickyTop + gap);
-    if (Math.abs(delta) > 1) scroller.scrollTop += delta;
-    return;
-  }
-
-  let stickyBottom = 0;
-  bars.forEach((el) => {
-    const style = window.getComputedStyle(el);
-    if (style.position !== 'sticky' && style.position !== 'fixed') return;
-    stickyBottom = Math.max(stickyBottom, el.getBoundingClientRect().bottom);
-  });
-  const delta = anchor.getBoundingClientRect().top - (stickyBottom + gap);
-  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, left: 0, behavior: 'auto' });
-}
-
 function resourceLabel(type?: string): string {
   const raw = (type || '').trim();
   if (!raw) return '—';
@@ -313,7 +268,6 @@ export function AuditPage() {
 
   const reqSeqRef = useRef(0);
   const activeRequest = useRef<AbortController | null>(null);
-  const pendingRevealRef = useRef(false);
   const tablePanelRef = useRef<HTMLDivElement | null>(null);
 
   const items = result?.items ?? EMPTY_ITEMS;
@@ -325,7 +279,7 @@ export function AuditPage() {
   const retaining = Boolean(result && (result.scope !== scope || loading && committedPage !== loadingPage));
   useListTransition(tablePanelRef, result ? JSON.stringify([result.scope, committedPage]) : null, 'tbody');
 
-  const loadPage = useCallback(async (targetPage: number, reveal = false) => {
+  const loadPage = useCallback(async (targetPage: number) => {
     const seq = ++reqSeqRef.current;
     activeRequest.current?.abort();
     const controller = new AbortController();
@@ -354,7 +308,6 @@ export function AuditPage() {
       }
       const res = await api.listAudit(PAGE_LIMIT, targetPage * PAGE_LIMIT, filters, controller.signal);
       if (seq !== reqSeqRef.current) return;
-      pendingRevealRef.current = reveal;
       setResult({
         scope,
         page: targetPage,
@@ -378,18 +331,12 @@ export function AuditPage() {
   }, [urlQuery, resultFilter, days, scope]);
 
   useEffect(() => {
-    void loadPage(pageParam, pageParam > 0);
+    void loadPage(pageParam);
     return () => {
       reqSeqRef.current++;
       activeRequest.current?.abort();
     };
   }, [loadPage, pageParam]);
-
-  useLayoutEffect(() => {
-    if (!result || !pendingRevealRef.current) return;
-    pendingRevealRef.current = false;
-    revealAuditFirstRow(tablePanelRef.current);
-  }, [result]);
 
   const goToPage = (targetPage: number) => {
     if (loading || !result || targetPage < 0) return;
@@ -398,7 +345,7 @@ export function AuditPage() {
 
   const retryLoad = () => {
     if (failedPage !== null) {
-      void loadPage(failedPage, failedPage !== committedPage);
+      void loadPage(failedPage);
       return;
     }
     void loadPage(committedPage);
@@ -440,7 +387,7 @@ export function AuditPage() {
   const failedPageNumber = (failedPage ?? committedPage) + 1;
 
   return (
-    <BlurFade duration={0.25} offset={3} blur="2px" className="console-audit-scope console-flush-page">
+    <div className="console-audit-scope console-flush-page">
       <PageTopbar
         flush
         title="操作审计"
@@ -577,7 +524,7 @@ export function AuditPage() {
                 const result = resultInfo(row.result);
                 const formattedResource = formatResource(row);
                 return (
-                  <TableRow key={row.id} style={{ contentVisibility: 'auto' }}>
+                  <TableRow key={row.id} className="console-data-row">
                     <TableCell
                       className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
                       style={{ color: 'var(--op-text-3)' }}
@@ -627,8 +574,7 @@ export function AuditPage() {
                     <TableCell className="audit-col-reqid py-2.5 text-[11.5px] whitespace-normal">
                       <span className="audit-field-label shrink-0">编号</span>
                       {row.request_id ? (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
+                        <MailRowTooltip>
                             <InlineCopyButton
                               value={row.request_id}
                               title=""
@@ -637,11 +583,10 @@ export function AuditPage() {
                               variant="link"
                               className="console-mono inline-flex h-auto min-h-7 max-w-full min-w-0 items-start justify-start gap-1 py-1 whitespace-normal text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
                             />
-                          </TooltipTrigger>
                           <TooltipContent className="max-w-[320px] break-all">
                             {row.request_id} · 点击复制
                           </TooltipContent>
-                        </Tooltip>
+                        </MailRowTooltip>
                       ) : (
                         <span style={{ color: 'var(--op-text-3)' }}>—</span>
                       )}
@@ -715,6 +660,6 @@ export function AuditPage() {
           </Button>
         </div>
       </footer>
-    </BlurFade>
+    </div>
   );
 }

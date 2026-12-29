@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Inbox } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
@@ -112,7 +111,7 @@ function History() {
   }, [hideDetails, switching, error, rows, expanded]);
 
   return (
-    <BlurFade className="console-flush-page history-page @container">
+    <div className="console-flush-page history-page @container">
       <PageTopbar title="收件箱" flush actions={
         <ConsoleRefresh label="刷新收件箱" busy={switching} onClick={update} />
       } />
@@ -186,6 +185,6 @@ function History() {
           <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
         </div>
       </footer>
-    </BlurFade>
+    </div>
   );
 }

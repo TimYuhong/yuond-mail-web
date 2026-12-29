@@ -363,6 +363,10 @@ export function AccountModal({
                 <Input
                   id="acct-suffix"
                   {...fieldProps('suffix')}
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   aria-required={mailboxType === 'custom'}
                   disabled={mailboxType !== 'custom'}
                   value={drafts.custom.emailSuffix}
@@ -385,6 +389,9 @@ export function AccountModal({
                   id="acct-user"
                   {...fieldProps('user')}
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   aria-required="true"
                   value={draft.imapUsername}
                   onChange={(e) =>
@@ -440,7 +447,7 @@ export function AccountModal({
                 onClick={() => setAdvancedOpen((openPanel) => !openPanel)}
               >
                 <span>高级设置（IMAP 主机与端口）</span>
-                <ChevronDown className="size-4" strokeWidth={1.7} aria-hidden="true" />
+                <ChevronDown className="console-disclosure size-4" strokeWidth={1.7} aria-hidden="true" />
               </Button>
               <div id="acct-advanced-panel" hidden={!advancedOpen} className="acct-advanced-panel">
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px]">
@@ -455,6 +462,10 @@ export function AccountModal({
                     <Input
                       id="acct-host"
                       {...fieldProps('host')}
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       aria-required="true"
                       value={draft.imapHost ?? ''}
                       onChange={(e) =>

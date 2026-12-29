@@ -355,6 +355,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       schedule.current(false, 'mutation');
     };
     window.addEventListener('yuond:mail-updated', mutation);
+    window.addEventListener('yuond:mail-scope', mutation);
     schedule.current(false, 'initial');
     return () => {
       lifetime.abort();
@@ -363,6 +364,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       cancelRecovery();
       cancelRecoveryRef.current = () => {};
       window.removeEventListener('yuond:mail-updated', mutation);
+      window.removeEventListener('yuond:mail-scope', mutation);
       schedule.current = () => {};
       if (retryBatchToken) dropBatch(retryBatchToken);
       retryBatchToken = null;

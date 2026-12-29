@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import './account-mark.css';
 
 interface AccountMarkProps {
@@ -21,7 +21,7 @@ const folder = 'M5 10Q5 7.5 7.5 7.5H13.6Q15.1 7.5 16.05 8.6L17.35 10.2Q18.2 11.2
 const cloud = 'M12.2 22.7A5.2 5.2 0 1 1 13.48 12.46A6.8 6.8 0 0 1 26.99 13.07A4.8 4.8 0 1 1 27.8 22.6Z';
 const pocket = 'M5 18.6Q5 17.5 6.05 18.02L18.25 24.15Q20 25.05 21.75 24.15L33.95 18.02Q35 17.5 35 18.6V31Q35 34 32 34H8Q5 34 5 31Z';
 
-export function AccountMark({ name, custom, size = 'md' }: AccountMarkProps) {
+export const AccountMark = memo(function AccountMark({ name, custom, size = 'md' }: AccountMarkProps) {
   const gradient = useId();
   const raw = name.trim().replace(/^@+/, '');
   const domain = (custom && raw.includes('@') ? raw.slice(raw.lastIndexOf('@') + 1) : raw).toLowerCase();
@@ -67,4 +67,4 @@ export function AccountMark({ name, custom, size = 'md' }: AccountMarkProps) {
       </g>
     </svg>
   );
-}
+});

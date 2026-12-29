@@ -12,6 +12,7 @@ import { useLatestMail } from './useLatestMail';
 interface PreviewProps {
   address: string;
   aliasId: number;
+  rowId?: number;
   openingHeight: number;
   inboxOpen: boolean;
   colSpan?: number;
@@ -222,7 +223,7 @@ export function MailPreviewPanel({
 }
 
 export function LatestMailPreview({
-  address, aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
+  address, aliasId, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
 }: PreviewProps) {
   const vaulted = Boolean(useMatch('/vault'));
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
@@ -247,8 +248,8 @@ export function LatestMailPreview({
             mail={mail}
             loading={loading}
             error={error}
-            triggerId={`alias-preview-trigger-${aliasId}`}
-            aliasRowId={aliasId}
+            triggerId={`alias-preview-trigger-${rowId}`}
+            aliasRowId={rowId}
             inboxOpen={inboxOpen}
             inert={inert}
             onOpen={onOpen}

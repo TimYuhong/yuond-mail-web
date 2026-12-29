@@ -1,10 +1,12 @@
+import { reconcileAliasItems } from '@/lib/aliasReconcile';
+import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
 import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleStats } from '@/components/ConsoleStats';
-import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Copy,
@@ -26,7 +28,6 @@ import MorphIcon from '@/components/MorphIcon';
 import { ImapCopyButton } from '@/components/ImapCopyButton';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
@@ -124,15 +125,216 @@ type AliasResult =
 
 const EMPTY_ITEMS: AliasItem[] = [];
 const warmupAliasId = (item: AliasItem) => item.id;
-const ALIASES_MODAL_LOADERS = {
-  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
-};
 
 interface BatchProgress {
   label: string;
   completed: number;
   total: number;
 }
+
+type AliasAction = (item: AliasItem) => void;
+
+interface AliasRowActions {
+  copyAddress: (address: string) => void;
+  handleListKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => void;
+  toggleLatestPreview: ReturnType<typeof useMailPreviewRows>['toggleLatestPreview'];
+  toggleOne: (id: number, checked: boolean) => void;
+  openInbox: ReturnType<typeof useAuthCore>['openInbox'];
+  copyWithFeedback: ReturnType<typeof useAuthCore>['copyWithFeedback'];
+  resolveOtpCopy: (item: AliasItem) => Promise<string | null>;
+  handleCopyOtp: AliasAction;
+  handleCopyView: AliasAction;
+  handleCopyImap: AliasAction;
+  handleToggleEnabled: AliasAction;
+  handleRotate: (item: AliasItem, mode: RotationTarget['mode']) => void;
+  setVaultTarget: AliasAction;
+  setLabelTarget: AliasAction;
+  setDeleteTarget: AliasAction;
+  navigate: ReturnType<typeof useNavigate>;
+}
+
+const AliasMailboxRow = memo(function AliasMailboxRow({
+  item, checked, deleting, expanded, unread, acctLabel, busyBatch, actions,
+}: {
+  item: AliasItem;
+  checked: boolean;
+  deleting: boolean;
+  expanded: boolean;
+  unread: number;
+  acctLabel: string;
+  busyBatch: boolean;
+  actions: React.RefObject<AliasRowActions>;
+}) {
+  const latestTime = formatShortTime(item.latest_received_at);
+  const imapReady = hasImapCredentials(item);
+  const legacyReady = hasLegacyDirectLink(item);
+  const PreviewIcon = expanded ? EyeOff : Eye;
+  return (
+    <TableRow
+      inert={deleting}
+      tabIndex={0}
+      onKeyDown={(event) => actions.current.handleListKeyDown(event, item)}
+      onClick={(event) => {
+        if (busyBatch || !shouldToggleMailPreview(event)) return;
+        event.currentTarget.focus({ preventScroll: true });
+        actions.current.toggleLatestPreview(item, event.currentTarget);
+      }}
+      aria-label={`邮箱 ${item.address}`}
+      data-alias-row={item.id}
+      data-preview-disabled={!deleting && busyBatch ? 'true' : undefined}
+      data-state={checked ? 'selected' : undefined}
+      data-unread={unread > 0 ? 'true' : undefined}
+    >
+    <TableCell className="mail-col-check pl-4 sm:pl-5">
+      <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
+        <Checkbox
+          checked={checked}
+          disabled={busyBatch}
+          onCheckedChange={(v) => actions.current.toggleOne(item.id, v === true)}
+          aria-label={`选择 ${item.address}`}
+        />
+      </label>
+    </TableCell>
+    <TableCell className="mail-col-address">
+      <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
+    </TableCell>
+    <TableCell className="mail-col-account">
+      {item.label && <span className="alias-mobile-label truncate" title={item.label}>{item.label}</span>}
+      <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+      <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
+    </TableCell>
+    <TableCell className="mail-col-created mail-col-time">
+      {formatShortTime(item.created_at)}
+    </TableCell>
+    <TableCell className="mail-col-accessed mail-col-time">
+      {formatShortTime(item.last_accessed_at)}
+    </TableCell>
+    <TableCell className="mail-col-latest mail-col-time">
+      {latestTime}
+    </TableCell>
+    <TableCell className="mail-col-status">
+      <SyncStatusBadge
+        enabled={item.enabled}
+        status={item.last_sync_status}
+        error={item.last_sync_error}
+      />
+    </TableCell>
+    <TableCell className="mail-col-actions pr-4 sm:pr-5">
+      <div className="mail-actions">
+        <MailboxReadButton layout="alias" unread={unread} onClick={() => actions.current.openInbox(item.address, false)} />
+        <MailboxPreviewButton layout="alias" rowId={item.id} aliasId={item.id}
+          expanded={expanded} onToggle={(button) => actions.current.toggleLatestPreview(item, button)} />
+
+        <InlineCopyButton
+          key={item.address}
+          variant="outline"
+          className="aliases-r51-action size-8 md:px-0 md:has-[>svg]:px-0"
+          resolveValue={() => actions.current.resolveOtpCopy(item)}
+          label="复制取码"
+          title="复制取码"
+          text={<span className="max-[419px]:sr-only md:hidden">取码</span>}
+        />
+
+        <ImapCopyButton key={`imap-${item.address}`} item={item} />
+
+        <MailRowTooltip>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-xs"
+            className="aliases-r51-action size-8"
+            onClick={() => actions.current.setVaultTarget(item)}
+            aria-label="收藏为自用"
+          >
+            <Star
+              className="size-3.5"
+              strokeWidth={1.7}
+            />
+          </Button>
+          <TooltipContent>移入自用收藏</TooltipContent>
+        </MailRowTooltip>
+
+        <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
+          {() => (
+            <>
+              <DropdownMenuItem onSelect={() => {
+                const trigger = document.getElementById(`alias-more-${item.id}`);
+                if (trigger) actions.current.toggleLatestPreview(item, trigger);
+              }}>
+                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
+                {expanded ? '收起最新来信' : '预览最新来信'}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => actions.current.handleCopyOtp(item)}>
+                <Copy className="size-3.5" strokeWidth={1.7} />
+                复制取码
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => actions.current.handleCopyView(item)}>
+                <Link2 className="size-3.5" strokeWidth={1.7} />
+                复制查看链接
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => actions.current.setVaultTarget(item)}>
+                <Star className="size-3.5" strokeWidth={1.7} />
+                移入自用收藏
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {imapReady ? (
+                <DropdownMenuItem onClick={() => actions.current.handleCopyImap(item)}>
+                  <KeyRound className="size-3.5" strokeWidth={1.7} />
+                  复制 IMAP 格式
+                </DropdownMenuItem>
+              ) : null}
+              {legacyReady ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    actions.current.copyWithFeedback(
+                      formatLegacyDirectLink(item),
+                      '已复制旧直达链接'
+                    )
+                  }
+                >
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  复制旧直达链接
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onClick={() => actions.current.setLabelTarget(item)}>
+                编辑邮箱标签
+              </DropdownMenuItem>
+              <DropdownMenuCheckboxItem
+                checked={item.enabled}
+                onCheckedChange={() => actions.current.handleToggleEnabled(item)}
+              >
+                启用邮箱
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuItem
+                onClick={() => actions.current.navigate(`/accounts/${item.account_id}`)}
+              >
+                管理所属主号
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>凭证管理 · 轮换会使原凭证失效</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => actions.current.handleRotate(item, 'key')}>
+                <KeyRound className="size-3.5" strokeWidth={1.7} />
+                轮换 API Key
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => actions.current.handleRotate(item, 'credentials')}>
+                轮换整套凭证
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => actions.current.setDeleteTarget(item)}
+              >
+                <Trash2 className="size-3.5" strokeWidth={1.7} />
+                删除邮箱
+              </DropdownMenuItem>
+            </>
+          )}
+        </MailRowMenu>
+      </div>
+    </TableCell>
+    </TableRow>
+  );
+});
 
 export function AliasesPage() {
   const navigate = useNavigate();
@@ -181,7 +383,7 @@ export function AliasesPage() {
   const [rotation, setRotation] = useState<RotationTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AliasItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
-  const modals = useLazyModals(ALIASES_MODAL_LOADERS, {
+  const modals = useLazyModals(modalLoaders, {
     blocked: Boolean(tagOpen || vaultTarget || labelTarget || rotation || deleteTarget || batchDeleteOpen),
   });
   const reqSeq = useRef(0);
@@ -194,18 +396,19 @@ export function AliasesPage() {
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    void api.listAccounts().then((list) => {
-      if (!active) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.listAccounts(signal).then((list) => {
+      if (signal.aborted) return;
       setAccounts(list);
       setAccountError('');
     }).catch((err) => {
-      if (active) setAccountError(err instanceof Error && err.message ? err.message : '主号列表加载失败');
+      if (!signal.aborted) setAccountError(err instanceof Error && err.message ? err.message : '主号列表加载失败');
     });
     const onFocus = () => setAccountRevision((n) => n + 1);
     window.addEventListener('focus', onFocus);
     return () => {
-      active = false;
+      controller.abort();
       window.removeEventListener('focus', onFocus);
     };
   }, [sessionGen, accountRevision]);
@@ -261,7 +464,11 @@ export function AliasesPage() {
             : prev);
           return;
         }
-        const commit = () => setResult({ request, sessionGen, data: aliases });
+        const commit = () => setResult(prev => {
+          if (prev?.sessionGen !== sessionGen || !('data' in prev)) return { request, sessionGen, data: aliases };
+          const items = reconcileAliasItems(prev.data.items, aliases.items);
+          return { request, sessionGen, data: { ...aliases, items } };
+        });
         // Keep the indicator and keystrokes responsive while React reconciles
         // rows. Silent refreshes must still finish before the next live poll.
         if (silent) commit();
@@ -884,6 +1091,16 @@ export function AliasesPage() {
       ? '可切换筛选条件或重置筛选查看所有外部邮箱。'
       : '新建一个隐私邮箱地址，来信会实时同步并支持快速取码。';
 
+  // Capture only committed callbacks. A retained row must never see an
+  // unfinished render's query while the user switches filters or previews.
+  const actions: AliasRowActions = {
+    copyAddress, handleListKeyDown, toggleLatestPreview, toggleOne, openInbox, copyWithFeedback,
+    resolveOtpCopy, handleCopyOtp, handleCopyView, handleCopyImap, handleToggleEnabled,
+    handleRotate, setVaultTarget, setLabelTarget, setDeleteTarget, navigate,
+  };
+  const rowActions = useRef(actions);
+  useLayoutEffect(() => { rowActions.current = actions; });
+
   return (
     <>
       <PageTopbar
@@ -912,6 +1129,7 @@ export function AliasesPage() {
                   ? true
                   : undefined
               }
+              {...modals.preload('alias')}
               onClick={() => void modals.open('alias', 'topbar-alias')}
             >
               {modals.slowTrigger === 'topbar-alias' ? (
@@ -997,7 +1215,7 @@ export function AliasesPage() {
         }
       />
 
-      <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page aliases-page aliases-flush-page">
+      <div className="mail-page aliases-page aliases-flush-page">
         {/* Seamless Full-Bleed Toolbar Strip */}
         <div className="op-toolbar-strip">
           <div className="aliases-search-row flex flex-wrap items-center gap-2">
@@ -1226,6 +1444,7 @@ export function AliasesPage() {
                                 ? true
                                 : undefined
                             }
+                            {...modals.preload('alias')}
                             onClick={() => void modals.open('alias', 'empty-alias')}
                           >
                             {modals.slowTrigger === 'empty-alias' ? (
@@ -1246,176 +1465,11 @@ export function AliasesPage() {
                   const unread = warmupUnread(item);
                   const acct = accountMap.get(item.account_id);
                   const acctLabel = formatAccountDisplay(acct, item.account_email);
-                  const latestTime = formatShortTime(item.latest_received_at);
-                  const imapReady = hasImapCredentials(item);
-                  const legacyReady = hasLegacyDirectLink(item);
                   const expanded = !retaining && expandedAliasId === item.id;
-                  const PreviewIcon = expanded ? EyeOff : Eye;
                   return (
                     <Fragment key={item.id}>
-                      <TableRow
-                        inert={deletingIds?.has(item.id)}
-                        tabIndex={0}
-                        onKeyDown={(event) => handleListKeyDown(event, item)}
-                        onClick={(event) => {
-                          if (busyBatch || !shouldToggleMailPreview(event)) return;
-                          event.currentTarget.focus({ preventScroll: true });
-                          toggleLatestPreview(item, event.currentTarget);
-                        }}
-                        aria-label={`邮箱 ${item.address}`}
-                        data-alias-row={item.id}
-                        data-preview-disabled={!deletingIds?.has(item.id) && busyBatch ? 'true' : undefined}
-                        data-state={checked ? 'selected' : undefined}
-                        data-unread={unread > 0 ? 'true' : undefined}
-                      >
-                      <TableCell className="mail-col-check pl-4 sm:pl-5">
-                        <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
-                          <Checkbox
-                            checked={checked}
-                            disabled={busyBatch}
-                            onCheckedChange={(v) => toggleOne(item.id, v === true)}
-                            aria-label={`选择 ${item.address}`}
-                          />
-                        </label>
-                      </TableCell>
-                      <TableCell className="mail-col-address">
-                        <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={copyAddress} />
-                      </TableCell>
-                      <TableCell className="mail-col-account">
-                        {item.label && <span className="alias-mobile-label truncate" title={item.label}>{item.label}</span>}
-                        <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
-                        <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
-                      </TableCell>
-                      <TableCell className="mail-col-created mail-col-time">
-                        {formatShortTime(item.created_at)}
-                      </TableCell>
-                      <TableCell className="mail-col-accessed mail-col-time">
-                        {formatShortTime(item.last_accessed_at)}
-                      </TableCell>
-                      <TableCell className="mail-col-latest mail-col-time">
-                        {latestTime}
-                      </TableCell>
-                      <TableCell className="mail-col-status">
-                        <SyncStatusBadge
-                          enabled={item.enabled}
-                          status={item.last_sync_status}
-                          error={item.last_sync_error}
-                        />
-                      </TableCell>
-                      <TableCell className="mail-col-actions pr-4 sm:pr-5">
-                        <div className="mail-actions">
-                          <MailboxReadButton layout="alias" unread={unread} onClick={() => openInbox(item.address, false)} />
-                          <MailboxPreviewButton layout="alias" rowId={item.id} aliasId={item.id}
-                            expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
-
-                          <InlineCopyButton
-                            key={item.address}
-                            variant="outline"
-                            className="aliases-r51-action size-8 md:px-0 md:has-[>svg]:px-0"
-                            resolveValue={() => resolveOtpCopy(item)}
-                            label="复制取码"
-                            title="复制取码"
-                            text={<span className="max-[419px]:sr-only md:hidden">取码</span>}
-                          />
-
-                          <ImapCopyButton key={`imap-${item.address}`} item={item} />
-
-                          <MailRowTooltip>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
-                              className="aliases-r51-action size-8"
-                              onClick={() => setVaultTarget(item)}
-                              aria-label="收藏为自用"
-                            >
-                              <Star
-                                className="size-3.5"
-                                strokeWidth={1.7}
-                              />
-                            </Button>
-                            <TooltipContent>移入自用收藏</TooltipContent>
-                          </MailRowTooltip>
-
-                          <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
-                            {() => (
-                              <>
-                                <DropdownMenuItem onSelect={() => {
-                                  const trigger = document.getElementById(`alias-more-${item.id}`);
-                                  if (trigger) toggleLatestPreview(item, trigger);
-                                }}>
-                                  <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
-                                  {expanded ? '收起最新来信' : '预览最新来信'}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleCopyOtp(item)}>
-                                  <Copy className="size-3.5" strokeWidth={1.7} />
-                                  复制取码
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleCopyView(item)}>
-                                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                                  复制查看链接
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => setVaultTarget(item)}>
-                                  <Star className="size-3.5" strokeWidth={1.7} />
-                                  移入自用收藏
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                {imapReady ? (
-                                  <DropdownMenuItem onClick={() => handleCopyImap(item)}>
-                                    <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                    复制 IMAP 格式
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {legacyReady ? (
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      copyWithFeedback(
-                                        formatLegacyDirectLink(item),
-                                        '已复制旧直达链接'
-                                      )
-                                    }
-                                  >
-                                    <Link2 className="size-3.5" strokeWidth={1.7} />
-                                    复制旧直达链接
-                                  </DropdownMenuItem>
-                                ) : null}
-                                <DropdownMenuItem onClick={() => setLabelTarget(item)}>
-                                  编辑邮箱标签
-                                </DropdownMenuItem>
-                                <DropdownMenuCheckboxItem
-                                  checked={item.enabled}
-                                  onCheckedChange={() => handleToggleEnabled(item)}
-                                >
-                                  启用邮箱
-                                </DropdownMenuCheckboxItem>
-                                <DropdownMenuItem
-                                  onClick={() => navigate(`/accounts/${item.account_id}`)}
-                                >
-                                  管理所属主号
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuLabel>凭证管理 · 轮换会使原凭证失效</DropdownMenuLabel>
-                                <DropdownMenuItem onSelect={() => handleRotate(item, 'key')}>
-                                  <KeyRound className="size-3.5" strokeWidth={1.7} />
-                                  轮换 API Key
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => handleRotate(item, 'credentials')}>
-                                  轮换整套凭证
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={() => setDeleteTarget(item)}
-                                >
-                                  <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                  删除邮箱
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                          </MailRowMenu>
-                        </div>
-                      </TableCell>
-                      </TableRow>
+                      <AliasMailboxRow item={item} checked={checked} unread={unread} acctLabel={acctLabel}
+                        deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
                       {expanded ? (
                         <LatestMailPreview
                           openingHeight={openingHeight}
@@ -1561,7 +1615,7 @@ export function AliasesPage() {
           loading={busyBatch}
           onConfirm={handleBatchDelete}
         />
-      </BlurFade>
+      </div>
     </>
   );
 }

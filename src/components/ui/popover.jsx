@@ -28,8 +28,9 @@ function PopoverContent({
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={8}
         className={cn(
-          "ds-overlay-surface ds-overlay-zoom z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-(--ds-radius-inner) border p-4 outline-hidden",
+          "ds-overlay-surface ds-overlay-zoom z-50 w-72 max-h-(--radix-popover-content-available-height) overflow-y-auto origin-(--radix-popover-content-transform-origin) rounded-(--ds-radius-inner) border p-4 outline-hidden",
           className
         )}
         {...props}

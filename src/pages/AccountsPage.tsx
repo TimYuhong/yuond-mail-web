@@ -1,8 +1,8 @@
+import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import {
@@ -28,11 +28,6 @@ import './accounts-r51.css';
 
 const ACCOUNT_FILTERS: readonly AccountFilter[] = ['all', 'custom', 'icloud', 'attention'];
 
-const ACCOUNTS_MODAL_LOADERS = {
-  onboard: () => import('../components/DomainOnboardModal').then((m) => m.DomainOnboardModal),
-  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
-  relay: () => import('../components/MaddyRelayModal').then((m) => m.MaddyRelayModal),
-};
 
 function listErrorReason(message: string) {
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
@@ -58,7 +53,7 @@ export function AccountsPage() {
   const helperUnavailable = helperAvailable === false;
   useListTransition(scope, filter, '.account-list, .accounts-page-state');
   const pendingOnboard = useRef(false);
-  const modals = useLazyModals(ACCOUNTS_MODAL_LOADERS, { blocked: Boolean(deleteTarget) });
+  const modals = useLazyModals(modalLoaders, { blocked: Boolean(deleteTarget) });
 
   const menuProps = {
     align: 'end' as const,
@@ -147,7 +142,7 @@ export function AccountsPage() {
   const gridRows = useAccountGridRows(visibleRows, !loading && !waitingForHealth);
 
   return (
-    <BlurFade className="console-accounts-scope" duration={0.16}>
+    <div className="console-accounts-scope">
       <PageTopbar
         title="主号管理"
         actions={
@@ -171,6 +166,7 @@ export function AccountsPage() {
                   ? true
                   : undefined
               }
+              {...modals.preload('onboard')}
               onClick={() => void modals.open('onboard', 'topbar-onboard')}
             >
               {modals.slowTrigger === 'topbar-onboard' ? (
@@ -190,7 +186,7 @@ export function AccountsPage() {
                   ? true
                   : undefined
               }
-              onClick={() => openAccount(null, 'topbar-account')}
+              {...modals.preload('account')} onClick={() => openAccount(null, 'topbar-account')}
             >
               {modals.slowTrigger === 'topbar-account' ? (
                 <Loader2 className="size-3.5 motion-safe:animate-spin" strokeWidth={1.75} />
@@ -265,7 +261,7 @@ export function AccountsPage() {
               type="button"
               size="sm"
               aria-busy={modals.slowTrigger === 'empty-account' || undefined}
-              onClick={() => openAccount(null, 'empty-account')}
+              {...modals.preload('account')} onClick={() => openAccount(null, 'empty-account')}
             >
               {modals.slowTrigger === 'empty-account' ? (
                 <Loader2 className="size-4 motion-safe:animate-spin" />
@@ -351,6 +347,6 @@ export function AccountsPage() {
         destructive
         onConfirm={handleDelete}
       />
-    </BlurFade>
+    </div>
   );
 }

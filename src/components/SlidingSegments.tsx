@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithoutRef } from 'react';
-import { animate } from 'motion/react';
+import { spring } from 'motion/react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import './SlidingSegments.css';
 
 type Props = ComponentPropsWithoutRef<'div'> & { selection: string | number };
 type Box = { x: number; y: number; width: number; height: number };
+
+// Sample the existing spring once. The browser can then interpolate the
+// decoration on the compositor while React commits the filtered rows.
+const duration = 330;
+const progress = (() => {
+  const curve = spring({ duration, bounce: 0.16, keyframes: [0, 1] });
+  return Array.from({ length: 34 }, (_, i) => curve.next(i * 10).value);
+})();
 
 export function SlidingSegments({ selection, children, ...props }: Props) {
   const group = useRef<HTMLDivElement>(null);
@@ -25,14 +33,28 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
       return;
     }
 
-    let animation: { stop: () => void } | undefined;
+    let animation: Animation | undefined;
+    const interrupt = () => {
+      if (!animation) return;
+      const box = painted.current;
+      if (box && animation.playState !== 'finished') {
+        // Coordinates stay relative to the plate even in a scaled dialog.
+        const style = getComputedStyle(indicator).transform;
+        if (style !== 'none') {
+          const matrix = new DOMMatrixReadOnly(style);
+          painted.current = { ...box, x: box.x + matrix.m41, width: box.width * matrix.a };
+        }
+      }
+      animation.cancel();
+      animation = undefined;
+    };
     let last: Box | undefined;
     function place(button: HTMLButtonElement, slide = false) {
       // Both elements share a positioned parent. Viewport rects would apply
       // an ancestor's zoom or transform a second time, including inside dialogs.
       const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = button;
       if (last && last.x === x && last.y === y && last.width === width && last.height === height) return;
-      animation?.stop();
+      interrupt();
       if (!width || !height) {
         indicator.hidden = true;
         painted.current = null;
@@ -42,39 +64,34 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
       const target = { x, y, width, height };
       last = target;
       const from = painted.current;
+      const borderRadius = getComputedStyle(button).borderRadius;
       indicator.hidden = false;
       Object.assign(indicator.style, {
         left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`,
-        borderRadius: getComputedStyle(button).borderRadius, transform: 'none',
+        borderRadius,
       });
-      if (!slide || !from || from.y !== y || from.height !== height) {
-        painted.current = target;
-        return;
-      }
-      // Animate only the decoration. Interrupted slides resume from the painted
-      // position, and the resting plate never retains an animation transform.
-      const draw = (progress: number) => {
-        const left = x + (from.x - x) * (1 - progress);
-        const size = width + (from.width - width) * (1 - progress);
-        painted.current = { x: left, y, width: size, height };
-        indicator.style.transform = progress === 1 ? 'none'
-          : `translateX(${left - x}px) scaleX(${size / width})`;
-      };
-      draw(0);
-      animation = animate(0, 1, {
-        type: 'spring', duration: 0.33, bounce: 0.16,
-        onUpdate: draw, onComplete: () => draw(1),
-      });
+      painted.current = target;
+      if (!slide || !from || from.y !== y || from.height !== height || !indicator.animate) return;
+      animation = indicator.animate(progress.map(p => ({
+        transform: `translateX(${(from.x - x) * (1 - p)}px) scaleX(${1 + (from.width / width - 1) * (1 - p)})`,
+      })), { duration, easing: 'linear' });
     }
 
     place(active, !reduced && previous.current !== null && previous.current !== selection);
     previous.current = selection;
+    // Keyboard navigation can select a tab beyond the clipped toolbar.
+    if (root.scrollWidth > root.clientWidth) {
+      const start = active.offsetLeft;
+      const end = start + active.offsetWidth;
+      if (start < root.scrollLeft) root.scrollLeft = start;
+      else if (end > root.scrollLeft + root.clientWidth) root.scrollLeft = end - root.clientWidth;
+    }
     const observer = new ResizeObserver(() => place(active));
     observer.observe(root);
     root.querySelectorAll(':scope > .op-seg-tab').forEach(button => observer.observe(button));
     return () => {
       observer.disconnect();
-      animation?.stop();
+      interrupt();
     };
   }, [selection, reduced]);
 

@@ -1,4 +1,4 @@
-import { cloneElement, useCallback, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, startTransition, useCallback, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -34,7 +34,7 @@ export function MailRowTooltip({ children }: {
 }) {
   const [ready, setReady] = useState(() => typeof IntersectionObserver === 'undefined');
   const observe = useCallback((button: HTMLButtonElement | null) => {
-    if (button) return observeButton(button, () => setReady(true));
+    if (button) return observeButton(button, () => startTransition(() => setReady(true)));
   }, []);
   const [button, content] = children;
   if (!ready) return cloneElement(button, { ref: observe });
@@ -49,19 +49,20 @@ export function MailRowTooltip({ children }: {
 export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, onOpenChange }: {
   id: number;
   label: string;
-  variant?: 'account' | 'alias';
+  variant?: 'account' | 'alias' | 'detail';
   tooltip?: string;
   onOpenChange?: (open: boolean) => void;
   children: () => ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
   const account = variant === 'account';
+  const detail = variant === 'detail';
   const button = (
     <Button
       type="button"
       variant="ghost"
       size={account ? "icon-sm" : "icon-xs"}
-      className={account ? "account-list-btn" : "size-[26px]"}
+      className={account ? "account-list-btn" : detail ? "size-9 sm:size-[26px]" : "size-[26px]"}
       id={account ? `account-more-${id}` : `alias-more-${id}`}
       aria-label={label}
     >
@@ -102,7 +103,7 @@ export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, o
           <TooltipContent sideOffset={6}>{tooltip}</TooltipContent>
         </Tooltip>
       ) : trigger}
-      <DropdownMenuContent align="end" className="w-44">
+      <DropdownMenuContent align="end" className={detail ? "w-48" : "w-44"}>
         {children()}
       </DropdownMenuContent>
     </DropdownMenu>

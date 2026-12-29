@@ -350,14 +350,15 @@ class MailWebApi {
       headers: this.buildHeaders((customHeaders as Record<string, string>) || {}, isWrite),
     });
     onRequestId?.(res.headers.get('X-Request-ID') ?? '');
-    if (res.ok && invalidateDirectory) {
+    const current = this.sessionSeq === reqSeq;
+    if (res.ok && current && invalidateDirectory) {
       directoryCache.invalidate();
     }
-    if (res.ok && isWrite && (rest.method === 'DELETE' || rest.method === 'PATCH' ||
+    if (res.ok && current && isWrite && (rest.method === 'DELETE' || rest.method === 'PATCH' ||
         url.endsWith('/vault') || url.endsWith('/vault/batch-delete'))) {
       window.dispatchEvent(new Event('yuond:mail-updated'));
     }
-    if (res.ok && isWrite && /\/(?:read|unread|mark-all-read)\?/.test(url) && this.sessionSeq === reqSeq) {
+    if (res.ok && current && isWrite && /\/(?:read|unread|mark-all-read)\?/.test(url)) {
       window.dispatchEvent(new Event('yuond:mail-flags'));
     }
     if (res.status === 204) return undefined as T;
@@ -558,9 +559,10 @@ class MailWebApi {
     throw new Error('主号列表分页异常');
   }
 
-  async getAccountDetail(accountId: number): Promise<AccountDetailResponse> {
+  async getAccountDetail(accountId: number, signal?: AbortSignal): Promise<AccountDetailResponse> {
     const raw = await this.requestJson<unknown>(
-      `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}`
+      `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}`,
+      { signal }
     );
     const data = asRecord(this.unwrapData<unknown>(raw));
     const vaultCountRaw = data.account_vault_count;

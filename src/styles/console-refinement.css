@@ -13,7 +13,7 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
   }
 
   /* Keep directional feedback on navigation, never on trend indicators. */
-  html:not([data-quiet]) :is(a, button, [role="menuitem"]) :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]) :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right, .lucide-arrow-up) {
     --arrow-x: 3px;
     --arrow-y: -3px;
     transition: translate 150ms ease;
@@ -24,8 +24,11 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
   html:not([data-quiet]) :is(a, button, [role="menuitem"]) .lucide-arrow-left {
     --arrow-x: -3px;
   }
+  html:not([data-quiet]) :is(a, button, [role="menuitem"]) .lucide-arrow-up {
+    --arrow-x: 0px;
+  }
   html:not([data-quiet]) :is(a, button, [role="menuitem"]):focus-visible:not([aria-disabled="true"], [aria-busy="true"])
-    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right, .lucide-arrow-up) {
     translate: var(--arrow-x) var(--arrow-y);
   }
 
@@ -62,7 +65,7 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
     translate: 1.5px -1.5px;
   }
   html:not([data-quiet]) :is(a, button:enabled, [role="menuitem"]):hover:not([aria-disabled="true"], [aria-busy="true"])
-    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right) {
+    :is(.lucide-arrow-up-right, .lucide-external-link, .lucide-arrow-left, .lucide-arrow-right, .lucide-arrow-up) {
     translate: var(--arrow-x) var(--arrow-y);
   }
 }

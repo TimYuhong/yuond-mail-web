@@ -1,3 +1,4 @@
+import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
@@ -6,7 +7,6 @@ import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
 import { ConsoleStats } from '@/components/ConsoleStats';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { StatusDot, StatusPill } from '@/components/MailBadges';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleDetailDialog } from '@/components/ConsoleDetailDialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -37,9 +37,6 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]['value'];
 
-const loaders = {
-  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
-};
 
 function TaskResult({ task }: { task: Task }) {
   const { progress } = task;
@@ -101,7 +98,7 @@ export function TasksPage() {
   const panel = useRef<HTMLDivElement>(null);
   useListTransition(panel, filter);
   const request = useRef<AbortController | null>(null);
-  const modals = useLazyModals(loaders);
+  const modals = useLazyModals(modalLoaders);
   useEffect(() => () => request.current?.abort(), []);
 
   async function startBatch() {
@@ -144,10 +141,10 @@ export function TasksPage() {
   const close = () => select(undefined);
 
   return (
-    <BlurFade duration={0.25} offset={3} blur="2px" className="console-flush-page @container">
+    <div className="console-flush-page @container">
       <PageTopbar title="任务中心" flush badge={<span className="console-topbar-count">{tasks.length} 项</span>}
         actions={
-          <Button size="sm" onClick={startBatch} aria-busy={loading} disabled={loading} className="text-xs">
+          <Button size="sm" {...modals.preload('alias')} onClick={startBatch} aria-busy={loading} disabled={loading} className="text-xs">
             <Plus className="size-3.5" />{loading ? '加载中…' : '批量生成'}
           </Button>
         }
@@ -192,7 +189,7 @@ export function TasksPage() {
               {visible.map((task) => {
                 const time = formatShortTime(new Date(task.started).toISOString());
                 return (
-                  <TableRow key={task.id} className="cursor-pointer" onClick={() => select(task.id)}>
+                  <TableRow key={task.id} className="console-task-row cursor-pointer" onClick={() => select(task.id)}>
                     <TableCell className="console-mono hidden pl-5 @2xl:table-cell">
                       <span className="text-xs text-[var(--op-text-3)]">{time}</span>
                     </TableCell>
@@ -241,6 +238,6 @@ export function TasksPage() {
       >
         {current && <TaskDetails task={current} />}
       </ConsoleDetailDialog>
-    </BlurFade>
+    </div>
   );
 }

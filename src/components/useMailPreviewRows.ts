@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-type PreviewItem = { id: number };
+type PreviewItem = { id: number; alias_id?: number };
 
 // Controls actually used inside Aliases/Vault rows; portals are rejected by row.contains().
 const PREVIEW_IGNORE_SELECTOR = [
@@ -101,9 +101,12 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   const [openingHeight, setOpeningHeight] = useState(0);
   const previewTrigger = useRef<HTMLElement | null>(null);
 
+  // Selection and the trigger belong to the table row. The preview belongs to the mailbox.
+  const expandedItem = expandedAliasId === null ? null : visibleItems.find(item => item.id === expandedAliasId);
+  const panelId = expandedItem ? `latest-preview-${expandedItem.alias_id ?? expandedItem.id}` : null;
   usePreviewScroll(
-    expandedAliasId !== null ? `latest-preview-${expandedAliasId}` : closingPreview && `closing-preview-${closingPreview.id}`,
-    expandedAliasId === null ? closingPreview?.height : undefined,
+    panelId ?? (closingPreview && `closing-preview-${closingPreview.id}`),
+    panelId ? undefined : closingPreview?.height,
   );
 
   const finishClosing = useCallback(() => setClosingPreview(null), []);
@@ -116,17 +119,17 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
 
   const collapsePreview = useCallback((restoreFocus: boolean) => {
     if (expandedAliasId === null) return;
-    const row = document.getElementById(`latest-preview-${expandedAliasId}`);
+    const row = panelId ? document.getElementById(panelId) : null;
     const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
     setClosingPreview(height && !reducedMotion ? { id: expandedAliasId, height } : null);
     setExpandedAliasId(null);
     if (restoreFocus) previewTrigger.current?.focus({ preventScroll: true });
     previewTrigger.current = null;
-  }, [expandedAliasId, reducedMotion]);
+  }, [expandedAliasId, panelId, reducedMotion]);
 
   const dismissPreview = useCallback(() => collapsePreview(true), [collapsePreview]);
 
-  const toggleLatestPreview = useCallback((item: PreviewItem, trigger: HTMLElement) => {
+  const toggle = useCallback((item: PreviewItem, trigger: HTMLElement) => {
     // An interrupted close should reverse from the current height, not start over at zero.
     const reopening = closingPreview?.id === item.id;
     const height = reopening
@@ -140,13 +143,20 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
     setExpandedAliasId(item.id);
   }, [closingPreview, collapsePreview, expandedAliasId, finishClosing]);
 
+  // Changing the open row should only repaint that row and the previous one.
+  const currentToggle = useRef(toggle);
+  useLayoutEffect(() => { currentToggle.current = toggle; }, [toggle]);
+  const toggleLatestPreview = useCallback((item: PreviewItem, trigger: HTMLElement) => {
+    currentToggle.current(item, trigger);
+  }, []);
+
   useLayoutEffect(() => {
-    if (expandedAliasId !== null && !visibleItems.some((item) => item.id === expandedAliasId)) {
+    if (expandedAliasId !== null && !expandedItem) {
       closeLatestPreview();
     } else if (closingPreview && !visibleItems.some((item) => item.id === closingPreview.id)) {
       finishClosing();
     }
-  }, [closeLatestPreview, closingPreview, expandedAliasId, finishClosing, visibleItems]);
+  }, [closeLatestPreview, closingPreview, expandedAliasId, expandedItem, finishClosing, visibleItems]);
 
   return {
     expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,

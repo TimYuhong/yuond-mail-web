@@ -55,14 +55,22 @@ function useNewMail(result: Result | null, request: Request) {
   // Keep the subscription (including a queued burst) alive across page loads.
   const latest = useRef(check);
   const notify = useCallback(() => latest.current(), []);
-  useMailRefresh(notify);
+  const schedule = useMailRefresh(notify);
+  const reset = useCallback(() => {
+    probe.current?.abort();
+    probe.current = null;
+    dirty.current = false;
+    setAvailable(false);
+    setDelayed(false);
+  }, []);
   useLayoutEffect(() => {
     latest.current = check;
     if (ready && request.cursors[0] === null) {
       setAvailable(false);
       setDelayed(false);
     }
-    if (ready && dirty.current) void check();
+    // Rejoin the same queue as SSE instead of racing an already queued probe.
+    if (ready && dirty.current) schedule();
     return () => {
       if (probe.current) {
         dirty.current = true;
@@ -70,8 +78,8 @@ function useNewMail(result: Result | null, request: Request) {
         probe.current = null;
       }
     };
-  }, [check, ready, request]);
-  return { available, delayed };
+  }, [check, ready, request, schedule]);
+  return { available, delayed, reset };
 }
 
 export function useInboxHistory() {
@@ -86,6 +94,8 @@ export function useInboxHistory() {
   const filter = request.filter;
   const pending = result?.request !== request && !error;
   const news = useNewMail(result, request);
+  const resetNews = news.reset;
+  const listing = useRef<AbortController | null>(null);
   const modify = (change: Partial<InboxFilter>, debounce = false) => {
     setError('');
     setRequest(prev => first({ ...prev.filter, ...change }, debounce));
@@ -99,17 +109,21 @@ export function useInboxHistory() {
     }
   }, [hideDetails, filter]);
 
-  useEffect(() => {
+  // Cancel before paint during a filter change. The network work itself
+  // remains deferred, so rapid navigation still collapses into one fetch.
+  useLayoutEffect(() => {
     if (hideDetails && filter.q) return;
     const controller = new AbortController();
+    listing.current = controller;
     const { signal } = controller;
     const run = async () => {
+      if (signal.aborted) return;
       const cursor = request.cursors.at(-1) ?? null;
       try {
         const data = await api.listInbox(filter, cursor, signal);
         if (signal.aborted) return;
         if (!data.items.length && request.cursors.length > 1) {
-          setRequest({ filter, cursors: request.cursors.slice(0, -1) });
+          setRequest(prev => prev === request ? { filter, cursors: request.cursors.slice(0, -1) } : prev);
           return;
         }
         if (!cursor) baseline.current = data.items[0];
@@ -124,7 +138,11 @@ export function useInboxHistory() {
       }
     };
     const timer = window.setTimeout(run, request.debounce ? 200 : 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      listing.current = null;
+    };
   }, [request, filter, hideDetails]);
 
   // Merge concurrent writes and drawer operations into one pinned refresh.
@@ -133,18 +151,25 @@ export function useInboxHistory() {
   const synced = useRef(0);
   const drawerWasOpen = useRef(false);
   useEffect(() => {
+    const active = writes.current;
     const invalidate = () => setRevision(n => n + 1);
     const resetScope = () => {
+      // A vault move changes which rows and actions are legal. Fence old
+      // reads and writes synchronously, before React commits the new scope.
+      listing.current?.abort();
+      resetNews();
+      active.forEach(controller => controller.abort());
+      active.clear();
+      setBusy(new Set());
       baseline.current = undefined;
       setResult(null);
       setError('');
       setScopeVersion(n => n + 1);
-      setRequest(prev => first(prev.filter));
+      setRequest(prev => first(prev.filter, true));
     };
     window.addEventListener('yuond:mail-scope', resetScope);
     window.addEventListener('yuond:mail-updated', invalidate);
     window.addEventListener('yuond:mail-flags', invalidate);
-    const active = writes.current;
     return () => {
       window.removeEventListener('yuond:mail-scope', resetScope);
       window.removeEventListener('yuond:mail-updated', invalidate);
@@ -152,7 +177,7 @@ export function useInboxHistory() {
       active.forEach(controller => controller.abort());
       active.clear();
     };
-  }, []);
+  }, [resetNews]);
   useEffect(() => {
     if (drawerWasOpen.current && !inboxTarget) setRevision(n => n + 1);
     drawerWasOpen.current = Boolean(inboxTarget);

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -13,21 +13,38 @@ interface Props {
   children: ReactNode;
 }
 
-export function ConsoleDetailDialog({ open, onClose, title, description, actions, children }: Props) {
+// The page clears its selection immediately. Keep the last rendered details only
+// until Radix unmounts this portal so the panel doesn't collapse during exit.
+const Details = memo(function Details({ title, description, actions, children, onClose }: Props) {
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className="sm:max-w-[620px]">
-        <DialogHeader>
-          <DialogTitle className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
-          <DialogDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
-            {description}
-          </DialogDescription>
-        </DialogHeader>
-        {children}
-        <DialogFooter>
-          {actions}
-          <Button type="button" size="sm" onClick={onClose}>关闭</Button>
-        </DialogFooter>
+    <>
+      <DialogHeader>
+        <DialogTitle className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
+        <DialogDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
+          {description}
+        </DialogDescription>
+      </DialogHeader>
+      {children}
+      <DialogFooter>
+        {actions}
+        <Button type="button" size="sm" onClick={onClose}>关闭</Button>
+      </DialogFooter>
+    </>
+  );
+}, (_, next) => !next.open);
+
+export function ConsoleDetailDialog(props: Props) {
+  return (
+    <Dialog open={props.open} onOpenChange={next => { if (!next) props.onClose(); }}>
+      <DialogContent
+        className="sm:max-w-[620px]"
+        onOpenAutoFocus={(event: Event) => {
+          // The JSON block or a footer action can be the first tab stop, far below the title.
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+        }}
+      >
+        <Details {...props} />
       </DialogContent>
     </Dialog>
   );

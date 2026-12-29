@@ -6,7 +6,6 @@ import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
 import { ConsoleDetailDialog } from '@/components/ConsoleDetailDialog';
@@ -373,7 +372,7 @@ export function LogsPage() {
   const rangeEnd = items.length > 0 ? page * PAGE_SIZE + items.length : 0;
 
   return (
-    <BlurFade duration={0.25} offset={3} blur="2px" className="console-logs-scope console-flush-page">
+    <div className="console-logs-scope console-flush-page">
       <PageTopbar
         flush
         title="运行日志"
@@ -505,7 +504,7 @@ export function LogsPage() {
                 return (
                   <TableRow
                     key={row.id}
-                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 44px' }}
+                    className="console-data-row"
                   >
                     <TableCell
                       className="logs-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
@@ -564,7 +563,7 @@ export function LogsPage() {
                       </button>
                       {attrSummary ? (
                         <span
-                          className="console-mono mt-0.5 block truncate text-[11px]"
+                          className="logs-summary console-mono mt-0.5 block truncate text-[11px]"
                           style={{ color: 'var(--op-text-3)' }}
                           title={attrSummary}
                         >
@@ -706,6 +705,6 @@ export function LogsPage() {
           </div>
         ) : null}
       </ConsoleDetailDialog>
-    </BlurFade>
+    </div>
   );
 }

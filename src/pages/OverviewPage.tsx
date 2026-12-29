@@ -1,3 +1,4 @@
+import { modalLoaders } from '../lib/modalLoaders';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Globe, Loader2, Plus } from 'lucide-react';
@@ -23,11 +24,6 @@ import { api } from '../lib/api';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
 
-const OVERVIEW_MODAL_LOADERS = {
-  onboard: () => import('../components/DomainOnboardModal').then((m) => m.DomainOnboardModal),
-  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
-  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
-};
 
 function LetterArtwork() {
   return (
@@ -337,7 +333,7 @@ export function OverviewPage() {
     domainsLoad !== 'idle' ||
     unreadRefreshing;
 
-  const modals = useLazyModals(OVERVIEW_MODAL_LOADERS);
+  const modals = useLazyModals(modalLoaders);
 
   const overviewRequest = useRef<AbortController | null>(null);
 
@@ -690,6 +686,7 @@ export function OverviewPage() {
               type="button"
               size="sm"
               className="r51-action max-sm:w-8 max-sm:px-0"
+              {...modals.preload('alias')}
               onClick={() => void modals.open('alias', 'topbar-alias')}
               aria-busy={modals.slowTrigger === 'topbar-alias' || undefined}
               aria-disabled={
@@ -716,6 +713,7 @@ export function OverviewPage() {
               variant="outline"
               size="sm"
               className="r51-action max-sm:w-8 max-sm:px-0"
+              {...modals.preload('onboard')}
               onClick={() => void modals.open('onboard', 'topbar-onboard')}
               aria-busy={modals.slowTrigger === 'topbar-onboard' || undefined}
               aria-disabled={
@@ -1017,6 +1015,7 @@ export function OverviewPage() {
                 type="button"
                 variant="outline"
                 size="sm"
+                {...modals.preload('account')}
                 onClick={() => void modals.open('account', 'panel-account')}
                 aria-busy={modals.slowTrigger === 'panel-account' || undefined}
                 aria-disabled={
@@ -1040,6 +1039,7 @@ export function OverviewPage() {
                 variant="outline"
                 size="sm"
                 aria-label="接入新域名"
+                {...modals.preload('onboard')}
                 onClick={() => void modals.open('onboard', 'panel-onboard')}
                 aria-busy={modals.slowTrigger === 'panel-onboard' || undefined}
                 aria-disabled={

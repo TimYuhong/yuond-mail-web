@@ -1,5 +1,6 @@
 import { ConsoleFilter } from './ConsoleFilter';
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -228,8 +229,12 @@ function useChartThemePalette(): ChartThemePalette {
   const [palette, setPalette] = useState<ChartThemePalette>(readChartPalette);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const sync = () => setPalette(readChartPalette());
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return undefined;
+    const sync = () => {
+      const next = readChartPalette();
+      setPalette(prev => prev.isDark === next.isDark && prev.accent === next.accent &&
+        prev.axisLabel === next.axisLabel && prev.surface === next.surface ? prev : next);
+    };
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(document.documentElement, {
@@ -246,16 +251,18 @@ function useChartThemePalette(): ChartThemePalette {
  * Left Card: Slender Rounded-Cap Time-Series Bars (EChartCard)
  * ========================================================================== */
 
-function DeliveryTrendCard({
+const DeliveryTrendCard = memo(function DeliveryTrendCard({
   trend,
   palette,
   chartHeight,
-  cardWidth,
+  tickSplits,
+  shortLabel,
 }: {
   trend: PerfTrend;
   palette: ChartThemePalette;
   chartHeight: number;
-  cardWidth: number;
+  tickSplits: number;
+  shortLabel: boolean;
 }) {
   const [userSelected, setUserSelected] = useState<TrendMetricKey | null>(null);
   const [kbdIdx, setKbdIdx] = useState<number | null>(null);
@@ -411,7 +418,6 @@ function DeliveryTrendCard({
         : undefined;
 
     // Responsive sparse ticks across 320, 390, 460-600, 1000-1200, and 1440px.
-    const tickSplits = cardWidth < 360 ? 2 : cardWidth < 540 ? 3 : 4;
     const labelStep = Math.max(1, Math.floor((axisBuckets - 1) / tickSplits));
 
     return {
@@ -546,7 +552,7 @@ function DeliveryTrendCard({
           : []),
       ],
     };
-  }, [axisBuckets, buckets, cardWidth, latestIdx, nonNullIndices.length, palette, periodRanges, safeKbdIdx, xLabels]);
+  }, [axisBuckets, buckets, tickSplits, latestIdx, nonNullIndices.length, palette, periodRanges, safeKbdIdx, xLabels]);
 
   const heroVal = focusBucket
     ? splitDurationParts(focusBucket.count === 1 ? focusBucket.p50 : focusBucket.p95)
@@ -563,7 +569,7 @@ function DeliveryTrendCard({
   }, [focusBucket, focusIdx, isKbdActive, periodRanges]);
 
   const selectDisplayLabel =
-    cardWidth < 420 ? activeSeries.spec.shortLabel : activeSeries.spec.label;
+    shortLabel ? activeSeries.spec.shortLabel : activeSeries.spec.label;
 
   const headerSlot = (
     <>
@@ -676,19 +682,20 @@ function DeliveryTrendCard({
       </span>
     </div>
   );
-}
+});
 
 /* ==========================================================================
  * Right Card: Grouped Vertical Capsule Bar (Channel) & Horizontal Capsule Bar (Stage)
  * ========================================================================== */
 
-function DeliveryCompareCard({
+const DeliveryCompareCard = memo(function DeliveryCompareCard({
   metrics,
   stageSpecs,
   channelSpecs,
   palette,
   chartHeight,
-  cardWidth,
+  compactLabels,
+  stageSplits,
   defaultMode = 'channel',
   fixedMode,
   bandNote,
@@ -698,14 +705,14 @@ function DeliveryCompareCard({
   channelSpecs: readonly CompareItemSpec[];
   palette: ChartThemePalette;
   chartHeight: number;
-  cardWidth: number;
+  compactLabels: boolean;
+  stageSplits: number;
   defaultMode?: 'channel' | 'stage';
   fixedMode?: 'channel' | 'stage';
   bandNote?: string;
 }) {
   const [mode, setMode] = useState<'channel' | 'stage'>(fixedMode ?? defaultMode);
   const currentMode = fixedMode ?? mode;
-  const compactLabels = cardWidth < 400;
 
   const option = useMemo<Record<string, unknown>>(() => {
     const specs = currentMode === 'channel' ? channelSpecs : stageSpecs;
@@ -849,7 +856,7 @@ function DeliveryCompareCard({
         type: 'value',
         min: 0,
         max: hasPositive ? undefined : 10,
-        splitNumber: cardWidth < 340 ? 2 : 3,
+        splitNumber: stageSplits,
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
@@ -904,7 +911,7 @@ function DeliveryCompareCard({
         },
       ],
     };
-  }, [cardWidth, channelSpecs, compactLabels, currentMode, metrics, palette, stageSpecs]);
+  }, [stageSplits, channelSpecs, compactLabels, currentMode, metrics, palette, stageSpecs]);
 
   const title = currentMode === 'channel' ? '分渠道归档对比' : '分阶段耗时对比';
   const note =
@@ -945,9 +952,9 @@ function DeliveryCompareCard({
       className="op-card dt-echart-card dt-card-has-band min-w-0 p-4"
     />
   );
-}
+});
 
-export default function DeliveryCharts({
+function DeliveryCharts({
   metrics,
   trend,
   stageSpecs,
@@ -962,7 +969,12 @@ export default function DeliveryCharts({
   useEffect(() => {
     const el = deckRef.current;
     if (!el) return undefined;
-    const update = () => setDeckWidth(el.clientWidth || window.innerWidth);
+    // Pass only breakpoint-dependent values to the memoized chart cards.
+    // EChartCard handles continuous pixel resizes without resetting the options.
+    const update = () => {
+      const width = el.clientWidth;
+      if (width) setDeckWidth(width);
+    };
     update();
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', update);
@@ -987,7 +999,8 @@ export default function DeliveryCharts({
             trend={trend}
             palette={palette}
             chartHeight={chartHeight}
-            cardWidth={leftCardWidth}
+            tickSplits={leftCardWidth < 360 ? 2 : leftCardWidth < 540 ? 3 : 4}
+            shortLabel={leftCardWidth < 420}
           />
           <DeliveryCompareCard
             metrics={metrics}
@@ -995,7 +1008,8 @@ export default function DeliveryCharts({
             channelSpecs={channelSpecs}
             palette={palette}
             chartHeight={chartHeight}
-            cardWidth={rightCardWidth}
+            compactLabels={rightCardWidth < 400}
+            stageSplits={rightCardWidth < 340 ? 2 : 3}
             defaultMode="channel"
           />
         </>
@@ -1007,7 +1021,8 @@ export default function DeliveryCharts({
             channelSpecs={channelSpecs}
             palette={palette}
             chartHeight={chartHeight}
-            cardWidth={leftCardWidth}
+            compactLabels={leftCardWidth < 400}
+            stageSplits={leftCardWidth < 340 ? 2 : 3}
             fixedMode="channel"
             bandNote="未返回时序 · 按主号配置（估算）"
           />
@@ -1017,7 +1032,8 @@ export default function DeliveryCharts({
             channelSpecs={channelSpecs}
             palette={palette}
             chartHeight={chartHeight}
-            cardWidth={rightCardWidth}
+            compactLabels={rightCardWidth < 400}
+            stageSplits={rightCardWidth < 340 ? 2 : 3}
             fixedMode="stage"
           />
         </>
@@ -1025,3 +1041,5 @@ export default function DeliveryCharts({
     </div>
   );
 }
+
+export default memo(DeliveryCharts);

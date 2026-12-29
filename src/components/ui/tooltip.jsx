@@ -38,6 +38,7 @@ function TooltipContent({
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         sideOffset={sideOffset}
+        collisionPadding={8}
         className={cn(
           "ds-overlay-surface ds-overlay-zoom z-50 w-fit origin-(--radix-tooltip-content-transform-origin) rounded-(--ds-radius-control) border px-3 py-1.5 text-xs text-balance",
           className

@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
@@ -40,13 +41,15 @@ export function InboxReader({
   const attachments = detail.attachments ?? [];
   const bodyRef = useRef<HTMLDivElement>(null);
   const modeMotion = useRef<Animation | undefined>(undefined);
+  const reducedMotion = usePrefersReducedMotion();
+  useLayoutEffect(() => () => modeMotion.current?.cancel(), [reducedMotion]);
 
   function switchMode(value: string | number) {
     const mode = value === 'text' ? 'text' : 'html';
     if (mode === viewMode) return;
     onViewMode(mode);
     modeMotion.current?.cancel();
-    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return;
+    if (reducedMotion) return;
     modeMotion.current = bodyRef.current?.animate?.(
       [{ transform: `translateX(${mode === 'text' ? 6 : -6}px)`, opacity: 0.72 },
        { transform: 'translateX(0)', opacity: 1 }],

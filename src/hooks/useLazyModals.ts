@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { toast } from 'sonner';
+import { useIntentPreloader } from '../lib/routePreload';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ModalComponent = ComponentType<any>;
@@ -15,6 +16,7 @@ export function useLazyModals<TLoaders extends ModalLoaders>(
 ) {
   type ModalKey = keyof TLoaders & string;
 
+  const intent = useIntentPreloader();
   const [loaded, setLoaded] = useState<LoadedMap<TLoaders>>({});
   const [openKey, setOpenKey] = useState<ModalKey | null>(null);
   const [slowTrigger, setSlowTrigger] = useState<string | null>(null);
@@ -114,5 +116,5 @@ export function useLazyModals<TLoaders extends ModalLoaders>(
 
   const isBusy = useCallback(() => loadingKeyRef.current !== null || openKeyRef.current !== null, []);
 
-  return { loaded, openKey, slowTrigger, open, onOpenChange, isBusy };
+  return { preload: intent.bind, loaded, openKey, slowTrigger, open, onOpenChange, isBusy };
 }

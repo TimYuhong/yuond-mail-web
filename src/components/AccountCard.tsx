@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Server } from 'lucide-react';
@@ -11,39 +11,20 @@ import { useAccountTransition } from './accountTransition';
 import { useAccountLight } from './useAccountLight';
 import './account-list.css';
 
-interface DetailPreloadHandlers {
-  onPointerEnter: (event: ReactPointerEvent<HTMLAnchorElement>) => void;
-  onPointerLeave: () => void;
-  onPointerCancel: () => void;
-  onPointerDown: (event: ReactPointerEvent<HTMLAnchorElement>) => void;
-  onFocus: () => void;
-}
-
 // One intent timer per list. Reuse the same preload and motion behavior on both routes.
 export function useAccountCards() {
   const { pathname, search } = useLocation();
   const reduce = usePrefersReducedMotion();
   const listMounted = useRef(false);
   const intentPreload = useIntentPreloader();
-  const detailPreload = useMemo<DetailPreloadHandlers>(
-    () => ({
-      onPointerEnter: (event) => intentPreload.onHoverStart('accountDetail', event),
-      onPointerLeave: intentPreload.cancel,
-      onPointerCancel: intentPreload.cancel,
-      onPointerDown: (event) => intentPreload.onPress('accountDetail', event),
-      onFocus: () => intentPreload.onFocus('accountDetail'),
-    }),
-    [intentPreload]
-  );
-
   useEffect(() => {
     listMounted.current = true;
   }, []);
 
   return useMemo(() => ({
-    reduce, listMounted, detailPreload,
+    reduce, listMounted, detailPreload: intentPreload.bind('accountDetail'), relayPreload: intentPreload.bind('relay'),
     listState: { accountsSearch: search, fromForwarding: pathname === '/forwarding' },
-  }), [reduce, detailPreload, search, pathname]);
+  }), [reduce, intentPreload, search, pathname]);
 }
 
 type Props = ReturnType<typeof useAccountCards> & {
@@ -61,7 +42,7 @@ type Props = ReturnType<typeof useAccountCards> & {
 
 export function AccountCard({
   id, name, secondary, custom = false, status, listState, label, tone, children,
-  relay, actions, reduce, listMounted, detailPreload,
+  relay, actions, reduce, listMounted, detailPreload, relayPreload,
 }: Props) {
   // Only cards inserted after the initial list animate in. Avoid a second render of the whole grid.
   const [enableEnter] = useState(() => listMounted.current);
@@ -138,7 +119,7 @@ export function AccountCard({
         <div className="account-list-foot-actions">
           {relay && (
             <Button type="button" size="sm" variant="outline" className="account-list-relay-btn"
-              aria-label={relay.description} onClick={relay.onClick}>
+              {...relayPreload} aria-label={relay.description} onClick={relay.onClick}>
               <Server size={14} strokeWidth={1.7} aria-hidden="true" />
               {relay.label}
             </Button>

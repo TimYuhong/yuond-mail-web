@@ -1,3 +1,4 @@
+import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { ConsoleFilter } from '../components/ConsoleFilter';
 import { MailStatLink } from '../components/MailArtwork';
@@ -107,11 +108,6 @@ interface BatchProgress {
   total: number;
 }
 
-const DETAIL_MODAL_LOADERS = {
-  account: () => import('../components/AccountModal').then((m) => m.AccountModal),
-  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
-  relay: () => import('../components/MaddyRelayModal').then((m) => m.MaddyRelayModal),
-};
 
 const INITIAL_VISIBLE_ALIAS_ROWS = 10;
 const VISIBLE_ALIAS_ROW_BATCH = 30;
@@ -215,7 +211,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [vaultError, setVaultError] = useState('');
   const [detailError, setDetailError] = useState('');
   const [lastUpdate, setLastUpdate] = useState('');
-  const vaultSeq = useRef(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const directoryPanel = useRef<HTMLDivElement>(null);
   useListTransition(directoryPanel, unreadOnly ? 'unread' : 'all');
@@ -233,7 +228,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [createNowCooldown, setCreateNowCooldown] = useState(0);
   const [mailHost, setMailHost] = useState('');
   const [mailHostState, setMailHostState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const mailHostReqSeqRef = useRef(0);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -245,7 +239,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const groupsRef = useRef<AliasDateGroup[]>([]);
   const initialGroupRef = useRef(false);
   const prevQueryRef = useRef('');
-  const reqSeqRef = useRef(0);
+  const detailRequest = useRef<AbortController | null>(null);
+  const vaultRequest = useRef<AbortController | null>(null);
+  const mailHostRequest = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const syncTimerRef = useRef<number | null>(null);
 
@@ -272,6 +268,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      detailRequest.current?.abort();
+      vaultRequest.current?.abort();
+      mailHostRequest.current?.abort();
       appleAttempt.current = null;
       if (syncTimerRef.current) {
         window.clearTimeout(syncTimerRef.current);
@@ -281,17 +280,20 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, []);
 
   const refreshMailHost = useCallback(() => {
-    const seq = ++mailHostReqSeqRef.current;
+    if (!mountedRef.current) return;
+    mailHostRequest.current?.abort();
+    mailHostRequest.current = new AbortController();
+    const { signal } = mailHostRequest.current;
     setMailHostState('loading');
     api
-      .listDomains()
+      .listDomains(signal)
       .then((res) => {
-        if (!mountedRef.current || seq !== mailHostReqSeqRef.current) return;
+        if (!mountedRef.current || signal.aborted) return;
         setMailHost(res.mail_host || '');
         setMailHostState('ready');
       })
       .catch(() => {
-        if (!mountedRef.current || seq !== mailHostReqSeqRef.current) return;
+        if (!mountedRef.current || signal.aborted) return;
         setMailHost('');
         setMailHostState('error');
       });
@@ -310,14 +312,17 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, [createNowCooldown > 0]);
 
   const loadVaultCount = useCallback(async () => {
-    const seq = ++vaultSeq.current;
+    if (!mountedRef.current) return;
+    vaultRequest.current?.abort();
+    vaultRequest.current = new AbortController();
+    const { signal } = vaultRequest.current;
     try {
-      const res = await api.listVault({ accountId });
-      if (!mountedRef.current || seq !== vaultSeq.current) return;
+      const res = await api.listVault({ accountId, signal });
+      if (!mountedRef.current || signal.aborted) return;
       setVaultCount(typeof res.account_vault_count === 'number' ? res.account_vault_count : res.items.length);
       setVaultError('');
     } catch (err) {
-      if (!mountedRef.current || seq !== vaultSeq.current) return;
+      if (!mountedRef.current || signal.aborted) return;
       setVaultCount(null);
       setVaultError(err instanceof Error && err.message ? err.message : '读取失败');
     }
@@ -325,13 +330,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const loadDetail = useCallback(
     async (silent = false, mailOnly = false) => {
-      if (!accountId) return;
-      const seq = ++reqSeqRef.current;
+      if (!accountId || !mountedRef.current) return;
+      detailRequest.current?.abort();
+      detailRequest.current = new AbortController();
+      const { signal } = detailRequest.current;
       if (!silent) setLoading(true);
       if (silent && !mailOnly) api.invalidateDirectory();
       try {
-        const res = await api.getAccountDetail(accountId);
-        if (!mountedRef.current || seq !== reqSeqRef.current) return;
+        const res = await api.getAccountDetail(accountId, signal);
+        if (!mountedRef.current || signal.aborted) return;
         if (res.account.id !== accountId) throw new Error('主号详情与请求不匹配');
         setDetailError('');
         setLastUpdate(new Date().toLocaleTimeString());
@@ -340,7 +347,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         setAppleSession(res.apple_session || null);
         setAutoCreation(res.auto_creation || null);
         if (res.account_vault_count !== undefined) {
-          vaultSeq.current += 1;
+          vaultRequest.current?.abort();
           setVaultCount(res.account_vault_count);
           setVaultError('');
         } else if (!mailOnly) {
@@ -360,7 +367,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           });
         }
       } catch (err) {
-        if (!mountedRef.current || seq !== reqSeqRef.current) return;
+        if (!mountedRef.current || signal.aborted) return;
         if (!mailOnly) void loadVaultCount();
         if (err instanceof ApiError && err.status === 404) {
           setAccount(null);
@@ -370,7 +377,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           setDetailError(err instanceof Error && err.message ? err.message : '加载主号详情失败');
         }
       } finally {
-        if (mountedRef.current && seq === reqSeqRef.current) setLoading(false);
+        if (mountedRef.current && !signal.aborted) setLoading(false);
       }
     },
     [accountId, loadVaultCount]
@@ -818,7 +825,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, [loadDetail]);
 
   const [rotation, setRotation] = useState<RotationTarget | null>(null);
-  const modals = useLazyModals(DETAIL_MODAL_LOADERS, {
+  const modals = useLazyModals(modalLoaders, {
     blocked: Boolean(
       deleteAccountOpen ||
         appleLogoutOpen ||
@@ -1224,6 +1231,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   variant="outline"
                   size="sm"
                   className="hidden xl:inline-flex"
+                  {...modals.preload('alias')}
                   onClick={() => void modals.open('alias', 'topbar-alias-icloud')}
                   aria-busy={modals.slowTrigger === 'topbar-alias-icloud' || undefined}
                   aria-disabled={
@@ -1245,6 +1253,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   type="button"
                   size="sm"
                   className="max-sm:w-8 max-sm:px-0"
+                  {...modals.preload('relay')}
                   onClick={() => void modals.open('relay', 'topbar-relay')}
                   aria-busy={modals.slowTrigger === 'topbar-relay' || undefined}
                   aria-disabled={
@@ -1273,6 +1282,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 type="button"
                 size="sm"
                 className="max-sm:w-8 max-sm:px-0"
+                {...modals.preload('alias')}
                 onClick={() => void modals.open('alias', 'topbar-alias-custom')}
                 aria-busy={modals.slowTrigger === 'topbar-alias-custom' || undefined}
                 aria-disabled={
@@ -1642,6 +1652,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   variant="outline"
                   size="xs"
                   className="h-7 bg-[var(--op-sheet)] text-[11.5px]"
+                  {...modals.preload('account')}
                   onClick={() => void modals.open('account', 'card-edit')}
                   aria-busy={modals.slowTrigger === 'card-edit' || undefined}
                   aria-disabled={
@@ -1860,6 +1871,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       variant="outline"
                       size="sm"
                       className="h-8 px-3 text-[12.5px]"
+                      {...modals.preload('alias')}
                       onClick={() => void modals.open('alias', 'engine-alias')}
                       aria-busy={modals.slowTrigger === 'engine-alias' || undefined}
                       aria-disabled={
@@ -2068,6 +2080,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     <Button
                       type="button"
                       size="sm"
+                      {...modals.preload('alias')}
                       onClick={() => void modals.open('alias', 'empty-alias')}
                       aria-busy={modals.slowTrigger === 'empty-alias' || undefined}
                       aria-disabled={

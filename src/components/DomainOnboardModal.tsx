@@ -177,7 +177,12 @@ export function DomainOnboardModal({
     } finally {
       if (sequence === mxSequence.current) {
         setChecking(false);
-        window.setTimeout(() => checkButtonRef.current?.focus(), 0);
+        // The user may already be typing the display name when MX resolves.
+        window.setTimeout(() => {
+          if (sequence === mxSequence.current && document.activeElement === document.body) {
+            checkButtonRef.current?.focus({ preventScroll: true });
+          }
+        }, 0);
       }
     }
   };
@@ -350,6 +355,9 @@ export function DomainOnboardModal({
                     <Input
                       id="onboard-domain"
                       className="min-w-0 flex-[1_1_130px]"
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       autoComplete="off"
                       spellCheck={false}
                       value={domain}
@@ -375,6 +383,7 @@ export function DomainOnboardModal({
                       variant="outline"
                       className="flex-auto sm:flex-none"
                       onClick={handleCheckMx}
+                      aria-busy={checking}
                       disabled={checking || submitting}
                     >
                       {checking ? (

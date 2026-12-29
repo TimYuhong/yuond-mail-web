@@ -48,7 +48,7 @@ export default function EChartCard({
   className = '',
 }) {
   const containerRef = useRef(null);
-  const chartRef = useRef(null);
+  const updateRef = useRef(null);
   const effectiveReducedMotion = usePrefersReducedMotion() || reducedMotion === true;
   const [isDark, setIsDark] = useState(() =>
     typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
@@ -67,37 +67,58 @@ export default function EChartCard({
     const el = containerRef.current;
     if (!el) return undefined;
 
-    const chart = init(el, null, { renderer: CHART_TOKENS.renderer });
-    chartRef.current = chart;
+    // Keep the measured slot and the last SVG while offscreen. Only the
+    // latest snapshot matters when a card scrolls back into view.
+    let near = typeof IntersectionObserver === 'undefined';
+    let chart = null;
     let frame = 0;
-    const resize = () => {
-      if (frame) return;
+    let pending = null;
+    let disposed = false;
+    const schedule = () => {
+      if (disposed || !near || frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if (!near || disposed) return;
         const width = el.clientWidth;
         const height = el.clientHeight;
-        if (width && height && (chart.getWidth() !== width || chart.getHeight() !== height)) {
+        if (!width || !height) return;
+        if (!chart) {
+          chart = init(el, null, { renderer: CHART_TOKENS.renderer, width, height });
+        } else if (chart.getWidth() !== width || chart.getHeight() !== height) {
           chart.resize({ width, height });
+        }
+        if (pending) {
+          const { option, settings } = pending;
+          pending = null;
+          chart.setOption(createBaseChartOption(option, settings), { notMerge: true });
         }
       });
     };
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    updateRef.current = (option, settings) => {
+      pending = { option, settings };
+      schedule();
+    };
+    const visibility = near ? null : new IntersectionObserver(entries => {
+      near = entries[entries.length - 1].isIntersecting;
+      if (near) schedule();
+    }, { rootMargin: '240px 0px' });
+    visibility?.observe(el);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     if (observer) observer.observe(el);
-    else window.addEventListener('resize', resize);
+    else window.addEventListener('resize', schedule);
     return () => {
+      disposed = true;
       cancelAnimationFrame(frame);
+      visibility?.disconnect();
       if (observer) observer.disconnect();
-      else window.removeEventListener('resize', resize);
-      chartRef.current = null;
-      chart.dispose();
+      else window.removeEventListener('resize', schedule);
+      updateRef.current = null;
+      chart?.dispose();
     };
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(createBaseChartOption(option, {
-      reducedMotion: effectiveReducedMotion,
-      dark: isDark,
-    }), { notMerge: true, lazyUpdate: true });
+    updateRef.current?.(option, { reducedMotion: effectiveReducedMotion, dark: isDark });
   }, [option, effectiveReducedMotion, isDark]);
 
   return (

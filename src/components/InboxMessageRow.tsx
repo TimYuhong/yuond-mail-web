@@ -4,7 +4,8 @@ import { Check, Copy } from 'lucide';
 import { Trash2 } from 'lucide-react';
 import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipContent } from '@/components/ui/tooltip';
+import { MailRowTooltip } from './MailRowOverlays';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { parseSender } from '../lib/mailSender';
 import { formatShortTime } from '../lib/format';
@@ -47,6 +48,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
 
   return (
     <motion.div
+      data-message-id={id}
       data-otp={otp ? 'true' : 'false'}
       data-active={active ? 'true' : 'false'}
       data-unread={unread ? 'true' : 'false'}
@@ -109,21 +111,19 @@ export const InboxMessageRow = memo(function InboxMessageRow({
           <span className="inbox-drawer-thread-subject">{subjectText}</span>
         </Button>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => onDelete({ id, subject })}
-              aria-label={`删除邮件：${senderLabel}，${subjectText}`}
-              className="inbox-drawer-thread-delete"
-            >
-              <Trash2 className="size-3.5" strokeWidth={1.7} />
-            </Button>
-          </TooltipTrigger>
+        <MailRowTooltip>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => onDelete({ id, subject })}
+            aria-label={`删除邮件：${senderLabel}，${subjectText}`}
+            className="inbox-drawer-thread-delete"
+          >
+            <Trash2 className="size-3.5" strokeWidth={1.7} />
+          </Button>
           <TooltipContent>删除邮件</TooltipContent>
-        </Tooltip>
+        </MailRowTooltip>
       </div>
 
       {otp ? (

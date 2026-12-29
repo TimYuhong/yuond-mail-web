@@ -232,6 +232,7 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   position: relative;
   z-index: 2;
   align-self: flex-start;
+  max-width: 100%;
   height: auto;
   min-height: var(--console-action-height);
   margin-top: 4px;
@@ -257,6 +258,9 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
 }
 
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-digits {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--in-live);
   font-weight: 600;
 }

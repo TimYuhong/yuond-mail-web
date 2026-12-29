@@ -6,6 +6,7 @@ import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
 import { invalidateLatest, resetLatestSession } from '../lib/latestPreview';
 import { matchesMailboxAddress } from '../lib/mailEvents';
+import { createMailRefresh } from '../lib/mailRefresh';
 import { useRecentFeed, type ArrivalSnapshotOptions } from './useRecentFeed';
 import type { ArrivalRecord } from '../lib/recentCodes';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
@@ -424,7 +425,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           authenticatedRef.current &&
           gen === authGenRef.current
         ) {
-          setUnreadMap(summary);
+          setUnreadMap(prev => {
+            const keys = Object.keys(summary);
+            return keys.length === Object.keys(prev).length && keys.every(key =>
+              Object.hasOwn(prev, key) && prev[key]?.total === summary[key]?.total &&
+              prev[key]?.unread === summary[key]?.unread
+            ) ? prev : summary;
+          });
         }
       } catch (error) {
         if (
@@ -656,7 +663,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (addresses.length) addresses.forEach((address) => invalidateLatest(address));
       else invalidateLatest();
       mailListeners.current.forEach((listener) => listener(addresses));
-      scheduleUnreadRefresh();
+      if (!document.hidden) scheduleUnreadRefresh();
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
     };
@@ -920,28 +927,24 @@ export function InboxDrawerScope({ children }: { children: React.ReactNode }) {
 // Only live subscribers refresh. Coalesce bursts without replaying old mail on mount.
 export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string) {
   const { subscribeMail } = useAuthCore();
+  const queue = useRef<ReturnType<typeof createMailRefresh> | null>(null);
   useEffect(() => {
     if (address === '') return;
     const target = address?.trim().toLowerCase();
-    let timer: number | undefined;
-    let pending = false;
-    let active = true;
+    const refresh = createMailRefresh(async () => {
+      // Visibility restoration revalidates all live subscribers via onVisible.
+      if (!document.hidden) await load(true);
+    });
+    queue.current = refresh;
     const unsubscribe = subscribeMail((addresses) => {
-      if (target && addresses.length && !addresses.some((a) => a.trim().toLowerCase() === target)) return;
-      pending = true;
-      if (timer !== undefined) return;
-      timer = window.setTimeout(async () => {
-        while (active && pending) {
-          pending = false;
-          await load(true);
-        }
-        timer = undefined;
-      }, 100);
+      if (document.hidden || (target && !matchesMailboxAddress(addresses, target))) return;
+      refresh.schedule();
     });
     return () => {
-      active = false;
-      window.clearTimeout(timer);
+      queue.current = null;
+      refresh.dispose();
       unsubscribe();
     };
   }, [subscribeMail, load, address]);
+  return useCallback(() => queue.current?.schedule(), []);
 }

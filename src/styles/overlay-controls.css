@@ -1,7 +1,9 @@
 /* Layout only. Radix presence, motion and focus return stay with the shared overlays. */
 [data-slot="dialog-content"] {
   --dialog-edge: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  --dialog-side: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
   top: var(--overlay-center, 50%);
+  width: calc(100% - 2 * var(--dialog-side));
   max-height: calc(var(--overlay-height, 100dvh) - 2 * var(--dialog-edge));
   border-radius: 14px;
   padding: clamp(14px, 4vw, 20px);
@@ -10,10 +12,24 @@
   scroll-padding-block: 16px;
 }
 [data-slot="dialog-content"] :is(form, fieldset, [data-slot="dialog-header"]) { min-width: 0; }
-[data-slot="dialog-content"] > [data-slot="dialog-close"] {
-  width: var(--console-action-height);
-  height: var(--console-action-height);
+.ds-overlay-close {
+  --close-size: var(--console-action-height);
+  width: var(--close-size);
+  height: var(--close-size);
   border-radius: var(--console-action-radius);
+  color: var(--op-text-2);
+  touch-action: manipulation;
+}
+.ds-overlay-close:focus-visible {
+  color: var(--op-text-1);
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: 1px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ds-overlay-close:hover {
+    color: var(--op-text-1);
+    background-color: var(--op-hover);
+  }
 }
 [data-slot="dialog-header"] {
   gap: 6px;
@@ -100,7 +116,7 @@
   overscroll-behavior: contain;
 }
 [data-slot="popover-content"] [role="option"],
-[data-slot="dropdown-menu-content"] [role^="menuitem"] {
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
   min-height: var(--console-action-height);
   height: auto;
   padding-block: 5px;
@@ -110,16 +126,27 @@
   overflow-wrap: anywhere;
 }
 [data-slot="popover-content"] [role="option"] { padding-inline: 9px; }
+[data-slot="tooltip-content"] {
+  max-width: min(26rem, calc(100vw - 16px));
+  overflow-wrap: anywhere;
+}
 [data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
 [data-slot="popover-content"] {
   max-width: calc(100vw - 16px);
   overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
 }
 
 .op-navigation-sheet[data-slot="sheet-content"] {
   top: var(--overlay-top, 0px);
   height: var(--overlay-height, 100dvh);
   padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -139,11 +166,17 @@
   [data-slot="dialog-footer"] > [data-variant] { flex: 1 1 auto; }
 }
 @media (max-width: 759px), (pointer: coarse) {
+  .ds-overlay-close { --close-size: var(--console-control-height); }
+  [data-slot="dialog-title"] { padding-inline-end: var(--console-control-height); }
+  [data-slot="dialog-content"] .inline-copy[data-size^="icon"] {
+    width: var(--console-control-height);
+    min-height: var(--console-control-height);
+  }
   /* Discourage focus zoom on iOS without disabling page zoom. */
   [data-slot="dialog-content"] input:is([data-slot="input"], [role="combobox"]),
   .op-navigation-sheet .op-sidebar-search input[role="combobox"] { font-size: 16px; }
   [data-slot="popover-content"] [role="option"],
-  [data-slot="dropdown-menu-content"] [role^="menuitem"] {
+  :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
     min-height: var(--console-control-height);
   }
 }

@@ -1,5 +1,5 @@
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import EChartCard from '@/design-system/patterns/EChartCard.jsx';
 import { AnimatedCircularProgressBar } from '@/components/ui/animated-circular-progress-bar';
 import type { PerfMetricStats } from '../lib/perf';
@@ -93,7 +93,7 @@ const DARK_DONUT_PALETTE = [
   '#334155',
 ];
 
-export default function PerformanceCharts({
+function PerformanceCharts({
   metrics,
   ratios,
   totalSamples,
@@ -435,3 +435,5 @@ export default function PerformanceCharts({
     </div>
   );
 }
+
+export default memo(PerformanceCharts);

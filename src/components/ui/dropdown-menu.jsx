@@ -38,6 +38,7 @@ function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
+        collisionPadding={8}
         className={cn(
           "ds-overlay-surface ds-overlay-zoom z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-(--ds-radius-inner) border p-1",
           className
@@ -219,8 +220,9 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
+        collisionPadding={8}
       className={cn(
-        "ds-overlay-surface ds-overlay-zoom z-50 min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-(--ds-radius-inner) border p-1",
+          "ds-overlay-surface ds-overlay-zoom z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-(--ds-radius-inner) border p-1",
         className
       )}
       {...props}

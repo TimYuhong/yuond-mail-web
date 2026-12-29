@@ -87,8 +87,24 @@
   border-bottom-color: var(--op-border-subtle);
 }
 
-.console-flush-table [data-slot="table-body"] [data-slot="table-row"]:hover {
+@media (hover: hover) and (pointer: fine) {
+  .console-flush-table [data-slot="table-body"] [data-slot="table-row"]:hover {
+    background-color: var(--op-hover);
+  }
+}
+.console-flush-table [data-slot="table-body"] [data-slot="table-row"]:has(:focus-visible),
+.console-flush-table .console-task-row:active {
   background-color: var(--op-hover);
+}
+.console-data-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 46px;
+}
+@container (width < 760px) {
+  .console-flush-page .op-table-footer button[data-variant],
+  .console-flush-table :is(.logs-col-action, .console-task-row) button[data-variant] {
+    min-height: var(--console-action-height);
+  }
 }
 
 .console-flush-table [data-slot="table-cell"] {
@@ -323,9 +339,19 @@
     white-space: normal;
   }
 
-  .console-logs-table .logs-source-inline {
-    display: none;
+  .console-logs-table .logs-source-inline { display: none; }
+  .console-logs-table .console-data-row { contain-intrinsic-block-size: auto 68px; }
+  .console-logs-table [data-slot="table-row"].console-data-row {
+    gap: 2px 8px;
+    padding-block: 6px 9px;
   }
+  .console-logs-table .logs-col-msg {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .console-logs-table .logs-col-msg > button { flex: 1 1 0; }
+  .console-logs-table .logs-summary { max-width: 40%; margin-top: 0; }
 }
 
 .console-detail-list > .console-detail-row + .console-detail-row {
@@ -451,6 +477,7 @@
     margin-right: 4px;
   }
 
+  .console-audit-table .console-data-row { contain-intrinsic-block-size: auto 76px; }
   .console-audit-table [data-slot="table-row"] {
     display: grid;
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 1fr) auto auto;
@@ -530,9 +557,16 @@
       "user time"
       "resource resource"
       "reqid reqid";
-    gap: 5px 8px;
-    padding: 10px 12px;
+    gap: 3px 8px;
+    padding: 8px 12px;
   }
+
+  .console-audit-table .console-data-row { contain-intrinsic-block-size: auto 110px; }
+  .console-audit-table [data-slot="table-cell"].audit-col-reqid {
+    align-items: center;
+    padding-top: 2px;
+  }
+  .console-audit-table [data-slot="table-cell"].audit-col-reqid button { min-height: 32px; }
 
   .console-audit-table [data-slot="table-cell"].audit-col-action {
     font-size: 13px;

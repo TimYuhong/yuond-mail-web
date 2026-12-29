@@ -1,8 +1,8 @@
+import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { memo, useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Inbox, Layers, Send, Server } from 'lucide-react';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { AccountCard, useAccountCards } from '../components/AccountCard';
@@ -18,7 +18,6 @@ import { useAccounts } from '../hooks/useAccounts';
 import { formatAccountDisplay, isCustomAccount, maskedRelayTarget, usesLocalRelay } from '../lib/format';
 import './console-layout.css';
 
-const loaders = { relay: () => import('../components/MaddyRelayModal').then(m => m.MaddyRelayModal) };
 const channels = [
   { value: 'all', label: '全部主号', Icon: Layers },
   { value: 'relay', label: 'Maddy 转发', Icon: Send },
@@ -31,7 +30,7 @@ export function ForwardingPage() {
   const { accounts, mailHost, loading, refreshing, refresh, listError, domainState } = useAccounts();
   const { query, filter: channel, updateFilters } = useAccountFilters(channelValues);
   const [target, setTarget] = useState<Account>();
-  const modals = useLazyModals(loaders);
+  const modals = useLazyModals(modalLoaders);
   const cards = useAccountCards();
   const { open } = modals;
   const configure = useCallback((account: Account) => {
@@ -55,7 +54,7 @@ export function ForwardingPage() {
   const filtered = channel !== 'all' || !!keyword;
 
   return (
-    <BlurFade className="console-flush-page @container">
+    <div className="console-flush-page @container">
       <PageTopbar title="转发设置" flush badge={<span className="console-topbar-count">iCloud</span>} actions={
         <ConsoleRefresh label="刷新转发设置" busy={refreshing} onClick={refresh} />
       } />
@@ -91,7 +90,7 @@ export function ForwardingPage() {
       {target && modals.loaded.relay && <modals.loaded.relay open={modals.openKey === 'relay'} accountId={target.id} accountEmail={target.email}
         boundTarget={usesLocalRelay(target, mailHost) ? target.imap_username || '已配置' : undefined}
         onOpenChange={open => modals.onOpenChange('relay', open)} onBound={refresh} />}
-    </BlurFade>
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useQuietMotion } from '@/lib/quietMotion';
-import { forwardRef } from 'react';
+import { forwardRef, memo } from 'react';
 import { MorphIcon as BaseMorphIcon } from 'morphicons/react';
 
 /**
@@ -44,4 +44,4 @@ const MorphIcon = forwardRef(function MorphIcon(
   );
 });
 
-export default MorphIcon;
+export default memo(MorphIcon);

@@ -1876,7 +1876,18 @@ export function InboxDrawer() {
             event.preventDefault();
             const index = messages.findIndex(item => item.id === selectedId);
             const next = index < 0 ? 0 : index + (key === 'j' ? 1 : -1);
-            if (messages[next]) handleSelectMessage(messages[next].id);
+            const target = messages[next];
+            if (!target) return;
+            const row = drawerFocusRef.current?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`);
+            if (row?.getClientRects().length) {
+              row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+              const button = row.querySelector<HTMLElement>('.inbox-drawer-thread-hit');
+              if (button && event.target.closest('.inbox-drawer-rail-list')) {
+                button.focus({ preventScroll: true });
+              }
+              rowTriggerRef.current = button;
+            }
+            handleSelectMessage(target.id);
           }}
         >
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">

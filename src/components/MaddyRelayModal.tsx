@@ -1,6 +1,6 @@
 import { ReviewSummary } from './ReviewSummary';
 import { startTask } from '../lib/tasks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -100,11 +100,21 @@ export function MaddyRelayModal({
   const [provisioned, setProvisioned] = useState<MaddyRelayProvisionResponse | null>(null);
   const [codeResult, setCodeResult] = useState<MaddyRelayVerificationCodeResponse | null>(null);
   const [activeStep, setActiveStep] = useState<StepId>(1);
+  const stepPanel = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(activeStep);
   const [actionError, setActionError] = useState<ActionError | null>(null);
 
   const busy = busyAction !== 'idle';
   const alreadyBound = provisioned?.status === 'already_bound';
   const hasProvision = Boolean(provisioned?.address);
+
+  useLayoutEffect(() => {
+    const changed = previousStep.current !== activeStep;
+    previousStep.current = activeStep;
+    // Step navigation replaces its own buttons. Focus the new instructions,
+    // without activating an input or bringing up the mobile keyboard.
+    if (open && changed) stepPanel.current?.focus();
+  }, [activeStep, open]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -445,6 +455,9 @@ export function MaddyRelayModal({
           </nav>
 
           <div
+            key={activeStep}
+            ref={stepPanel}
+            tabIndex={-1}
             id="maddy-step-panel"
             role="region"
             aria-label={`步骤 ${activeStep}：${STEP_TITLES[activeStep]}`}
@@ -457,7 +470,7 @@ export function MaddyRelayModal({
                 </p>
 
                 {domainsLoading ? (
-                  <p className="flex items-center gap-1.5 text-xs" style={mutedText}>
+                  <p role="status" className="flex items-center gap-1.5 text-xs" style={mutedText}>
                     <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
                     正在加载可用域名…
                   </p>
@@ -493,6 +506,8 @@ export function MaddyRelayModal({
                         }}
                         placeholder={`hme${accountId}`}
                         autoComplete="off"
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
                         aria-required="true"
                         aria-invalid={prefixInvalid}
@@ -524,7 +539,7 @@ export function MaddyRelayModal({
                         ) : (
                           <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                         )}
-                        创建独立收件箱
+                        {busyAction === 'provision' ? '正在创建…' : '创建独立收件箱'}
                       </Button>
                       <ConsoleRefresh label="刷新域名" text="刷新域名" size="sm"
                         busy={domainsLoading} disabled={busy || domainsLoading} onClick={() => void loadDomains()} />
@@ -573,7 +588,7 @@ export function MaddyRelayModal({
                     ) : (
                       <KeyRound className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                     )}
-                    {codeResult ? '刷新苹果验证码' : '获取苹果验证码'}
+                    {busyAction === 'code' ? '正在获取…' : codeResult ? '刷新苹果验证码' : '获取苹果验证码'}
                   </Button>
                   {alreadyBound ? (
                     <span className="text-xs" style={mutedText}>
@@ -671,7 +686,7 @@ export function MaddyRelayModal({
                     ) : (
                       <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                     )}
-                    确认切换到本机 Maddy
+                    {busyAction === 'bind' ? '正在切换…' : '确认切换到本机 Maddy'}
                   </Button>
                 </div>
 
@@ -692,7 +707,8 @@ export function MaddyRelayModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setActiveStep(2)}
+                    disabled={busyAction === 'bind'}
+                    onClick={() => openStep(2)}
                   >
                     回看步骤 2
                   </Button>
@@ -700,7 +716,8 @@ export function MaddyRelayModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setActiveStep(1)}
+                    disabled={busyAction === 'bind'}
+                    onClick={() => openStep(1)}
                   >
                     回看步骤 1
                   </Button>

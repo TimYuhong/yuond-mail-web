@@ -2,7 +2,7 @@ import { useListTransition } from '@/hooks/useListTransition';
 import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -18,7 +18,6 @@ import { toast } from 'sonner';
 import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -50,6 +49,7 @@ import { VaultFolderMark } from '../components/VaultFolderMark';
 import { useAuthCore, useMailRefresh, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
+import { reconcileAliasItems } from '@/lib/aliasReconcile';
 import { formatShortTime } from '../lib/format';
 import type { VaultItem } from '../lib/types';
 
@@ -111,6 +111,183 @@ function vaultNoteKey(note: string | undefined): string {
   return raw ? `${NOTE_KEY_PREFIX}${raw.toLowerCase()}` : EMPTY_NOTE_KEY;
 }
 
+// Keep rows whose data did not change mounted through push and selection updates.
+const VaultMailboxRow = memo(function VaultMailboxRow({
+  item, checked, deleting, expanded, unread, busyBatch, setSelectedIds, openInbox,
+  copyWithFeedback, toggleLatestPreview, setNoteTarget, setUnvaultTarget, setPurgeTarget,
+}: {
+  item: VaultItem;
+  checked: boolean;
+  deleting: boolean;
+  expanded: boolean;
+  unread: number;
+  busyBatch: boolean;
+  setSelectedIds: React.Dispatch<React.SetStateAction<Set<number>>>;
+  openInbox: ReturnType<typeof useAuthCore>['openInbox'];
+  copyWithFeedback: ReturnType<typeof useAuthCore>['copyWithFeedback'];
+  toggleLatestPreview: ReturnType<typeof useMailPreviewRows>['toggleLatestPreview'];
+  setNoteTarget: (item: VaultItem) => void;
+  setUnvaultTarget: (item: VaultItem) => void;
+  setPurgeTarget: (item: VaultItem) => void;
+}) {
+  const otpUrl = item.short_otp_url?.trim();
+  const otpValue = item.address?.trim() && item.short_code?.trim() &&
+    otpUrl && !/^(?:(?:https?:)?\/\/[^/?#]+)?\/json\/?(?:[?#].*)?$/i.test(otpUrl)
+    ? `${item.address}----${otpUrl}`
+    : '';
+  const acctLabel =
+    item.account_name || item.account_email || `主号 #${item.account_id}`;
+  return (
+    <TableRow
+      inert={deleting}
+      data-alias-row={item.id}
+      data-state={checked ? 'selected' : undefined}
+      data-unread={unread > 0 ? 'true' : undefined}
+      data-preview-disabled={busyBatch ? 'true' : undefined}
+      tabIndex={0}
+      aria-label={`邮箱 ${item.address}`}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (
+          event.defaultPrevented ||
+          event.repeat ||
+          event.nativeEvent.isComposing ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey
+        ) return;
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (busyBatch || deleting) return;
+        event.preventDefault();
+        toggleLatestPreview(item, event.currentTarget);
+      }}
+      onClick={(event) => {
+        if (busyBatch || !shouldToggleMailPreview(event)) return;
+        event.currentTarget.focus({ preventScroll: true });
+        toggleLatestPreview(item, event.currentTarget);
+      }}
+    >
+      <TableCell className="mail-col-check pl-4 sm:pl-5">
+        <Checkbox
+          checked={checked}
+          disabled={busyBatch}
+          onCheckedChange={(v) =>
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              if (v === true) next.add(item.id);
+              else next.delete(item.id);
+              return next;
+            })
+          }
+          aria-label={`选择 ${item.address}`}
+        />
+      </TableCell>
+      <TableCell className="mail-col-address">
+        <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
+          onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
+          <div className="vault-address-meta">
+            <span className="vault-meta-item vault-meta-item--note">
+              <span className="vault-meta-label">用途：</span>
+              <span className="vault-meta-value" title={item.note || undefined}>
+                {item.note || '未填写'}
+              </span>
+            </span>
+            {item.label && item.label.trim() !== item.note?.trim() ? (
+              <span className="vault-meta-item vault-meta-item--label">
+                <span className="vault-meta-label">标签：</span>
+                <span className="vault-meta-value" title={item.label}>
+                  {item.label}
+                </span>
+              </span>
+            ) : null}
+          </div>
+        </EmailAddressCell>
+      </TableCell>
+      <TableCell className="mail-col-note">
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={() => setNoteTarget(item)}
+          title={item.note || undefined}
+          className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
+        >
+          <span className="truncate">
+            {item.note || (
+              <span className="text-[var(--op-text-3)]">添加用途备注</span>
+            )}
+          </span>
+          <Pencil
+            className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
+            strokeWidth={1.7}
+          />
+        </button>
+      </TableCell>
+      <TableCell className="mail-col-account">
+        <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+      </TableCell>
+      <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
+        <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>
+      </TableCell>
+      <TableCell className="mail-col-latest mail-col-time">
+        {formatShortTime(item.latest_received_at)}
+      </TableCell>
+      <TableCell className="mail-col-actions pr-4 sm:pr-5">
+        <div className="mail-actions">
+          <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
+          <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
+            disabled={deleting || busyBatch} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
+
+          <InlineCopyButton
+            value={otpValue}
+            label="复制取码"
+            text="取码"
+            variant="outline"
+            className="vault-row-action vault-otp-action"
+          />
+
+          <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
+            {() => (
+              <>
+                <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  复制取码
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    copyWithFeedback(item.short_view_url, '已复制查看链接，自用期间外部访问受限')
+                  }
+                >
+                  <Link2 className="size-3.5" strokeWidth={1.7} />
+                  复制查看链接（自用期间受限）
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
+                  <Pencil className="size-3.5" strokeWidth={1.7} />
+                  编辑用途备注
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
+                  <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+                  移出自用收藏
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={deleting}
+                  onClick={() => setPurgeTarget(item)}
+                >
+                  <Trash2 className="size-3.5" strokeWidth={1.7} />
+                  永久删除
+                </DropdownMenuItem>
+              </>
+            )}
+          </MailRowMenu>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+});
+
 export function VaultPage() {
   const {
     openInbox, copyWithFeedback, refreshUnread, publishVaultUnread, inboxTarget, authenticated, sessionGen,
@@ -119,6 +296,7 @@ export function VaultPage() {
   const byAlias = vaultUnread?.byAlias;
   const reducedMotion = usePrefersReducedMotion();
   const vaultSeq = useRef(0);
+  const vaultRequest = useRef<AbortController | null>(null);
   const wasViewingVault = useRef(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const accountParam = searchParams.get('account');
@@ -148,9 +326,12 @@ export function VaultPage() {
 
   const loadVault = useCallback(async (silent = false) => {
     const seq = ++vaultSeq.current;
+    vaultRequest.current?.abort();
+    const request = new AbortController();
+    vaultRequest.current = request;
     if (!silent) setLoading(true);
     try {
-      const res = await api.listVault();
+      const res = await api.listVault({ signal: request.signal });
       if (seq !== vaultSeq.current) return;
       const list = Array.isArray(res.items) ? res.items : null;
       const total = typeof res.total_vault_count === 'number' && Number.isFinite(res.total_vault_count)
@@ -160,7 +341,7 @@ export function VaultPage() {
       if (!list || (list.length === 0 && (total ?? 0) > 0)) {
         throw new Error('自用收藏列表数据不完整');
       }
-      setItems(list);
+      setItems(previous => reconcileAliasItems(previous, list));
       publishVaultUnread(list, total);
       setLoadError('');
     } catch (err) {
@@ -168,13 +349,14 @@ export function VaultPage() {
       const msg = err instanceof Error ? err.message : '加载自用收藏失败';
       setLoadError(msg);
     } finally {
+      if (vaultRequest.current === request) vaultRequest.current = null;
       if (seq === vaultSeq.current) setLoading(false);
     }
   }, [publishVaultUnread]);
 
   useEffect(() => {
     loadVault(false);
-    return () => { vaultSeq.current++; };
+    return () => { vaultSeq.current++; vaultRequest.current?.abort(); };
   }, [loadVault]);
 
   useMailRefresh(loadVault);
@@ -559,7 +741,7 @@ export function VaultPage() {
         }
       />
 
-      <BlurFade duration={0.28} offset={4} blur="3px" className="mail-page vault-page">
+      <div className="mail-page vault-page">
         <div className="vault-mobile-groups">{renderGroupTabs()}</div>
         {/* Top Responsive 4-Column Folder Grid (1 -> 2 -> 3 -> 4 via Container Query) */}
         <div
@@ -924,162 +1106,16 @@ export function VaultPage() {
                     const checked = selectedIds.has(item.id);
                     const deleting = deletingIds?.has(item.id);
                     const expanded = expandedAliasId === item.id;
-                    const otpUrl = item.short_otp_url?.trim();
-                    const otpValue = item.address?.trim() && item.short_code?.trim() &&
-                      otpUrl && !/^(?:(?:https?:)?\/\/[^/?#]+)?\/json\/?(?:[?#].*)?$/i.test(otpUrl)
-                      ? `${item.address}----${otpUrl}`
-                      : '';
-                    const acctLabel =
-                      item.account_name || item.account_email || `主号 #${item.account_id}`;
                     const unread = vaultItemUnread(item, byAlias);
                     return (
                       <Fragment key={item.id}>
-                        <TableRow
-                          data-alias-row={item.id}
-                          data-state={checked ? 'selected' : undefined}
-                          data-unread={unread > 0 ? 'true' : undefined}
-                          data-preview-disabled={busyBatch ? 'true' : undefined}
-                          tabIndex={0}
-                          aria-label={`邮箱 ${item.address}`}
-                          onKeyDown={(event) => {
-                            if (event.target !== event.currentTarget) return;
-                            if (
-                              event.defaultPrevented ||
-                              event.repeat ||
-                              event.nativeEvent.isComposing ||
-                              event.ctrlKey ||
-                              event.metaKey ||
-                              event.altKey ||
-                              event.shiftKey
-                            ) return;
-                            if (event.key !== 'Enter' && event.key !== ' ') return;
-                            if (busyBatch || deleting) return;
-                            event.preventDefault();
-                            toggleLatestPreview(item, event.currentTarget);
-                          }}
-                          onClick={(event) => {
-                            if (busyBatch || !shouldToggleMailPreview(event)) return;
-                            event.currentTarget.focus({ preventScroll: true });
-                            toggleLatestPreview(item, event.currentTarget);
-                          }}
-                        >
-                        <TableCell className="mail-col-check pl-4 sm:pl-5">
-                          <Checkbox
-                            checked={checked}
-                            disabled={busyBatch}
-                            onCheckedChange={(v) =>
-                              setSelectedIds((prev) => {
-                                const next = new Set(prev);
-                                if (v === true) next.add(item.id);
-                                else next.delete(item.id);
-                                return next;
-                              })
-                            }
-                            aria-label={`选择 ${item.address}`}
-                          />
-                        </TableCell>
-                        <TableCell className="mail-col-address">
-                          <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
-                            onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
-                            <div className="vault-address-meta">
-                              <span className="vault-meta-item vault-meta-item--note">
-                                <span className="vault-meta-label">用途：</span>
-                                <span className="vault-meta-value" title={item.note || undefined}>
-                                  {item.note || '未填写'}
-                                </span>
-                              </span>
-                              {item.label && item.label.trim() !== item.note?.trim() ? (
-                                <span className="vault-meta-item vault-meta-item--label">
-                                  <span className="vault-meta-label">标签：</span>
-                                  <span className="vault-meta-value" title={item.label}>
-                                    {item.label}
-                                  </span>
-                                </span>
-                              ) : null}
-                            </div>
-                          </EmailAddressCell>
-                        </TableCell>
-                        <TableCell className="mail-col-note">
-                          <button
-                            type="button"
-                            disabled={deleting}
-                            onClick={() => setNoteTarget(item)}
-                            title={item.note || undefined}
-                            className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
-                          >
-                            <span className="truncate">
-                              {item.note || (
-                                <span className="text-[var(--op-text-3)]">添加用途备注</span>
-                              )}
-                            </span>
-                            <Pencil
-                              className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70"
-                              strokeWidth={1.7}
-                            />
-                          </button>
-                        </TableCell>
-                        <TableCell className="mail-col-account">
-                          <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
-                        </TableCell>
-                        <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
-                          <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>
-                        </TableCell>
-                        <TableCell className="mail-col-latest mail-col-time">
-                          {formatShortTime(item.latest_received_at)}
-                        </TableCell>
-                        <TableCell className="mail-col-actions pr-4 sm:pr-5">
-                          <div className="mail-actions">
-                            <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
-                            <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
-                              disabled={deleting} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
-
-                            <InlineCopyButton
-                              value={otpValue}
-                              label="复制取码"
-                              text="取码"
-                              variant="outline"
-                              className="vault-row-action vault-otp-action"
-                            />
-
-                            <MailRowMenu id={item.id} label="更多操作">
-                              {() => (
-                                <>
-                                  <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
-                                    <Copy className="size-3.5" strokeWidth={1.7} />
-                                    复制取码
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      copyWithFeedback(item.short_view_url, '已复制查看链接，自用期间外部访问受限')
-                                    }
-                                  >
-                                    <Link2 className="size-3.5" strokeWidth={1.7} />
-                                    复制查看链接（自用期间受限）
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
-                                    <Pencil className="size-3.5" strokeWidth={1.7} />
-                                    编辑用途备注
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
-                                    <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                                    移出自用收藏
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    variant="destructive"
-                                    disabled={deleting}
-                                    onClick={() => setPurgeTarget(item)}
-                                  >
-                                    <Trash2 className="size-3.5" strokeWidth={1.7} />
-                                    永久删除
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                            </MailRowMenu>
-                          </div>
-                        </TableCell>
-                        </TableRow>
+                        <VaultMailboxRow
+                          item={item} checked={checked} deleting={Boolean(deleting)}
+                          expanded={expanded} unread={unread} busyBatch={busyBatch}
+                          setSelectedIds={setSelectedIds} openInbox={openInbox} copyWithFeedback={copyWithFeedback}
+                          toggleLatestPreview={toggleLatestPreview} setNoteTarget={setNoteTarget}
+                          setUnvaultTarget={setUnvaultTarget} setPurgeTarget={setPurgeTarget}
+                        />
                         {expanded ? (
                           <LatestMailPreview
                             openingHeight={openingHeight}
@@ -1087,6 +1123,7 @@ export function VaultPage() {
                             colSpan={7}
                             address={item.address}
                             aliasId={item.alias_id}
+                            rowId={item.id}
                             inboxOpen={Boolean(
                               inboxTarget?.isVaulted &&
                               inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
@@ -1153,7 +1190,7 @@ export function VaultPage() {
           loading={busyBatch}
           onConfirm={handleBatchDelete}
         />
-      </BlurFade>
+      </div>
     </>
   );
 }
