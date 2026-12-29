@@ -1,6 +1,6 @@
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ListFilter, RefreshCw, RotateCcw, ScrollText, Search, X } from 'lucide-react';
+import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -468,30 +468,13 @@ export function LogsPage() {
                 applyQueryNow();
               }}
             >
-              <Search
-                className="pointer-events-none absolute left-2.5 size-3.5"
-                strokeWidth={1.7}
-                style={{ color: 'var(--op-text-3)' }}
-              />
-              <Input
+              <ConsoleSearch
                 value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
+                onChange={setQueryInput}
                 placeholder="搜索日志消息、来源或关键字…"
-                aria-label="搜索日志消息或来源"
-                className="console-toolbar-input pl-8 pr-8"
+                label="搜索日志消息或来源"
+                onClear={clearQuery}
               />
-              {queryInput ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="absolute right-1"
-                  onClick={clearQuery}
-                  aria-label="清空搜索"
-                >
-                  <X className="size-3.5" strokeWidth={1.7} />
-                </Button>
-              ) : null}
             </form>
 
             <div className="console-logs-toolbar-select w-[132px] shrink-0 sm:w-[176px]">

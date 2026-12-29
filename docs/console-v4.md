@@ -8,18 +8,19 @@
 | --- | --- | --- |
 | 外部邮箱 | 快捷导航可搜索外部邮箱、全部邮箱、全部隐私邮箱或别名 | 不含自用收藏 |
 | 外部邮箱批量操作 | 勾选后翻页继续选，批量标签弹窗会列出本页和其他页数量 | 修改标签会覆盖旧值。更换主号、筛选或关键词会清空选择。勾选删除与复制只处理本页，更多菜单中另有明确标注的跨页导出 |
-| 主号详情与新建邮箱 | 同一主号的批量生成数量在当前会话共享，默认 5 个，范围 1–1000 | 先确认数量和域名，再由服务端生成。若响应丢失，先查主号和审计，避免重复创建 |
+| 主号详情、新建邮箱与任务中心 | 同一主号的批量生成数量在当前会话共享，默认 5 个，范围 1–1000 | 先确认数量和域名，再由服务端生成。若响应丢失，先查主号和审计，避免重复创建 |
 | 域名与 Maddy | 域名为空时就地提示。识别到已绑定的本机 IMAP 配置后，先显示脱敏摘要 | 更换转发仍经过原有创建和验证流程，绑定状态不能证明邮件投递成功 |
-| 总览与读信 | 趋势图可切换折线和柱状图，支持左右键、Home 和 End。读信抽屉内用 J、K 切换相邻邮件 | 使用已有 24 小时和 7 天统计。打开一封信会遵循原有已读规则 |
-| 设置与状态 | 查看或导出当前主题配色，开启减少动效 | 动效偏好保存在当前浏览器 |
-| 任务中心 | 按状态浏览，打开详情查看结果。生成成功后可复制地址，有请求编号时可跳转审计 | 记录保存在当前页面内存中，保留最近 30 项及仍在执行的任务。刷新页面、退出或切换账号即清空。无后台续跑或自动重试 |
+| 总览与读信 | 最近来信与通知铃共用通知记录、隐藏详情开关和已看状态，点开直达对应邮件。趋势图可切换折线和柱状图，支持左右键、Home 和 End。读信抽屉内用 J、K 切换相邻邮件 | 使用已有 24 小时和 7 天统计。打开一封信会遵循原有已读规则 |
+| 设置与状态 | 与侧栏同步切换高亮，查看、复制或导出当前主题配色，开启减少动效 | 动效偏好保存在当前浏览器 |
+| 任务中心 | 点击统计数字筛选状态，可搜索任务编号、域名、请求编号和已生成地址。生成成功后可复制地址，有请求编号时可跳转审计 | 记录保存在当前页面内存中，保留最近 30 项及仍在执行的任务。刷新页面、退出或切换账号即清空。无后台续跑或自动重试 |
 | 操作审计 | 按时间、结果、关键词或请求编号查询 | 更新核心 API 后在全部记录中查询。旧服务只筛当前页，工具栏显示“仅本页” |
 
 ## 界面复用约定
 
 新增界面先对照相邻页面，查找已有组件、样式变量和反馈方式。只有现有实现无法满足功能时才扩展，并保持操作方式、键盘行为、主题和动效一致。
 
-- 任务、日志、审计的状态筛选共用 `ConsoleFilter`，选中底板和弹簧动画由 `SlidingSegments` 处理。支持方向键、Home、End 和减少动效。
+- 总览的图表切换组、主号、外部邮箱、自用收藏、任务、日志、审计和新建邮箱的单选筛选共用 `ConsoleFilter`，选中底板和弹簧动画由 `SlidingSegments` 处理。支持方向键、Home、End 和减少动效。
+- 列表搜索复用 `ConsoleSearch`，保留邮箱快捷键、各页的地址栏参数和查询时机。批量入口复用 `BatchQuantity`，进度用 `Progress`。
 - 列表复用 `console-flush-page`、`Table`、`StatusDot` 和 `ConsoleEmptyState`。任务详情沿用日志页的 `Dialog` 和详情布局，地址复制使用 `InlineCopyButton`。
 - 使用已有的主题色、状态色及图表变量。验证时切换外观配色和深浅模式，检查选中、悬停、焦点和禁用状态。
 
@@ -37,7 +38,7 @@
 npm ci
 npm run build
 node --test tests/*.test.ts
-node_modules/.bin/esbuild tests/console-smoke.tsx --bundle --packages=external --platform=node --format=esm --define:import.meta.env='{}' --loader:.css=empty --outfile=node_modules/.cache/yuond-smoke.mjs
+node_modules/.bin/esbuild tests/console-smoke.tsx --bundle --packages=external --platform=node --format=esm --define:import.meta.env='{}' --loader:.css=empty --loader:.webp=dataurl --outfile=node_modules/.cache/yuond-smoke.mjs
 node node_modules/.cache/yuond-smoke.mjs
 (cd mail-stack/icloud-api && go test ./...)
 ```

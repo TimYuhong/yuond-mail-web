@@ -1,5 +1,5 @@
 import { startTask } from '../lib/tasks';
-import { SlidingSegments } from '@/components/SlidingSegments';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -14,11 +14,9 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
-  Search,
   SearchX,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Eye, EyeOff } from 'lucide';
@@ -38,7 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -89,6 +87,7 @@ const LIST_SHORTCUTS = [
   { keys: 'Enter', label: '打开读信' },
   { keys: 'C', label: '复制地址' },
   { keys: 'O', label: '预览最新来信' },
+  { keys: 'J / K', label: '读信时下一封 / 上一封' },
 ] as const;
 
 function parseAliasSearchParams(params: URLSearchParams) {
@@ -780,10 +779,10 @@ export function AliasesPage() {
         }
         completed++;
         if (isCurrent()) setBatchProgress({ label: '正在修改标签', completed, total: ids.length });
-        update({ state: 'running', summary: `已处理 ${completed} / ${ids.length}` });
+        update({ state: 'running', progress: { completed, total: ids.length }, summary: `已处理 ${completed} / ${ids.length}` });
       }
       const summary = `成功 ${completed - failed.size} 个 · 失败 ${failed.size} 个 · 未提交 ${ids.length - completed} 个`;
-      update({ state: completed < ids.length ? 'verify' : failed.size ? 'failed' : 'done', summary });
+      update({ state: completed < ids.length ? 'verify' : failed.size ? 'failed' : 'done', summary, progress: { completed, total: ids.length } });
       if (!isCurrent()) return;
       setSelectedIds(failed);
       setRetryLabel(failed.size ? label : '');
@@ -842,28 +841,11 @@ export function AliasesPage() {
     return count == null ? label : `${label} ${count}`;
   };
   const quickOptions = [
-    { id: 'all', label: countLabel('all', '全部') },
-    { id: 'unread', label: countLabel('unread', '有未读') },
-    { id: 'custom', label: countLabel('custom', '自建域名') },
-    { id: 'icloud', label: countLabel('icloud', 'iCloud') },
+    { value: 'all', label: countLabel('all', '全部') },
+    { value: 'unread', label: countLabel('unread', '有未读') },
+    { value: 'custom', label: countLabel('custom', '自建域名') },
+    { value: 'icloud', label: countLabel('icloud', 'iCloud') },
   ] as const;
-  const handleQuickKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const count = quickOptions.length;
-    let next: number;
-    switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowDown': next = (index + 1) % count; break;
-      case 'ArrowLeft':
-      case 'ArrowUp': next = (index + count - 1) % count; break;
-      case 'Home': next = 0; break;
-      case 'End': next = count - 1; break;
-      default: return;
-    }
-    event.preventDefault();
-    setQuickFilter(quickOptions[next].id);
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-  };
-
   const hasPageItems = visibleItems.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = hasPageItems ? page * PAGE_SIZE + visibleItems.length : 0;
@@ -1018,27 +1000,8 @@ export function AliasesPage() {
                 applyQueryNow();
               }}
             >
-              <Search className="mail-search-icon" strokeWidth={1.7} />
-              <Input
-                id="aliases-search"
-                value={queryInput}
-                onChange={(e) => changeQuery(e.target.value)}
-                placeholder="搜索邮箱…"
-                aria-label="搜索邮箱地址、邮箱标签或主号"
-                className="mail-search-input"
-              />
-              {queryInput ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="mail-search-clear"
-                  onClick={clearQuery}
-                  aria-label="清空搜索"
-                >
-                  <X className="size-3.5" strokeWidth={1.7} />
-                </Button>
-              ) : null}
+              <ConsoleSearch id="aliases-search" label="搜索邮箱地址、邮箱标签或主号"
+                placeholder="搜索邮箱…" value={queryInput} onChange={changeQuery} onClear={clearQuery} />
             </form>
 
             {accounts.length > 0 || acctIdNum !== null ? (
@@ -1055,29 +1018,14 @@ export function AliasesPage() {
               />
             ) : null}
 
-            <SlidingSegments
-              selection={quickFilter}
-              className="op-seg-tabs max-w-full overflow-x-auto"
-              role="radiogroup"
-              aria-label="筛选外部邮箱"
-            >
-              {quickOptions.map((tab, index) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={quickFilter === tab.id}
-                  aria-controls={ALIASES_TABLE_ID}
-                  tabIndex={quickFilter === tab.id ? 0 : -1}
-                  onKeyDown={(event) => handleQuickKey(event, index)}
-                  data-active={quickFilter === tab.id ? 'true' : undefined}
-                  className="op-seg-tab tabular-nums"
-                  onClick={() => setQuickFilter(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </SlidingSegments>
+            <ConsoleFilter
+              value={quickFilter}
+              options={quickOptions}
+              buttonClassName="tabular-nums"
+              label="筛选外部邮箱"
+              controls={ALIASES_TABLE_ID}
+              onChange={setQuickFilter}
+            />
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
               <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
@@ -1644,7 +1592,7 @@ export function AliasesPage() {
           fieldLabel="新标签"
           initialNote={retryLabel}
           confirmLabel={`确认修改 ${selectedIds.size} 个`}
-          pendingLabel={batchProgress ? `正在修改 ${batchProgress.completed} / ${batchProgress.total}` : undefined}
+          progress={batchProgress}
           onSubmit={applyLabels}
         />
 

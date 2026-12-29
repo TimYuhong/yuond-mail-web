@@ -20,7 +20,7 @@ import { useLazyModals } from '../hooks/useLazyModals';
 import { useAccountsReturnPosition } from '../hooks/useReturnPosition';
 import { buildAccountRows, type AccountFilter } from '../lib/accountHealth';
 import { api } from '../lib/api';
-import { formatAccountDisplay } from '../lib/format';
+import { usesLocalRelay, formatAccountDisplay } from '../lib/format';
 import type { Account } from '../lib/types';
 import './console-layout.css';
 import './accounts-r51.css';
@@ -354,6 +354,8 @@ export function AccountsPage() {
         <modals.loaded.relay
           open={modals.openKey === 'relay'}
           accountId={maddyTarget?.id ?? 0}
+          boundTarget={domainState === 'ready' && usesLocalRelay(maddyTarget, mailHost)
+            ? maddyTarget?.imap_username || '已配置' : undefined}
           accountEmail={maddyTarget ? maddyTarget.email || formatAccountDisplay(maddyTarget) : ''}
           onOpenChange={(open) => modals.onOpenChange('relay', open)}
           onBound={refresh}

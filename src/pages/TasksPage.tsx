@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ListChecks, ListFilter, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
@@ -12,8 +12,16 @@ import {
 } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageTopbar } from '../context/TopbarContext';
-import { formatShortTime } from '../lib/format';
-import { useTasks, type Task } from '../lib/tasks';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
+import { StatValue } from '@/components/StatValue';
+import { Progress } from '@/components/ui/progress';
+import { useLazyModals } from '../hooks/useLazyModals';
+import { toast } from 'sonner';
+import { api } from '../lib/api';
+import type { Account } from '../lib/types';
+import balloon from '@/assets/yuond-balloon.webp';
+import { formatShortTime, isCustomAccount } from '../lib/format';
+import { needsAttention, useTasks, type Task } from '../lib/tasks';
 import './console-layout.css';
 
 const TABLE_ID = 'tasks-table-panel';
@@ -24,21 +32,37 @@ const STATUS = {
   verify: { label: '待核对', tone: 'warn' },
 } as const;
 const FILTERS = [
-  { value: 'all', label: '全部' },
-  { value: 'running', label: '进行中' },
-  { value: 'attention', label: '需处理' },
-  { value: 'done', label: '已完成' },
+  { value: 'all', label: '全部', Icon: ListChecks },
+  { value: 'running', label: '进行中', Icon: Clock3 },
+  { value: 'attention', label: '需处理', Icon: CircleAlert },
+  { value: 'done', label: '已完成', Icon: CircleCheck },
 ] as const;
 type Filter = (typeof FILTERS)[number]['value'];
 
+const loaders = {
+  alias: () => import('../components/AliasCreateModal').then((m) => m.AliasCreateModal),
+};
+
+function TaskResult({ task }: { task: Task }) {
+  const { progress } = task;
+  return (
+    <>
+      {task.summary}
+      {progress && task.state === 'running' && (
+        <Progress className="mt-1.5 h-[5px]" value={progress.completed} max={progress.total} aria-label={task.title} />
+      )}
+    </>
+  );
+}
+
 function TaskDetails({ task, close }: { task: Task; close: () => void }) {
-  const { title, subject, started, state, summary, requestId, addresses } = task;
+  const { title, subject, started, state, requestId, addresses } = task;
   return (
     <>
       <DialogHeader className="gap-1 pr-7 text-left">
         <DialogTitle className="text-[15px] leading-snug font-semibold">{title}</DialogTitle>
         <DialogDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
-          {subject}
+          T-{task.id} · {subject}
         </DialogDescription>
       </DialogHeader>
       <dl className="console-detail-list text-xs">
@@ -52,7 +76,7 @@ function TaskDetails({ task, close }: { task: Task; close: () => void }) {
         </div>
         <div className="console-detail-row">
           <dt className="console-detail-key">执行结果</dt>
-          <dd className="console-detail-val" role="status">{summary}</dd>
+          <dd className="console-detail-val" role="status"><TaskResult task={task} /></dd>
         </div>
         {requestId && (
           <div className="console-detail-row">
@@ -87,35 +111,106 @@ export function TasksPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, select] = useState<number>();
   const current = tasks.find((task) => task.id === selected);
-  const visible = tasks.filter(({ state }) => filter === 'all' || state === filter ||
-    (filter === 'attention' && (state === 'failed' || state === 'verify')));
-  const filtered = filter !== 'all';
+  const [query, setQuery] = useState('');
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const modals = useLazyModals(loaders);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function startBatch() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    try {
+      const list = await api.listAccounts(controller.signal);
+      if (controller.signal.aborted) return;
+      const eligible = list.filter((account) => isCustomAccount(account) && account.enabled);
+      if (!eligible.length) {
+        toast.error('请先在主号管理中启用一个自建域名');
+        return;
+      }
+      setAccounts(eligible);
+      await modals.open('alias', 'tasks-batch');
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : '主号加载失败');
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
+  const keyword = query.trim().toLowerCase();
+  const matches = tasks.filter((task) => !keyword ||
+    [task.title, task.subject, task.requestId, `T-${task.id}`, task.summary].some((entry) =>
+      entry?.toLowerCase().includes(keyword)) ||
+    task.addresses?.some((address) => address.toLowerCase().includes(keyword)));
+  const groups = {
+    all: matches,
+    running: matches.filter((task) => task.state === 'running'),
+    attention: matches.filter(needsAttention),
+    done: matches.filter((task) => task.state === 'done'),
+  };
+  const visible = groups[filter];
+  const filtered = filter !== 'all' || Boolean(keyword);
+  const reset = () => { setQuery(''); setFilter('all'); };
   const close = () => select(undefined);
 
   return (
-    <BlurFade duration={0.25} offset={3} blur="2px" className="console-flush-page">
-      <PageTopbar title="任务中心" flush badge={<span className="console-topbar-count">{tasks.length} 项</span>} />
-      <div className="op-toolbar-strip flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[13px] font-medium text-[var(--op-text-1)]">本次会话</span>
-          <span className="text-xs text-[var(--op-text-3)]">保留最近 30 项任务，刷新或退出后清空</span>
+    <BlurFade duration={0.25} offset={3} blur="2px" className="console-flush-page @container">
+      <PageTopbar title="任务中心" flush badge={<span className="console-topbar-count">{tasks.length} 项</span>}
+        actions={
+          <Button size="sm" onClick={startBatch} aria-busy={loading} disabled={loading} className="text-xs">
+            <Plus className="size-3.5" />{loading ? '加载中…' : '批量生成'}
+          </Button>
+        }
+      />
+      <section className="op-toolbar-strip" aria-label="本次会话">
+        <div className="console-task-summary op-card">
+          <ConsoleFilter<Filter>
+            label="任务状态"
+            className="console-task-stats"
+            controls={TABLE_ID}
+            options={FILTERS.map(({ value, label, Icon }) => ({
+              value, name: `${label} ${groups[value].length} 项`,
+              label: (
+                <>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon className="hidden size-4 @md:inline" strokeWidth={1.7} aria-hidden="true" />{label}
+                  </span>
+                  <StatValue value={groups[value].length} />
+                </>
+              ),
+            }))}
+            value={filter}
+            onChange={setFilter}
+          />
+          <img src={balloon} alt="" className="hidden @2xl:block" />
         </div>
-        <ConsoleFilter
-          label="任务状态"
-          controls={TABLE_ID}
-          options={FILTERS}
-          value={filter}
-          onChange={setFilter}
-        />
-      </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[13px] font-medium text-[var(--op-text-1)]">本次会话</span>
+            <span className="text-xs text-[var(--op-text-3)]">保留最近 30 项任务，刷新或退出后清空</span>
+          </div>
+          <div className="relative flex min-w-0 flex-auto items-center @2xl:max-w-[360px]">
+            <ConsoleSearch label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
+              onChange={setQuery} onClear={() => setQuery('')} />
+          </div>
+        </div>
+      </section>
+      {modals.loaded.alias && (
+        <modals.loaded.alias open={modals.openKey === 'alias'} accounts={accounts} initialMode="random"
+          onOpenChange={(open) => modals.onOpenChange('alias', open)} onSuccess={reset} />
+      )}
       <div id={TABLE_ID} className="console-flush-table @container">
         {visible.length === 0 ? (
           <ConsoleEmptyState
             icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <ListChecks className="size-5" strokeWidth={1.7} />}
             title={filtered ? '暂无符合条件的任务' : '暂无任务'}
-            description={filtered ? '切换到全部，查看本次会话中的其他任务。' : '批量生成邮箱、修改标签、检测 MX 和切换转发的结果会显示在这里。'}
+            description={filtered ? '试试其他关键词，或清空筛选查看本次会话的所有任务。' : '批量生成邮箱、修改标签、检测 MX 和切换转发的结果会显示在这里。'}
             actions={filtered ? (
-              <Button variant="outline" size="xs" onClick={() => setFilter('all')}>
+              <Button variant="outline" size="xs" onClick={reset}>
                 <RotateCcw className="size-3.5" />清空筛选
               </Button>
             ) : (
@@ -142,14 +237,14 @@ export function TasksPage() {
                       <span className="text-xs text-[var(--op-text-3)]">{time}</span>
                     </TableCell>
                     <TableCell className="py-2.5 pl-3 whitespace-normal [overflow-wrap:anywhere] @2xl:pl-2">
-                      <span className="font-medium">{task.title}</span>
+                      <span className="font-medium">{task.title}</span> <span className="console-mono text-xs text-[var(--op-text-3)]">T-{task.id}</span>
                       <p className="text-xs text-[var(--op-text-3)]">{task.subject}</p>
-                      <p className="mt-1 text-xs text-[var(--op-text-2)] @2xl:hidden">{task.summary}</p>
+                      <div className="mt-1 text-xs text-[var(--op-text-2)] @2xl:hidden"><TaskResult task={task} /></div>
                       <span className="console-mono text-xs text-[var(--op-text-3)] @2xl:hidden">{time}</span>
                     </TableCell>
                     <TableCell><StatusDot {...STATUS[task.state]} /></TableCell>
                     <TableCell className="hidden whitespace-normal [overflow-wrap:anywhere] @2xl:table-cell">
-                      {task.summary}
+                      <TaskResult task={task} />
                     </TableCell>
                     <TableCell className="pr-3 text-right @2xl:pr-5">
                       <Button variant="outline" size="xs" aria-label={`查看${task.title}详情，${task.subject}`}

@@ -206,7 +206,7 @@
   margin: 0;
 }
 
-.acct-tb-search-icon {
+.acct-tb-search .mail-search-icon {
   position: absolute;
   left: 11px;
   width: 14px;
@@ -215,7 +215,7 @@
   pointer-events: none;
 }
 
-.acct-tb-search-input {
+.acct-tb-search .mail-search-input {
   width: 100%;
   height: 36px;
   min-width: 0;
@@ -232,28 +232,21 @@
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.acct-tb-search-input::placeholder {
+.acct-tb-search .mail-search-input::placeholder {
   color: var(--op-text-3);
 }
 
-.acct-tb-search-input::-webkit-search-cancel-button,
-.acct-tb-search-input::-webkit-search-decoration {
-  display: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.acct-tb-search-input:hover {
+.acct-tb-search .mail-search-input:hover {
   border-color: var(--op-hover-border);
 }
 
-.acct-tb-search-input:focus {
+.acct-tb-search .mail-search-input:focus {
   outline: none;
   border-color: var(--op-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-accent) 18%, transparent);
 }
 
-.acct-tb-search-clear {
+.acct-tb-search .mail-search-clear {
   position: absolute;
   right: 3px;
   display: grid;
@@ -269,12 +262,12 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-.acct-tb-search-clear:hover {
+.acct-tb-search .mail-search-clear:hover {
   background: var(--op-hover);
   color: var(--op-text-1);
 }
 
-.acct-tb-search-clear:focus-visible {
+.acct-tb-search .mail-search-clear:focus-visible {
   outline: 2px solid var(--ds-border-focus);
   outline-offset: -1px;
 }
@@ -326,12 +319,12 @@
     width: 100%;
   }
 
-  .acct-tb-search-input {
+  .acct-tb-search .mail-search-input {
     height: 36px;
     font-size: 13px;
   }
 
-  .acct-tb-search-clear {
+  .acct-tb-search .mail-search-clear {
     width: 30px;
     height: 30px;
   }
@@ -366,27 +359,27 @@
     letter-spacing: -0.02em;
   }
 
-  .acct-tb-search-input {
+  .acct-tb-search .mail-search-input {
     padding-left: 30px;
     padding-right: 30px;
     font-size: 12.5px;
   }
 
-  .acct-tb-search-icon {
+  .acct-tb-search .mail-search-icon {
     left: 9px;
     width: 13px;
     height: 13px;
   }
 
-  .acct-tb-search-clear {
+  .acct-tb-search .mail-search-clear {
     right: 2px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .acct-tb-stat.is-action,
-  .acct-tb-search-input,
-  .acct-tb-search-clear {
+  .acct-tb-search .mail-search-input,
+  .acct-tb-search .mail-search-clear {
     transition: none;
   }
 

@@ -69,7 +69,7 @@
   touch-action: manipulation;
 }
 
-.ov-dist-switch button[aria-pressed="true"] {
+.ov-dist-switch button[aria-checked="true"] {
   font-weight: 600;
 }
 

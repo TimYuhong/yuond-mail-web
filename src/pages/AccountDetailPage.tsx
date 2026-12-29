@@ -1,4 +1,5 @@
-import { useRandomCount } from '../lib/tasks';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
+import { BatchQuantity, useBatchGeneration } from '../components/BatchGeneration';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -24,7 +25,6 @@ import {
   Server,
   Star,
   Trash2,
-  X,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -87,6 +87,8 @@ import {
   hasImapCredentials,
   isCustomAccount,
   parseStrictPositiveInt,
+  accountSuffix,
+  usesLocalRelay,
   resolveAbsoluteUrl,
   type AliasDateGroup,
 } from '../lib/format';
@@ -211,9 +213,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [syncing, setSyncing] = useState(false);
   const [syncingApple, setSyncingApple] = useState(false);
 
-  const [randomCount, setRandomCount] = useRandomCount(String(accountId));
+  const { raw: randomCount, setRaw: setRandomCount, amount, report } = useBatchGeneration(String(accountId));
   const [reviewRandom, setReviewRandom] = useState(false);
-  const amount = parseStrictPositiveInt(randomCount, 1, 1000);
   const [randomBusy, setRandomBusy] = useState(false);
   const [autoTargetCount, setAutoTargetCount] = useState('10');
   const [autoBusy, setAutoBusy] = useState(false);
@@ -534,13 +535,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const custom = isCustomAccount(account);
   const singleAccountList = useMemo(() => (account ? [account] : []), [account]);
-  const maddyConnected =
-    mailHostState === 'ready' &&
-    Boolean(
-      account?.imap_host &&
-        mailHost &&
-        account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase()
-    );
+  const maddyConnected = mailHostState === 'ready' && usesLocalRelay(account, mailHost);
   const relayStatus = useMemo(() => {
     if (mailHostState === 'loading') {
       return { tone: 'muted' as const, label: '转发状态检测中' };
@@ -701,7 +696,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   const handleRandomGenerate = async () => {
     if (!account) return;
-    const count = parseStrictPositiveInt(randomCount, 1, 1000);
+    const count = amount;
     if (count === null) {
       toast.error('数量请输入 1 到 1000 之间的整数');
       return;
@@ -709,9 +704,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     setRandomBusy(true);
     try {
       const created = await api.createRandomAliases(account.id, count);
-      toast.success(`已生成 ${created} 个邮箱`, {
-        action: { label: '查看任务', onClick: () => navigate('/tasks') },
-      });
+      report(created);
       loadDetail(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '生成失败');
@@ -1075,9 +1068,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     );
   }
 
-  const suffix =
-    (account.email_suffix || account.email?.replace(/^custom@/, '') || '').replace(/^@/, '') ||
-    '<suffix>';
+  const suffix = accountSuffix(account);
   const displayName = formatAccountDisplay(account);
   const identity = custom ? `@${suffix}` : account.email;
   const autoStatus = autoCreation ? autoCreationStatus(autoCreation) : null;
@@ -1888,21 +1879,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   style={{ borderColor: 'var(--op-border-subtle)' }}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      htmlFor="random-alias-count"
-                      className="whitespace-nowrap text-[12px] font-medium text-[var(--op-text-2)]"
-                    >
-                      生成数量
-                    </label>
-                    <Input
-                      id="random-alias-count"
-                      type="number"
-                      min={1}
-                      max={1000}
-                      value={randomCount}
-                      onChange={(e) => setRandomCount(e.target.value)}
-                      className="h-8 w-24 text-[12.5px] tabular-nums"
-                    />
+                    <BatchQuantity id="random-alias-count" value={randomCount} onChange={setRandomCount} />
                     <Button
                       type="button"
                       size="sm"
@@ -1984,33 +1961,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
-                  <Search className="mail-search-icon" strokeWidth={1.7} />
-                  <Input
-                    id="account-alias-search"
-                    value={query}
-                    onChange={(e) => {
-                      const nextQuery = e.target.value;
-                      if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) {
-                        setVisibleCounts({});
-                      }
+                  <ConsoleSearch id="account-alias-search" label="搜索本主号的外部邮箱地址或标签"
+                    value={query} onClear={clearSearch} placeholder="搜索外部邮箱地址或标签…"
+                    onChange={(nextQuery) => {
+                      if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
                       setQuery(nextQuery);
-                    }}
-                    placeholder="搜索外部邮箱地址或标签…"
-                    aria-label="搜索本主号的外部邮箱地址或标签"
-                    className="mail-search-input"
-                  />
-                  {query ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      className="mail-search-clear"
-                      onClick={clearSearch}
-                      aria-label="清空搜索"
-                    >
-                      <X className="size-3.5" strokeWidth={1.7} />
-                    </Button>
-                  ) : null}
+                    }} />
                 </div>
 
                 {filtered.length > 0 ? (

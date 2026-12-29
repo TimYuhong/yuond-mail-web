@@ -4,16 +4,35 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { api } from '../src/lib/api';
-import { getTasks } from '../src/lib/tasks';
+import { TooltipProvider } from '../src/components/ui/tooltip';
+import { BatchQuantity } from '../src/components/BatchGeneration';
+import { OverviewDistribution } from '../src/components/OverviewDistribution';
+import { accountSuffix, usesLocalRelay } from '../src/lib/format';
+import type { Account } from '../src/lib/types';
+import { getTasks, startTask } from '../src/lib/tasks';
 import { TasksPage } from '../src/pages/TasksPage';
 import { OverviewTrend } from '../src/components/OverviewTrend';
 import { LogsPage } from '../src/pages/LogsPage';
 import { AuditPage } from '../src/pages/AuditPage';
 import { DesignPreferences } from '../src/components/DesignPreferences';
 
-const render = (element: ReactElement) => renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
+const render = (element: ReactElement) => renderToStaticMarkup(<MemoryRouter><TooltipProvider>{element}</TooltipProvider></MemoryRouter>);
 const emptyTasks = render(<TasksPage />);
 assert.match(emptyTasks, /暂无任务/);
+assert.match(emptyTasks, /aria-label="搜索任务"/);
+assert.match(emptyTasks, /aria-label="全部 0 项"/);
+const quantity = render(<BatchQuantity id="test-count" value="10" onChange={() => {}} />);
+for (const count of [5, 10, 50]) assert.ok(quantity.includes(`aria-label="填入 ${count} 个"`));
+assert.match(quantity, /max="1000"/);
+const account = { email: 'custom@example.com', imap_host: ' MX.Example.com ' } as Account;
+assert.equal(usesLocalRelay(account, 'mx.example.com'), true);
+assert.equal(usesLocalRelay(account, ''), false);
+assert.equal(usesLocalRelay(null, 'mx.example.com'), false);
+assert.equal(accountSuffix(account), 'example.com');
+assert.equal(accountSuffix({ ...account, email_suffix: '@custom.example' }), 'custom.example');
+const distribution = render(<OverviewDistribution external={2} vault={1} cloud={1} custom={2} loading={false} />);
+assert.match(distribution, /aria-label="统计维度"/);
+assert.match(distribution, /data-sliding-segments/);
 assert.match(emptyTasks, /console-topbar-count|console-flush-page/);
 for (const [html, count, panel] of [
   [emptyTasks, 4, 'tasks-table-panel'],
@@ -34,6 +53,7 @@ for (const scale of [0, 1]) {
     hourly: Array.from({ length: 24 }, (_, i) => i * scale),
   };
   const html = render(<OverviewTrend data={data} loading={false} error={null} onRetry={() => {}} />);
+  assert.match(html, /aria-label="收件统计时段"/);
   assert.match(html, /polyline/);
   assert.doesNotMatch(html, /NaN|Infinity/);
   assert.equal(html.match(/class="ov-trend-bar"/g)?.length, 24);
@@ -73,6 +93,14 @@ try {
   await assert.rejects(api.createRandomAliases(99, 1), /避免重复生成/);
   assert.equal(getTasks()[0].state, 'verify');
   assert.match(render(<TasksPage />), /op-status-dot is-warn/);
+  const update = startTask('批量标签', '4 个邮箱');
+  update({ state: 'running', summary: '已处理 2 个', progress: { completed: 2, total: 4 } });
+  const running = render(<TasksPage />);
+  for (const name of ['全部 3 项', '进行中 1 项', '需处理 1 项', '已完成 1 项']) {
+    assert.ok(running.includes(`aria-label="${name}"`), name);
+  }
+  assert.match(running, /aria-valuenow="2"/);
+  assert.match(running, /aria-valuemax="4"/);
   assert.equal(calls, 3);
   globalThis.fetch = async () => Response.json({ data: { items: [] } });
   assert.equal((await api.listAudit()).serverFiltered, false);

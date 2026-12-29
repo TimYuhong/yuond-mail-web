@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { AppearancePicker } from './AppearancePicker';
+import { InlineCopyButton } from './InlineCopyButton';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
@@ -16,9 +18,12 @@ const tokens = {
   '--op-status-err-text': '错误',
 };
 
-function exportTheme() {
+function readColors() {
   const style = getComputedStyle(document.documentElement);
-  const colors = Object.fromEntries(Object.keys(tokens).map(key => [key, style.getPropertyValue(key).trim()]));
+  return Object.fromEntries(Object.keys(tokens).map(key => [key, style.getPropertyValue(key).trim()]));
+}
+
+function exportTheme(colors: Record<string, string>) {
   const file = new Blob([JSON.stringify({ colors }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
@@ -28,20 +33,30 @@ function exportTheme() {
 }
 
 export function DesignPreferences() {
+  const [colors, setColors] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const quiet = useQuietMotion();
   return (
-    <div className="console-settings-panel flex flex-wrap items-center justify-between gap-3 pt-4">
-      <label className="console-topbar-switch">
-        <Switch checked={quiet} onCheckedChange={setQuietMotion} aria-label="减少动效" />
-        减少动效{!quiet && '（跟随系统）'}
+    <div className="console-settings-panel console-kv-list pt-2">
+      <div className="console-kv-row">
+        <span className="console-kv-key">外观高亮</span>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <AppearancePicker collapsed={false} showName />
+          <Button variant="outline" size="xs" onClick={() => { setColors(readColors()); setOpen(true); }}>界面配色</Button>
+        </div>
+      </div>
+      <label className="console-kv-row cursor-pointer">
+        <span className="console-kv-key">减少动效</span>
+        <span className="flex items-center gap-2 text-xs text-[var(--op-text-3)]">
+          {quiet ? '已开启' : '跟随系统'}
+          <Switch checked={quiet} onCheckedChange={setQuietMotion} aria-label="减少动效" />
+        </span>
       </label>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>界面配色</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[430px]">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[450px]">
           <DialogHeader>
             <DialogTitle>界面配色</DialogTitle>
-            <DialogDescription>当前主题使用的颜色变量，导出内容仅包含色值。</DialogDescription>
+            <DialogDescription>点击复制当前色值，导出的 JSON 仅包含颜色变量和色值。</DialogDescription>
           </DialogHeader>
           <div className="console-kv-list">
             {Object.entries(tokens).map(([key, label]) => (
@@ -51,11 +66,18 @@ export function DesignPreferences() {
                     style={{ backgroundColor: `var(${key})` }} />
                   {label}
                 </span>
-                <code className="console-kv-val console-mono">{key}</code>
+                <div className="flex min-w-0 items-center gap-1">
+                  <div className="console-kv-val console-mono">
+                    <code>{colors[key]}</code>
+                    <div className="text-[11px] text-[var(--op-text-3)]">{key}</div>
+                  </div>
+                  <InlineCopyButton label={`复制${label}色值`} variant="ghost"
+                    value={colors[key]} />
+                </div>
               </div>
             ))}
           </div>
-          <DialogFooter><Button onClick={exportTheme}>导出 JSON</Button></DialogFooter>
+          <DialogFooter><Button onClick={() => exportTheme(colors)}>导出 JSON</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ChevronDown, RefreshCw, RotateCcw, Search, SearchX, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, RefreshCw, RotateCcw, SearchX, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
@@ -17,7 +17,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -478,33 +478,14 @@ export function AuditPage() {
       <div className="op-toolbar-strip">
         <div className="console-audit-filter-row">
           <div className="relative flex min-w-0 flex-1 items-center sm:max-w-[360px]">
-            <Search
-              className="pointer-events-none absolute left-2.5 size-3.5"
-              strokeWidth={1.7}
-              style={{ color: 'var(--op-text-3)' }}
-            />
-            <Input
+            <ConsoleSearch
               value={filterInput}
-              onChange={(e) => setFilterInput(e.target.value)}
-              maxLength={192} placeholder="筛选操作、管理员、对象或请求编号…"
-              aria-label="筛选审计记录"
-              className="console-toolbar-input pl-8 pr-8"
+              onChange={setFilterInput}
+              maxLength={192}
+              placeholder="筛选操作、管理员、对象或请求编号…"
+              label="筛选审计记录"
+              onClear={() => { setFilterInput(''); updateParams({ q: null }); }}
             />
-            {filterInput ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="absolute right-1"
-                onClick={() => {
-                  setFilterInput('');
-                  updateParams({ q: null });
-                }}
-                aria-label="清空搜索"
-              >
-                <X className="size-3.5" strokeWidth={1.7} />
-              </Button>
-            ) : null}
           </div>
 
           <div className="flex flex-1 flex-wrap items-center justify-between gap-2">

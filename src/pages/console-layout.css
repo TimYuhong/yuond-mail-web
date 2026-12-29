@@ -959,3 +959,42 @@
     gap: 4px 16px;
   }
 }
+
+/* Task totals are the filter itself. Keep the shared sliding plate and keyboard model. */
+.console-task-summary {
+  position: relative;
+  overflow: hidden;
+  padding: 8px;
+  background: linear-gradient(105deg, var(--op-sheet) 25%, var(--op-recessed) 70%, var(--op-tint));
+}
+.console-task-summary img {
+  position: absolute;
+  right: 44px;
+  top: 5%;
+  height: 90%;
+  pointer-events: none;
+  transform: rotate(10deg);
+}
+.console-task-summary .console-task-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  padding: 2px;
+}
+.console-task-stats > .op-seg-tab {
+  height: auto;
+  min-width: 0;
+  flex-direction: column;
+  padding: 12px 0;
+  gap: 8px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.console-task-stats [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
+@container (min-width: 42rem) {
+  .console-task-summary .console-task-stats { width: calc(100% - 140px); }
+  .console-task-stats > .op-seg-tab { align-items: flex-start; padding: 13px 18px; }
+  .console-task-stats .acct-tb-stat-value { font-size: 26px; line-height: 30px; }
+}

@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Progress } from '@/components/ui/progress';
 import { Input } from '@/components/ui/input';
 
 interface NoteModalProps {
@@ -21,7 +22,7 @@ interface NoteModalProps {
   placeholder?: string;
   initialNote?: string;
   confirmLabel?: string;
-  pendingLabel?: string;
+  progress?: { label: string; completed: number; total: number } | null;
   onOpenChange: (open: boolean) => void;
   onSubmit: (note: string) => Promise<void>;
 }
@@ -35,7 +36,7 @@ export function NoteModal({
   placeholder = '例如：GitHub、codex、主号绑定',
   initialNote = '',
   confirmLabel = '保存',
-  pendingLabel,
+  progress,
   onOpenChange,
   onSubmit,
 }: NoteModalProps) {
@@ -121,6 +122,9 @@ export function NoteModal({
             </p>
           ) : null}
 
+          {submitting && progress && (
+            <Progress className="h-[5px]" value={progress.completed} max={progress.total} aria-label={progress.label} />
+          )}
           <DialogFooter className="pt-2">
             <Button
               type="button"
@@ -132,7 +136,7 @@ export function NoteModal({
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
-              {submitting ? pendingLabel || '正在保存…' : confirmLabel}
+              {submitting ? progress ? `${progress.label} ${progress.completed} / ${progress.total}` : '正在保存…' : confirmLabel}
             </Button>
           </DialogFooter>
           </fieldset>

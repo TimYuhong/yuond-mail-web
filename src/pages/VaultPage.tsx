@@ -1,4 +1,4 @@
-import { SlidingSegments } from '@/components/SlidingSegments';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -9,10 +9,8 @@ import {
   MailOpen,
   Pencil,
   RefreshCw,
-  Search,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Eye, EyeOff } from 'lucide';
@@ -27,7 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -321,23 +319,6 @@ export function VaultPage() {
     clearAccountParam();
   };
 
-  const handleGroupKey = (event: React.KeyboardEvent<HTMLButtonElement>, mode: GroupMode) => {
-    let next: GroupMode;
-    switch (event.key) {
-      case 'Home': next = 'note'; break;
-      case 'End': next = 'account'; break;
-      case 'ArrowRight':
-      case 'ArrowDown':
-      case 'ArrowLeft':
-      case 'ArrowUp': next = mode === 'note' ? 'account' : 'note'; break;
-      default: return;
-    }
-    event.preventDefault();
-    handleGroupModeChange(next);
-    const radios = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
-    radios?.[next === 'note' ? 0 : 1]?.focus();
-  };
-
   const handleSelectCategory = (next: ActiveCategory) => {
     setSelectedCategory(next);
     setSelectedIds(new Set());
@@ -548,36 +529,16 @@ export function VaultPage() {
   const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
 
   const renderGroupTabs = () => (
-    <SlidingSegments selection={groupMode} className="op-seg-tabs" role="radiogroup" aria-label="自用分类方式">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={groupMode === 'note'}
-        tabIndex={groupMode === 'note' ? 0 : -1}
-        onKeyDown={(event) => handleGroupKey(event, 'note')}
-        aria-controls={VAULT_CATEGORY_PANEL_ID}
-        data-active={groupMode === 'note' ? 'true' : undefined}
-        className="op-seg-tab"
-        onClick={() => handleGroupModeChange('note')}
-      >
-        <span className="hidden sm:inline">按用途目录</span>
-        <span className="sm:hidden">按用途</span>
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={groupMode === 'account'}
-        tabIndex={groupMode === 'account' ? 0 : -1}
-        onKeyDown={(event) => handleGroupKey(event, 'account')}
-        aria-controls={VAULT_CATEGORY_PANEL_ID}
-        data-active={groupMode === 'account' ? 'true' : undefined}
-        className="op-seg-tab"
-        onClick={() => handleGroupModeChange('account')}
-      >
-        <span className="hidden sm:inline">按主号目录</span>
-        <span className="sm:hidden">按主号</span>
-      </button>
-    </SlidingSegments>
+    <ConsoleFilter<GroupMode>
+      value={groupMode}
+      label="自用分类方式"
+      controls={VAULT_CATEGORY_PANEL_ID}
+      options={[
+        { value: 'note', label: <span>按用途<span className="hidden sm:inline">目录</span></span> },
+        { value: 'account', label: <span>按主号<span className="hidden sm:inline">目录</span></span> },
+      ]}
+      onChange={handleGroupModeChange}
+    />
   );
 
   return (
@@ -835,31 +796,11 @@ export function VaultPage() {
 
                 <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
                   <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
-                    <Search className="mail-search-icon" strokeWidth={1.7} />
-                    <Input
-                      id="vault-search"
-                      value={queryInput}
-                      onChange={(e) => setQueryInput(e.target.value)}
-                      placeholder={
-                        selectedCategory.mode === 'all'
-                          ? '搜索自用邮箱、备注或主号…'
-                          : `在「${selectedCategory.title}」中筛选…`
-                      }
-                      aria-label="搜索自用邮箱或用途备注"
-                      className="mail-search-input"
-                    />
-                    {queryInput ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="mail-search-clear"
-                        onClick={clearQuery}
-                        aria-label="清空搜索"
-                      >
-                        <X className="size-3.5" strokeWidth={1.7} />
-                      </Button>
-                    ) : null}
+                    <ConsoleSearch id="vault-search" label="搜索自用邮箱或用途备注"
+                      placeholder={selectedCategory.mode === 'all'
+                        ? '搜索自用邮箱、备注或主号…'
+                        : `在「${selectedCategory.title}」中筛选…`}
+                      value={queryInput} onChange={setQueryInput} onClear={clearQuery} />
                   </div>
 
                   <span className="hidden shrink-0 text-[11.5px] text-[var(--op-text-3)] xl:inline">

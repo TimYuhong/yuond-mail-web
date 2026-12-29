@@ -1,8 +1,10 @@
-import { ChartColumn, ChartLine } from 'lucide-react';
+import { ChartColumn, ChartLine } from 'lucide';
+import MorphIcon from '@/components/MorphIcon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ArrivalTrend } from '../lib/types';
 import { Button } from '@/components/ui/button';
-import { SlidingSegments } from './SlidingSegments';
+import { ConsoleFilter } from './ConsoleFilter';
 import './overview-trend.css';
 
 type RangeKey = 'hourly' | 'daily';
@@ -158,6 +160,7 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
     barsRef.current?.querySelectorAll<HTMLButtonElement>('.ov-trend-bar')[clamped]?.focus();
   };
 
+  const modeLabel = line ? '切换到柱状图' : '切换到折线图';
   const hasData = data !== null;
   const alertText = error ? `${error} · 显示上次统计` : '';
 
@@ -176,30 +179,18 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
             {hasData ? `北京时间 · 截至 ${slots.cutoff}` : '北京时间'}
           </span>
         </div>
-        <Button type="button" variant="outline" size="icon-sm" className="ml-auto" aria-label={line ? '切换到柱状图' : '切换到折线图'}
-          title={line ? '切换到柱状图' : '切换到折线图'} onClick={() => setLine(!line)}>
-          {line ? <ChartColumn size={16} /> : <ChartLine size={16} />}
-        </Button>
-        <SlidingSegments selection={range} className="op-seg-tabs ov-trend-seg" role="group" aria-label="收件统计时段">
-          <button
-            type="button"
-            className="op-seg-tab ov-trend-seg-btn"
-            data-active={range === 'hourly'}
-            aria-pressed={range === 'hourly'}
-            onClick={() => setRange('hourly')}
-          >
-            24 小时
-          </button>
-          <button
-            type="button"
-            className="op-seg-tab ov-trend-seg-btn"
-            data-active={range === 'daily'}
-            aria-pressed={range === 'daily'}
-            onClick={() => setRange('daily')}
-          >
-            7 天
-          </button>
-        </SlidingSegments>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button type="button" variant="outline" size="icon-sm" className="ml-auto" aria-label={modeLabel}
+              onClick={() => setLine(!line)}>
+              <MorphIcon icon={line ? ChartColumn : ChartLine} size={16} aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{modeLabel}</TooltipContent>
+        </Tooltip>
+        <ConsoleFilter<RangeKey> label="收件统计时段" className="ov-trend-seg" buttonClassName="ov-trend-seg-btn"
+          options={[{ value: 'hourly', label: '24 小时' }, { value: 'daily', label: '7 天' }]}
+          value={range} onChange={setRange} />
       </div>
 
       {hasData && error ? (

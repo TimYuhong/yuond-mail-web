@@ -37,7 +37,7 @@ declare module '@/components/ui/card' {
 
 declare module '@/components/ui/input' {
   import type * as React from 'react';
-  export const Input: React.ComponentType<React.InputHTMLAttributes<HTMLInputElement>>;
+  export const Input: React.ComponentType<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>;
 }
 
 declare module '@/components/ui/checkbox' {

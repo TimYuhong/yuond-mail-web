@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Search, X } from 'lucide-react';
-import { SlidingSegments } from '@/components/SlidingSegments';
+import { useMemo } from 'react';
+import { StatValue } from './StatValue';
+import { ConsoleSearch } from './ConsoleSearch';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
 import type { AccountFilter, AccountRowModel } from '@/lib/accountHealth';
 import './account-toolbar.css';
 
@@ -19,27 +20,6 @@ const FILTER_OPTIONS: ReadonlyArray<{ value: AccountFilter; label: string }> = [
   { value: 'attention', label: '需关注' },
 ];
 
-// Remounts only when this metric's value actually changes, so CSS can replay a short enter.
-function StatValue({ value }: { value: number | string }) {
-  const previous = useRef(value);
-  const [pulse, setPulse] = useState(0);
-
-  useLayoutEffect(() => {
-    if (Object.is(previous.current, value)) return;
-    previous.current = value;
-    setPulse((count) => count + 1);
-  }, [value]);
-
-  return (
-    <span
-      key={pulse}
-      className={`acct-tb-stat-value${pulse > 0 ? ' is-updated' : ''}`}
-    >
-      {value}
-    </span>
-  );
-}
-
 export function AccountToolbar({
   rows,
   filter,
@@ -47,9 +27,6 @@ export function AccountToolbar({
   query,
   onQueryChange,
 }: Props) {
-  const filterRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const searchRef = useRef<HTMLInputElement>(null);
-
   const summary = useMemo(() => {
     let emailTotal = 0;
     let emailsIncomplete = false;
@@ -88,29 +65,6 @@ export function AccountToolbar({
   }, [rows]);
 
   const statCount = 5 + (summary.unconfirmed > 0 ? 1 : 0);
-
-  const handleFilterKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let next = index;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      next = (index + 1) % FILTER_OPTIONS.length;
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      next = (index - 1 + FILTER_OPTIONS.length) % FILTER_OPTIONS.length;
-    } else if (event.key === 'Home') {
-      next = 0;
-    } else if (event.key === 'End') {
-      next = FILTER_OPTIONS.length - 1;
-    } else {
-      return;
-    }
-    event.preventDefault();
-    onFilterChange(FILTER_OPTIONS[next].value);
-    filterRefs.current[next]?.focus();
-  };
-
-  const clearSearch = () => {
-    onQueryChange('');
-    searchRef.current?.focus();
-  };
 
   return (
     <section className="acct-tb" aria-label="主号概览与筛选">
@@ -210,70 +164,21 @@ export function AccountToolbar({
       </div>
 
       <div className="acct-tb-controls">
-        <SlidingSegments
-          selection={filter}
-          className="op-seg-tabs acct-tb-segments"
-          role="radiogroup"
-          aria-label="按主号类型筛选"
-        >
-          {FILTER_OPTIONS.map((option, index) => {
-            const active = filter === option.value;
-            return (
-              <button
-                key={option.value}
-                ref={(el) => {
-                  filterRefs.current[index] = el;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                tabIndex={active ? 0 : -1}
-                data-active={active ? 'true' : undefined}
-                className="op-seg-tab"
-                onClick={() => onFilterChange(option.value)}
-                onKeyDown={(event) => handleFilterKeyDown(event, index)}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </SlidingSegments>
+        <ConsoleFilter
+          value={filter}
+          label="按主号类型筛选"
+          className="acct-tb-segments"
+          options={FILTER_OPTIONS}
+          onChange={onFilterChange}
+        />
 
         <form
           role="search"
           className="acct-tb-search"
           onSubmit={(event) => event.preventDefault()}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || !query) return;
-            event.preventDefault();
-            event.stopPropagation();
-            onQueryChange('');
-            searchRef.current?.focus();
-          }}
         >
-          <Search className="acct-tb-search-icon" strokeWidth={1.7} aria-hidden="true" />
-          <input
-            ref={searchRef}
-            type="search"
-            className="acct-tb-search-input"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="搜索主号、域名或邮箱"
-            aria-label="搜索主号、域名或邮箱"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="acct-tb-search-clear"
-              onClick={clearSearch}
-              aria-label="清空搜索"
-              title="清空搜索"
-            >
-              <X className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
-            </button>
-          ) : null}
+          <ConsoleSearch label="搜索主号、域名或邮箱" placeholder="搜索主号、域名或邮箱"
+            value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
         </form>
       </div>
     </section>

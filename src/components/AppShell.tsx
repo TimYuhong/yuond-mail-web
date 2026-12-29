@@ -26,8 +26,8 @@ import { rememberOverlayTrigger } from './ui/use-overlay-focus';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CommandCombobox } from '@/design-system/patterns';
-import { MailNotificationPopover } from './MailNotificationPopover';
-import { AppearancePicker } from './AppearancePicker';
+import { MailNotificationPopover, NoticeHistoryProvider } from './MailNotificationPopover';
+import { AppearancePicker, useAccent } from './AppearancePicker';
 import { YuondMark } from './YuondMark';
 import { ArrivalIsland } from './ArrivalIsland';
 import { StatusDot } from './MailBadges';
@@ -460,9 +460,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, resolvedTheme, setTheme } = useTheme();
-  const [accent, setAccent] = useState(() => document.documentElement.dataset.accent ?? 'teal');
+  const accent = useAccent();
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, unreadMap, notifications, arrival, openInbox, logout, session, sessionGen } = useAuth();
+  const { sseConnected, unreadMap, notifications, arrival, logout, session, sessionGen } = useAuth();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   // Radix menus have their own anchor. Centered portals only need a short cue
@@ -935,7 +935,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }`}
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
-          <AppearancePicker collapsed={isCollapsed} accent={accent} onChange={setAccent} />
+          <AppearancePicker collapsed={isCollapsed} />
           {isCollapsed ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1174,7 +1174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [hasNotifications, inboxPreload]
   );
 
-  return (
+  const frame = (
     <div
       className="op-app-frame op-app-frame-r51"
       onClickCapture={rememberOverlayTrigger}
@@ -1309,14 +1309,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
 
             <div className="op-topbar-utilities flex items-center gap-0.5">
-              <MailNotificationPopover
-                key={sessionGen}
-                items={notifications}
-                openInbox={openInbox}
-                reducedMotion={reducedMotion}
-              />
-
-
+              <MailNotificationPopover reducedMotion={reducedMotion} />
             </div>
           </div>
         </header>
@@ -1335,4 +1328,5 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
+  return <NoticeHistoryProvider key={sessionGen} items={notifications}>{frame}</NoticeHistoryProvider>;
 }

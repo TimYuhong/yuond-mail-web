@@ -38,6 +38,15 @@ export function isCustomAccount(acct?: Partial<Account> | null): boolean {
   return acct.mailbox_type === 'custom' || Boolean(acct.email?.startsWith('custom@'));
 }
 
+export function accountSuffix(account: Account): string {
+  return (account.email_suffix || account.email || '').trim().replace(/^.*@/, '');
+}
+
+export function usesLocalRelay(account: Account | null, mailHost: string): boolean {
+  return Boolean(account?.imap_host?.trim() && mailHost.trim() &&
+    account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase());
+}
+
 export function parseStrictPositiveInt(raw: string, min: number, max: number): number | null {
   const text = raw.trim();
   if (!/^\d+$/.test(text)) return null;

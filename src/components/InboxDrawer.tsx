@@ -1893,9 +1893,10 @@ export function InboxDrawer() {
             if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey ||
               event.shiftKey || event.nativeEvent.isComposing || !messages.length ||
               !(event.target instanceof HTMLElement) || !event.currentTarget.contains(event.target) ||
-              event.target.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
+              event.target.closest('input, textarea, select, [contenteditable], [role="menu"], [role="textbox"], [role="combobox"]')) return;
             const key = event.key.toLowerCase();
             if (key !== 'j' && key !== 'k') return;
+            if (window.getSelection()?.isCollapsed === false) return;
             event.preventDefault();
             const index = messages.findIndex(item => item.id === selectedId);
             const next = index < 0 ? 0 : index + (key === 'j' ? 1 : -1);

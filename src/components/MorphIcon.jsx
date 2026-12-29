@@ -1,3 +1,4 @@
+import { useQuietMotion } from '@/lib/quietMotion';
 import { forwardRef } from 'react';
 import { MorphIcon as BaseMorphIcon } from 'morphicons/react';
 
@@ -30,13 +31,14 @@ const MorphIcon = forwardRef(function MorphIcon(
   },
   ref
 ) {
+  const reduce = useQuietMotion();
   return (
     <BaseMorphIcon
       ref={ref}
       size={size}
       strokeWidth={strokeWidth}
       spring={spring}
-      reducedMotion={reducedMotion}
+      reducedMotion={reduce ? 'always' : reducedMotion}
       {...props}
     />
   );

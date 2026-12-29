@@ -133,8 +133,7 @@ export function DomainOnboardModal({
     setChecking(false);
   };
 
-  const handleCheckMx = async () => {
-    if (!open || submitting || checking) return;
+  const validateDomain = () => {
     const dom = domain.trim();
     if (!dom) {
       setDomainInvalid(true);
@@ -143,6 +142,13 @@ export function DomainOnboardModal({
       return;
     }
     setDomainInvalid(false);
+    return dom;
+  };
+
+  const handleCheckMx = async () => {
+    if (!open || submitting || checking) return;
+    const dom = validateDomain();
+    if (!dom) return;
     const sequence = ++mxSequence.current;
     setChecking(true);
     setMxResult({ tone: 'neutral', message: '正在检测 MX…' });
@@ -179,14 +185,8 @@ export function DomainOnboardModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!open || submitting || resourcesReady) return;
-    const dom = domain.trim();
-    if (!dom) {
-      setDomainInvalid(true);
-      setMxResult(null);
-      document.getElementById('onboard-domain')?.focus();
-      return;
-    }
-    setDomainInvalid(false);
+    const dom = validateDomain();
+    if (!dom) return;
     invalidateMx();
     const attempt = begin();
     if (!attempt) return;

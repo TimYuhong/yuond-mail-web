@@ -1,17 +1,19 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { SlidingSegments } from './SlidingSegments';
 
 interface ConsoleFilterProps<T extends string> {
   label: string;
-  controls: string;
-  options: readonly { value: T; label: string }[];
+  controls?: string;
+  className?: string;
+  buttonClassName?: string;
+  options: readonly { value: T; label: ReactNode; name?: string }[];
   value: T;
   onChange: (value: T) => void;
 }
 
 // Shared roving focus and selection for the console's single-choice table filters.
 export function ConsoleFilter<T extends string>({
-  label, controls, options, value, onChange,
+  label, controls, options, value, onChange, className = '', buttonClassName = '',
 }: ConsoleFilterProps<T>) {
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -37,7 +39,7 @@ export function ConsoleFilter<T extends string>({
       selection={value}
       role="radiogroup"
       aria-label={label}
-      className="op-seg-tabs max-w-full overflow-x-auto"
+      className={`op-seg-tabs max-w-full overflow-x-auto ${className}`}
     >
       {options.map((option, index) => {
         const active = option.value === value;
@@ -51,7 +53,8 @@ export function ConsoleFilter<T extends string>({
             aria-controls={controls}
             tabIndex={active ? 0 : -1}
             data-active={active}
-            className="op-seg-tab"
+            aria-label={option.name}
+            className={`op-seg-tab ${buttonClassName}`}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >

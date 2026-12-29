@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ChevronDown, Palette } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -12,13 +12,27 @@ const accents = [
   { id: 'carbon', label: '碳素黑', sample: '#111111' },
 ] as const;
 
+const accentEvent = 'yuond:accent';
+function subscribe(listener: () => void) {
+  window.addEventListener(accentEvent, listener);
+  return () => window.removeEventListener(accentEvent, listener);
+}
+
+function selectedAccent() {
+  return document.documentElement.dataset.accent ?? 'teal';
+}
+
+export function useAccent() {
+  return useSyncExternalStore(subscribe, selectedAccent, () => 'teal');
+}
+
 type Props = {
   collapsed: boolean;
-  accent: string;
-  onChange: (accent: string) => void;
+  showName?: boolean;
 };
 
-export function AppearancePicker({ collapsed, accent, onChange }: Props) {
+export function AppearancePicker({ collapsed, showName }: Props) {
+  const accent = useAccent();
   const [open, setOpen] = useState(false);
   const selected = useRef<HTMLButtonElement>(null);
   const current = accents.find((item) => item.id === accent) ?? accents[0];
@@ -26,7 +40,7 @@ export function AppearancePicker({ collapsed, accent, onChange }: Props) {
 
   function choose(id: string) {
     document.documentElement.dataset.accent = id;
-    onChange(id);
+    window.dispatchEvent(new Event(accentEvent));
     setOpen(false);
     try {
       localStorage.setItem('yuond_mail_accent', id);
@@ -47,7 +61,7 @@ export function AppearancePicker({ collapsed, accent, onChange }: Props) {
           <Palette size={16} strokeWidth={1.8} color="var(--op-accent)" aria-hidden="true" />
           {!collapsed && (
             <>
-              外观
+              {showName ? current.label : '外观'}
               <ChevronDown size={12} aria-hidden="true" />
             </>
           )}

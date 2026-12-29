@@ -10,6 +10,7 @@ export type Task = {
   summary: string;
   requestId?: string;
   addresses?: string[];
+  progress?: { completed: number; total: number };
 };
 
 let nextId = 0;
@@ -48,8 +49,12 @@ export function useRandomCount(id: string) {
 export function getTasks() { return tasks; }
 export function useTasks() { return useSyncExternalStore(subscribe, getTasks, getTasks); }
 
+export function needsAttention(item: Task) {
+  return item.state === 'failed' || item.state === 'verify';
+}
+
 export function useAttentionCount() {
-  const count = () => tasks.filter(item => item.state === 'failed' || item.state === 'verify').length;
+  const count = () => tasks.filter(needsAttention).length;
   return useSyncExternalStore(subscribe, count, () => 0);
 }
 
@@ -59,7 +64,7 @@ export function startTask(title: string, subject: string) {
   tasks = [task, ...tasks.filter((item, index) => index < 29 || item.state === 'running')];
   emit();
   // Never insert a late response after sign-out.
-  return (result: Pick<Task, 'state' | 'summary' | 'requestId' | 'addresses'>) => {
+  return (result: Pick<Task, 'state' | 'summary' | 'requestId' | 'addresses' | 'progress'>) => {
     if (!tasks.some(item => item.id === id)) return;
     tasks = tasks.map(item => item.id === id ? { ...item, ...result } : item)
       .filter((item, index) => index < 30 || item.state === 'running');

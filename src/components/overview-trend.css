@@ -103,7 +103,7 @@
   touch-action: manipulation;
 }
 
-.ov-trend-seg-btn[aria-pressed="true"] {
+.ov-trend-seg-btn[aria-checked="true"] {
   font-weight: 600;
 }
 

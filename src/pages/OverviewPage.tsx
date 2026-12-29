@@ -10,6 +10,8 @@ import './overview-r51.css';
 import { AccountMark } from '../components/AccountMark';
 import { StatusDot } from '../components/MailBadges';
 import { OverviewDistribution } from '../components/OverviewDistribution';
+import { NotificationList } from '../components/MailNotificationPopover';
+import { needsAttention, useTasks } from '../lib/tasks';
 import { OverviewTrend } from '../components/OverviewTrend';
 import { useAuthCore, useUnreadMap, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
@@ -316,7 +318,11 @@ function useArrivalTrend() {
 
 export function OverviewPage() {
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, refreshUnread, refreshVaultUnread } = useAuthCore();
+  const { sseConnected, refreshUnread, refreshVaultUnread, hideDetails } = useAuthCore();
+  const tasks = useTasks();
+  const attention = tasks.filter(needsAttention);
+  const running = tasks.filter((task) => task.state === 'running');
+  const activeTask = attention[0] ?? running[0];
   const unread = useUnreadSummary();
   const vaultUnread = useVaultUnread();
   const vaultTotal = vaultUnread?.totalVaultCount ?? null;
@@ -990,6 +996,17 @@ export function OverviewPage() {
           </div>
         </div>
 
+        {activeTask && (
+          <div className="r51-notice" data-tone={attention.length ? 'warn' : 'running'}>
+            <span className="r51-notice-text">
+              {attention.length ? `${attention.length} 项任务需处理` : `${running.length} 项任务进行中`}
+              {' · '}{activeTask.title}
+            </span>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/tasks">查看任务</Link>
+            </Button>
+          </div>
+        )}
         <div className="r51-charts">
           <OverviewTrend
             data={trend.data}
@@ -1027,6 +1044,17 @@ export function OverviewPage() {
             )}
           </div>
         </div>
+
+        <section className="r51-card r51-panel r51-recent" aria-labelledby="recent-mail-title">
+          <div className="r51-heading">
+            <h2 id="recent-mail-title">最近来信</h2>
+            {hideDetails && <span className="text-xs text-[var(--op-text-3)]">已隐藏详情</span>}
+            <Button asChild variant="ghost" size="xs" className="ml-auto">
+              <Link to="/aliases?filter=unread">查看未读<ArrowUpRight className="size-3.5" /></Link>
+            </Button>
+          </div>
+          <NotificationList limit={5} />
+        </section>
 
         <section className="r51-card r51-panel r51-domains">
           <div className="r51-heading">

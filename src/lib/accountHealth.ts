@@ -1,4 +1,4 @@
-import { formatAccountDisplay, isCustomAccount } from './format';
+import { formatAccountDisplay, isCustomAccount, usesLocalRelay } from './format';
 import type { Account, DomainEntry } from './types';
 
 export type AccountFilter = 'all' | 'custom' | 'icloud' | 'attention';
@@ -25,7 +25,7 @@ function getChannel(account: Account, custom: boolean, domain: DomainEntry | und
   }
   const host = account.imap_host?.trim().toLowerCase();
   if (!host || !mailHost) return '待确认';
-  return host === mailHost ? 'Maddy 转发' : 'iCloud 直连';
+  return usesLocalRelay(account, mailHost) ? 'Maddy 转发' : 'iCloud 直连';
 }
 
 function getHealth(

@@ -1,3 +1,4 @@
+import { ReviewSummary } from './ReviewSummary';
 import { startTask } from '../lib/tasks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
@@ -273,7 +274,7 @@ export function MaddyRelayModal({
     const update = startTask('切换 Maddy 转发', `主号 #${accountId}`);
     try {
       const res = await api.bindMaddyRelay(accountId, { address, version });
-      update(res.bound ? { state: 'done', summary: '转发已切换' } : { state: 'verify', summary: '请核对当前绑定状态' });
+      update(res.bound === true ? { state: 'done', summary: '转发已切换' } : { state: 'verify', summary: '请核对当前绑定状态' });
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
       if (res.bound !== true) {
         const message = '切换未生效，请稍后重试';
@@ -339,10 +340,8 @@ export function MaddyRelayModal({
             <DialogTitle>Maddy 转发设置</DialogTitle>
             <DialogDescription>当前主号已配置本机收件服务。</DialogDescription>
           </DialogHeader>
-          <div className="op-card-recessed grid gap-1 p-3 text-xs leading-relaxed text-[var(--op-text-2)] [overflow-wrap:anywhere]">
-            <span>转发目标</span><strong className="text-[13px] font-semibold text-[var(--op-text-1)]">{target}</strong>
-            <span>绑定信息来自 IMAP 配置。请在收件箱确认实际收信情况。</span>
-          </div>
+          <ReviewSummary label="转发目标" value={target}
+            hint="绑定信息来自 IMAP 配置。请在收件箱确认实际收信情况。" />
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>关闭</Button>
             <Button onClick={() => setChanging(true)}>更换转发邮箱</Button>

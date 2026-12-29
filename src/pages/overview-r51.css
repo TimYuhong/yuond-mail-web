@@ -7,7 +7,7 @@
   --r51-tone-self: #b07a1a;
   display: grid;
   flex: 1 0 auto;
-  grid-template-columns: 43% minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-content: start;
   gap: 18px 17px;
@@ -81,16 +81,23 @@
   min-height: 0;
 }
 
-/* Charts column shares the lower grid row with the domains table. */
-.r51-charts {
-  display: grid;
-  grid-template-rows: auto auto;
-  align-content: start;
-  align-self: start;
-  gap: 14px;
-  min-width: 0;
+/* Two balanced rows. Preserve DOM order when stacked on a phone. */
+.r51-charts { display: contents; }
+.r51-recent { min-height: 284px; }
+.r51-recent .op-notices-list {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0;
 }
-
+.r51-recent .op-notice-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 7px; }
+.r51-recent .op-notice-detail { font-size: 12px; }
+.r51-recent .r51-heading { margin-bottom: 6px; }
+.r51-overview .r51-notice[data-tone="running"] {
+  background: var(--op-tint);
+  border-color: var(--op-tint-border);
+  color: var(--op-accent);
+}
+.r51-notice[data-tone="running"] .r51-notice-text::before { background: var(--op-accent); }
 @media (min-width: 861px) {
   .r51-charts > .ov-trend { min-height: 246px; }
   .r51-charts .ov-distribution { min-height: 194px; }
@@ -700,7 +707,7 @@
   padding: 17px 12px 6px;
 }
 
-/* Desktop: height comes from the charts column; long tables scroll inside. */
+/* Long domain lists scroll within the recent mail row. */
 .r51-domains {
   align-self: stretch;
   min-height: 0;
@@ -896,7 +903,6 @@
 @media (max-width: 1320px) {
   .r51-overview { gap: 14px 12px; padding: 16px; }
   .r51-summary, .r51-metrics { gap: 12px; }
-  .r51-charts { gap: 12px; }
   .r51-hero { padding: 19px 16px; }
   .r51-metric { padding: 15px; }
   .r51-label { font-size: 13px; }
@@ -947,7 +953,6 @@
   .r51-hero { min-height: 0; }
   .r51-metrics { min-height: 0; }
   .r51-metric { padding: 14px; }
-  .r51-charts { align-self: stretch; grid-template-rows: auto auto; }
   .r51-domains { align-self: auto; min-height: auto; contain: none; }
   .r51-domain-scroll { flex: none; overflow: visible; overscroll-behavior: auto; }
   .r51-panel thead th { position: static; }
@@ -988,7 +993,6 @@
   .r51-lights { gap: 2px; }
   .r51-lights i { height: 14px; width: 10px; }
   .r51-lights i::before { width: 4px; height: 4px; }
-  .r51-charts { gap: 12px; }
   .r51-panel { padding: 13px 8px 6px; }
   .r51-heading { margin-bottom: 10px; padding: 0 5px; min-height: 36px; }
   .r51-heading h2 { font-size: 14.5px; }
