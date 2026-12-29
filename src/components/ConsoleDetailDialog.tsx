@@ -16,8 +16,8 @@ interface Props {
 export function ConsoleDetailDialog({ open, onClose, title, description, actions, children }: Props) {
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className="max-h-[88dvh] gap-3 overflow-y-auto p-4 sm:max-w-[620px] sm:p-5">
-        <DialogHeader className="gap-1 pr-7 text-left">
+      <DialogContent className="sm:max-w-[620px]">
+        <DialogHeader>
           <DialogTitle className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
             {description}

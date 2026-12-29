@@ -43,7 +43,7 @@
 .inbox-reader-content .inbox-drawer-back,
 .inbox-reader-preview button,
 .inbox-reader-actions > button {
-  min-height: 32px;
+  min-height: var(--console-action-height);
   gap: 5px;
   align-items: center;
   border-radius: 7px;
@@ -115,7 +115,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  min-height: 32px;
+  min-height: var(--console-action-height);
   white-space: nowrap;
 }
 
@@ -154,10 +154,10 @@
   margin-top: 12px;
   max-width: 100%;
   gap: 12px;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: var(--console-control-height);
+  padding: 3px 10px;
   border: 1px solid var(--in-line);
-  border-radius: 10px;
+  border-radius: var(--console-control-radius);
   background: var(--in-bg);
   color: var(--in-sub);
   cursor: pointer;
@@ -255,11 +255,7 @@
 }
 
 .inbox-reader-actions {
-  padding-block: 10px 14px;
-}
-
-.inbox-reader-actions .jelly-radio {
-  padding: 0;
+  padding-block: 8px max(10px, env(safe-area-inset-bottom));
 }
 
 @media (max-width: 767px) {
@@ -274,17 +270,17 @@
   }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) {
   .inbox-reader-stamp,
   .inbox-reader-header button.inbox-drawer-back,
   .inbox-reader-preview button,
   .inbox-reader-actions > button,
   .inbox-reader-files summary {
-    min-height: 40px;
+    min-height: var(--console-control-height);
   }
 
   .inbox-reader-files summary {
-    line-height: 40px;
+    line-height: var(--console-control-height);
   }
 }
 

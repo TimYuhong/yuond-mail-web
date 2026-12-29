@@ -668,7 +668,6 @@ export function LogsPage() {
             value={JSON.stringify(detailTarget, null, 2)}
             label="复制日志"
             text="复制日志"
-            className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
           />
         )}
       >

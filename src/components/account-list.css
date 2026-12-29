@@ -16,6 +16,18 @@
   }
 }
 
+/* The shorter forwarding cards can fit a third column in wide workspaces. */
+.forwarding-cards {
+  padding: clamp(12px, 1.5vw, 20px);
+  background: var(--op-workspace);
+}
+
+@container (min-width: 1010px) {
+  .forwarding-cards .account-list-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .account-list .account-list-card {
   container-type: inline-size;
   display: flex;
@@ -450,6 +462,24 @@
     background-color: color-mix(in srgb, var(--op-status-ok) 16%, transparent);
     color: var(--op-status-ok);
   }
+}
+
+/* Long names can push the badge to a new line instead of wrapping a few
+   characters at a time. Keep the address below the name and badge. */
+.forwarding-cards .account-list-card-head {
+  position: relative;
+  padding-inline-start: 50px;
+  min-height: 40px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.forwarding-cards :is(.account-list-card-id, .account-list-card-title) { display: contents; }
+.forwarding-cards .account-list-icon { position: absolute; inset-inline-start: 0; }
+.forwarding-cards .account-list-sub { order: 1; flex-basis: 100%; margin: 0; }
+
+@container (width < 310px) {
+  .forwarding-cards .account-list-type-tag { display: none; }
 }
 
 @container (max-width: 320px) {

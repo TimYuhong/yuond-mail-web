@@ -1,7 +1,7 @@
 import { ReviewSummary } from './ReviewSummary';
 import { startTask } from '../lib/tasks';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
+import { CheckCircle2, KeyRound, Loader2, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +20,7 @@ import type {
   MaddyRelayProvisionResponse,
   MaddyRelayVerificationCodeResponse,
 } from '../lib/types';
+import { ConsoleRefresh } from './ConsoleRefresh';
 import { InlineCopyButton } from './InlineCopyButton';
 import { StatusPill } from './MailBadges';
 import './account-modals.css';
@@ -355,7 +356,7 @@ export function MaddyRelayModal({
       <DialogContent
         showCloseButton={busyAction !== 'bind'}
         aria-busy={busy}
-        className="max-h-[88dvh] overflow-y-auto sm:max-w-[540px]"
+        className="sm:max-w-[540px]"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -372,7 +373,7 @@ export function MaddyRelayModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           {provisioned?.address ? (
             <div className="maddy-result-strip">
               <div className="maddy-result-main">
@@ -522,20 +523,8 @@ export function MaddyRelayModal({
                         )}
                         创建独立收件箱
                       </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void loadDomains()}
-                        disabled={busy || domainsLoading}
-                      >
-                        <RefreshCw
-                          className={`size-3.5 ${domainsLoading ? 'animate-spin' : ''}`}
-                          strokeWidth={1.7}
-                          aria-hidden="true"
-                        />
-                        刷新域名
-                      </Button>
+                      <ConsoleRefresh label="刷新域名" text="刷新域名" size="sm"
+                        busy={domainsLoading} disabled={busy || domainsLoading} onClick={() => void loadDomains()} />
                     </div>
                   </>
                 )}
@@ -610,7 +599,6 @@ export function MaddyRelayModal({
                       value={verifiedCode}
                       label="复制验证码"
                       text="复制验证码"
-                      className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
                     />
                   </div>
                 ) : codeResult ? (
@@ -664,7 +652,6 @@ export function MaddyRelayModal({
                       value={verifiedCode}
                       label="复制验证码"
                       text="复制验证码"
-                      className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
                     />
                   </div>
                 ) : null}

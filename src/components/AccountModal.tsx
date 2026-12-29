@@ -260,7 +260,7 @@ export function AccountModal({
       <DialogContent
         showCloseButton={!submitting}
         aria-busy={submitting}
-        className="max-h-[88dvh] overflow-y-auto sm:max-w-[500px]"
+        className="sm:max-w-[500px]"
       >
         <DialogHeader>
           <DialogTitle>{isEdit ? '编辑主号' : '添加主号'}</DialogTitle>
@@ -274,7 +274,7 @@ export function AccountModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate>
-          <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
+          <fieldset disabled={submitting} className="min-w-0 space-y-3">
             {!isEdit ? (
               <div className="space-y-1.5">
                 <span
@@ -430,16 +430,18 @@ export function AccountModal({
             </div>
 
             <div className="space-y-1.5">
-              <button
+              <Button
                 type="button"
-                className="acct-advanced-toggle"
+                variant="outline"
+                size="sm"
+                className="acct-advanced-toggle w-full justify-between"
                 aria-expanded={advancedOpen}
                 aria-controls="acct-advanced-panel"
                 onClick={() => setAdvancedOpen((openPanel) => !openPanel)}
               >
                 <span>高级设置（IMAP 主机与端口）</span>
                 <ChevronDown className="size-4" strokeWidth={1.7} aria-hidden="true" />
-              </button>
+              </Button>
               <div id="acct-advanced-panel" hidden={!advancedOpen} className="acct-advanced-panel">
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px]">
                   <div className="min-w-0 space-y-1.5">
@@ -523,7 +525,7 @@ export function AccountModal({
               </p>
             ) : null}
 
-            <DialogFooter className="pt-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"

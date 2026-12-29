@@ -4,6 +4,7 @@ import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
 import { parseSender } from '../lib/mailSender';
 import type { MailDetail } from '../lib/types';
+import { Button } from '@/components/ui/button';
 import JellyRadio from '@/components/JellyRadio';
 import MorphIcon from '@/components/MorphIcon';
 import './inbox-reader.css';
@@ -56,9 +57,9 @@ export function InboxReader({
   return (
     <div className="inbox-reader-content">
       <header className="inbox-reader-header">
-        <button type="button" className="inbox-drawer-back" onClick={onBack}>
+        <Button type="button" size="xs" variant="link" className="inbox-drawer-back" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden="true" />返回列表
-        </button>
+        </Button>
         <h3 dir="auto">{detail.subject || '（无主题）'}</h3>
         <div className="inbox-reader-meta">
           <div className="inbox-reader-sender">
@@ -74,7 +75,7 @@ export function InboxReader({
             {previewOnly && (
               <div className="inbox-reader-preview">
                 预览中
-                <button type="button" onClick={onMarkRead}>标为已读</button>
+                <Button type="button" size="xs" variant="outline" onClick={onMarkRead}>标为已读</Button>
               </div>
             )}
           </div>
@@ -141,9 +142,9 @@ export function InboxReader({
         ) : (
           <span>{loadingHtml && !detail.text ? '网页加载中' : '纯文本'}</span>
         )}
-        <button type="button" disabled={!canDelete} onClick={onDelete}>
+        <Button type="button" size="xs" variant="ghost" disabled={!canDelete} onClick={onDelete}>
           <Trash2 size={14} strokeWidth={1.7} aria-hidden="true" />删除邮件
-        </button>
+        </Button>
       </footer>
     </div>
   );

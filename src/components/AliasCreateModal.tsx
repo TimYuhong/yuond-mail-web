@@ -149,7 +149,7 @@ export function AliasCreateModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate>
-          <fieldset disabled={submitting} className="min-w-0 space-y-4">
+          <fieldset disabled={submitting} className="min-w-0 space-y-3">
           {fixedAccountId === undefined ? (
             <SearchableSelect
               className="op-searchable-select"

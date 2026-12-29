@@ -15,10 +15,10 @@ interface Props {
 // Keep the page's refresh policy (some allow refreshing during a background poll).
 export function ConsoleRefresh({
   label, text, busy, onClick, disabled = busy, variant = 'outline', size = 'xs',
-  className = 'px-2.5',
+  className = 'px-2.5', ...triggerProps
 }: Props) {
   return (
-    <Button type="button" variant={variant} size={size}
+    <Button {...triggerProps} type="button" variant={variant} size={size}
       className={`${text ? '' : 'max-sm:w-[var(--console-action-height)] max-sm:px-0'} ${className}`}
       onClick={onClick} disabled={disabled} aria-label={label} aria-busy={busy}>
       <RefreshCw className={busy ? 'size-3.5 motion-safe:animate-spin' : 'size-3.5'} strokeWidth={1.7} aria-hidden="true" />

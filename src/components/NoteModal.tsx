@@ -125,7 +125,7 @@ export function NoteModal({
           {submitting && progress && (
             <Progress className="h-[5px]" value={progress.completed} max={progress.total} aria-label={progress.label} />
           )}
-          <DialogFooter className="pt-2">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

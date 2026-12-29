@@ -4,6 +4,7 @@
 @import "./styles/searchable-select.css";
 @import "./styles/overlay-motion.css";
 @import "./styles/console-controls.css";
+@import "./styles/overlay-controls.css";
 @source not "../mail-stack";
 
 /* ==========================================================================
@@ -806,48 +807,6 @@
   --popover: var(--op-sheet);
 }
 
-[data-slot="dialog-content"] {
-  border-radius: 14px;
-  padding: clamp(18px, 4vw, 24px);
-  gap: 18px;
-  overflow-wrap: anywhere;
-  scroll-padding-block: 1.25rem;
-}
-
-[data-slot="dialog-header"] {
-  gap: 6px;
-  text-align: left;
-}
-
-[data-slot="dialog-title"] {
-  padding-inline-end: 24px;
-  line-height: 1.4;
-  color: var(--op-text-1);
-}
-
-[data-slot="dialog-description"] {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--op-text-2);
-}
-
-[data-slot="dialog-content"] :is([data-slot="input"], textarea) {
-  min-height: 36px;
-  border-radius: 8px;
-  color: var(--op-text-1);
-  background-color: var(--op-sheet);
-}
-
-[data-slot="dialog-content"] :is([data-slot="input"], textarea):focus:not([aria-invalid="true"]) {
-  border-color: var(--op-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-accent) 14%, transparent);
-}
-
-[data-slot="dialog-footer"] [data-slot="button"] {
-  min-height: 34px;
-  border-radius: 8px;
-}
-
 :is([data-slot="dialog-content"], .console-settings-scope, .aliases-empty-actions, .vault-empty-state) [data-slot="button"][data-variant="default"] {
   background-color: var(--op-action);
   color: var(--op-action-text);
@@ -855,13 +814,6 @@
 
 :is([data-slot="dialog-content"], .console-settings-scope, .aliases-empty-actions, .vault-empty-state) [data-slot="button"][data-variant="default"]:is(:hover, :focus-visible):not(:disabled) {
   background-color: var(--op-action-hover);
-}
-
-@media (max-width: 639px) {
-  [data-slot="dialog-content"] :is([data-slot="input"], textarea),
-  [data-slot="dialog-footer"] [data-slot="button"] {
-    min-height: 40px;
-  }
 }
 
 .op-cursor-glow {

@@ -1,0 +1,149 @@
+/* Layout only. Radix presence, motion and focus return stay with the shared overlays. */
+[data-slot="dialog-content"] {
+  --dialog-edge: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  top: var(--overlay-center, 50%);
+  max-height: calc(var(--overlay-height, 100dvh) - 2 * var(--dialog-edge));
+  border-radius: 14px;
+  padding: clamp(14px, 4vw, 20px);
+  gap: 14px;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 16px;
+}
+[data-slot="dialog-content"] :is(form, fieldset, [data-slot="dialog-header"]) { min-width: 0; }
+[data-slot="dialog-content"] > [data-slot="dialog-close"] {
+  width: var(--console-action-height);
+  height: var(--console-action-height);
+  border-radius: var(--console-action-radius);
+}
+[data-slot="dialog-header"] {
+  gap: 6px;
+  text-align: left;
+}
+
+[data-slot="dialog-title"] {
+  padding-inline-end: 24px;
+  line-height: 1.4;
+  color: var(--op-text-1);
+}
+
+[data-slot="dialog-description"] {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--op-text-2);
+}
+
+[data-slot="dialog-content"] [data-slot="input"] {
+  min-height: var(--console-control-height);
+  padding-inline: 10px;
+}
+[data-slot="dialog-content"] [data-slot="input"]:focus:not([aria-invalid="true"]) {
+  border-color: var(--op-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-accent) 14%, transparent);
+  text-overflow: clip;
+}
+[data-slot="dialog-content"] .op-searchable-select > label {
+  margin-bottom: 6px;
+  color: var(--ds-text-subtle);
+  font-size: 12px;
+}
+[data-slot="dialog-content"] [data-variant][data-size] {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--console-control-height);
+  padding: 4px 10px;
+  gap: 6px;
+  border-radius: var(--console-control-radius);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.4;
+}
+[data-slot="dialog-content"] .inline-copy[data-size^="icon"] {
+  width: var(--console-action-height);
+  min-height: var(--console-action-height);
+  padding: 0;
+}
+[data-slot="dialog-content"] [data-copied="true"] { color: var(--op-status-ok-text); }
+
+[data-slot="dialog-footer"] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Size the existing animated chips without changing their motion or pressed states. */
+:is([data-slot="dialog-content"], .inbox-reader-actions) .jelly-radio--compact {
+  --jr-h: var(--console-control-height);
+  --jr-radius: var(--console-control-radius);
+  --jr-font: 13px;
+  --jr-pad-x: 0px;
+  --jr-pad-y: 0px;
+  --jr-px: 10px;
+  --jr-gap: 6px;
+}
+[data-slot="dialog-content"] .jelly-radio--compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+[data-slot="dialog-content"] .jelly-radio--compact :is(.jelly-radio__chip, .jelly-radio__motion, .jelly-radio__skin) {
+  min-width: 0;
+  width: 100%;
+}
+
+/* The select list is itself another portal. Allow long addresses to wrap. */
+[data-slot="popover-content"] [role="listbox"] {
+  gap: 3px;
+  padding: 5px;
+  overscroll-behavior: contain;
+}
+[data-slot="popover-content"] [role="option"],
+[data-slot="dropdown-menu-content"] [role^="menuitem"] {
+  min-height: var(--console-action-height);
+  height: auto;
+  padding-block: 5px;
+  border-radius: var(--console-action-radius);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+[data-slot="popover-content"] [role="option"] { padding-inline: 9px; }
+[data-slot="dropdown-menu-content"],
+[data-slot="popover-content"] {
+  max-width: calc(100vw - 16px);
+  overscroll-behavior: contain;
+}
+
+.op-navigation-sheet[data-slot="sheet-content"] {
+  top: var(--overlay-top, 0px);
+  height: var(--overlay-height, 100dvh);
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.op-navigation-sheet .op-sidebar-search input[role="combobox"] {
+  height: var(--console-control-height);
+  border-radius: var(--console-control-radius);
+  padding-right: 10px;
+}
+.op-navigation-sheet .op-accent-trigger { height: var(--console-control-height); }
+.op-navigation-sheet .op-theme-modes button {
+  width: var(--console-action-height);
+  height: var(--console-action-height);
+}
+
+@media (max-width: 639px) {
+  [data-slot="dialog-content"] { max-width: calc(100% - 24px); }
+  [data-slot="dialog-footer"] > [data-variant] { flex: 1 1 auto; }
+}
+@media (max-width: 759px), (pointer: coarse) {
+  /* Discourage focus zoom on iOS without disabling page zoom. */
+  [data-slot="dialog-content"] input:is([data-slot="input"], [role="combobox"]),
+  .op-navigation-sheet .op-sidebar-search input[role="combobox"] { font-size: 16px; }
+  [data-slot="popover-content"] [role="option"],
+  [data-slot="dropdown-menu-content"] [role^="menuitem"] {
+    min-height: var(--console-control-height);
+  }
+}

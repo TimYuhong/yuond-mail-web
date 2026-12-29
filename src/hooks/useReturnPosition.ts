@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useAuthCore } from '../context/AuthContext';
 
 const DETAIL_HASH_RE = /^#?\/accounts\/\d+(?:[/?#]|$)/;
 const SCROLL_SELECTOR = 'main.yuond-workspace-scroll';
@@ -27,8 +29,10 @@ function hashListKey(value: string): number {
   return hash >>> 0;
 }
 
-export function useAccountsReturnPosition(sessionGen: number, search: string, ready: boolean) {
-  const listHash = hashListKey(search);
+export function useAccountsReturnPosition(ready: boolean) {
+  const { sessionGen } = useAuthCore();
+  const { pathname, search } = useLocation();
+  const listHash = hashListKey(pathname + search);
   const pendingRef = useRef<{ mainTop: number; windowY: number; listHash: number } | null>(null);
   const latestRef = useRef({ sessionGen, listHash });
   latestRef.current = { sessionGen, listHash };

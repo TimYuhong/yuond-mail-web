@@ -6,8 +6,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 56px;
-  padding: 10px 14px 10px 18px;
+  min-height: 50px;
+  padding: 8px 14px 8px 18px;
   background: var(--in-paper);
   border-bottom: 1px solid var(--in-hair);
 }
@@ -21,8 +21,8 @@
 }
 
 .inbox-toolbar-tray {
-  width: 30px;
-  height: 30px;
+  width: var(--console-action-height);
+  height: var(--console-action-height);
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -54,9 +54,8 @@
 }
 
 .inbox-toolbar .inbox-toolbar-copy {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: var(--console-action-height);
+  height: var(--console-action-height);
   flex: none;
   padding: 0;
   border: 0;
@@ -99,11 +98,11 @@
 }
 
 .inbox-toolbar .inbox-toolbar-btn {
-  height: 30px;
+  height: var(--console-action-height);
   padding: 0 9px;
   gap: 5px;
   border: 1px solid var(--in-line);
-  border-radius: 8px;
+  border-radius: var(--console-action-radius);
   background: var(--in-panel);
   color: var(--in-sub);
   font-size: 12px;
@@ -121,12 +120,12 @@
 }
 
 .inbox-toolbar .inbox-toolbar-iconbtn {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  width: var(--console-action-height);
+  height: var(--console-action-height);
+  min-width: var(--console-action-height);
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--console-action-radius);
   background: transparent;
   color: var(--in-sub);
   box-shadow: none;
@@ -174,7 +173,7 @@
   white-space: nowrap;
 }
 
-.inbox-toolbar .inbox-toolbar-btn.is-loading .inbox-toolbar-icon {
+.inbox-toolbar .inbox-toolbar-btn.is-loading svg {
   animation: inbox-toolbar-spin 600ms ease-out;
 }
 
@@ -188,9 +187,9 @@
   .inbox-toolbar.inbox-toolbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 5px;
     min-height: 0;
-    padding: 10px 12px;
+    padding: max(6px, env(safe-area-inset-top)) 12px 7px;
   }
 
   .inbox-toolbar-identity {
@@ -208,40 +207,15 @@
     margin-left: auto;
   }
 
-  .inbox-toolbar .inbox-toolbar-btn,
-  .inbox-toolbar .inbox-toolbar-iconbtn {
-    height: 36px;
-    min-height: 36px;
-  }
-
-  .inbox-toolbar .inbox-toolbar-iconbtn {
-    width: 36px;
-    min-width: 36px;
-  }
-
-  .inbox-toolbar .inbox-toolbar-copy {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-  }
+  .inbox-toolbar-divider { display: none; }
 }
 
-@media (pointer: coarse) {
-  .inbox-toolbar .inbox-toolbar-btn {
-    min-height: 36px;
-  }
-
+@media (max-width: 639px), (pointer: coarse) {
+  .inbox-toolbar .inbox-toolbar-btn,
   .inbox-toolbar .inbox-toolbar-iconbtn {
-    width: 36px;
-    min-width: 36px;
-    min-height: 36px;
+    height: var(--console-control-height);
   }
-
-  .inbox-toolbar .inbox-toolbar-copy {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-  }
+  .inbox-toolbar .inbox-toolbar-iconbtn { width: var(--console-control-height); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -251,7 +225,7 @@
     transition: none;
   }
 
-  .inbox-toolbar .inbox-toolbar-btn.is-loading .inbox-toolbar-icon {
+  .inbox-toolbar .inbox-toolbar-btn.is-loading svg {
     animation: none;
   }
 }

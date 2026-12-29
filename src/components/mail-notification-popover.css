@@ -64,7 +64,7 @@
 .op-notices-bulk {
   margin-left: auto;
   gap: 5px;
-  min-height: 32px;
+  min-height: var(--console-action-height);
   padding: 0 7px;
   font-weight: 500;
 }
@@ -105,7 +105,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  min-height: 28px;
+  min-height: var(--console-action-height);
   padding: 0 6px;
   border-radius: 8px;
   color: var(--op-text-2);
@@ -317,8 +317,7 @@
 
 @media (pointer: coarse) {
   .op-notice-toggle { width: 44px; height: 44px; }
-  .op-notices-bulk { min-height: 40px; }
-  .op-codes-refresh { min-height: 40px; }
+  .op-notices-bulk, .op-codes-refresh { min-height: var(--console-control-height); }
   .op-notices-pref-row { min-height: 48px; }
 }
 

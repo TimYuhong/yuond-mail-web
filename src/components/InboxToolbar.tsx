@@ -1,9 +1,10 @@
 import { Check, Copy } from 'lucide';
-import { CheckCheck, Eraser, Mail, RefreshCw, X } from 'lucide-react';
+import { CheckCheck, Eraser, Mail, X } from 'lucide-react';
 import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { SheetClose, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ConsoleRefresh } from './ConsoleRefresh';
 import { StatusPill } from './MailBadges';
 import './inbox-toolbar.css';
 
@@ -95,22 +96,15 @@ export function InboxToolbar({
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
+              <ConsoleRefresh
+                label="刷新"
+                text="刷新"
                 size="sm"
                 className={`inbox-toolbar-btn${loading ? ' is-loading' : ''}`}
                 onClick={onRefresh}
-                aria-label="刷新"
-                aria-busy={loading}
-              >
-                <RefreshCw
-                  className="inbox-toolbar-icon"
-                  strokeWidth={1.7}
-                  aria-hidden="true"
-                />
-                <span className="inbox-toolbar-label">刷新</span>
-              </Button>
+                busy={loading}
+                disabled={false}
+              />
             </TooltipTrigger>
             <TooltipContent>刷新</TooltipContent>
           </Tooltip>

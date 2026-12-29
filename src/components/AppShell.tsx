@@ -1017,87 +1017,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           style={{ borderColor: 'var(--op-border-subtle)' }}
         >
           {isCollapsed ? (
-            <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div
-                    className="relative grid size-8 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
-                    style={{
-                      backgroundColor: 'var(--op-recessed)',
-                      borderColor: 'var(--op-border)',
-                    }}
-                  >
-                    {avatarInitial}
-                    <span
-                      className={`op-status-dot absolute -right-0.5 -bottom-0.5 ${
-                        sseConnected ? 'is-ok' : 'is-warn'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent side="right">
-                  {username} · {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
-                </TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => logout()}
-                    aria-label="退出登录"
-                    className="inline-flex size-8 items-center justify-center rounded-[7px] text-[var(--op-text-3)] transition-colors hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]"
-                  >
-                    <LogOut className="size-3.5" strokeWidth={1.75} />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">退出登录</TooltipContent>
-              </Tooltip>
-            </>
-          ) : (
-            <>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className="grid size-7 shrink-0 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div
+                  className="relative grid size-8 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
                   style={{
                     backgroundColor: 'var(--op-recessed)',
                     borderColor: 'var(--op-border)',
                   }}
                 >
                   {avatarInitial}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-[12.5px] leading-tight font-semibold text-[var(--op-text-1)]">
-                    {username}
-                  </p>
-                  <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-tight text-[var(--op-text-3)]">
-                    <span
-                      className={`op-status-dot ${sseConnected ? 'is-ok' : 'is-warn'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
-                    </span>
-                  </p>
+                  <span
+                    className={`op-status-dot absolute -right-0.5 -bottom-0.5 ${
+                      sseConnected ? 'is-ok' : 'is-warn'
+                    }`}
+                    aria-hidden="true"
+                  />
                 </div>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {username} · {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className="grid size-7 shrink-0 place-items-center rounded-[8px] border text-[12px] font-semibold text-[var(--op-text-1)]"
+                style={{
+                  backgroundColor: 'var(--op-recessed)',
+                  borderColor: 'var(--op-border)',
+                }}
+              >
+                {avatarInitial}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[12.5px] leading-tight font-semibold text-[var(--op-text-1)]">
+                  {username}
+                </p>
+                <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-tight text-[var(--op-text-3)]">
+                  <span
+                    className={`op-status-dot ${sseConnected ? 'is-ok' : 'is-warn'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {sseConnected ? 'SSE 实时在线' : 'SSE 重连中'}
+                  </span>
+                </p>
               </div>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => logout()}
-                    aria-label="退出登录"
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--op-text-3)] transition-colors hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]"
-                  >
-                    <LogOut className="size-3.5" strokeWidth={1.75} />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">退出登录</TooltipContent>
-              </Tooltip>
-            </>
+            </div>
           )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => logout()}
+                aria-label="退出登录"
+                className="size-[var(--console-action-height)] rounded-[var(--console-action-radius)] text-[var(--op-text-3)] hover:bg-[var(--op-nav-hover-bg)] hover:text-[var(--op-text-1)]"
+              >
+                <LogOut className="size-3.5" strokeWidth={1.75} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">退出登录</TooltipContent>
+          </Tooltip>
         </div>
       </div>
     );
@@ -1199,7 +1182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               (event.currentTarget as HTMLElement).focus({ preventScroll: true });
             }
           }}
-          className="w-[264px] max-w-[85vw] p-0"
+          className="op-navigation-sheet w-[264px] max-w-[85vw] p-0"
           style={{
             backgroundColor: 'var(--op-sheet)',
             borderColor: 'var(--op-border)',

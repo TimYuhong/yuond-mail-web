@@ -316,7 +316,7 @@ export function DomainOnboardModal({
       <DialogContent
         showCloseButton={!submitting}
         aria-busy={submitting}
-        className="max-h-[88dvh] overflow-y-auto sm:max-w-[480px]"
+        className="sm:max-w-[480px]"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -335,7 +335,7 @@ export function DomainOnboardModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate>
-          <fieldset disabled={submitting} className="min-w-0 space-y-3.5">
+          <fieldset disabled={submitting} className="min-w-0 space-y-3">
             {!resourcesReady ? (
               <>
                 <div className="space-y-1.5">
@@ -346,10 +346,10 @@ export function DomainOnboardModal({
                   >
                     域名
                   </label>
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Input
                       id="onboard-domain"
-                      className="min-w-0 flex-1"
+                      className="min-w-0 flex-[1_1_130px]"
                       autoComplete="off"
                       spellCheck={false}
                       value={domain}
@@ -373,7 +373,7 @@ export function DomainOnboardModal({
                       ref={checkButtonRef}
                       type="button"
                       variant="outline"
-                      className="w-full sm:w-auto"
+                      className="flex-auto sm:flex-none"
                       onClick={handleCheckMx}
                       disabled={checking || submitting}
                     >
@@ -456,7 +456,7 @@ export function DomainOnboardModal({
               </div>
             ) : null}
 
-            <DialogFooter className="pt-2">
+            <DialogFooter>
               {resourcesReady ? (
                 <Button
                   ref={doneButtonRef}

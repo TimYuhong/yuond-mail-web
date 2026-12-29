@@ -189,8 +189,8 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete {
   position: relative;
   z-index: 2;
-  width: 24px;
-  height: 24px;
+  width: var(--console-action-height);
+  height: var(--console-action-height);
   flex: none;
   margin-top: -2px;
   padding: 0;
@@ -233,7 +233,7 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   z-index: 2;
   align-self: flex-start;
   height: auto;
-  min-height: 26px;
+  min-height: var(--console-action-height);
   margin-top: 7px;
   padding: 3px 10px;
   gap: 6px;
@@ -267,17 +267,17 @@ html[data-accent='carbon'].dark .inbox-message-active-bg::before {
   color: var(--in-live);
 }
 
-@media (hover: none), (any-pointer: coarse) {
+@media (max-width: 767px), (hover: none), (any-pointer: coarse) {
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-delete {
-    width: 36px;
-    height: 36px;
+    width: var(--console-control-height);
+    height: var(--console-control-height);
     margin-top: -6px;
     opacity: 0.82;
     pointer-events: auto;
   }
 
   .inbox-drawer-r51 .inbox-message-row .inbox-drawer-otp-badge {
-    min-height: 36px;
+    min-height: var(--console-control-height);
   }
 }
 

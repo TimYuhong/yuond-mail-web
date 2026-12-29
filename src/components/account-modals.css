@@ -1,34 +1,5 @@
 /* Local styles shared by the account management modals. */
 
-.acct-advanced-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 9px 12px;
-  border: 1px solid var(--op-border);
-  border-radius: var(--ds-radius-control);
-  background: transparent;
-  color: var(--op-text-2);
-  font-size: 12px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.acct-advanced-toggle:hover {
-  background: var(--op-hover);
-  color: var(--op-text-1);
-}
-
-.acct-advanced-toggle:focus-visible {
-  outline: 2px solid var(--ds-border-focus);
-  outline-offset: 2px;
-}
-
 .acct-advanced-toggle svg {
   flex: 0 0 auto;
   transition: transform 0.15s ease;
@@ -221,8 +192,8 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  padding: 10px 12px;
+  min-height: var(--console-control-height);
+  padding: 5px 10px;
   border: 0;
   background: transparent;
   color: var(--op-text-2);
@@ -387,12 +358,12 @@
   }
 
   .maddy-step-trigger {
-    padding: 9px 10px;
+    gap: 6px;
+    padding-inline: 8px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .acct-advanced-toggle,
   .acct-advanced-toggle svg {
     transition: none;
   }

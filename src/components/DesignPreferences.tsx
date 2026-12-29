@@ -53,7 +53,7 @@ export function DesignPreferences() {
         </span>
       </label>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[450px]">
+        <DialogContent className="sm:max-w-[450px]">
           <DialogHeader>
             <DialogTitle>界面配色</DialogTitle>
             <DialogDescription>点击复制当前色值，导出的 JSON 仅包含颜色变量和色值。</DialogDescription>

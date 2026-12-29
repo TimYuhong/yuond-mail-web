@@ -185,6 +185,12 @@
   line-height: 1.45;
 }
 
+.inbox-drawer-r51 :is(.inbox-drawer-load-more, .inbox-drawer-empty button, .inbox-drawer-empty-state button, .inbox-drawer-detail-state button) {
+  min-height: var(--console-control-height);
+  font-size: 13px;
+  border-radius: var(--console-control-radius);
+}
+
 .inbox-drawer-r51 .inbox-drawer-load-more {
   flex: none;
   width: 100%;
@@ -295,7 +301,7 @@
 
   .inbox-drawer-r51 .inbox-drawer-back {
     display: inline-flex;
-    min-height: 32px;
+    min-height: var(--console-control-height);
     align-items: center;
   }
 

@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
 import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -14,8 +13,8 @@ import {
 import { AccountList } from '../components/AccountList';
 import { AccountToolbar } from '../components/AccountToolbar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useAuthCore } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
+import { useAccountFilters } from '../hooks/useAccountFilters';
 import { useAccounts } from '../hooks/useAccounts';
 import { useLazyModals } from '../hooks/useLazyModals';
 import { useAccountsReturnPosition } from '../hooks/useReturnPosition';
@@ -34,14 +33,6 @@ const ACCOUNTS_MODAL_LOADERS = {
   relay: () => import('../components/MaddyRelayModal').then((m) => m.MaddyRelayModal),
 };
 
-function parseAccountSearch(params: URLSearchParams) {
-  const rawFilter = params.get('filter') || '';
-  const filter: AccountFilter = (ACCOUNT_FILTERS as readonly string[]).includes(rawFilter)
-    ? (rawFilter as AccountFilter)
-    : 'all';
-  return { q: params.get('q') || '', filter };
-}
-
 function listErrorReason(message: string) {
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
     return '无法连接服务，请检查网络后重试。';
@@ -53,22 +44,11 @@ function listErrorReason(message: string) {
 }
 
 export function AccountsPage() {
-  const { sessionGen } = useAuthCore();
-  const { search } = useLocation();
   const {
     accounts, domains, mailHost, loading, refreshing, listError, domainsError,
     domainState, helperAvailable, refresh, sync, syncingIds,
   } = useAccounts();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { q: query, filter } = parseAccountSearch(searchParams);
-  function updateFilters(q: string, nextFilter: AccountFilter) {
-    const next = new URLSearchParams(searchParams);
-    if (q) next.set('q', q);
-    else next.delete('q');
-    if (nextFilter === 'all') next.delete('filter');
-    else next.set('filter', nextFilter);
-    setSearchParams(next, { replace: true });
-  }
+  const { query, filter, updateFilters } = useAccountFilters(ACCOUNT_FILTERS);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [maddyTarget, setMaddyTarget] = useState<Account | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
@@ -161,7 +141,7 @@ export function AccountsPage() {
   const domainFailed = domainState === 'failed' || Boolean(domainsError);
   const waitingForHealth = filter === 'attention' && domainState === 'loading';
 
-  useAccountsReturnPosition(sessionGen, search, !loading && !waitingForHealth);
+  useAccountsReturnPosition(!loading && !waitingForHealth);
 
   return (
     <BlurFade className="console-accounts-scope" duration={0.16}>

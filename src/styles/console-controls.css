@@ -1,12 +1,12 @@
-/* The segment track, text field and account picker share one control height.
-   Keep these rules scoped to the console so forms and row actions are unaffected. */
-.op-sheet-r51 {
+/* Radix portals live outside the workspace. Share only dimensions globally. */
+:root {
   --console-control-height: 34px;
   --console-action-height: 30px;
   --console-control-radius: 9px;
+  --console-action-radius: 7px;
 }
 @media (max-width: 759px), (pointer: coarse) {
-  .op-sheet-r51 {
+  :root {
     --console-control-height: 38px;
     --console-action-height: 32px;
   }
@@ -17,7 +17,7 @@
 .console-topbar-switch {
   height: var(--console-action-height);
   min-width: var(--console-action-height);
-  border-radius: 7px;
+  border-radius: var(--console-action-radius);
   font-size: 12.5px;
   gap: 6px;
 }
@@ -29,14 +29,14 @@
 .op-seg-tabs.console-segments {
   min-width: 0;
   padding: 2px;
-  border-radius: var(--console-control-radius, 9px);
+  border-radius: var(--console-control-radius);
   scrollbar-width: thin;
 }
 .console-segments > .op-seg-tab {
   flex: none;
-  height: calc(var(--console-control-height, 34px) - 6px);
+  height: calc(var(--console-control-height) - 6px);
   padding-inline: 10px;
-  border-radius: 7px;
+  border-radius: var(--console-action-radius);
   font-size: 13px;
   touch-action: manipulation;
 }
@@ -58,26 +58,29 @@
   }
 }
 
+[data-slot="dialog-content"] [data-slot="input"],
 input.console-toolbar-input,
-.console-account-select input[role="combobox"],
+.op-searchable-select input[role="combobox"],
 button.console-tool-button {
-  height: var(--console-control-height, 34px);
-  border-radius: var(--console-control-radius, 9px);
+  height: var(--console-control-height);
+  border-radius: var(--console-control-radius);
   font-size: 13px;
 }
+[data-slot="dialog-content"] [data-slot="input"]:not([aria-invalid="true"]),
 input.console-toolbar-input,
-.console-account-select input[role="combobox"] {
+.op-searchable-select input[role="combobox"] {
   border: 1px solid var(--op-border);
   background: var(--op-sheet);
   color: var(--op-text-1);
   box-shadow: var(--op-shadow-card);
   text-overflow: ellipsis;
 }
-input.console-toolbar-input::placeholder { color: var(--op-text-3); }
+:is(input.console-toolbar-input, [data-slot="dialog-content"] input)::placeholder { color: var(--op-text-3); }
+[data-slot="dialog-content"] input:enabled:not([aria-invalid="true"]):hover,
 input.console-toolbar-input:hover,
-.console-account-select input[role="combobox"]:hover { border-color: var(--op-hover-border); }
+.op-searchable-select input[role="combobox"]:hover { border-color: var(--op-hover-border); }
 input.console-toolbar-input:focus-visible,
-.console-account-select input[role="combobox"]:focus-visible {
+.op-searchable-select input[role="combobox"]:focus-visible {
   outline: 2px solid var(--ds-border-focus);
   outline-offset: 2px;
   text-overflow: clip;
@@ -98,8 +101,17 @@ input.console-toolbar-input::-webkit-search-cancel-button { display: none; }
   white-space: nowrap;
   border: 0;
 }
-.console-account-select input[role="combobox"] { padding-inline: 10px 28px; }
-.console-account-select button[type="button"] { right: 9px; }
+/* Keep the existing chevron, but make the whole trailing area clickable. */
+.op-searchable-select input[role="combobox"] {
+  min-width: 0;
+  padding-inline: 10px var(--console-control-height);
+}
+.op-searchable-select input[role="combobox"] + button {
+  right: 1px;
+  width: calc(var(--console-control-height) - 2px);
+  height: calc(var(--console-control-height) - 2px);
+  border-radius: var(--console-control-radius);
+}
 @container console-sheet (width < 760px) {
   .console-account-select { flex-basis: max(105px, 32%); }
 }

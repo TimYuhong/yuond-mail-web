@@ -373,7 +373,7 @@ a[aria-current='page'] .op-nav-icon {
 .op-accent-picker button {
   display: flex;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--console-control-height);
   justify-content: flex-start;
   gap: 10px;
   padding-inline: 10px;

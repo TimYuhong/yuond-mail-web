@@ -151,13 +151,19 @@ function autoCreationStatus(info: AutoCreationInfo): {
 }
 
 function useAccountsReturnPath() {
-  const search = useLocation().state?.accountsSearch;
-  return typeof search === 'string' && search.startsWith('?') ? `/accounts${search}` : '/accounts';
+  const { state } = useLocation();
+  const search = state?.accountsSearch;
+  const forwarding = state?.fromForwarding === true;
+  const path = forwarding ? '/forwarding' : '/accounts';
+  return {
+    accountsPath: typeof search === 'string' && search.startsWith('?') ? path + search : path,
+    listName: forwarding ? '转发设置' : '主号管理',
+  };
 }
 
 export function AccountDetailPage() {
   const navigate = useNavigate();
-  const accountsPath = useAccountsReturnPath();
+  const { accountsPath, listName } = useAccountsReturnPath();
   const { id } = useParams();
   const rawId = (id || '').trim();
   const validId = /^\d+$/.test(rawId) ? Number(rawId) : 0;
@@ -172,10 +178,10 @@ export function AccountDetailPage() {
               size="xs"
               className="h-7 gap-1 px-2 text-[12px]"
               onClick={() => navigate(accountsPath)}
-              aria-label="返回主号管理"
+              aria-label={`返回${listName}`}
             >
               <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-              <span>主号管理</span>
+              <span>{listName}</span>
             </Button>
           }
           title="主号详情"
@@ -183,7 +189,7 @@ export function AccountDetailPage() {
         <div className="op-card space-y-3 p-6 text-center">
           <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>
           <Button variant="outline" size="sm" asChild>
-            <Link to={accountsPath}>返回主号列表</Link>
+            <Link to={accountsPath}>返回{listName}</Link>
           </Button>
         </div>
       </>
@@ -196,7 +202,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const transition = useAccountTransition(accountId, 'detail');
   const { handlers, light } = useAccountLight();
   const navigate = useNavigate();
-  const accountsPath = useAccountsReturnPath();
+  const { accountsPath, listName } = useAccountsReturnPath();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread } = useAuthCore();
   const unreadMap = useUnreadMap();
   const vaultUnread = useVaultUnread();
@@ -1014,10 +1020,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         transition.capture(event);
         navigate(accountsPath);
       }}
-      aria-label="返回主号管理"
+      aria-label={`返回${listName}`}
     >
       <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-      <span className="hidden sm:inline">主号管理</span>
+      <span className="hidden sm:inline">{listName}</span>
     </Button>
   );
 
@@ -1063,7 +1069,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             </div>
           ) : <p className="text-[13px] text-[var(--op-text-3)]">未找到该主号</p>}
           <Button variant="outline" size="sm" asChild>
-            <Link to={accountsPath}>返回主号列表</Link>
+            <Link to={accountsPath}>返回{listName}</Link>
           </Button>
         </div>
       </>
@@ -2423,6 +2429,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   </label>
                   <Input
                     id="apple-2fa-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     disabled={appleBusy}
                     value={appleCode}
                     onChange={(e) => setAppleCode(e.target.value)}
