@@ -1,4 +1,5 @@
 import { Fragment, useId, useState } from 'react';
+import { SlidingSegments } from './SlidingSegments';
 import './overview-distribution.css';
 
 interface OverviewDistributionProps {
@@ -108,9 +109,11 @@ export function OverviewDistribution({
         <h2 className="ov-dist-title" id={titleId}>
           邮箱地址分布
         </h2>
-        <div className="ov-dist-switch" role="group" aria-label="统计维度">
+        <SlidingSegments selection={mode} className="op-seg-tabs ov-dist-switch" role="group" aria-label="统计维度">
           <button
             type="button"
+            className="op-seg-tab"
+            data-active={mode === 'source'}
             aria-pressed={mode === 'source'}
             onClick={() => setMode('source')}
           >
@@ -118,12 +121,14 @@ export function OverviewDistribution({
           </button>
           <button
             type="button"
+            className="op-seg-tab"
+            data-active={mode === 'purpose'}
             aria-pressed={mode === 'purpose'}
             onClick={() => setMode('purpose')}
           >
             按用途
           </button>
-        </div>
+        </SlidingSegments>
       </div>
 
       <div className="ov-dist-body">

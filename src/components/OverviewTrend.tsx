@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ArrivalTrend } from '../lib/types';
+import { SlidingSegments } from './SlidingSegments';
 import './overview-trend.css';
 
 type RangeKey = 'hourly' | 'daily';
@@ -168,10 +169,11 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
             {hasData ? `北京时间 · 截至 ${slots.cutoff}` : '北京时间'}
           </span>
         </div>
-        <div className="ov-trend-seg" role="group" aria-label="收件统计时段">
+        <SlidingSegments selection={range} className="op-seg-tabs ov-trend-seg" role="group" aria-label="收件统计时段">
           <button
             type="button"
-            className="ov-trend-seg-btn"
+            className="op-seg-tab ov-trend-seg-btn"
+            data-active={range === 'hourly'}
             aria-pressed={range === 'hourly'}
             onClick={() => setRange('hourly')}
           >
@@ -179,13 +181,14 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
           </button>
           <button
             type="button"
-            className="ov-trend-seg-btn"
+            className="op-seg-tab ov-trend-seg-btn"
+            data-active={range === 'daily'}
             aria-pressed={range === 'daily'}
             onClick={() => setRange('daily')}
           >
             7 天
           </button>
-        </div>
+        </SlidingSegments>
       </div>
 
       {hasData && error ? (

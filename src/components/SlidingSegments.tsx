@@ -15,7 +15,7 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
     const root = group.current!;
     const indicator = plate.current!;
     const active = root.querySelector<HTMLButtonElement>(
-      '.op-seg-tab:is([aria-checked="true"], [aria-selected="true"])'
+      '.op-seg-tab:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])'
     );
     if (!active) {
       indicator.hidden = true;
