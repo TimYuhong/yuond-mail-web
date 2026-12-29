@@ -680,7 +680,7 @@ export function OverviewPage() {
               busy={loading}
               variant="ghost"
               size="sm"
-              className="r51-action max-sm:size-9 max-sm:px-0"
+              className="r51-action"
               onClick={() => {
                 void loadOverview();
                 trend.onRetry();
@@ -689,7 +689,7 @@ export function OverviewPage() {
             <Button
               type="button"
               size="sm"
-              className="r51-action rounded-full max-sm:size-9 max-sm:px-0"
+              className="r51-action max-sm:w-8 max-sm:px-0"
               onClick={() => void modals.open('alias', 'topbar-alias')}
               aria-busy={modals.slowTrigger === 'topbar-alias' || undefined}
               aria-disabled={
@@ -715,7 +715,7 @@ export function OverviewPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="r51-action max-sm:size-9 max-sm:px-0"
+              className="r51-action max-sm:w-8 max-sm:px-0"
               onClick={() => void modals.open('onboard', 'topbar-onboard')}
               aria-busy={modals.slowTrigger === 'topbar-onboard' || undefined}
               aria-disabled={

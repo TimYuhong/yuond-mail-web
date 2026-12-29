@@ -174,13 +174,13 @@ export function AccountsPage() {
               busy={refreshing}
               onClick={refresh}
               variant="ghost"
-              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
+              className="hidden px-2.5 sm:inline-flex"
             />
             <Button
               type="button"
               variant="outline"
               size="xs"
-              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
+              className="hidden px-2.5 sm:inline-flex"
               disabled={helperUnavailable}
               aria-busy={modals.slowTrigger === 'topbar-onboard' || undefined}
               aria-disabled={
@@ -200,7 +200,7 @@ export function AccountsPage() {
             <Button
               type="button"
               size="xs"
-              className="h-[30px] rounded-[7px] px-2 text-[12px] sm:px-2.5"
+              className="px-2 sm:px-2.5"
               aria-busy={modals.slowTrigger === 'topbar-account' || undefined}
               aria-disabled={
                 modals.slowTrigger !== null && modals.slowTrigger !== 'topbar-account'
@@ -222,7 +222,7 @@ export function AccountsPage() {
                   type="button"
                   variant="outline"
                   size="icon-xs"
-                  className="size-[30px] rounded-[7px] sm:hidden"
+                  className="sm:hidden"
                   aria-label="更多主号操作"
                   aria-busy={modals.slowTrigger === 'mobile-menu' || undefined}
                 >

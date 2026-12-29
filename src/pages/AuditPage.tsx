@@ -13,7 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { ConsoleRefresh } from '@/components/ConsoleRefresh';
+import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuTrigger,
@@ -442,73 +442,44 @@ export function AuditPage() {
         badge={result && <span className="console-topbar-count">{total} 条</span>}
         actions={
           <>
-            {hasLocalFilter ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="h-[30px] rounded-[7px] px-2 text-[12px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
-                onClick={clearLocalFilters}
-                aria-label="重置筛选"
-              >
-                <RotateCcw className="size-3.5" strokeWidth={1.7} />
-                <span className="hidden md:inline">重置筛选</span>
-              </Button>
-            ) : null}
-
+            {hasLocalFilter && <ConsoleReset label="重置筛选" onClick={clearLocalFilters} />}
             <ConsoleRefresh label="刷新审计记录" busy={loading} onClick={() => void loadPage(committedPage)} />
           </>
         }
       />
 
-      {/* Flush Level-2 Toolbar Strip */}
-      <div className="op-toolbar-strip">
-        <div className="console-audit-filter-row">
-          <div className="relative flex min-w-0 flex-1 items-center sm:max-w-[360px]">
-            <ConsoleSearch
-              value={filterInput}
-              onChange={setFilterInput}
-              maxLength={192}
-              placeholder="筛选操作、管理员、对象或请求编号…"
-              label="筛选审计记录"
-              onClear={() => { setFilterInput(''); updateParams({ q: null }); }}
-            />
-          </div>
-
-          <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="text-xs"
-                  aria-label={`审计时间范围，当前为${period.label}`}>
-                  {period.label}
-                  <ChevronDown className="size-3.5" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuRadioGroup
-                  value={String(days)}
-                  onValueChange={(value) => updateParams({ days: value === '0' ? null : value })}
-                >
-                  {PERIODS.map((item) => (
-                    <DropdownMenuRadioItem key={item.days} value={String(item.days)}>
-                      {item.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span className="text-xs whitespace-nowrap text-[var(--op-text-3)] tabular-nums" role="status">
-              {loading || filterInput.trim() !== urlQuery.trim() ? '筛选中…' : !result ? '范围未确认'
-                : result.serverFiltered ? `跨页匹配 ${total} 条` : `仅本页 · ${visibleItems.length} / ${items.length} 条`}
-            </span>
-            <ConsoleFilter
-              label="按执行结果筛选"
-              controls={AUDIT_TABLE_ID}
-              options={RESULT_FILTERS}
-              value={resultFilter}
-              onChange={(value) => updateParams({ result: value === 'all' ? null : value })}
-            />
-          </div>
+      <div className="op-toolbar-strip flex flex-wrap items-center gap-2">
+        <ConsoleFilter label="按执行结果筛选" className="console-audit-results" controls={AUDIT_TABLE_ID} options={RESULT_FILTERS}
+          value={resultFilter} onChange={(value) => updateParams({ result: value === 'all' ? null : value })} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="outline" size="sm" className="console-tool-button"
+              aria-label={`审计时间范围，当前为${period.label}`}>
+              {period.label}
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup
+              value={String(days)}
+              onValueChange={(value) => updateParams({ days: value === '0' ? null : value })}
+            >
+              {PERIODS.map((item) => (
+                <DropdownMenuRadioItem key={item.days} value={String(item.days)}>
+                  {item.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div className="console-audit-query flex min-w-0 flex-auto items-center gap-2">
+          <ConsoleSearch className="flex-1 @3xl:max-w-[360px]" value={filterInput} onChange={setFilterInput}
+            maxLength={192} placeholder="筛选操作、管理员、对象或请求编号…" label="筛选审计记录"
+            onClear={() => { setFilterInput(''); updateParams({ q: null }); }} />
+          <span className="ml-auto text-xs whitespace-nowrap text-[var(--op-text-3)] tabular-nums" role="status">
+            {loading || filterInput.trim() !== urlQuery.trim() ? '筛选中…' : !result ? '范围未确认'
+              : result.serverFiltered ? `跨页匹配 ${total} 条` : `仅本页 · ${visibleItems.length} / ${items.length} 条`}
+          </span>
         </div>
       </div>
 

@@ -21,7 +21,7 @@ export function ConsoleStats<T extends string>({ label, controls, options, value
   unit?: string;
 }) {
   return (
-    <ConsoleFilter<T> label={label} controls={controls} className="console-stat-tabs"
+    <ConsoleFilter<T> label={label} controls={controls} className="console-stat-tabs console-fill"
       value={value} onChange={onChange}
       options={options.map(({ value, label, count, Icon, art }) => ({
         value, name: count === '—' ? label : `${label} ${count}${unit}`,

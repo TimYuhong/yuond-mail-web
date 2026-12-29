@@ -153,10 +153,8 @@ export function TasksPage() {
         <ConsoleStats<Filter> label="任务状态" controls={TABLE_ID}
           options={FILTERS.map(option => ({ ...option, count: groups[option.value].length }))}
           value={filter} onChange={setFilter} />
-        <div className="relative flex min-w-0 flex-auto items-center @3xl:max-w-[360px]">
-          <ConsoleSearch label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
-            onChange={setQuery} onClear={() => setQuery('')} />
-        </div>
+        <ConsoleSearch className="flex-auto @3xl:max-w-[360px]" label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
+          onChange={setQuery} onClear={() => setQuery('')} />
       </section>
       {modals.loaded.alias && (
         <modals.loaded.alias open={modals.openKey === 'alias'} accounts={accounts} initialMode="random"

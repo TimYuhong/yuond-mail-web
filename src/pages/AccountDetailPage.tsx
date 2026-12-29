@@ -1,5 +1,6 @@
 import { ConsoleFilter } from '../components/ConsoleFilter';
 import { MailStatLink } from '../components/MailArtwork';
+import { ConsoleRefresh } from '../components/ConsoleRefresh';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { BatchQuantity, useBatchGeneration } from '../components/BatchGeneration';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1008,7 +1009,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       type="button"
       variant="outline"
       size="xs"
-      className="h-7 gap-1 px-2 text-[12px] max-sm:w-7 max-sm:px-0"
+      className="h-[var(--console-action-height)] gap-1 px-2 text-[12px] max-sm:w-8 max-sm:px-0"
       onClick={event => {
         transition.capture(event);
         navigate(accountsPath);
@@ -1178,18 +1179,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         badge={topbarBadge}
         actions={
           <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="op-topbar-btn hidden xl:inline-flex"
-              onClick={handleSync}
-              disabled={syncing}
-              aria-label="立即同步"
-            >
-              <RefreshCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              <span>同步</span>
-            </Button>
+            <ConsoleRefresh label="立即同步" text="同步" size="sm" busy={syncing}
+              onClick={handleSync} className="hidden xl:inline-flex" />
 
             {!custom ? (
               <>
@@ -1197,7 +1188,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="op-topbar-btn hidden sm:inline-flex tabular-nums"
+                  className="hidden sm:inline-flex tabular-nums"
                   onClick={handleCreateAliasNow}
                   disabled={
                     !account.enabled ||
@@ -1224,7 +1215,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="op-topbar-btn hidden xl:inline-flex"
+                  className="hidden xl:inline-flex"
                   onClick={() => void modals.open('alias', 'topbar-alias-icloud')}
                   aria-busy={modals.slowTrigger === 'topbar-alias-icloud' || undefined}
                   aria-disabled={
@@ -1245,7 +1236,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 <Button
                   type="button"
                   size="sm"
-                  className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
+                  className="max-sm:w-8 max-sm:px-0"
                   onClick={() => void modals.open('relay', 'topbar-relay')}
                   aria-busy={modals.slowTrigger === 'topbar-relay' || undefined}
                   aria-disabled={
@@ -1273,7 +1264,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               <Button
                 type="button"
                 size="sm"
-                className="op-topbar-btn max-sm:w-[30px] max-sm:px-0"
+                className="max-sm:w-8 max-sm:px-0"
                 onClick={() => void modals.open('alias', 'topbar-alias-custom')}
                 aria-busy={modals.slowTrigger === 'topbar-alias-custom' || undefined}
                 aria-disabled={
@@ -1300,7 +1291,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   type="button"
                   variant="outline"
                   size="icon-sm"
-                  className="op-topbar-btn w-[30px]"
                   aria-label="主号更多操作"
                   aria-busy={modals.slowTrigger === 'topbar-menu' || undefined}
                 >
@@ -1912,7 +1902,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     type="button"
                     variant="ghost"
                     size="xs"
-                    className="h-6 px-2 text-[11.5px] text-[var(--op-text-2)]"
+                    className="h-[var(--console-action-height)] px-2 text-xs text-[var(--op-text-2)]"
                     onClick={() => {
                       const nextOpen = !allGroupsOpen;
                       setOpenGroupKeys(
@@ -1927,17 +1917,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
               </div>
 
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
-                  <ConsoleSearch id="account-alias-search" label="搜索本主号的外部邮箱地址或标签"
-                    value={query} onClear={clearSearch} placeholder="搜索外部邮箱地址或标签…"
-                    onChange={(nextQuery) => {
-                      if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
-                      setQuery(nextQuery);
-                    }} />
-                </div>
+                <ConsoleSearch className="flex-[1_1_150px] sm:w-64 sm:flex-initial" id="account-alias-search" label="搜索本主号的外部邮箱地址或标签"
+                  value={query} onClear={clearSearch} placeholder="搜索外部邮箱地址或标签…"
+                  onChange={(nextQuery) => {
+                    if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
+                    setQuery(nextQuery);
+                  }} />
 
                 {filtered.length > 0 ? (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 py-1.5 text-[12px] text-[var(--op-text-2)] select-none">
+                  <label className="flex h-[var(--console-control-height)] shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 text-xs text-[var(--op-text-2)] select-none">
                     <Checkbox
                       checked={
                         allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false
@@ -1950,8 +1938,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       aria-label={selectLabel}
                       disabled={batchBusy}
                     />
-                    <span className="whitespace-nowrap">
-                      {selectLabel}
+                    <span className="hidden whitespace-nowrap sm:inline">{selectLabel}</span>
+                    <span className="whitespace-nowrap sm:hidden" title={selectLabel}>
+                      全选 {filtered.length}{!allGroupsOpen && '（含折叠组）'}
                     </span>
                   </label>
                 ) : null}

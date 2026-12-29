@@ -1290,7 +1290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex shrink-0 items-center gap-1.5">
             <div
               ref={setActionsSlot}
-              className={hasActions ? 'flex items-center gap-1.5' : 'hidden'}
+              className={hasActions ? 'console-topbar-actions flex items-center gap-1.5' : 'hidden'}
             />
 
             {hasActions ? (

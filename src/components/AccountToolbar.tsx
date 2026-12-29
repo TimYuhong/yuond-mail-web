@@ -167,19 +167,13 @@ export function AccountToolbar({
         <ConsoleFilter
           value={filter}
           label="按主号类型筛选"
-          className="acct-tb-segments"
+          className="console-fill"
           options={FILTER_OPTIONS}
           onChange={onFilterChange}
         />
 
-        <form
-          role="search"
-          className="acct-tb-search"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <ConsoleSearch type="search" label="搜索主号、域名或邮箱" placeholder="搜索主号、域名或邮箱"
-            value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
-        </form>
+        <ConsoleSearch className="acct-tb-search" type="search" label="搜索主号、域名或邮箱"
+          placeholder="搜索主号、域名或邮箱" value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
       </div>
     </section>
   );

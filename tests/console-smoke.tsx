@@ -6,7 +6,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { MailStatLink, MailArtwork } from '../src/components/MailArtwork';
 import { SenderMark } from '../src/components/SenderMark';
 import { ConsoleStats } from '../src/components/ConsoleStats';
-import { ConsoleRefresh } from '../src/components/ConsoleRefresh';
+import { ConsoleRefresh, ConsoleReset } from '../src/components/ConsoleRefresh';
+import { ConsoleFilter } from '../src/components/ConsoleFilter';
+import { ConsoleSearch } from '../src/components/ConsoleSearch';
+import { AccountToolbar } from '../src/components/AccountToolbar';
 import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
 import { TooltipProvider } from '../src/components/ui/tooltip';
@@ -45,6 +48,28 @@ assert.match(mailboxFilters, /aria-label="全部 0"/);
 assert.match(mailboxFilters, /aria-label="iCloud"/);
 assert.match(mailboxFilters, /data-sliding-segments/);
 assert.match(mailboxFilters, /console-stat-tabs/);
+const timeWindows = render(<ConsoleFilter<number> label="性能统计时间窗口" value={3600} onChange={() => {}}
+  options={[{ value: 300, label: '5分钟' }, { value: 3600, label: '1小时' }]} />);
+assert.match(timeWindows, /role="radiogroup"/);
+assert.match(timeWindows, /role="radio"[^>]*aria-checked="true"[^>]*tabindex="0"[^>]*>1小时/i);
+assert.match(timeWindows, /data-sliding-segments/);
+const settingsTabs = render(<ConsoleFilter label="设置页签" value="status" onChange={() => {}}
+  tabs={{ idPrefix: 'tab-', panelPrefix: 'panel-' }}
+  options={[{ value: 'status', label: '系统状态' }, { value: 'perf', label: '性能监控' }]} />);
+assert.match(settingsTabs, /role="tablist"/);
+assert.match(settingsTabs, /id="tab-status" role="tab" aria-selected="true" aria-controls="panel-status"/);
+assert.match(settingsTabs, /aria-selected="false" aria-controls="panel-perf" tabindex="-1"/i);
+assert.doesNotMatch(settingsTabs, /aria-checked/);
+const search = (value: string) => render(<ConsoleSearch label="搜索日志" placeholder="搜索…" value={value}
+  onChange={() => {}} onClear={() => {}} onSubmit={() => {}} />);
+assert.match(search('imap'), /role="search" aria-label="搜索日志"/);
+assert.match(search('imap'), /aria-label="清空搜索"/);
+assert.doesNotMatch(search(''), /aria-label="清空搜索"/);
+const toolbar = render(<AccountToolbar rows={[]} filter="all" query="" onFilterChange={() => {}} onQueryChange={() => {}} />);
+assert.match(toolbar, /aria-label="需关注 0 个"/);
+assert.match(toolbar, /type="search"/);
+assert.match(toolbar, /data-sliding-segments/);
+assert.match(render(<ConsoleReset label="重置筛选" onClick={() => {}} />), /aria-label="重置筛选"/);
 const busyRefresh = render(<ConsoleRefresh label="刷新收件箱" busy onClick={() => {}} />);
 assert.match(busyRefresh, /aria-label="刷新收件箱"/);
 assert.match(busyRefresh, /aria-busy="true"/);

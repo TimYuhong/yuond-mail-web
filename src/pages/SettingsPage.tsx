@@ -1,6 +1,7 @@
 import { DesignPreferences } from '../components/DesignPreferences';
-import { SlidingSegments } from '@/components/SlidingSegments';
-import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BellRing, BookOpen, Cable, ExternalLink, Globe, KeyRound, Loader2, LogOut, RadioTower, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,10 +22,10 @@ import './console-layout.css';
 
 type SettingsTab = 'status' | 'perf' | 'security';
 
-const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
-  { id: 'status', label: '系统状态' },
-  { id: 'perf', label: '性能监控' },
-  { id: 'security', label: '安全设置' },
+const SETTINGS_TABS: ReadonlyArray<{ value: SettingsTab; label: string }> = [
+  { value: 'status', label: '系统状态' },
+  { value: 'perf', label: '性能监控' },
+  { value: 'security', label: '安全设置' },
 ];
 
 function parseTabParam(raw: string | null): SettingsTab {
@@ -68,8 +69,6 @@ export function SettingsPage() {
   const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdInvalidField, setPwdInvalidField] = useState<'curr' | 'new' | 'confirm' | null>(null);
 
-  const desktopTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const mobileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const newPwdBytes = useMemo(() => new TextEncoder().encode(newPwd).length, [newPwd]);
   const newPwdBytesValid = newPwdBytes >= 12 && newPwdBytes <= 72;
@@ -157,27 +156,16 @@ export function SettingsPage() {
     [searchParams, setSearchParams]
   );
 
-  const handleTabKeyDown = (
-    e: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-    refs: React.MutableRefObject<Array<HTMLButtonElement | null>>
-  ) => {
-    let nextIndex = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      nextIndex = (index + 1) % SETTINGS_TABS.length;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
-    } else if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = SETTINGS_TABS.length - 1;
-    }
-    if (nextIndex < 0) return;
-    e.preventDefault();
-    const target = SETTINGS_TABS[nextIndex];
-    handleSelectTab(target.id);
-    refs.current[nextIndex]?.focus();
-  };
+  const renderTabs = (mobile: boolean) => (
+    <ConsoleFilter<SettingsTab>
+      label="设置与状态页签"
+      tabs={{ idPrefix: mobile ? 'settings-tab-mobile-' : 'settings-tab-', panelPrefix: 'settings-panel-' }}
+      className={mobile ? 'grid w-full grid-cols-3' : 'hidden sm:inline-flex'}
+      options={SETTINGS_TABS}
+      value={activeTab}
+      onChange={handleSelectTab}
+    />
+  );
 
   const handleCheckConn = async () => {
     if (checkingConnRef.current) return;
@@ -296,90 +284,13 @@ export function SettingsPage() {
         }
         actions={
           <>
-            {/* Desktop/tablet integrated segmented tabs inside 52px topbar */}
-            <SlidingSegments
-              selection={activeTab}
-              role="tablist"
-              aria-label="设置与状态页签"
-              className="op-seg-tabs hidden sm:inline-flex"
-            >
-              {SETTINGS_TABS.map((tab, idx) => {
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(el) => {
-                      desktopTabRefs.current[idx] = el;
-                    }}
-                    id={`settings-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`settings-panel-${tab.id}`}
-                    tabIndex={selected ? 0 : -1}
-                    data-active={selected ? 'true' : 'false'}
-                    className="op-seg-tab"
-                    onClick={() => handleSelectTab(tab.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, idx, desktopTabRefs)}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </SlidingSegments>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={handleTopbarRefresh}
-              disabled={activeTab === 'status' && connBusy}
-              aria-label="刷新当前页签状态"
-            >
-              <RefreshCw
-                className={`size-3.5 ${activeTab === 'status' && connBusy ? 'animate-spin' : ''}`}
-                strokeWidth={1.7}
-              />
-              <span className="hidden md:inline">刷新</span>
-            </Button>
+            {renderTabs(false)}
+            <ConsoleRefresh label="刷新当前页签状态" busy={activeTab === 'status' && connBusy}
+              onClick={handleTopbarRefresh} />
           </>
         }
       />
-
-      {/* Mobile compact tab strip (keeps 52px mobile topbar uncrowded) */}
-      <div className="sm:hidden">
-        <SlidingSegments
-          selection={activeTab}
-          role="tablist"
-          aria-label="设置与状态页签"
-          className="op-seg-tabs grid w-full grid-cols-3"
-        >
-          {SETTINGS_TABS.map((tab, idx) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  mobileTabRefs.current[idx] = el;
-                }}
-                id={`settings-tab-mobile-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`settings-panel-${tab.id}`}
-                tabIndex={selected ? 0 : -1}
-                data-active={selected ? 'true' : 'false'}
-                className="op-seg-tab w-full"
-                onClick={() => handleSelectTab(tab.id)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx, mobileTabRefs)}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </SlidingSegments>
-      </div>
+      <div className="sm:hidden">{renderTabs(true)}</div>
 
       {/* Tab 1: System Status (Asymmetric 7:5 Layout) */}
       <section

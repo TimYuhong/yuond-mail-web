@@ -3,6 +3,7 @@
 @import "./styles/switch.css";
 @import "./styles/searchable-select.css";
 @import "./styles/overlay-motion.css";
+@import "./styles/console-controls.css";
 @source not "../mail-stack";
 
 /* ==========================================================================

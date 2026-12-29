@@ -2,12 +2,12 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
   color: var(--op-text-1);
 }
 
-/* Single-layer summary band: equal cells, label above tabular metric. */
+/* Keep the attention shortcut in the summary while leaving type filters independent. */
 .acct-tb-summary {
   display: grid;
   grid-auto-flow: column;
@@ -23,22 +23,18 @@
 
 .acct-tb-stat {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 7px;
   min-width: 0;
-  padding: 12px 16px;
+  padding: 0 6px;
+  min-height: calc(var(--console-control-height) - 2px);
   white-space: nowrap;
   font: inherit;
   color: inherit;
-  text-align: left;
 }
 
-.acct-tb-stat + .acct-tb-stat,
-.acct-tb-stat:first-child + .acct-tb-stat {
-  border-left: 1px solid var(--op-border-subtle);
-}
+.acct-tb-stat + .acct-tb-stat { border-left: 1px solid var(--op-border-subtle); }
 
 .acct-tb-stat-head {
   display: flex;
@@ -59,9 +55,9 @@
 .acct-tb-stat-value {
   display: block;
   color: var(--op-text-1);
-  font-size: 21px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 25px;
+  line-height: 1.2;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -164,228 +160,42 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-}
-
-.acct-tb-segments.op-seg-tabs {
-  position: relative;
-  isolation: isolate;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 100%;
-  min-width: 0;
-  flex: 0 1 auto;
-  padding: 2px;
-  border: 1px solid var(--op-border-subtle);
-  border-radius: 9px;
-  background: var(--op-sheet);
-}
-
-.acct-tb .op-seg-tab {
-  height: 30px;
-  padding: 0 13px;
-  font-size: 13px;
-  border-radius: 7px;
-}
-
-.acct-tb .op-seg-tab:focus-visible {
-  outline: 2px solid var(--ds-border-focus);
-  outline-offset: -2px;
 }
 
 .acct-tb-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 1 300px;
-  width: clamp(220px, 28vw, 320px);
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
+  flex: 0 1 320px;
 }
 
-.acct-tb-search .mail-search-icon {
-  position: absolute;
-  left: 11px;
-  width: 14px;
-  height: 14px;
-  color: var(--op-text-3);
-  pointer-events: none;
+@container console-sheet (width < 760px) {
+  .acct-tb-controls { flex-direction: column; align-items: stretch; }
+  .acct-tb-search { flex: none; }
 }
 
-.acct-tb-search .mail-search-input {
-  width: 100%;
-  height: 36px;
-  min-width: 0;
-  padding: 0 32px 0 32px;
-  border: 1px solid var(--op-border);
-  border-radius: 9px;
-  background: var(--op-sheet);
-  color: var(--op-text-1);
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1;
-  appearance: none;
-  -webkit-appearance: none;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+@container (width < 630px) {
+  .acct-tb-stat { flex-direction: column; padding: 5px 2px; gap: 2px; }
+  .acct-tb-stat-head { gap: 3px; }
+  .acct-tb-stat-label { font-size: 12px; }
 }
 
-.acct-tb-search .mail-search-input::placeholder {
-  color: var(--op-text-3);
-}
-
-.acct-tb-search .mail-search-input:hover {
-  border-color: var(--op-hover-border);
-}
-
-.acct-tb-search .mail-search-input:focus {
-  outline: none;
-  border-color: var(--op-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-accent) 18%, transparent);
-}
-
-.acct-tb-search .mail-search-clear {
-  position: absolute;
-  right: 3px;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--op-text-3);
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.acct-tb-search .mail-search-clear:hover {
-  background: var(--op-hover);
-  color: var(--op-text-1);
-}
-
-.acct-tb-search .mail-search-clear:focus-visible {
-  outline: 2px solid var(--ds-border-focus);
-  outline-offset: -1px;
-}
-
-@container (max-width: 560px) {
-  .acct-tb-summary > .acct-tb-stat {
-    gap: 3px;
-    padding: 9px 6px;
-  }
-
-  .acct-tb-stat-head {
-    gap: 5px;
-  }
-
-  .acct-tb-stat-label {
-    font-size: 12px;
-    line-height: 15px;
-  }
-
-  .acct-tb-stat-value {
-    font-size: 19px;
-    line-height: 21px;
-  }
-
-  .acct-tb-stat-head {
-    min-height: 15px;
-  }
-
-  .acct-tb-controls {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .acct-tb-segments.op-seg-tabs {
-    display: flex;
-    width: 100%;
-  }
-
-  .acct-tb .op-seg-tab {
-    flex: 1 1 0;
-    min-width: 0;
-    height: 30px;
-    padding: 0 6px;
-  }
-
-  .acct-tb-search {
-    flex: 1 1 auto;
-    width: 100%;
-  }
-
-  .acct-tb-search .mail-search-input {
-    height: 36px;
-    font-size: 13px;
-  }
-
-  .acct-tb-search .mail-search-clear {
-    width: 30px;
-    height: 30px;
-  }
-}
-
-@container (max-width: 420px) {
-  /* Six metrics wrap to a balanced 3×2 grid instead of leaving an orphan cell. */
+/* Keep all six metrics legible if one or more accounts are still pending. */
+@container (width < 360px) {
   .acct-tb-summary[data-count="6"] {
     grid-auto-flow: row;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-
-  .acct-tb-summary[data-count="6"] > .acct-tb-stat:nth-child(3n + 1) {
-    border-left: 0;
+  .acct-tb-summary[data-count="6"] > .acct-tb-stat {
+    flex-direction: row;
+    gap: 3px;
   }
-
+  .acct-tb-summary[data-count="6"] > .acct-tb-stat:nth-child(4) { border-left: 0; }
   .acct-tb-summary[data-count="6"] > .acct-tb-stat:nth-child(n + 4) {
     border-top: 1px solid var(--op-border-subtle);
   }
 }
 
-@container (max-width: 380px) {
-  .acct-tb-summary > .acct-tb-stat {
-    padding: 8px 4px;
-  }
-
-  .acct-tb-stat-head {
-    gap: 4px;
-  }
-
-  .acct-tb-stat-label {
-    letter-spacing: -0.02em;
-  }
-
-  .acct-tb-search .mail-search-input {
-    padding-left: 30px;
-    padding-right: 30px;
-    font-size: 12.5px;
-  }
-
-  .acct-tb-search .mail-search-icon {
-    left: 9px;
-    width: 13px;
-    height: 13px;
-  }
-
-  .acct-tb-search .mail-search-clear {
-    right: 2px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .acct-tb-stat.is-action,
-  .acct-tb-search .mail-search-input,
-  .acct-tb-search .mail-search-clear {
-    transition: none;
-  }
-
-  .acct-tb-stat-value.is-updated {
-    animation: none;
-  }
+  .acct-tb-stat.is-action { transition: none; }
+  .acct-tb-stat-value.is-updated { animation: none; }
 }
-
-.acct-tb-search input::-webkit-search-cancel-button { display: none; }

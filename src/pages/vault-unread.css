@@ -151,8 +151,8 @@
   }
 }
 
-.vault-page .vault-folder-toggle { --art-width: 37px; }
-.vault-page .vault-folder-card { --art-width: 40px; }
+.vault-page .vault-folder-toggle { --art-width: 23px; }
+.vault-page .vault-folder-card { --art-width: 30px; }
 .vault-page .vault-folder-card .vault-folder-icon { background: transparent; border: 0; }
 .vault-page .vault-all {
   background-image: radial-gradient(ellipse at left, color-mix(in srgb, var(--op-status-warn) 10%, transparent), transparent 75%);

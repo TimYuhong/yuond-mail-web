@@ -885,13 +885,12 @@ export function AliasesPage() {
               onClick={refresh}
               disabled={refreshing}
               variant="ghost" size="sm"
-              className="op-topbar-btn aliases-refresh"
             />
 
             <Button
               type="button"
               size="sm"
-              className="op-topbar-btn aliases-create"
+              className="aliases-create"
               aria-label="新建邮箱"
               aria-busy={modals.slowTrigger === 'topbar-alias' || undefined}
               aria-disabled={
@@ -920,7 +919,6 @@ export function AliasesPage() {
                   type="button"
                   variant="outline"
                   size="icon-sm"
-                  className="op-topbar-btn w-[30px]"
                   aria-label="批量导出与更多操作"
                   disabled={!data || !total || busyBatch}
                 >
@@ -997,20 +995,13 @@ export function AliasesPage() {
               unit=""
               onChange={setQuickFilter}
             />
-            <form
-              className="mail-search min-w-[200px] flex-1 sm:max-w-[340px]"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyQueryNow();
-              }}
-            >
-              <ConsoleSearch id="aliases-search" label="搜索邮箱地址、邮箱标签或主号"
-                placeholder="搜索邮箱…" value={queryInput} onChange={changeQuery} onClear={clearQuery} />
-            </form>
+            <ConsoleSearch id="aliases-search" label="搜索邮箱地址、邮箱标签或主号"
+              className="flex-1 sm:max-w-[340px]" placeholder="搜索邮箱…" value={queryInput}
+              onChange={changeQuery} onClear={clearQuery} onSubmit={applyQueryNow} />
 
             {accounts.length > 0 || acctIdNum !== null ? (
               <SearchableSelect
-                className="mail-filter-select aliases-toolbar-select op-searchable-select"
+                className="console-account-select op-searchable-select"
                 options={filterItems}
                 label="按主号筛选邮箱"
                 value={acctIdNum === null ? 'all' : String(acctIdNum)}
@@ -1032,7 +1023,7 @@ export function AliasesPage() {
                     type="button"
                     variant="outline"
                     size="icon-xs"
-                    className="aliases-shortcuts-trigger size-8"
+                    className="aliases-shortcuts-trigger size-[var(--console-control-height)]"
                     aria-label="键盘快捷键说明"
                     title="键盘快捷键"
                   >

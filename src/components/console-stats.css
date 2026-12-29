@@ -1,17 +1,4 @@
-/* Same one-line segmented control as the log filters. Let the labels size each tab. */
-.op-seg-tabs.console-stat-tabs {
-  min-width: 0;
-  flex: none;
-  padding: 2px;
-  border-radius: 9px;
-  scrollbar-width: thin;
-}
-.console-stat-tabs > .op-seg-tab {
-  flex: none;
-  height: 28px;
-  padding-inline: 10px;
-  font-size: 13px;
-}
+.op-seg-tabs.console-stat-tabs { flex: none; }
 .console-stat-tabs .acct-tb-stat-value {
   color: var(--op-text-3);
   font-size: 12px;
@@ -35,10 +22,6 @@
 .console-stat-icon[data-filter="running"] { color: var(--mail-info); }
 .console-stat-icon[data-filter="done"] { color: var(--op-status-ok-text); }
 
-@container console-sheet (width < 760px) {
-  .op-seg-tabs.console-stat-tabs { width: 100%; }
-  .console-stat-tabs > .op-seg-tab { flex: 1 0 auto; height: 32px; }
-}
 @container console-sheet (width < 500px) {
   .console-stat-icon { display: none; }
   .console-stat-tabs > .op-seg-tab { padding-inline: 4px; font-size: 12px; gap: 4px; }

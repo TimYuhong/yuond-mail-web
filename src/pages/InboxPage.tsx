@@ -45,21 +45,19 @@ export function InboxPage() {
       <PageTopbar title="收件箱" flush badge={<span className="console-topbar-count">{items.length} 条通知</span>} actions={
         <ConsoleRefresh label="刷新收件箱" busy={refreshing} onClick={update} />
       } />
-      <section className="op-toolbar-strip space-y-3" aria-label="最近来信">
+      <section className="op-toolbar-strip inbox-filter-row" aria-label="最近来信">
         <div className="mail-stat-row">
           <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />
           <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
         </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <ConsoleFilter<Scope> label="来信范围" controls="inbox-notices" options={[
+        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-between gap-2">
+          <ConsoleFilter<Scope> label="来信范围" className="console-fill" controls="inbox-notices" options={[
             { value: 'all', label: '全部' }, { value: 'external', label: '外部' },
             { value: 'vault', label: '自用' }, { value: 'unseen', label: `未看通知 ${unread}` },
           ]} value={scope} onChange={setScope} />
           {hideDetails ? <small>已隐藏来信详情</small> : (
-            <div className="relative flex min-w-0 flex-auto items-center sm:max-w-80">
-              <ConsoleSearch label="搜索最近来信" placeholder="搜索发件人、主题或收件地址…" value={query}
-                onChange={setQuery} onClear={() => setQuery('')} />
-            </div>
+            <ConsoleSearch className="flex-auto sm:max-w-80" label="搜索最近来信" placeholder="搜索发件人、主题或收件地址…" value={query}
+              onChange={setQuery} onClear={() => setQuery('')} />
           )}
         </div>
       </section>

@@ -44,34 +44,7 @@
   white-space: nowrap;
 }
 
-.ov-dist-switch {
-  flex: none;
-  height: 32px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--op-recessed);
-  box-shadow: inset 0 0 0 1px var(--op-border-subtle);
-}
-
-.ov-dist-switch button {
-  height: 28px;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ov-muted);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.ov-dist-switch button[aria-checked="true"] {
-  font-weight: 600;
-}
+.ov-dist-switch { flex: none; }
 
 .ov-distribution :is(button, [tabindex]):focus-visible {
   outline: 2px solid var(--ds-border-focus, var(--op-accent));
@@ -300,17 +273,6 @@
   overflow-wrap: anywhere;
 }
 
-@media (any-pointer: coarse), (max-width: 600px) {
-  .ov-dist-switch {
-    height: 36px;
-  }
-
-  .ov-dist-switch button {
-    height: 32px;
-    padding: 0 11px;
-  }
-}
-
 @container (max-width: 360px) {
   .ov-dist-head {
     gap: 6px;
@@ -320,7 +282,7 @@
     font-size: 15px;
   }
 
-  .ov-dist-switch button {
+  .ov-dist-switch > .op-seg-tab {
     padding: 0 8px;
     font-size: 11.5px;
   }
@@ -350,7 +312,7 @@
     font-size: 14.5px;
   }
 
-  .ov-dist-switch button {
+  .ov-dist-switch > .op-seg-tab {
     padding: 0 7px;
     font-size: 11px;
   }

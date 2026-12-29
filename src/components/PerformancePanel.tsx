@@ -1,4 +1,5 @@
-import { SlidingSegments } from '@/components/SlidingSegments';
+import { ConsoleFilter } from './ConsoleFilter';
+import { ConsoleRefresh } from './ConsoleRefresh';
 import {
   Suspense,
   lazy,
@@ -7,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -20,7 +20,6 @@ import {
   Gauge,
   HardDrive,
   Radio,
-  RefreshCw,
 } from 'lucide-react';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { Button } from '@/components/ui/button';
@@ -597,7 +596,6 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
 
   const requestRef = useRef<AbortController | null>(null);
   const deferredWindowRef = useRef<PerfWindowSeconds | null>(null);
-  const windowTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const prevSignalRef = useRef(refreshSignal);
 
   const loadSnapshot = useCallback(async (targetWindow: PerfWindowSeconds, force = false) => {
@@ -810,75 +808,18 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   const activeWindowLabel =
     WINDOW_OPTIONS.find((opt) => opt.value === snapshot?.window)?.label ?? '';
 
-  const handleWindowKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    let nextIdx = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      nextIdx = (idx + 1) % WINDOW_OPTIONS.length;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      nextIdx = (idx - 1 + WINDOW_OPTIONS.length) % WINDOW_OPTIONS.length;
-    } else if (e.key === 'Home') {
-      nextIdx = 0;
-    } else if (e.key === 'End') {
-      nextIdx = WINDOW_OPTIONS.length - 1;
-    }
-    if (nextIdx < 0) return;
-    e.preventDefault();
-    setWindowSec(WINDOW_OPTIONS[nextIdx].value);
-    windowTabRefs.current[nextIdx]?.focus();
-  };
-
   return (
     <div className="console-perf-scope space-y-4">
-      {/* Control Strip: Time Window Segmented Switch + Updated Meta + Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <SlidingSegments
-            selection={windowSec}
-            role="radiogroup"
-            aria-label="性能统计时间窗口"
-            className="op-seg-tabs"
-          >
-            {WINDOW_OPTIONS.map((opt, idx) => {
-              const active = windowSec === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  ref={(el) => {
-                    windowTabRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  tabIndex={active ? 0 : -1}
-                  data-active={active ? 'true' : 'false'}
-                  className="op-seg-tab tabular-nums"
-                  onClick={() => setWindowSec(opt.value)}
-                  onKeyDown={(e) => handleWindowKeyDown(e, idx)}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </SlidingSegments>
-
-          {updatedAt ? (
-            <span className="console-mono text-[11.5px]" style={{ color: 'var(--op-text-3)' }}>
-              窗口 {activeWindowLabel} · 更新于 {formatShortTime(updatedAt)}
-            </span>
-          ) : null}
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          className="h-7 rounded-[7px] px-2.5 text-[12px]"
-          disabled={loading}
-          onClick={() => void loadSnapshot(windowSec, true)}
-        >
-          <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-          刷新采样
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ConsoleFilter<PerfWindowSeconds> label="性能统计时间窗口" buttonClassName="tabular-nums"
+          options={WINDOW_OPTIONS} value={windowSec} onChange={setWindowSec} />
+        {updatedAt && (
+          <span className="console-mono order-last w-full text-[11.5px] text-[var(--op-text-3)] sm:order-none sm:mr-auto sm:w-auto">
+            窗口 {activeWindowLabel} · 更新于 {formatShortTime(updatedAt)}
+          </span>
+        )}
+        <ConsoleRefresh label="刷新采样" text="刷新采样" busy={loading}
+          className="console-tool-button px-2" onClick={() => void loadSnapshot(windowSec, true)} />
       </div>
 
       {loading && !snapshot && !unsupported ? (

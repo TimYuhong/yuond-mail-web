@@ -21,16 +21,8 @@
   color: var(--op-text-1);
 }
 
-.r51-action {
-  font-size: 13px;
-}
-
 .r51-action[data-variant="ghost"] {
   color: var(--op-text-3);
-}
-
-@media (min-width: 640px) {
-  .r51-action[data-variant="default"] { padding-inline: 15px; }
 }
 
 .r51-overview :is(a, button, [tabindex]):focus-visible,
@@ -941,12 +933,7 @@
   .r51-overview { gap: 12px; padding: 12px; }
 }
 
-@media (max-width: 639px) {
-  .r51-action[data-variant="default"] { padding-inline: 0; }
-}
-
 @media (max-width: 565px) {
-  .r51-action[data-variant="default"] { font-size: 12px; padding-inline: 8px; }
   .r51-summary { gap: 12px; }
   .r51-hero { padding: 16px 14px; min-height: 0; }
   .r51-sub { font-size: 11.5px; gap: 2px 8px; }

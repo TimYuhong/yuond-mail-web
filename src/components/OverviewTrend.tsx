@@ -181,14 +181,14 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button type="button" variant="outline" size="icon-sm" className="ml-auto" aria-label={modeLabel}
+            <Button type="button" variant="outline" size="icon-sm" className="ml-auto size-[var(--console-control-height)]" aria-label={modeLabel}
               onClick={() => setLine(!line)}>
               <MorphIcon icon={line ? ChartColumn : ChartLine} size={16} aria-hidden="true" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>{modeLabel}</TooltipContent>
         </Tooltip>
-        <ConsoleFilter<RangeKey> label="收件统计时段" className="ov-trend-seg" buttonClassName="ov-trend-seg-btn"
+        <ConsoleFilter<RangeKey> label="收件统计时段" className="ov-trend-seg"
           options={[{ value: 'hourly', label: '24 小时' }, { value: 'daily', label: '7 天' }]}
           value={range} onChange={setRange} />
       </div>

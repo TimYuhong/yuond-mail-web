@@ -10,28 +10,7 @@
   background: transparent;
 }
 .aliases-page .aliases-search-row { gap: 10px; }
-.aliases-page .mail-search { min-width: 160px; }
-.aliases-page .aliases-toolbar-select { width: clamp(135px, 15vw, 179px); }
-.aliases-page .aliases-toolbar-select > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-.aliases-page .mail-search-input,
-.aliases-page .aliases-toolbar-select input {
-  height: 34px;
-  background: var(--op-sheet);
-  border: 1px solid var(--op-border);
-  box-shadow: var(--op-shadow-card);
-  font-size: 13px;
-  border-radius: 9px;
-}
+.aliases-page .console-search { min-width: 160px; }
 .aliases-page .mail-batch-bar {
   margin: 0 var(--alias-gutter) 12px;
   padding: 9px 12px;
@@ -131,7 +110,7 @@
     grid-template-columns: minmax(0,1fr) minmax(105px,32%);
     gap: 8px;
   }
-  .aliases-page .mail-search, .aliases-page .aliases-toolbar-select { width: 100%; min-width: 0; max-width: none; }
+  .aliases-page .console-search, .aliases-page .console-account-select { width: 100%; min-width: 0; max-width: none; }
   .aliases-page .console-stat-tabs { grid-column: 1 / -1; width: 100%; }
   .aliases-page .mail-table, .aliases-page .mail-table tbody { display: block; width: 100%; }
   .aliases-page .mail-table thead { display: none; }
@@ -182,7 +161,6 @@
   #alias-date-directories .mail-actions { flex-wrap: wrap; }
   #alias-date-directories .mail-address-cell button { min-width: 0; flex-shrink: 1; }
 }
-.aliases-page .aliases-toolbar-meta { min-height: 32px; }
 .aliases-page .aliases-shortcuts-trigger {
   color: var(--op-text-2);
   background: var(--op-sheet);
@@ -299,25 +277,23 @@
 @media (prefers-reduced-motion: reduce) {
   .aliases-page .mail-table tbody tr, .aliases-page .op-seg-tab { transition: none; }
 }
-.op-sheet-r51 .op-topbar-btn.aliases-create { border-radius: 20px; }
 @media (max-width: 639px) {
-  .op-sheet-r51 .op-topbar-btn.aliases-refresh { width: 30px; padding: 0; }
   .op-sheet-r51 header:has(.aliases-page-title) { gap: 4px; padding-inline: 7px; }
   .op-sheet-r51 header:has(.aliases-page-title) .op-count-badge { display: none; }
 }
 @media (max-width: 409px) {
-  .op-sheet-r51 .op-topbar-btn.aliases-create { width: 30px; padding: 0; }
+  .op-sheet-r51 .aliases-create { width: var(--console-action-height); padding: 0; }
 }
 
 /* Budget the minimum search width before flex line-breaking, then grow it.
    A max-content basis would orphan the shortcut button at laptop widths. */
 @container console-sheet (width >= 980px) {
-  .aliases-page .mail-search { flex-basis: 160px; }
+  .aliases-page .console-search { flex-basis: 160px; }
 }
 @container console-sheet (760px <= width < 980px) {
   .aliases-page .console-stat-tabs { width: 100%; }
   .aliases-page .console-stat-tabs > .op-seg-tab { flex: 1 0 auto; }
-  .aliases-page .mail-search { max-width: none; }
+  .aliases-page .console-search { max-width: none; }
 }
 @container console-sheet (width < 1160px) {
   .aliases-page .aliases-toolbar-meta > span { display: none; }

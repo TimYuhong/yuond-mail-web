@@ -1,9 +1,11 @@
 import { useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { SlidingSegments } from './SlidingSegments';
 
-interface ConsoleFilterProps<T extends string> {
+interface ConsoleFilterProps<T extends string | number> {
   label: string;
   controls?: string;
+  /** Use tab semantics only for switches that select a corresponding panel. */
+  tabs?: { idPrefix: string; panelPrefix: string };
   className?: string;
   buttonClassName?: string;
   options: readonly { value: T; label: ReactNode; name?: string }[];
@@ -12,10 +14,10 @@ interface ConsoleFilterProps<T extends string> {
 }
 
 // Shared roving focus and selection for the console's single-choice table filters.
-export function ConsoleFilter<T extends string>({
-  label, controls, options, value, onChange, className = '', buttonClassName = '',
+export function ConsoleFilter<T extends string | number>({
+  label, controls, tabs, options, value, onChange, className = '', buttonClassName = '',
 }: ConsoleFilterProps<T>) {
-  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const count = options.length;
@@ -31,26 +33,28 @@ export function ConsoleFilter<T extends string>({
     }
     event.preventDefault();
     onChange(options[next].value);
-    tabs.current[next]?.focus();
+    buttons.current[next]?.focus();
   }
 
   return (
     <SlidingSegments
       selection={value}
-      role="radiogroup"
+      role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={label}
-      className={`op-seg-tabs max-w-full overflow-x-auto ${className}`}
+      className={`op-seg-tabs console-segments max-w-full overflow-x-auto ${className}`}
     >
       {options.map((option, index) => {
         const active = option.value === value;
         return (
           <button
             key={option.value}
-            ref={(el) => { tabs.current[index] = el; }}
+            ref={(el) => { buttons.current[index] = el; }}
             type="button"
-            role="radio"
-            aria-checked={active}
-            aria-controls={controls}
+            id={tabs ? tabs.idPrefix + option.value : undefined}
+            role={tabs ? 'tab' : 'radio'}
+            aria-selected={tabs ? active : undefined}
+            aria-checked={tabs ? undefined : active}
+            aria-controls={tabs ? tabs.panelPrefix + option.value : controls}
             tabIndex={active ? 0 : -1}
             data-active={active}
             aria-label={option.name}

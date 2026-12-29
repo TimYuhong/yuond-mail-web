@@ -56,10 +56,8 @@ export function ForwardingPage() {
         <ConsoleStats<Channel> label="按收件方式筛选" controls="forwarding-list" value={channel} onChange={setChannel}
           options={channels.map(option => ({ ...option, count: ready ? groups[option.value].length : '—' }))} />
         <div className="flex min-w-0 flex-auto flex-wrap items-center justify-between gap-3">
-          <div className="relative flex min-w-0 flex-auto items-center @2xl:max-w-[340px]">
-            <ConsoleSearch label="搜索转发主号" placeholder="搜索主号名称或邮箱…" value={query}
-              onChange={setQuery} onClear={() => setQuery('')} />
-          </div>
+          <ConsoleSearch className="flex-auto @2xl:max-w-[340px]" label="搜索转发主号" placeholder="搜索主号名称或邮箱…" value={query}
+            onChange={setQuery} onClear={() => setQuery('')} />
           <Link className="inline-flex items-center gap-1 text-xs text-[var(--op-accent)] hover:underline" to="/accounts">
             管理自建域名<ArrowUpRight size={14} />
           </Link>

@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button';
 
 interface Props {
   id?: string;
-  type?: "text" | "search";
+  className?: string;
+  onSubmit?: () => void;
+  type?: 'text' | 'search';
   label: string;
   placeholder: string;
   value: string;
@@ -14,16 +16,17 @@ interface Props {
   maxLength?: number;
 }
 
-// The parent owns URL updates, debouncing and form submission.
-export function ConsoleSearch({ id, type, label, placeholder, value, onChange, onClear, maxLength }: Props) {
+// The page owns URL updates and debouncing. Enter can flush a pending search.
+export function ConsoleSearch({ id, type, className = '', onSubmit, label, placeholder, value, onChange, onClear, maxLength }: Props) {
   const input = useRef<HTMLInputElement>(null);
   function clear() {
     onClear();
     input.current?.focus();
   }
   return (
-    <>
-      <Search aria-hidden="true" className="mail-search-icon pointer-events-none absolute left-2.5 size-3.5 text-[var(--op-text-3)]" strokeWidth={1.7} />
+    <form role="search" aria-label={label} className={`console-search relative flex min-w-0 items-center ${className}`}
+      onSubmit={event => { event.preventDefault(); onSubmit?.(); }}>
+      <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-[var(--op-text-3)]" strokeWidth={1.7} />
       <Input
         id={id}
         type={type}
@@ -41,14 +44,14 @@ export function ConsoleSearch({ id, type, label, placeholder, value, onChange, o
         maxLength={maxLength}
         placeholder={placeholder}
         aria-label={label}
-        className="mail-search-input console-toolbar-input pl-8 pr-8"
+        className={`console-toolbar-input pl-8 ${value ? 'pr-8' : 'pr-2.5'}`}
       />
       {value && (
-        <Button type="button" variant="ghost" size="icon-xs" className="mail-search-clear absolute right-1"
+        <Button type="button" variant="ghost" size="icon-xs" className="absolute right-1"
           onClick={clear} aria-label="清空搜索">
           <X className="size-3.5" strokeWidth={1.7} />
         </Button>
       )}
-    </>
+    </form>
   );
 }

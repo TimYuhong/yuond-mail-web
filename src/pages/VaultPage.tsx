@@ -563,7 +563,6 @@ export function VaultPage() {
               busy={loading}
               onClick={() => loadVault(false)}
               disabled={false} size="sm"
-              className="op-topbar-btn"
             />
           </>
         }
@@ -764,7 +763,7 @@ export function VaultPage() {
                       type="button"
                       variant="ghost"
                       size="xs"
-                      className="h-6 px-2 text-[11.5px] text-[var(--op-text-3)]"
+                      className="h-[var(--console-action-height)] px-2 text-xs text-[var(--op-text-3)]"
                       onClick={() => handleSelectCategory(ALL_CATEGORY)}
                     >
                       查看全部
@@ -776,13 +775,11 @@ export function VaultPage() {
                 </div>
 
                 <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
-                  <div className="mail-search min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
-                    <ConsoleSearch id="vault-search" label="搜索自用邮箱或用途备注"
-                      placeholder={selectedCategory.mode === 'all'
-                        ? '搜索自用邮箱、备注或主号…'
-                        : `在「${selectedCategory.title}」中筛选…`}
-                      value={queryInput} onChange={setQueryInput} onClear={clearQuery} />
-                  </div>
+                  <ConsoleSearch className="flex-1 sm:w-64 sm:flex-initial" id="vault-search" label="搜索自用邮箱或用途备注"
+                    placeholder={selectedCategory.mode === 'all'
+                      ? '搜索自用邮箱、备注或主号…'
+                      : `在「${selectedCategory.title}」中筛选…`}
+                    value={queryInput} onChange={setQueryInput} onClear={clearQuery} />
 
                   <span className="hidden shrink-0 text-[11.5px] text-[var(--op-text-3)] xl:inline">
                     自用总未读 {vaultUnreadMails} 封 · 仅后台管理可见

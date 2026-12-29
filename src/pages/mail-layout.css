@@ -26,12 +26,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.op-topbar-btn {
-  height: 30px;
-  font-size: 12.5px;
-  border-radius: 7px;
-}
-
 /* --------------------------------------------------------------------------
  * 2. Overview Page (.ov-*)
  * -------------------------------------------------------------------------- */
@@ -382,76 +376,6 @@ button.ov-list-row:focus-visible {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.mail-page .mail-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.mail-page .mail-search-icon {
-  position: absolute;
-  left: 10px;
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
-  color: var(--op-text-3);
-}
-
-.mail-page .mail-search-input {
-  height: 32px;
-  padding-left: 30px;
-  padding-right: 30px;
-  font-size: 12.5px;
-  border-radius: 8px;
-  background-color: var(--op-sheet);
-  border-color: var(--op-border);
-  color: var(--op-text-1);
-}
-
-.mail-page .mail-search-input::placeholder {
-  color: var(--op-text-3);
-}
-
-.mail-page .mail-search-clear {
-  position: absolute;
-  right: 4px;
-}
-
-.mail-page .mail-filter-select {
-  width: 100%;
-  max-width: 260px;
-}
-
-.mail-page .aliases-toolbar-select {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-}
-
-@media (min-width: 640px) {
-  .mail-page .aliases-toolbar-select {
-    width: 196px;
-    flex: 0 0 196px;
-  }
-}
-
-.mail-page .mail-filter-select input {
-  height: 32px;
-  padding-left: 11px;
-  padding-right: 30px;
-  font-size: 12.5px;
-  border-radius: 8px;
-  background-color: var(--op-sheet);
-  border-color: var(--op-border);
-  color: var(--op-text-1);
-}
-
-.mail-page .mail-filter-select button {
-  right: 9px;
 }
 
 .mail-page .mail-muted {
@@ -1025,7 +949,7 @@ button.ov-list-row:focus-visible {
 .vault-page .vault-folder-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 6px;
 }
 
 @container (min-width: 520px) {
@@ -1049,10 +973,10 @@ button.ov-list-row:focus-visible {
 .vault-folder-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 13px 14px;
+  padding: 7px 10px;
   border-radius: 12px;
   border: 1px solid var(--op-border);
   background-color: var(--op-sheet);
@@ -1226,9 +1150,9 @@ button.ov-list-row:focus-visible {
   gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-radius: 11px;
+  min-height: var(--console-control-height);
+  padding: 4px 10px;
+  border-radius: var(--console-control-radius);
   border: 1px solid var(--op-border);
   background-color: var(--op-sheet);
   box-shadow: var(--op-shadow-card);

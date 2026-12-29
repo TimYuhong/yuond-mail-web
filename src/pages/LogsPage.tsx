@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { ConsoleRefresh } from '@/components/ConsoleRefresh';
+import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
 import { ConsoleDetailDialog } from '@/components/ConsoleDetailDialog';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -372,108 +372,31 @@ export function LogsPage() {
         )}
         actions={
           <>
-            <div className="hidden sm:flex">
-              <label className="console-topbar-switch" title="自动刷新 (5s)">
-                <Switch
-                  checked={autoRefresh}
-                  onCheckedChange={setAutoRefresh}
-                  aria-label="自动刷新日志"
-                />
-                {autoRefresh ? (
-                  <span
-                    className="size-1.5 shrink-0 rounded-full bg-[var(--op-status-ok)]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span>自动 5s</span>
-              </label>
-            </div>
-
-            {hasActiveFilters ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="h-[30px] rounded-[7px] px-2 text-[12px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
-                onClick={clearAllFilters}
-                aria-label="清空筛选"
-              >
-                <RotateCcw className="size-3.5" strokeWidth={1.7} />
-                <span className="hidden md:inline">清空筛选</span>
-              </Button>
-            ) : null}
-
+            <label className="console-topbar-switch" title="每 5 秒自动刷新">
+              <Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} aria-label="自动刷新日志" />
+              {autoRefresh && <span className="size-1.5 shrink-0 rounded-full bg-[var(--op-status-ok)]" aria-hidden="true" />}
+              <span><span className="hidden sm:inline">自动 </span>5s</span>
+            </label>
+            {hasActiveFilters && <ConsoleReset label="清空筛选" onClick={clearAllFilters} />}
             <ConsoleRefresh label="刷新日志" busy={loading} onClick={handleManualRefresh} disabled={false} />
           </>
         }
       />
 
-      {/* Flush Level-2 Toolbar Strip */}
-      <div className="op-toolbar-strip">
-        <div className="console-logs-filter-row">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <form
-              className="relative flex min-w-0 flex-1 items-center"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyQueryNow();
-              }}
-            >
-              <ConsoleSearch
-                value={queryInput}
-                onChange={setQueryInput}
-                placeholder="搜索日志消息、来源或关键字…"
-                label="搜索日志消息或来源"
-                onClear={clearQuery}
-              />
-            </form>
-
-            <div className="console-logs-toolbar-select w-[132px] shrink-0 sm:w-[176px]">
-              <SearchableSelect
-                className="op-searchable-select"
-                label="按主号筛选日志"
-                options={accountOptions}
-                value={accountId}
-                onValueChange={(val: string) => setAccountId(val)}
-                placeholder="全部主号"
-              />
-            </div>
-          </div>
-
-          <div className="console-logs-levels flex flex-wrap items-center justify-between gap-2">
-            <ConsoleFilter
-              label="按日志级别筛选"
-              controls={LOGS_TABLE_ID}
-              options={LEVEL_OPTIONS}
-              value={level}
-              onChange={setLevel}
-            />
-
-            <div className="sm:hidden">
-              <label className="console-topbar-switch" title="自动刷新 (5s)">
-                <Switch
-                  checked={autoRefresh}
-                  onCheckedChange={setAutoRefresh}
-                  aria-label="自动刷新日志"
-                />
-                {autoRefresh ? (
-                  <span
-                    className="size-1.5 shrink-0 rounded-full bg-[var(--op-status-ok)]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span>自动刷新 · 5 秒</span>
-              </label>
-            </div>
-
-            <span
-              className="hidden shrink-0 text-[11.5px] xl:inline"
-              style={{ color: 'var(--op-text-3)' }}
-            >
-              {autoRefresh ? '每 5 秒自动刷新' : '后台运行日志与错误追踪'}
-            </span>
-          </div>
+      <div className="op-toolbar-strip flex flex-wrap items-center gap-2">
+        <ConsoleFilter label="按日志级别筛选" controls={LOGS_TABLE_ID} className="console-fill"
+          options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
+        <div className="flex min-w-0 flex-auto items-center gap-2">
+          <ConsoleSearch className="flex-1 @3xl:max-w-[340px]" value={queryInput} onChange={setQueryInput}
+            placeholder="搜索消息或来源…" label="搜索日志消息或来源"
+            onSubmit={applyQueryNow} onClear={clearQuery} />
+          <SearchableSelect className="console-account-select op-searchable-select"
+            label="按主号筛选日志" options={accountOptions} value={accountId}
+            onValueChange={(value: string) => setAccountId(value)} placeholder="全部主号" />
         </div>
+        <span className="hidden text-[11.5px] text-[var(--op-text-3)] @5xl:inline">
+          {autoRefresh ? '每 5 秒自动刷新' : '后台运行日志与错误追踪'}
+        </span>
       </div>
 
       {/* Full-Bleed High-Density Log Table */}
