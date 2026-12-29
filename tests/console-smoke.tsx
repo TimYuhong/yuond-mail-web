@@ -9,6 +9,7 @@ import { ConsoleStats } from '../src/components/ConsoleStats';
 import { ConsoleRefresh, ConsoleReset } from '../src/components/ConsoleRefresh';
 import { ConsoleFilter } from '../src/components/ConsoleFilter';
 import { ConsoleSearch } from '../src/components/ConsoleSearch';
+import { ImapCopyButton } from '../src/components/ImapCopyButton';
 import { AccountList } from '../src/components/AccountList';
 import { buildAccountRows } from '../src/lib/accountHealth';
 import { AccountToolbar } from '../src/components/AccountToolbar';
@@ -18,7 +19,7 @@ import { TooltipProvider } from '../src/components/ui/tooltip';
 import { BatchQuantity } from '../src/components/BatchGeneration';
 import { OverviewDistribution } from '../src/components/OverviewDistribution';
 import { accountSuffix, maskedRelayTarget, usesLocalRelay } from '../src/lib/format';
-import type { Account } from '../src/lib/types';
+import type { Account, AliasItem } from '../src/lib/types';
 import { getTasks, startTask } from '../src/lib/tasks';
 import { useAccountCards } from '../src/components/AccountCard';
 import { AuthProvider } from '../src/context/AuthContext';
@@ -139,6 +140,15 @@ assert.match(accountGrid, /最近同步失败/);
 assert.match(accountGrid, /aria-label="正在同步 示例主号"/);
 assert.match(accountGrid, /aria-label="更多操作 示例主号"/);
 assert.match(accountGrid, /account-list-relay-btn/);
+assert.doesNotMatch(accountGrid, /MX.Example.com|主号 #24/);
+const alias = { address: 'test@example.com', imap_password: 'example-password',
+  client_id: 'example-client', refresh_token: 'example-refresh' } as AliasItem;
+const imapButton = render(<ImapCopyButton item={alias} />);
+assert.match(imapButton, /复制 IMAP 凭证/);
+assert.doesNotMatch(imapButton, /example-password|example-client|example-refresh/);
+for (const key of ['address', 'imap_password', 'client_id', 'refresh_token']) {
+  assert.equal(render(<ImapCopyButton item={{ ...alias, [key]: '' }} />), '');
+}
 assert.ok(relayCard.includes('href="/accounts/24"'));
 assert.match(relayCard, /查看配置 · 示例主号/);
 assert.match(relayCard, /r•••@domain.example/);

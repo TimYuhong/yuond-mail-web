@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { Eye, EyeOff } from 'lucide';
 import MorphIcon from '@/components/MorphIcon';
+import { ImapCopyButton } from '@/components/ImapCopyButton';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -1146,7 +1147,7 @@ export function AliasesPage() {
             <span className="mail-mobile-select-count">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
           </div>
 
-          <Table className="mail-table aliases-table">
+          <Table className="mail-table aliases-table" data-imap={visibleImapCount > 0 || undefined}>
             <TableHeader>
               <TableRow>
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
@@ -1330,7 +1331,7 @@ export function AliasesPage() {
                               }
                             >
                               <MailOpen className="size-3" strokeWidth={1.75} />
-                              <span className="md:sr-only">读信</span>
+                              <span className="max-[419px]:sr-only md:sr-only">读信</span>
                             </Button>
                             <TooltipContent>
                               {unread > 0 ? `查看邮件（${unread} 封未读）` : '查看邮件'}
@@ -1361,18 +1362,10 @@ export function AliasesPage() {
                             resolveValue={() => resolveOtpCopy(item)}
                             label="复制取码"
                             title="复制取码"
-                            text={<span className="md:hidden">取码</span>}
+                            text={<span className="max-[419px]:sr-only md:hidden">取码</span>}
                           />
 
-                          {imapReady ? (
-                            <InlineCopyButton
-                              variant="outline"
-                              className="hidden h-[26px] gap-1 px-1.5 text-[11.5px] min-[1620px]:inline-flex"
-                              resolveValue={async () => formatImapExportLine(item)}
-                              label="复制 IMAP 凭证"
-                              text="IMAP"
-                            />
-                          ) : null}
+                          <ImapCopyButton key={`imap-${item.address}`} item={item} />
 
                           <MailRowTooltip>
                             <Button

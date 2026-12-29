@@ -111,7 +111,7 @@ export const ForwardingCard = memo(function ForwardingCard({ account, mailHost, 
       {...cards}
       id={account.id}
       name={name}
-      secondary={account.email && account.email !== name ? account.email : `主号 #${account.id}`}
+      secondary={account.email && account.email !== name ? account.email : undefined}
       status={account.enabled ? undefined : 'disabled'}
       tone={!account.enabled ? 'muted' : relay ? 'ok' : host ? 'muted' : 'warn'}
       label={account.enabled ? mode : `已停用 · ${mode}`}

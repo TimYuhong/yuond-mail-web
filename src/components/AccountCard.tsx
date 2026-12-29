@@ -50,7 +50,6 @@ type Props = ReturnType<typeof useAccountCards> & {
   id: number;
   name: string;
   secondary?: string;
-  server?: string;
   custom?: boolean;
   status?: string;
   label: string;
@@ -61,14 +60,13 @@ type Props = ReturnType<typeof useAccountCards> & {
 };
 
 export function AccountCard({
-  id, name, secondary, server, custom = false, status, listState, label, tone, children,
+  id, name, secondary, custom = false, status, listState, label, tone, children,
   relay, actions, reduce, listMounted, detailPreload,
 }: Props) {
   // Only cards inserted after the initial list animate in. Avoid a second render of the whole grid.
   const [enableEnter] = useState(() => listMounted.current);
   const { handlers, light } = useAccountLight();
   const nameId = `account-card-name-${id}`;
-  const info = [secondary, server].filter(Boolean).join(' · ') || `主号 #${id}`;
   const transition = useAccountTransition(id, 'list');
   const link = {
     to: `/accounts/${id}`,
@@ -104,27 +102,18 @@ export function AccountCard({
           </span>
           <div className="account-list-card-title">
             <div className="account-list-heading">
-              <div className="account-list-name-row">
-                <Link
-                  id={nameId}
-                  data-account-name=""
-                  {...link}
-                  className="account-list-name"
-                  title={name}
-                >
-                  {name}
-                </Link>
-                <span className="account-list-type-tag">
-                  {custom ? '自建域名' : 'iCloud'}
-                </span>
-              </div>
+              <Link
+                id={nameId}
+                data-account-name=""
+                {...link}
+                className="account-list-name"
+                title={name}
+              >
+                {name}
+              </Link>
               <StatusDot pill className="account-list-status" tone={tone} label={label} />
             </div>
-            <p className="account-list-sub" title={info}>
-              {secondary && <bdi>{secondary}</bdi>}
-              {server && <span><bdi dir="ltr">{server}</bdi></span>}
-              {!secondary && !server && info}
-            </p>
+            {secondary && <p className="account-list-sub"><bdi>{secondary}</bdi></p>}
           </div>
         </div>
       </header>

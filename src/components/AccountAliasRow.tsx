@@ -22,6 +22,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ImapCopyButton } from '@/components/ImapCopyButton';
 import { InlineCopyButton } from './InlineCopyButton';
 import { SyncStatusBadge } from './MailBadges';
 import {
@@ -223,15 +224,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
             label="复制查看链接"
             text="查看链接"
           />
-          {imapReady ? (
-            <InlineCopyButton
-              variant="outline"
-              className="hidden h-[26px] gap-1 px-2 text-[11.5px] min-[1440px]:inline-flex"
-              resolveValue={async () => formatImapExportLine(item)}
-              label="复制 IMAP 格式"
-              text="IMAP"
-            />
-          ) : null}
+          <ImapCopyButton key={`imap-${item.address}`} item={item} />
           <Button
             type="button"
             variant="outline"

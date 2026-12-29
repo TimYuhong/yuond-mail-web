@@ -737,6 +737,29 @@ button.ov-list-row:focus-visible {
   background: color-mix(in srgb, var(--op-status-ok) 9%, var(--op-sheet));
 }
 
+.mail-actions .mail-imap-action {
+  flex: none;
+  height: 26px;
+}
+
+.mail-actions .mail-imap-action[data-copied="true"] {
+  color: var(--op-status-ok-text);
+  background: color-mix(in srgb, var(--op-status-ok) 9%, var(--op-sheet));
+}
+
+@media (max-width: 639px) {
+  .account-page .mail-actions .mail-imap-action { height: 36px; }
+  .mail-page .mail-address-cell button > .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  #alias-date-directories .mail-table .mail-col-actions:has(.mail-imap-action) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
 .mail-page .mail-action-wide {
   display: none;
 }

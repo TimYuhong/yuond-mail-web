@@ -190,11 +190,10 @@ const AccountListCard = memo(function AccountListCard({
       secondary={secondary}
       custom={custom}
       status={status}
-      server={account.imap_host?.trim()}
       tone={STATUS_TONE[status]}
       label={label}
       relay={custom ? undefined : {
-        label: 'Maddy 转发', description: `Maddy 转发 ${name}`, onClick: () => onRelay(account),
+        label: '转发设置', description: `Maddy 转发 ${name}`, onClick: () => onRelay(account),
       }}
       actions={
         <>
@@ -247,40 +246,22 @@ const AccountListCard = memo(function AccountListCard({
         </>
       }
     >
-      <div className="op-card-recessed account-list-body account-list-metrics">
-        <div className="account-list-metric">
-          <span className="account-list-metric-label">
-            <Mail size={14} strokeWidth={1.7} aria-hidden="true" />
-            邮箱数
-          </span>
-          <div className="account-list-metric-value account-list-mono">
-            {count === null ? '—' : count}
-            {count !== null ? <span className="account-list-unit">个</span> : null}
-          </div>
-        </div>
-
-        <div className="account-list-metric">
-          <span className="account-list-metric-label">
-            <Clock size={14} strokeWidth={1.7} aria-hidden="true" />
-            最近同步
-          </span>
-          <div
-            className="account-list-metric-value account-list-mono"
-            title={synced.full || undefined}
-          >
-            {synced.label}
-          </div>
-        </div>
-
-        <div className="account-list-metric">
-          <span className="account-list-metric-label">
-            <Inbox size={14} strokeWidth={1.7} aria-hidden="true" />
-            收件方式
-          </span>
-          <div className="account-list-metric-value" title={channel || undefined}>
-            {getChannelLabel(channel)}
-          </div>
-        </div>
+      <div className="account-list-metrics">
+        <span title="邮箱数">
+          <Mail aria-hidden="true" />
+          {count ?? '—'} 个邮箱
+        </span>
+        <span title={synced.full ? `最近同步 ${synced.full}` : '暂无同步记录'}>
+          <Clock aria-hidden="true" />
+          <span className="sr-only">最近同步</span>
+          <span className="account-list-time" aria-hidden="true">同步</span>
+          {synced.label}
+        </span>
+        <span title="收件方式">
+          <Inbox aria-hidden="true" />
+          <span className="sr-only">收件方式</span>
+          {getChannelLabel(channel)}
+        </span>
       </div>
 
       {issue ? (

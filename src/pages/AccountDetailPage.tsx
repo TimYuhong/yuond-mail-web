@@ -2133,11 +2133,12 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           />
                         )}
                         <Calendar
-                          className="size-3.5 shrink-0 text-[var(--op-text-3)]"
+                          className="size-3.5 shrink-0 text-[var(--op-text-3)] max-[419px]:hidden"
                           strokeWidth={1.7}
                         />
                         <span className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
-                          {group.label}
+                          <span className="max-[419px]:hidden">{group.label}</span>
+                          <span className="min-[420px]:hidden">{group.key === 'unknown' ? '无创建日期' : group.key}</span>
                         </span>
                         <span className="op-count-badge">{group.items.length} 个</span>
                       </Button>
@@ -2149,7 +2150,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           onCheckedChange={(v) => toggleGroupSelection(group.items, v === true)}
                           aria-label={`全选 ${group.label}`}
                         />
-                        <span>全选此日期</span>
+                        <span>全选<span className="max-[419px]:sr-only">此日期</span></span>
                       </label>
                     </div>
 
