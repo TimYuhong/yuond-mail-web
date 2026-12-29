@@ -17,12 +17,16 @@ function getMediaQueryList() {
 function subscribe(onChange) {
   const list = getMediaQueryList();
   if (!list) return () => {};
+  window.addEventListener('yuond:quiet-motion', onChange);
   list.addEventListener('change', onChange);
-  return () => list.removeEventListener('change', onChange);
+  return () => {
+    window.removeEventListener('yuond:quiet-motion', onChange);
+    list.removeEventListener('change', onChange);
+  };
 }
 
 function getSnapshot() {
-  return getMediaQueryList()?.matches ?? false;
+  return document.documentElement.hasAttribute('data-quiet') || Boolean(getMediaQueryList()?.matches);
 }
 
 function getServerSnapshot() {

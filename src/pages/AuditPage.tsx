@@ -37,6 +37,8 @@ const PAGE_LIMIT = 40;
 const AUDIT_TABLE_ID = 'audit-table-panel';
 
 interface AuditPageData {
+  serverFiltered: boolean;
+  since: number;
   page: number;
   items: AuditEntry[];
   total: number;
@@ -54,6 +56,13 @@ const RESULT_FILTERS = [
 type ResultFilter = (typeof RESULT_FILTERS)[number]['value'];
 
 const ACTION_LABELS: Record<string, string> = {
+  create: '创建',
+  update: '更新',
+  toggle: '切换状态',
+  alias_create_now: '自动创建隐藏邮箱',
+  alias_auto_create_keys_ack: '确认自动创建凭证',
+  alias_auto_create_keys_read: '读取自动创建凭证',
+  apple_session_clear: '退出 Apple 登录',
   login: '管理员登录',
   auth_login: '管理员登录',
   logout: '管理员登出',
@@ -156,8 +165,11 @@ function actionLabel(action?: string, resourceType?: string): string {
     key.replace(/^(auth|admin)_/, ''),
     key.replace(/^accounts?_/, 'account_').replace(/^aliases?_/, 'alias_'),
   ];
+  if (key === 'create' || key === 'update' || key === 'delete') {
+    return ACTION_LABELS[key] + (resourceType ? resourceLabel(resourceType) : '');
+  }
   for (const candidate of candidates) {
-    if (ACTION_LABELS[candidate]) return ACTION_LABELS[candidate];
+    if (candidate !== 'toggle' && ACTION_LABELS[candidate]) return ACTION_LABELS[candidate];
   }
   // toggle 不猜启用或停用，仅按资源种类补充上下文。
   if (key === 'toggle' || key === 'toggle_status' || key === 'switch_status') {
@@ -253,6 +265,8 @@ export function AuditPage() {
     ? (resultParam as ResultFilter)
     : 'all';
   const urlQuery = searchParams.get('q') ?? '';
+  const daysParam = searchParams.get('days');
+  const days = daysParam === '1' || daysParam === '7' || daysParam === '30' ? Number(daysParam) : 0;
   const parsedPage = Number.parseInt(searchParams.get('page') ?? '', 10);
   const pageParam = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 0;
   const [filterInput, setFilterInput] = useState(urlQuery);
@@ -260,6 +274,7 @@ export function AuditPage() {
   const updateParams = useCallback(
     (patch: Record<string, string | null>) => {
       const next = new URLSearchParams(searchParams);
+      if ('q' in patch || 'result' in patch || 'days' in patch) next.delete('page');
       for (const [key, value] of Object.entries(patch)) {
         if (value === null || value === '') next.delete(key);
         else next.set(key, value);
@@ -283,6 +298,7 @@ export function AuditPage() {
   }, [filterInput, urlQuery, updateParams]);
 
   const reqSeqRef = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
   const pendingRevealRef = useRef(false);
   const tablePanelRef = useRef<HTMLDivElement | null>(null);
   const filterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -295,14 +311,38 @@ export function AuditPage() {
 
   const loadPage = useCallback(async (targetPage: number, reveal = false) => {
     const seq = ++reqSeqRef.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setLoadingPage(targetPage);
     setLoadError(null);
     try {
-      const res = await api.listAudit(PAGE_LIMIT, targetPage * PAGE_LIMIT);
+      const filters = new URLSearchParams();
+      const since = days ? Date.now() - days * 86_400_000 : 0;
+      if (since) filters.set('since', new Date(since).toISOString());
+      const q = urlQuery.trim().toLowerCase();
+      if (resultFilter !== 'all') filters.set('result', resultFilter);
+      if (q) {
+        filters.set('q', q);
+        // Generic events use a separate resource column in the Go audit log.
+        for (const resource of ['account', 'alias']) {
+          for (const action of ['create', 'update', 'delete', 'toggle']) {
+            if (actionLabel(action, resource).includes(q)) filters.append('event', `${resource}:${action}`);
+          }
+        }
+        for (const [param, labels] of [['action', ACTION_LABELS], ['resource', RESOURCE_LABELS]] as const) {
+          for (const [key, label] of Object.entries(labels)) {
+            if (label.toLowerCase().includes(q)) filters.append(param, key);
+          }
+        }
+      }
+      const res = await api.listAudit(PAGE_LIMIT, targetPage * PAGE_LIMIT, filters, controller.signal);
       if (seq !== reqSeqRef.current) return;
       pendingRevealRef.current = reveal;
       setResult({
         page: targetPage,
+        since,
+        serverFiltered: res.serverFiltered,
         items: res.items,
         total: res.pagination.total || res.items.length,
         hasMore: Boolean(res.pagination.has_more),
@@ -317,12 +357,15 @@ export function AuditPage() {
     } finally {
       if (seq === reqSeqRef.current) setLoadingPage(null);
     }
-  }, []);
+  }, [urlQuery, resultFilter, days]);
+
+  useLayoutEffect(() => { setResult(null); setLoadError(null); }, [loadPage]);
 
   useEffect(() => {
     void loadPage(pageParam, pageParam > 0);
     return () => {
       reqSeqRef.current++;
+      activeRequest.current?.abort();
     };
   }, [loadPage, pageParam]);
 
@@ -345,11 +388,13 @@ export function AuditPage() {
     void loadPage(committedPage);
   };
 
-  const hasLocalFilter = resultFilter !== 'all' || Boolean(filterInput.trim());
+  const hasLocalFilter = days > 0 || resultFilter !== 'all' || Boolean(filterInput.trim());
 
   const visibleItems = useMemo(() => {
+    if (result?.serverFiltered) return items;
     const q = filterInput.trim().toLowerCase();
     return items.filter((row) => {
+      if (result?.since && !(Date.parse(row.created_at ?? '') >= result.since)) return false;
       if (resultFilter !== 'all') {
         const bucket = resultInfo(row.result).bucket;
         if (bucket !== resultFilter) return false;
@@ -367,11 +412,11 @@ export function AuditPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [items, resultFilter, filterInput]);
+  }, [items, resultFilter, filterInput, result]);
 
   const clearLocalFilters = () => {
     setFilterInput('');
-    updateParams({ q: null, result: null });
+    updateParams({ q: null, result: null, days: null });
   };
 
   const handleFilterKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -400,7 +445,7 @@ export function AuditPage() {
       <PageTopbar
         flush
         title="操作审计"
-        badge={<span className="console-topbar-count">{total} 条</span>}
+        badge={result && <span className="console-topbar-count">{total} 条</span>}
         actions={
           <>
             {hasLocalFilter ? (
@@ -410,10 +455,10 @@ export function AuditPage() {
                 size="xs"
                 className="h-[30px] rounded-[7px] px-2 text-[12px] text-[var(--op-text-2)] hover:text-[var(--op-text-1)]"
                 onClick={clearLocalFilters}
-                aria-label="清空本页筛选"
+                aria-label="重置筛选"
               >
                 <RotateCcw className="size-3.5" strokeWidth={1.7} />
-                <span className="hidden md:inline">清空筛选</span>
+                <span className="hidden md:inline">重置筛选</span>
               </Button>
             ) : null}
 
@@ -448,8 +493,8 @@ export function AuditPage() {
             <Input
               value={filterInput}
               onChange={(e) => setFilterInput(e.target.value)}
-              placeholder="筛选本页操作、管理员、对象或请求编号…"
-              aria-label="筛选本页审计记录"
+              maxLength={192} placeholder="筛选操作、管理员、对象或请求编号…"
+              aria-label="筛选审计记录"
               className="console-toolbar-input pl-8 pr-8"
             />
             {filterInput ? (
@@ -462,7 +507,7 @@ export function AuditPage() {
                   setFilterInput('');
                   updateParams({ q: null });
                 }}
-                aria-label="清空本页筛选"
+                aria-label="清空搜索"
               >
                 <X className="size-3.5" strokeWidth={1.7} />
               </Button>
@@ -470,10 +515,21 @@ export function AuditPage() {
           </div>
 
           <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+            <select aria-label="审计时间范围" className="ym-period" value={days}
+              onChange={event => updateParams({ days: event.target.value === '0' ? null : event.target.value })}>
+              <option value={0}>全部时间</option>
+              <option value={1}>近 24 小时</option>
+              <option value={7}>近 7 天</option>
+              <option value={30}>近 30 天</option>
+            </select>
+            <span className="ym-scope" role="status">
+              {loading || filterInput.trim() !== urlQuery.trim() ? '筛选中…' : !result ? '范围未确认'
+                : result.serverFiltered ? `跨页匹配 ${total} 条` : `仅本页 · ${visibleItems.length} / ${items.length} 条`}
+            </span>
             <SlidingSegments
               selection={resultFilter}
               role="radiogroup"
-              aria-label="按本页执行结果筛选"
+              aria-label="按执行结果筛选"
               className="op-seg-tabs"
             >
               {RESULT_FILTERS.map((opt, idx) => {
@@ -501,15 +557,6 @@ export function AuditPage() {
                 );
               })}
             </SlidingSegments>
-
-            <span
-              className="hidden text-[11.5px] tabular-nums lg:inline"
-              style={{ color: 'var(--op-text-3)' }}
-            >
-              {hasLocalFilter
-                ? `本页匹配 ${visibleItems.length} / ${items.length} 条`
-                : '关键管理员变更与安全审计记录'}
-            </span>
           </div>
         </div>
       </div>
@@ -561,7 +608,9 @@ export function AuditPage() {
                     <ConsoleEmptyState
                       icon={<SearchX className="size-5" strokeWidth={1.7} />}
                       title="当前筛选无匹配记录"
-                      description="试试其他关键词或重置筛选，查看本页全部记录。"
+                      description={result.serverFiltered
+                        ? '已检索全部记录，可更改关键词或重置筛选。'
+                        : '旧版服务仅筛选本页，其他页可能仍有匹配记录。'}
                       actions={
                         <Button
                           type="button"
@@ -690,7 +739,7 @@ export function AuditPage() {
               : loadError
                 ? '加载失败'
                 : '加载中…'}
-            {result && hasLocalFilter ? `（本页筛选 ${visibleItems.length} 条）` : ''}
+            {result && !result.serverFiltered && hasLocalFilter ? `（本页筛选 ${visibleItems.length} 条）` : ''}
             {loadingPage !== null && result
               ? ` · 正在读取第 ${loadingPage + 1} 页…`
               : ''}

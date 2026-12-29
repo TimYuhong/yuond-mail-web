@@ -1798,7 +1798,24 @@ func (s *Server) adminAPIListAuditLogs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := s.store.ListAuditLogsPage(c.Request.Context(), store.AuditLogFilter{Limit: limit, Offset: offset})
+	filter := store.AuditLogFilter{
+		Limit: limit, Offset: offset, Query: c.Query("q"), Outcome: c.Query("result"),
+		Actions: c.QueryArray("action"), Resources: c.QueryArray("resource"), Events: c.QueryArray("event"),
+	}
+	if (filter.Outcome != "" && filter.Outcome != "success" && filter.Outcome != "failure") ||
+		len(filter.Query) > 768 || len(filter.Actions)+len(filter.Resources)+len(filter.Events) > 128 {
+		writeAdminAPIError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请检查审计筛选条件")
+		return
+	}
+	if raw := c.Query("since"); raw != "" {
+		since, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeAdminAPIError(c, http.StatusBadRequest, "VALIDATION_FAILED", "审计起始时间格式不正确")
+			return
+		}
+		filter.Since = &since
+	}
+	page, err := s.store.ListAuditLogsPage(c.Request.Context(), filter)
 	if err != nil {
 		s.writeAdminAPIInternalError(c, err)
 		return
@@ -1808,8 +1825,9 @@ func (s *Server) adminAPIListAuditLogs(c *gin.Context) {
 		items = append(items, adminAPIAuditLogFromDomain(log))
 	}
 	writeAdminAPIData(c, http.StatusOK, gin.H{
-		"items":      items,
-		"pagination": adminAPIPagination(limit, offset, page.Total),
+		"filter_scope": "all",
+		"items":        items,
+		"pagination":   adminAPIPagination(limit, offset, page.Total),
 	})
 }
 

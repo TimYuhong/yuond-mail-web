@@ -1,3 +1,4 @@
+import { clearTaskSession, batchReceipt, reserveBatch, startTask } from './tasks';
 import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
@@ -289,6 +290,7 @@ class MailWebApi {
 
   resetSession(): void {
     this.sessionSeq += 1;
+    clearTaskSession();
     this.csrfToken = '';
     mailCache.clearAll();
     directoryCache.clearAll();
@@ -299,6 +301,7 @@ class MailWebApi {
   }
 
   resetDirectorySession(): void {
+    clearTaskSession();
     directoryCache.clearAll();
   }
 
@@ -327,12 +330,14 @@ class MailWebApi {
       isWrite?: boolean;
       skipAuthCallback?: boolean;
       invalidateDirectory?: boolean;
+      onRequestId?: (id: string) => void;
     } = {}
   ): Promise<T> {
     const {
       isWrite = false,
       skipAuthCallback = false,
       invalidateDirectory = false,
+      onRequestId,
       headers: customHeaders,
       ...rest
     } = opts;
@@ -343,6 +348,7 @@ class MailWebApi {
       credentials: 'include',
       headers: this.buildHeaders((customHeaders as Record<string, string>) || {}, isWrite),
     });
+    onRequestId?.(res.headers.get('X-Request-ID') ?? '');
     if (res.ok && invalidateDirectory) {
       directoryCache.invalidate();
     }
@@ -707,21 +713,37 @@ class MailWebApi {
     return data?.summary || {};
   }
 
-  async createRandomAliases(accountId: number, count: number): Promise<number> {
-    const raw = await this.requestJson<unknown>(
-      `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/aliases/random`,
-      {
-        method: 'POST',
-        isWrite: true,
-        invalidateDirectory: true,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ count }),
+  async createRandomAliases(accountId: number, count: number) {
+    const release = reserveBatch(accountId);
+    const update = startTask('随机生成邮箱', `主号 #${accountId} · ${count} 个`);
+    let requestId = '';
+    try {
+      const raw = await this.requestJson<unknown>(
+        `${getApiBase()}/accounts/${encodeURIComponent(String(accountId))}/aliases/random`,
+        {
+          method: 'POST',
+          isWrite: true,
+          invalidateDirectory: true,
+          onRequestId: id => { requestId = id; },
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ count }),
+        }
+      );
+      const receipt = batchReceipt(this.unwrapData<Parameters<typeof batchReceipt>[0]>(raw));
+      if (receipt.count !== count) throw new Error('请核对生成数量');
+      update({ state: 'done', requestId, summary: `已生成 ${receipt.count} 个邮箱`, addresses: receipt.addresses });
+      return receipt.count;
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408) {
+        update({ state: 'failed', requestId, summary: `请求被拒绝（HTTP ${err.status}）` });
+        throw err;
       }
-    );
-    const data = this.unwrapData<{ created?: unknown[]; items?: unknown[]; count?: number }>(raw);
-    if (Array.isArray(data?.created)) return data.created.length;
-    if (Array.isArray(data?.items)) return data.items.length;
-    return Number(data?.count || count);
+      const summary = '结果未确认，请先刷新主号或核对审计记录，避免重复生成。';
+      update({ state: 'verify', requestId, summary });
+      throw new Error(summary);
+    } finally {
+      release();
+    }
   }
 
   // ---------- Aliases ----------
@@ -1228,10 +1250,11 @@ class MailWebApi {
   }
 
   // ---------- Audit ----------
-  async listAudit(limit = 60, offset = 0): Promise<{ items: AuditEntry[]; pagination: Pagination }> {
-    const raw = await this.requestJson<unknown>(
-      `${getApiBase()}/audit?limit=${limit}&offset=${offset}`
-    );
+  async listAudit(limit = 60, offset = 0, filters = new URLSearchParams(), signal?: AbortSignal) {
+    const qs = new URLSearchParams(filters);
+    qs.set('limit', String(limit));
+    qs.set('offset', String(offset));
+    const raw = await this.requestJson<unknown>(`${getApiBase()}/audit?${qs}`, { signal });
     const unwrapped = this.unwrapData<unknown>(raw);
     const dataRec = asRecord(unwrapped);
     const rawItems = Array.isArray(unwrapped)
@@ -1252,6 +1275,7 @@ class MailWebApi {
       pickValue(pag, 'has_more', 'hasMore') ?? pickValue(dataRec, 'has_more', 'hasMore');
     return {
       items,
+      serverFiltered: dataRec.filter_scope === 'all',
       pagination: {
         limit: pickNumber(pag, 'limit') ?? limit,
         offset: pickNumber(pag, 'offset') ?? offset,

@@ -1,3 +1,4 @@
+import { startTask } from '../lib/tasks';
 import { SlidingSegments } from '@/components/SlidingSegments';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -160,7 +161,10 @@ export function AliasesPage() {
   const [copyBusy, setBusy] = useState(false);
   // An issued delete can outlive the query and its progress display.
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number> | null>(null);
-  const busyBatch = copyBusy || deletingIds !== null;
+  const [tagOpen, setTagOpen] = useState(false);
+  const [tagBusy, setTagBusy] = useState(false);
+  const [retryLabel, setRetryLabel] = useState('');
+  const busyBatch = tagBusy || copyBusy || deletingIds !== null;
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [vaultTarget, setVaultTarget] = useState<AliasItem | null>(null);
   const [labelTarget, setLabelTarget] = useState<AliasItem | null>(null);
@@ -168,7 +172,7 @@ export function AliasesPage() {
   const [deleteTarget, setDeleteTarget] = useState<AliasItem | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const modals = useLazyModals(ALIASES_MODAL_LOADERS, {
-    blocked: Boolean(vaultTarget || labelTarget || rotation || deleteTarget || batchDeleteOpen),
+    blocked: Boolean(tagOpen || vaultTarget || labelTarget || rotation || deleteTarget || batchDeleteOpen),
   });
   const reqSeq = useRef(0);
   const otpCopySeq = useRef(0);
@@ -329,24 +333,18 @@ export function AliasesPage() {
     if (filter !== quickFilter) setRequest({ filter, accountId: acctIdNum, query: activeQuery, page: 0 });
   };
 
+  // Carry only IDs across pages. A filter or session change starts a new selection.
   useLayoutEffect(() => {
-    const valid = new Set(visibleItems.map((x) => x.id));
-    setSelectedIds((prev) => {
-      let changed = false;
-      const next = new Set<number>();
-      prev.forEach((id) => {
-        if (valid.has(id)) next.add(id);
-        else changed = true;
-      });
-      return changed ? next : prev;
-    });
-  }, [visibleItems]);
+    setSelectedIds(new Set());
+    setTagOpen(false);
+    setRetryLabel('');
+  }, [activeQuery, quickFilter, acctIdNum, sessionGen]);
 
   const visibleKey = visibleItems.map((item) => item.id).join(',');
   const view = useMemo(() => ({ request, visibleKey }), [request, visibleKey]);
   const latestView = useRef<typeof view | null>(null);
   useLayoutEffect(() => {
-    setSelectedIds(new Set());
+    setTagOpen(false);
     setRotation(null);
     setBusy(false);
     setBatchProgress(null);
@@ -410,10 +408,19 @@ export function AliasesPage() {
     selectedVisibleIds.length > 0 && selectedVisibleIds.length < visibleItems.length;
   const toggleAll = (checked: boolean) => {
     if (busyBatch) return;
-    setSelectedIds(checked ? new Set(visibleItems.map((x) => x.id)) : new Set());
+    setRetryLabel('');
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      for (const { id } of visibleItems) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   };
   const toggleOne = (id: number, checked: boolean) => {
     if (busyBatch) return;
+    setRetryLabel('');
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
@@ -667,6 +674,7 @@ export function AliasesPage() {
 
   const removeAliases = (ids: Set<number>) => {
     if (!ids.size) return;
+    setSelectedIds(prev => new Set([...prev].filter(id => !ids.has(id))));
     setResult((prev) => {
       if (!prev || !('data' in prev)) return prev;
       const remaining = prev.data.items.filter((item) => !ids.has(item.id));
@@ -714,7 +722,6 @@ export function AliasesPage() {
       setDeletingIds(null);
       if (isCurrent()) {
         setBatchProgress(null);
-        setSelectedIds(new Set());
       }
     }
     const failCount = targets.length - deleted.size;
@@ -752,6 +759,41 @@ export function AliasesPage() {
     void refreshVaultUnread();
     refreshUnread();
     reloadLatest();
+  };
+
+  const applyLabels = async (label: string) => {
+    if (!label) throw new Error('请输入要统一设置的标签');
+    if (busyBatch || !isCurrent()) throw new Error('列表已更新，请重新核对');
+    const ids = [...selectedIds];
+    const update = startTask('批量修改标签', `${ids.length} 个外部邮箱`);
+    const failed = new Set<number>();
+    let completed = 0;
+    setTagBusy(true);
+    setBatchProgress({ label: '正在修改标签', completed: 0, total: ids.length });
+    try {
+      for (const id of ids) {
+        if (!isCurrent()) break;
+        try {
+          await api.patchAlias(id, { label });
+        } catch {
+          failed.add(id);
+        }
+        completed++;
+        if (isCurrent()) setBatchProgress({ label: '正在修改标签', completed, total: ids.length });
+        update({ state: 'running', summary: `已处理 ${completed} / ${ids.length}` });
+      }
+      const summary = `成功 ${completed - failed.size} 个 · 失败 ${failed.size} 个 · 未提交 ${ids.length - completed} 个`;
+      update({ state: completed < ids.length ? 'verify' : failed.size ? 'failed' : 'done', summary });
+      if (!isCurrent()) return;
+      setSelectedIds(failed);
+      setRetryLabel(failed.size ? label : '');
+      if (failed.size) toast.error(summary + '，仅保留失败项供重试');
+      else toast.success(summary);
+      reloadLatest();
+    } finally {
+      if (isCurrent()) setBatchProgress(null);
+      setTagBusy(false);
+    }
   };
 
   const handleLabelSave = async (label: string) => {
@@ -844,13 +886,13 @@ export function AliasesPage() {
   const emptyDesc = activeQuery
     ? `没有与「${activeQuery}」匹配的结果，试试更短的关键词或重置筛选。`
     : hasFilters
-      ? '可切换筛选条件或重置筛选查看全部邮箱。'
+      ? '可切换筛选条件或重置筛选查看所有外部邮箱。'
       : '新建一个隐私邮箱地址，来信会实时同步并支持快速取码。';
 
   return (
     <>
       <PageTopbar
-        title={<span className="aliases-page-title">全部<span className="hidden sm:inline">隐私</span>邮箱</span>}
+        title={<span className="aliases-page-title">外部邮箱</span>}
         badge={data && <span className="op-count-badge hidden sm:inline-flex">{total}</span>}
         flush
         actions={
@@ -945,19 +987,19 @@ export function AliasesPage() {
                 </DropdownMenuLabel>
                 <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', false)}>
                   <Copy className="size-3.5" strokeWidth={1.7} />
-                  跨页复制取码
+                  跨页复制取码 {hasExactTotal ? `(${total})` : null}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleBatchImap('all')}>
                   <KeyRound className="size-3.5" strokeWidth={1.7} />
-                  跨页复制 IMAP
+                  跨页复制 IMAP {hasExactTotal ? `(${total})` : null}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleBatchCopy('view', 'all', false)}>
                   <Link2 className="size-3.5" strokeWidth={1.7} />
-                  跨页复制查看链接
+                  跨页复制查看链接 {hasExactTotal ? `(${total})` : null}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleBatchCopy('otp', 'all', true)}>
                   <Download className="size-3.5" strokeWidth={1.7} />
-                  导出跨页结果 TXT
+                  导出跨页结果 TXT {hasExactTotal ? `(${total})` : null}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1094,21 +1136,25 @@ export function AliasesPage() {
         </div>
 
         {/* Inline Batch Action Bar Seamlessly Attached Below Filter Strip */}
-        {selectedVisibleIds.length > 0 ? (
+        {selectedIds.size > 0 ? (
           <div className="mail-batch-bar" role="region" aria-label="批量操作">
             <div className="mail-batch-bar__left">
-              <span className="mail-batch-bar__info">已选 {selectedVisibleIds.length} 个</span>
+              <span className="mail-batch-bar__info">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
+              <Button size="xs" variant="outline" disabled={busyBatch || !ready} onClick={() => setTagOpen(true)}>
+                {retryLabel ? '重试标签' : '批量标签'} ({selectedIds.size})
+              </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
-                onClick={() => setSelectedIds(new Set())}
+                onClick={() => { setSelectedIds(new Set()); setRetryLabel(''); }}
                 disabled={busyBatch}
               >
                 取消选择
               </Button>
             </div>
-            <div className="mail-batch-bar__actions" key={selectedVisibleIds.join(',')}>
+            {selectedVisibleIds.length > 0 && <div className="mail-batch-bar__actions" key={selectedVisibleIds.join(',')}>
+              <span className="ym-scope">仅本页</span>
               <InlineCopyButton
                 variant="outline"
                 className="tabular-nums"
@@ -1147,9 +1193,9 @@ export function AliasesPage() {
                 disabled={busyBatch}
               >
                 <Trash2 className="size-3.5" strokeWidth={1.7} />
-                批量删除 ({selectedVisibleIds.length})
+                删除本页勾选 ({selectedVisibleIds.length})
               </Button>
-            </div>
+            </div>}
           </div>
         ) : null}
 
@@ -1163,7 +1209,7 @@ export function AliasesPage() {
               aria-label="全选当前页"
             />
             <span>全选当前页</span>
-            <span className="mail-mobile-select-count">已选 {selectedVisibleIds.length} 个</span>
+            <span className="mail-mobile-select-count">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
           </div>
 
           <Table className="mail-table aliases-table">
@@ -1468,6 +1514,7 @@ export function AliasesPage() {
                                   管理所属主号
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
+                                <DropdownMenuLabel>凭证管理 · 轮换会使原凭证失效</DropdownMenuLabel>
                                 <DropdownMenuItem onSelect={() => handleRotate(item, 'key')}>
                                   <KeyRound className="size-3.5" strokeWidth={1.7} />
                                   轮换 API Key
@@ -1589,6 +1636,19 @@ export function AliasesPage() {
         />
 
         <NoteModal
+          open={tagOpen}
+          onOpenChange={setTagOpen}
+          title={`修改 ${selectedIds.size} 个邮箱的标签`}
+          address={`本页 ${selectedVisibleIds.length} 个 · 其他页 ${selectedIds.size - selectedVisibleIds.length} 个`}
+          description="将覆盖所有勾选邮箱的原标签。提交期间请留在当前页面。"
+          fieldLabel="新标签"
+          initialNote={retryLabel}
+          confirmLabel={`确认修改 ${selectedIds.size} 个`}
+          pendingLabel={batchProgress ? `正在修改 ${batchProgress.completed} / ${batchProgress.total}` : undefined}
+          onSubmit={applyLabels}
+        />
+
+        <NoteModal
           open={Boolean(labelTarget)}
           onOpenChange={(o) => !o && setLabelTarget(null)}
           title="编辑邮箱标签"
@@ -1614,7 +1674,7 @@ export function AliasesPage() {
         <ConfirmDialog
           open={batchDeleteOpen && selectedVisibleIds.length > 0}
           onOpenChange={setBatchDeleteOpen}
-          title={`批量删除 ${selectedVisibleIds.length} 个邮箱`}
+          title={`删除本页勾选的 ${selectedVisibleIds.length} 个邮箱`}
           description="此操作将永久删除所选的外部隐私邮箱及其邮件记录，不可恢复。"
           confirmLabel="确认删除"
           destructive

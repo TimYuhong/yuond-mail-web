@@ -1,3 +1,4 @@
+import { ChartColumn, ChartLine } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ArrivalTrend } from '../lib/types';
 import { SlidingSegments } from './SlidingSegments';
@@ -98,6 +99,8 @@ type Props = {
 
 export function OverviewTrend({ data, loading, error, onRetry }: Props) {
   const titleId = useId();
+  const [line, setLine] = useState(true);
+  const gradientId = useId();
   const barsRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<RangeKey>('hourly');
   const [picked, setPicked] = useState<Record<RangeKey, number | null>>({
@@ -126,6 +129,9 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
   const selectedSlot = activeSlots[selectedIndex];
 
   const topValue = niceTop(Math.max(...values, 0));
+  const points = values.map((value, i) =>
+    `${(i + 0.5) * 100 / values.length},${100 - value * 100 / (topValue || 1)}`
+  ).join(' ');
   const axisTicks = [topValue, topValue * 0.75, topValue * 0.5, topValue * 0.25, 0];
   const note =
     total === 0
@@ -169,6 +175,10 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
             {hasData ? `北京时间 · 截至 ${slots.cutoff}` : '北京时间'}
           </span>
         </div>
+        <button type="button" className="ym-chart-mode" aria-label={line ? '切换到柱状图' : '切换到折线图'}
+          title={line ? '切换到柱状图' : '切换到折线图'} onClick={() => setLine(!line)}>
+          {line ? <ChartColumn size={16} /> : <ChartLine size={16} />}
+        </button>
         <SlidingSegments selection={range} className="op-seg-tabs ov-trend-seg" role="group" aria-label="收件统计时段">
           <button
             type="button"
@@ -208,7 +218,7 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
               <span>封来信</span>
             </span>
             <output className="ov-trend-picked" aria-live="polite" aria-atomic="true">
-              <span>{selectedSlot?.full}</span>
+              <span>{selectedIndex === peakIndex && peakValue > 0 ? '峰值 · ' : ''}{selectedSlot?.full}</span>
               <b>{formatCount(selectedValue)}</b>
               <span>封</span>
               {selectedSlot?.partial ? <span className="ov-trend-pending">未结束</span> : null}
@@ -228,6 +238,18 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
               role="group"
               aria-label={`${rangeLabel}各时段收到邮件数量`}
             >
+              {line && values.length > 0 && (
+                <svg className="ym-line" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                      <stop stopColor="currentColor" stopOpacity=".24" />
+                      <stop offset="1" stopColor="currentColor" stopOpacity=".02" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points={`${50 / values.length},100 ${points} ${100 - 50 / values.length},100`} fill={`url(#${gradientId})`} />
+                  <polyline points={points} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" fill="none" />
+                </svg>
+              )}
               {values.map((value, index) => {
                 const selected = index === selectedIndex;
                 const slot = activeSlots[index];
@@ -252,7 +274,7 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
                     }}
                     onKeyDown={(event) => onBarKeyDown(event, index)}
                   >
-                    <span className="ov-trend-bar-fill" aria-hidden="true" />
+                    {line ? <span className="ym-point" aria-hidden="true" /> : <span className="ov-trend-bar-fill" aria-hidden="true" />}
                     {selected ? (
                       <span className="ov-trend-bar-value" aria-hidden="true">
                         {formatCount(value)}

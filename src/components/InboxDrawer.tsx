@@ -1888,6 +1888,19 @@ export function InboxDrawer() {
             drawerFocusRef.current?.focus({ preventScroll: true });
           }}
           className="inbox-drawer-r51"
+          aria-keyshortcuts="J K"
+          onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
+            if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey ||
+              event.shiftKey || event.nativeEvent.isComposing || !messages.length ||
+              !(event.target instanceof HTMLElement) || !event.currentTarget.contains(event.target) ||
+              event.target.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
+            const key = event.key.toLowerCase();
+            if (key !== 'j' && key !== 'k') return;
+            event.preventDefault();
+            const index = messages.findIndex(item => item.id === selectedId);
+            const next = index < 0 ? 0 : index + (key === 'j' ? 1 : -1);
+            if (messages[next]) handleSelectMessage(messages[next].id);
+          }}
         >
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             <span key={copyAnnounceSeq}>{copyAnnouncement}</span>
@@ -1947,13 +1960,8 @@ export function InboxDrawer() {
                           </Button>
                         </>
                       ) : (
-                        <p>这个邮箱还没有邮件</p>
+                        <p>暂无邮件 · {liveConnected ? '实时接收中' : '定时检查中'}</p>
                       )}
-                      <p className="inbox-drawer-conn">
-                        {liveConnected
-                          ? '实时推送已连接，新信到达会自动显示'
-                          : '实时推送未连接，将定时检查新信'}
-                      </p>
                     </div>
                   ) : (
                     <>

@@ -209,6 +209,7 @@ function AuthenticatedRoutes() {
             <Route path="/accounts" element={<LazyRoute loader={ROUTE_LOADERS.accounts} />} />
             <Route path="/accounts/:id" element={<LazyRoute loader={ROUTE_LOADERS.accountDetail} />} />
             <Route path="/logs" element={<LazyRoute loader={ROUTE_LOADERS.logs} />} />
+            <Route path="/tasks" element={<LazyRoute loader={ROUTE_LOADERS.tasks} />} />
             <Route path="/audit" element={<LazyRoute loader={ROUTE_LOADERS.audit} />} />
             <Route path="/settings" element={<LazyRoute loader={ROUTE_LOADERS.settings} />} />
             <Route path="*" element={<Navigate to="/" replace />} />

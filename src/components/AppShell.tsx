@@ -1,3 +1,4 @@
+import { useAttentionCount } from '../lib/tasks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -15,6 +16,7 @@ import {
   PanelLeft,
   Search,
   Settings,
+  ListChecks,
   ShieldCheck,
   Star,
   Sun,
@@ -108,11 +110,12 @@ interface NavGroupDef {
 }
 
 function getFallbackRouteTitle(pathname: string): string {
-  if (pathname.startsWith('/aliases')) return '全部隐私邮箱';
+  if (pathname.startsWith('/aliases')) return '外部邮箱';
   if (pathname.startsWith('/vault')) return '自用收藏';
   if (pathname.startsWith('/accounts/')) return '主号详情';
   if (pathname.startsWith('/accounts')) return '主号管理';
   if (pathname.startsWith('/logs')) return '全部日志';
+  if (pathname.startsWith('/tasks')) return '任务中心';
   if (pathname.startsWith('/audit')) return '操作审计';
   if (pathname.startsWith('/settings')) return '设置与状态';
   return '总览';
@@ -357,7 +360,7 @@ const SidebarNav = React.memo(function SidebarNav({
                     : 'h-9 w-full gap-2.5 px-3.5 text-[13.5px]'
                 } ${
                   isActive
-                    ? 'font-semibold text-[var(--op-accent)]'
+                    ? 'font-semibold text-[var(--ym-selected)]'
                     : `font-medium text-[var(--op-text-2)] hover:text-[var(--op-text-1)]${
                         isMobile ? '' : ' focus:text-[var(--op-text-1)]'
                       }`
@@ -378,7 +381,7 @@ const SidebarNav = React.memo(function SidebarNav({
                   >
                     <span
                       className="absolute top-1/2 left-[3px] h-4 w-[3px] -translate-y-1/2 rounded-full"
-                      style={{ backgroundColor: 'var(--op-accent)' }}
+                      style={{ backgroundColor: 'var(--ym-selected)' }}
                     />
                   </motion.span>
                 ) : null}
@@ -617,6 +620,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [collapsed, handleCollapsedChange, mobileOpen]);
 
+  const attentionCount = useAttentionCount();
   const vaultUnread = useVaultUnread()?.mails ?? 0;
   const externalUnread = useMemo(
     () => Object.values(unreadMap).reduce((sum, entry) => sum + (entry?.unread || 0), 0),
@@ -629,6 +633,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (p.startsWith('/vault')) return 'vault';
     if (p.startsWith('/accounts')) return 'accounts';
     if (p.startsWith('/logs')) return 'logs';
+    if (p.startsWith('/tasks')) return 'tasks';
     if (p.startsWith('/audit')) return 'audit';
     if (p.startsWith('/settings')) return 'settings';
     return 'overview';
@@ -647,7 +652,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { id: 'overview', label: '总览', icon: LayoutDashboard },
           {
             id: 'aliases',
-            label: '全部邮箱',
+            label: '外部邮箱',
             icon: Mail,
             badge: unreadBadge(externalUnread),
           },
@@ -659,12 +664,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         label: '系统',
         items: [
           { id: 'logs', label: '全部日志', icon: FileText },
+          { id: 'tasks', label: '任务中心', icon: ListChecks, badge: unreadBadge(attentionCount) },
           { id: 'audit', label: '操作审计', icon: ShieldCheck },
           { id: 'settings', label: '设置与状态', icon: Settings },
         ],
       },
     ],
-    [externalUnread, vaultUnread]
+    [externalUnread, vaultUnread, attentionCount]
   );
 
   const commandGroups = useMemo(
@@ -673,10 +679,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         heading: '页面导航',
         items: [
           { id: 'nav:/overview', label: '总览', meta: 'KPI 与实时状态' },
-          { id: 'nav:/aliases', label: '全部隐私邮箱', meta: '筛选与批量管理' },
+          { id: 'nav:/aliases', label: '外部邮箱', meta: '不含自用收藏', keywords: '全部邮箱 全部隐私邮箱 隐私邮箱 别名' },
           { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号隔离' },
           { id: 'nav:/accounts', label: '主号管理', meta: 'iCloud 与域名接入' },
           { id: 'nav:/logs', label: '全部日志', meta: '运行日志与筛选' },
+          { id: 'nav:/tasks', label: '任务中心', meta: '本次会话的操作结果' },
           { id: 'nav:/audit', label: '操作审计', meta: '历史变更日志' },
           { id: 'nav:/settings', label: '设置与状态', meta: '安全、IDLE 与监控' },
         ],

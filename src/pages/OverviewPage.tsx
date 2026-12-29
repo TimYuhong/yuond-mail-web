@@ -737,7 +737,7 @@ export function OverviewPage() {
                   ? true
                   : undefined
               }
-              aria-label="接入域名"
+              aria-label="接入新域名"
             >
               {modals.slowTrigger === 'topbar-onboard' ? (
                 <Loader2
@@ -748,7 +748,7 @@ export function OverviewPage() {
                 <Globe className="size-3.5" strokeWidth={1.7} />
               )}
               <span className="hidden sm:inline">
-                {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入域名'}
+                {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入新域名'}
               </span>
             </Button>
           </>
@@ -788,7 +788,7 @@ export function OverviewPage() {
             <Link className="r51-card r51-hero" to="/aliases">
               <span className="r51-label">
                 外部邮箱 <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
-                <span className="sr-only">进入全部邮箱</span>
+                <span className="sr-only">进入外部邮箱</span>
               </span>
               <strong
                 className="r51-total"
@@ -833,7 +833,7 @@ export function OverviewPage() {
               <LetterArtwork />
               {externalTotal !== null && (
                 <span className="r51-breakdown">
-                  <span className="r51-breakdown-label">全部地址按来源</span>
+                  <span className="r51-breakdown-label">全部地址按来源{!sourceUnknown && ` · ${sourceTotals.cloud + sourceTotals.custom} 个`}</span>
                   <span className="r51-track" aria-hidden="true">
                     {!sourceUnknown && sourceTotals.cloud + sourceTotals.custom > 0 && (
                       <>
@@ -1052,13 +1052,13 @@ export function OverviewPage() {
                 ) : (
                   <Plus className="size-3.5 max-sm:hidden" strokeWidth={1.7} />
                 )}{' '}
-                {modals.slowTrigger === 'panel-account' ? '加载中…' : '添加主号'}
+                {modals.slowTrigger === 'panel-account' ? '加载中…' : '连接已有邮箱'}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="接入域名"
+                aria-label="接入新域名"
                 onClick={() => void modals.open('onboard', 'panel-onboard')}
                 aria-busy={modals.slowTrigger === 'panel-onboard' || undefined}
                 aria-disabled={

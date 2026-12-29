@@ -21,6 +21,7 @@ interface NoteModalProps {
   placeholder?: string;
   initialNote?: string;
   confirmLabel?: string;
+  pendingLabel?: string;
   onOpenChange: (open: boolean) => void;
   onSubmit: (note: string) => Promise<void>;
 }
@@ -34,6 +35,7 @@ export function NoteModal({
   placeholder = '例如：GitHub、codex、主号绑定',
   initialNote = '',
   confirmLabel = '保存',
+  pendingLabel,
   onOpenChange,
   onSubmit,
 }: NoteModalProps) {
@@ -130,7 +132,7 @@ export function NoteModal({
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
-              {submitting ? '正在保存…' : confirmLabel}
+              {submitting ? pendingLabel || '正在保存…' : confirmLabel}
             </Button>
           </DialogFooter>
           </fieldset>

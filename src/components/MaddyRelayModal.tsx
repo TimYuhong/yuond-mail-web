@@ -1,3 +1,4 @@
+import { startTask } from '../lib/tasks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,6 +27,7 @@ interface MaddyRelayModalProps {
   open: boolean;
   accountId: number;
   accountEmail?: string;
+  boundTarget?: string;
   onOpenChange: (open: boolean) => void;
   onBound: () => void;
 }
@@ -76,9 +78,12 @@ export function MaddyRelayModal({
   open,
   accountId,
   accountEmail,
+  boundTarget,
   onOpenChange,
   onBound,
 }: MaddyRelayModalProps) {
+  const [changing, setChanging] = useState(false);
+  const showBinding = Boolean(boundTarget) && !changing;
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
   const actionLockRef = useRef(false);
@@ -138,6 +143,7 @@ export function MaddyRelayModal({
     reqSeqRef.current += 1;
     actionLockRef.current = false;
     if (!open) {
+      setChanging(false);
       setBusyAction('idle');
       setProvisioned(null);
       setCodeResult(null);
@@ -156,8 +162,8 @@ export function MaddyRelayModal({
     setActionError(null);
     setActiveStep(1);
     setBusyAction('idle');
-    void loadDomains();
-  }, [open, accountId, loadDomains]);
+    if (!showBinding) void loadDomains();
+  }, [open, accountId, loadDomains, showBinding]);
 
   const clearRelayResults = () => {
     setProvisioned(null);
@@ -264,8 +270,10 @@ export function MaddyRelayModal({
     const version = provisioned.version;
     setActionError(null);
     setBusyAction('bind');
+    const update = startTask('切换 Maddy 转发', `主号 #${accountId}`);
     try {
       const res = await api.bindMaddyRelay(accountId, { address, version });
+      update(res.bound ? { state: 'done', summary: '转发已切换' } : { state: 'verify', summary: '请核对当前绑定状态' });
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
       if (res.bound !== true) {
         const message = '切换未生效，请稍后重试';
@@ -277,6 +285,7 @@ export function MaddyRelayModal({
       onBound();
       onOpenChange(false);
     } catch (err) {
+      update({ state: 'verify', summary: '请先在主号详情中核对绑定状态' });
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
       const message = err instanceof Error ? err.message : '切换 Maddy 转发失败';
       setActionError({ scope: 'bind', message });
@@ -319,6 +328,29 @@ export function MaddyRelayModal({
     if (!next && busyAction === 'bind') return;
     onOpenChange(next);
   };
+
+  if (showBinding && boundTarget) {
+    const at = boundTarget.lastIndexOf('@');
+    const target = at > 0 ? boundTarget[0] + '•••' + boundTarget.slice(at) : '已配置收件账号';
+    return (
+      <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Maddy 转发设置</DialogTitle>
+            <DialogDescription>当前主号已配置本机收件服务。</DialogDescription>
+          </DialogHeader>
+          <div className="ym-review">
+            <span>转发目标</span><strong>{target}</strong>
+            <span>绑定信息来自 IMAP 配置。请在收件箱确认实际收信情况。</span>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>关闭</Button>
+            <Button onClick={() => setChanging(true)}>更换转发邮箱</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>

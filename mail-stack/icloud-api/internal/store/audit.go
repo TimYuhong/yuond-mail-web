@@ -20,6 +20,11 @@ type AuditLogFilter struct {
 	Action       string
 	ResourceType string
 	Result       string
+	Outcome      string
+	Query        string
+	Actions      []string
+	Resources    []string
+	Events       []string
 	Since        *time.Time
 	Until        *time.Time
 	Limit        int
@@ -148,6 +153,31 @@ func normalizeAuditLogFilter(filter AuditLogFilter) AuditLogFilter {
 func auditLogWhere(filter AuditLogFilter) (string, []any) {
 	var conditions []string
 	var args []any
+	switch filter.Outcome {
+	case "success":
+		conditions = append(conditions, "LOWER(TRIM(result)) IN ('success','ok','succeeded','true','allow','allowed')")
+	case "failure":
+		conditions = append(conditions, "LOWER(TRIM(result)) IN ('failure','failed','error','denied','forbidden','false')")
+	}
+	if q := strings.TrimSpace(sanitizePostgresText(filter.Query)); q != "" {
+		pattern := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q)
+		terms := []string{`LOWER(username || ' ' || action || ' ' || resource_type || ' #' || resource_id || ' ' || request_id) LIKE LOWER(?) ESCAPE '!'`}
+		args = append(args, "%"+pattern+"%")
+		// The UI translates matching Chinese display labels into canonical keys.
+		for _, key := range filter.Actions {
+			terms = append(terms, "action = ?")
+			args = append(args, key)
+		}
+		for _, key := range filter.Events {
+			terms = append(terms, "(resource_type || ':' || action) = ?")
+			args = append(args, key)
+		}
+		for _, key := range filter.Resources {
+			terms = append(terms, "resource_type = ?")
+			args = append(args, key)
+		}
+		conditions = append(conditions, "("+strings.Join(terms, " OR ")+")")
+	}
 	if filter.AdminID != nil {
 		conditions = append(conditions, "admin_id = ?")
 		args = append(args, *filter.AdminID)

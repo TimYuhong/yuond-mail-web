@@ -1,3 +1,4 @@
+import { DesignPreferences } from '../components/DesignPreferences';
 import { SlidingSegments } from '@/components/SlidingSegments';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -494,7 +495,7 @@ export function SettingsPage() {
                   <BellRing />
                 </span>
                 <h2>桌面新邮件提醒</h2>
-                <p>新邮件或验证码到达时发送桌面通知。</p>
+                <p>关闭桌面通知后，仍可在站内查看新邮件提醒。</p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex shrink-0 items-center gap-2.5">
@@ -524,6 +525,8 @@ export function SettingsPage() {
                 </Button>
               </div>
             </div>
+
+            <DesignPreferences />
 
             {/* OpenAPI / Swagger Docs Entry */}
             <div
@@ -829,6 +832,7 @@ export function SettingsPage() {
                     {newPwdBytes} / 72 字节
                   </span>
                 </div>
+                <p className="text-xs text-[var(--op-text-3)]">英文和数字通常各占 1 字节，常用汉字通常占 3 字节。</p>
                 <Input
                   id="new-pwd"
                   name="new-password"

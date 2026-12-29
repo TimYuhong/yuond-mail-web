@@ -56,7 +56,7 @@ export default function CommandCombobox({
       .map((group) => ({
         heading: group.heading,
         items: group.items.filter((item) =>
-          `${item.label} ${item.meta ?? ''}`.toLowerCase().includes(keyword),
+          `${item.label} ${item.meta ?? ''} ${item.keywords ?? ''}`.toLowerCase().includes(keyword),
         ),
       }))
       .filter((group) => group.items.length > 0);

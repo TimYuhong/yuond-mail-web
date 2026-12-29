@@ -199,7 +199,7 @@ export function AccountsPage() {
               ) : (
                 <Globe className="size-3.5" strokeWidth={1.7} />
               )}
-              {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入域名'}
+              {modals.slowTrigger === 'topbar-onboard' ? '加载中…' : '接入新域名'}
             </Button>
             <Button
               type="button"
@@ -218,7 +218,7 @@ export function AccountsPage() {
               ) : (
                 <Plus className="size-3.5 max-[360px]:hidden" strokeWidth={1.75} />
               )}
-              {modals.slowTrigger === 'topbar-account' ? '加载中…' : '添加主号'}
+              {modals.slowTrigger === 'topbar-account' ? '加载中…' : '连接已有邮箱'}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -245,7 +245,7 @@ export function AccountsPage() {
                   }}
                 >
                   <Globe className="size-3.5" />
-                  接入域名
+                  接入新域名
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={refresh} disabled={refreshing}>
                   <RefreshCw className="size-3.5" />
@@ -293,7 +293,7 @@ export function AccountsPage() {
               ) : (
                 <Plus className="size-4" />
               )}
-              {modals.slowTrigger === 'empty-account' ? '加载中…' : '添加主号'}
+              {modals.slowTrigger === 'empty-account' ? '加载中…' : '连接已有邮箱'}
             </Button>
           </div>
         )

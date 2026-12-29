@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+import { useRandomCount } from '../lib/tasks';
 import React, { useLayoutEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,10 +38,11 @@ export function AliasCreateModal({
   onOpenChange,
   onSuccess,
 }: AliasCreateModalProps) {
+  const navigate = useNavigate();
   const [accountId, setAccountId] = useState<string>('');
   const [address, setAddress] = useState('');
   const [label, setLabel] = useState('');
-  const [randomCount, setRandomCount] = useState('5');
+  const [review, setReview] = useState(false);
   const [mode, setMode] = useState<'single' | 'random'>('single');
   const { submitting, begin, handleOpenChange } = useModalSubmit(open, `${fixedAccountId}:${defaultAccountId}`, onOpenChange);
   const [invalidField, setInvalidField] = useState<'address' | 'count' | ''>('');
@@ -49,7 +52,7 @@ export function AliasCreateModal({
     if (!open) return;
     setAddress('');
     setLabel('');
-    setRandomCount('5');
+    setReview(false);
     setMode('single');
     setInvalidField('');
     setError('');
@@ -66,8 +69,15 @@ export function AliasCreateModal({
   }, [open, defaultAccountId, fixedAccountId]);
 
   const selectedId = fixedAccountId === undefined ? accountId : String(fixedAccountId);
+  const [randomCount, setRandomCount] = useRandomCount(selectedId);
+  const amount = parseStrictPositiveInt(randomCount, 1, 1000);
+  useLayoutEffect(() => setReview(false), [mode, selectedId, randomCount]);
   const selectedAccount = accounts.find((a) => String(a.id) === selectedId) || null;
   const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
+
+  const submitLabel = mode !== 'random' || !allowRandom
+    ? '创建'
+    : amount ? `${review ? '确认生成' : '核对'} ${amount} 个邮箱` : '核对数量';
 
   const focusField = (id: string) => {
     window.setTimeout(() => {
@@ -97,9 +107,16 @@ export function AliasCreateModal({
           focusField('alias-count');
           return;
         }
+        if (!review) {
+          setReview(true);
+          return;
+        }
+        setReview(false);
         const created = await api.createRandomAliases(selectedAccount.id, count);
         if (!attempt.current()) return;
-        toast.success(`已随机生成 ${created} 个邮箱`);
+        toast.success(`已生成 ${created} 个邮箱`, {
+          action: { label: '查看任务', onClick: () => navigate('/tasks') },
+        });
       } else {
         if (!address.trim() || e.currentTarget.querySelector<HTMLInputElement>('#alias-addr')?.validity.typeMismatch) {
           setInvalidField('address');
@@ -241,6 +258,13 @@ export function AliasCreateModal({
                     className="tabular-nums"
                   />
                 </div>
+                {review && selectedAccount && (
+                  <div className="ym-review" role="status">
+                    <strong>主号 #{selectedAccount.id} · {amount} 个邮箱</strong>
+                    后缀 @{(selectedAccount.email_suffix || selectedAccount.email).replace(/^.*@/, '')}
+                    <span>提交后由服务器分配地址，可在任务中心查看结果。</span>
+                  </div>
+                )}
               </TabsContent>
             ) : null}
           </Tabs>
@@ -267,7 +291,7 @@ export function AliasCreateModal({
             </Button>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="size-4 animate-spin" strokeWidth={1.7} aria-hidden="true" /> : null}
-              {submitting ? '正在创建…' : mode === 'random' && allowRandom ? '批量生成' : '创建'}
+              {submitting ? '正在创建…' : submitLabel}
             </Button>
           </DialogFooter>
           </fieldset>

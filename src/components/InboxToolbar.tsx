@@ -36,7 +36,7 @@ export function InboxToolbar({
         <span className="inbox-toolbar-tray" aria-hidden="true">
           <Mail className="inbox-toolbar-icon" strokeWidth={1.75} />
         </span>
-        <SheetTitle className="inbox-toolbar-address" title={address}>
+        <SheetTitle className="inbox-toolbar-address" title={`${address} · J 下一封 / K 上一封`}>
           {address}
         </SheetTitle>
         {isVaulted ? (

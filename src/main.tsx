@@ -9,11 +9,18 @@ import { DarkCursorGlow } from './components/DarkCursorGlow';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';
 import './index.css';
+import './styles/console-refinement.css';
+import { useQuietMotion } from './lib/quietMotion';
+
+function ConsoleMotion({ children }: React.PropsWithChildren) {
+  const quiet = useQuietMotion();
+  return <MotionConfig reducedMotion={quiet ? 'always' : 'user'}>{children}</MotionConfig>;
+}
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-      <MotionConfig reducedMotion="user">
+      <ConsoleMotion>
         <TooltipProvider delayDuration={200}>
           <AuthProvider>
             <App />
@@ -22,7 +29,7 @@ createRoot(document.getElementById('root')!).render(
             <Toaster position="top-center" richColors />
           </AuthProvider>
         </TooltipProvider>
-      </MotionConfig>
+      </ConsoleMotion>
     </ThemeProvider>
   </React.StrictMode>
 );

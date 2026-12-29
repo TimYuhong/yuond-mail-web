@@ -1,3 +1,4 @@
+import { useRandomCount } from '../lib/tasks';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -210,7 +211,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const [syncing, setSyncing] = useState(false);
   const [syncingApple, setSyncingApple] = useState(false);
 
-  const [randomCount, setRandomCount] = useState('10');
+  const [randomCount, setRandomCount] = useRandomCount(String(accountId));
+  const [reviewRandom, setReviewRandom] = useState(false);
+  const amount = parseStrictPositiveInt(randomCount, 1, 1000);
   const [randomBusy, setRandomBusy] = useState(false);
   const [autoTargetCount, setAutoTargetCount] = useState('10');
   const [autoBusy, setAutoBusy] = useState(false);
@@ -706,7 +709,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     setRandomBusy(true);
     try {
       const created = await api.createRandomAliases(account.id, count);
-      toast.success(`已随机生成 ${created} 个邮箱`);
+      toast.success(`已生成 ${created} 个邮箱`, {
+        action: { label: '查看任务', onClick: () => navigate('/tasks') },
+      });
       loadDetail(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '生成失败');
@@ -1208,7 +1213,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     createNowBusy ||
                     createNowCooldown > 0
                   }
-                  aria-label="立即创建 1 个隐藏邮箱"
+                  aria-label="自动创建 1 个隐藏邮箱"
                 >
                   {createNowBusy ? (
                     <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
@@ -1216,10 +1221,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     <Zap className="size-3.5" strokeWidth={1.7} />
                   )}
                   <span className="hidden xl:inline">
-                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建 1 个'}
+                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '自动创建 1 个'}
                   </span>
                   <span className="xl:hidden">
-                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '立即创建'}
+                    {createNowCooldown > 0 ? `${createNowCooldown}s` : '自动创建'}
                   </span>
                 </Button>
 
@@ -1242,7 +1247,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   ) : (
                     <Plus className="size-3.5" strokeWidth={1.7} />
                   )}
-                  <span>{modals.slowTrigger === 'topbar-alias-icloud' ? '加载中…' : '新建'}</span>
+                  <span>{modals.slowTrigger === 'topbar-alias-icloud' ? '加载中…' : '手动创建'}</span>
                 </Button>
 
                 <Button
@@ -1340,8 +1345,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     >
                       <Zap className="size-3.5" strokeWidth={1.7} />
                       {createNowCooldown > 0
-                        ? `立即创建 (${createNowCooldown}s)`
-                        : '立即创建 1 个隐藏邮箱'}
+                        ? `自动创建 (${createNowCooldown}s)`
+                        : '自动创建 1 个隐藏邮箱'}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="xl:hidden"
@@ -1770,8 +1775,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     <div className="space-y-2">
                       <p className="text-[12px] leading-relaxed text-[var(--op-text-2)]">
                         当前没有自动创建任务。填写目标数量启动队列，或
-                        <span className="sm:hidden">打开「主号更多操作」，选择「立即创建 1 个隐藏邮箱」。</span>
-                        <span className="hidden sm:inline">点击顶栏「立即创建」。</span>
+                        <span className="sm:hidden">打开「主号更多操作」，选择「自动创建 1 个隐藏邮箱」。</span>
+                        <span className="hidden sm:inline">点击顶栏「自动创建」。</span>
                       </p>
                       {autoCreation?.last_error ? (
                         <p className="mail-error-box">最近错误：{autoCreation.last_error}</p>
@@ -1902,15 +1907,15 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                       type="button"
                       size="sm"
                       className="h-8 px-3 text-[12.5px]"
-                      onClick={handleRandomGenerate}
-                      disabled={!account.enabled || randomBusy}
+                      onClick={() => setReviewRandom(true)}
+                      disabled={!account.enabled || randomBusy || !amount}
                     >
                       {randomBusy ? (
                         <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.7} />
                       ) : (
                         <Plus className="size-3.5" strokeWidth={1.7} />
                       )}
-                      生成邮箱
+                      {amount ? `生成 ${amount} 个邮箱` : '请输入 1–1000 的整数'}
                     </Button>
                     <Button
                       type="button"
@@ -1931,7 +1936,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           加载中…
                         </>
                       ) : (
-                        '自定义前缀'
+                        '手动填写地址'
                       )}
                     </Button>
                   </div>
@@ -2353,6 +2358,19 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         />
 
         <ConfirmDialog
+          open={reviewRandom && Boolean(amount)}
+          onOpenChange={setReviewRandom}
+          title="核对随机生成任务"
+          description={`主号 #${account.id} · @${suffix} · ${amount} 个邮箱。提交后由服务器分配地址，可在任务中心查看结果。`}
+          confirmLabel={`确认生成 ${amount} 个邮箱`}
+          loading={randomBusy}
+          onConfirm={async () => {
+            await handleRandomGenerate();
+            setReviewRandom(false);
+          }}
+        />
+
+        <ConfirmDialog
           open={deleteAccountOpen}
           onOpenChange={setDeleteAccountOpen}
           title="删除主号"
@@ -2398,6 +2416,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             open={modals.openKey === 'relay'}
             accountId={account.id}
             accountEmail={account.email}
+            boundTarget={maddyConnected ? account.imap_username || '已配置' : undefined}
             onOpenChange={(open) => modals.onOpenChange('relay', open)}
             onBound={() => {
               refreshMailHost();

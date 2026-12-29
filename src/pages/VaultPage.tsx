@@ -668,10 +668,10 @@ export function VaultPage() {
               </span>
               <p className="vault-empty-title">暂无自用收藏</p>
               <p className="vault-empty-desc">
-                在「全部邮箱」点击星标，将常用邮箱移到这里。自用邮箱不开放外部访问。
+                在「外部邮箱」点击星标，将常用邮箱移到这里。自用邮箱不开放外部访问。
               </p>
               <Button asChild size="sm" className="vault-empty-action">
-                <Link to="/aliases">前往全部邮箱</Link>
+                <Link to="/aliases">前往外部邮箱</Link>
               </Button>
             </div>
           ) : (
@@ -1213,11 +1213,11 @@ export function VaultPage() {
                                   </DropdownMenuItem>
                                   <DropdownMenuItem
                                     onClick={() =>
-                                      copyWithFeedback(item.short_view_url, '已复制查看链接')
+                                      copyWithFeedback(item.short_view_url, '已复制查看链接，自用期间外部访问受限')
                                     }
                                   >
                                     <Link2 className="size-3.5" strokeWidth={1.7} />
-                                    复制查看链接
+                                    复制查看链接（自用期间受限）
                                   </DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>

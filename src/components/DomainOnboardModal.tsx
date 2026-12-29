@@ -1,3 +1,4 @@
+import { startTask } from '../lib/tasks';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Globe, Loader2, RefreshCw, Search } from 'lucide-react';
 import { useModalSubmit } from './useModalSubmit';
@@ -137,7 +138,7 @@ export function DomainOnboardModal({
     const dom = domain.trim();
     if (!dom) {
       setDomainInvalid(true);
-      setMxResult({ tone: 'warn', message: '请先输入域名' });
+      setMxResult(null);
       document.getElementById('onboard-domain')?.focus();
       return;
     }
@@ -145,19 +146,23 @@ export function DomainOnboardModal({
     const sequence = ++mxSequence.current;
     setChecking(true);
     setMxResult({ tone: 'neutral', message: '正在检测 MX…' });
+    const update = startTask('检测 MX', dom);
     try {
       const res = await api.checkDomainMx(dom);
+      const result = interpretMx({
+        mxOk: res.mx_ok,
+        mxStatus: res.mx_status,
+        records: res.records,
+        expected: res.expected || mailHost,
+        error: res.error,
+      });
+      update(result.tone === 'ok'
+        ? { state: 'done', summary: 'MX 检测通过' }
+        : { state: 'verify', summary: '请核对域名的 MX 记录及目标主机' });
       if (sequence !== mxSequence.current) return;
-      setMxResult(
-        interpretMx({
-          mxOk: res.mx_ok,
-          mxStatus: res.mx_status,
-          records: res.records,
-          expected: res.expected || mailHost,
-          error: res.error,
-        })
-      );
+      setMxResult(result);
     } catch (err) {
+      update({ state: 'failed', summary: '查询失败，请稍后重新检测' });
       if (sequence !== mxSequence.current) return;
       setMxResult({
         tone: 'warn',
@@ -177,7 +182,7 @@ export function DomainOnboardModal({
     const dom = domain.trim();
     if (!dom) {
       setDomainInvalid(true);
-      setMxResult({ tone: 'warn', message: '请先输入域名' });
+      setMxResult(null);
       document.getElementById('onboard-domain')?.focus();
       return;
     }
@@ -362,7 +367,7 @@ export function DomainOnboardModal({
                       required
                       aria-required="true"
                       aria-invalid={domainInvalid}
-                      aria-describedby={describedBy}
+                      aria-describedby={domainInvalid ? 'domain-required' : describedBy}
                     />
                     <Button
                       ref={checkButtonRef}
@@ -382,6 +387,7 @@ export function DomainOnboardModal({
                       {checking ? '检测中…' : mxResult ? '重新检测 MX' : '检测 MX'}
                     </Button>
                   </div>
+                  {domainInvalid && <p id="domain-required" role="alert" className="text-xs text-[var(--ds-status-danger-text)]">请输入域名，例如 example.com</p>}
                 </div>
 
                 <div className="space-y-1.5">

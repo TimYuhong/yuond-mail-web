@@ -10,6 +10,7 @@ export type RouteChunkKey =
   | 'accounts'
   | 'accountDetail'
   | 'logs'
+  | 'tasks'
   | 'audit'
   | 'settings';
 
@@ -47,6 +48,7 @@ const RAW_LOADERS: Record<PreloadChunkKey, ComponentLoader> = {
   accountDetail: () =>
     import('../pages/AccountDetailPage').then((m) => ({ default: m.AccountDetailPage })),
   logs: () => import('../pages/LogsPage').then((m) => ({ default: m.LogsPage })),
+  tasks: () => import('../pages/TasksPage').then((m) => ({ default: m.TasksPage })),
   audit: () => import('../pages/AuditPage').then((m) => ({ default: m.AuditPage })),
   settings: () => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
   inboxDrawer: () =>
@@ -129,6 +131,7 @@ export const ROUTE_LOADERS: Record<RouteChunkKey, ComponentLoader> = {
   accounts: () => loadChunk('accounts'),
   accountDetail: () => loadChunk('accountDetail'),
   logs: () => loadChunk('logs'),
+  tasks: () => loadChunk('tasks'),
   audit: () => loadChunk('audit'),
   settings: () => loadChunk('settings'),
 };
