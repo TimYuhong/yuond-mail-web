@@ -115,3 +115,16 @@ input.console-toolbar-input::-webkit-search-cancel-button { display: none; }
 @container console-sheet (width < 760px) {
   .console-account-select { flex-basis: max(105px, 32%); }
 }
+
+/* Leave room for the clear control and avoid iOS zooming the page on focus. */
+.console-search input { min-width: 0; }
+.console-search:focus-within > svg { color: var(--op-accent); }
+@media (max-width: 759px), (pointer: coarse) {
+  .console-search button[data-variant] { width: 32px; height: 32px; right: 2px; }
+  .console-search:has(button) input { padding-right: 35px; }
+}
+@supports (-webkit-touch-callout: none) {
+  @media (pointer: coarse) {
+    .console-search input.console-toolbar-input { font-size: 16px; }
+  }
+}

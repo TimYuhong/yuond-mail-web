@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { memo, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { StatValue } from './StatValue';
 import { ConsoleFilter } from './ConsoleFilter';
@@ -33,7 +33,7 @@ function percentText(value: number | null, total: number | null, loading: boolea
   return `${((value / total) * 100).toFixed(1)}%`;
 }
 
-export function OverviewDistribution({
+export const OverviewDistribution = memo(function OverviewDistribution({
   external,
   vault,
   cloud,
@@ -230,4 +230,4 @@ export function OverviewDistribution({
       </div>
     </section>
   );
-}
+});

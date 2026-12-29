@@ -141,6 +141,24 @@
   user-select: text;
 }
 
+.inbox-reader-sender-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+.inbox-reader-sender-address bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .inbox-reader-sender-address .inline-copy {
+    width: var(--console-control-height);
+    height: var(--console-control-height);
+  }
+}
+
 .inbox-reader-sender strong {
   color: var(--in-text);
   font-weight: 600;

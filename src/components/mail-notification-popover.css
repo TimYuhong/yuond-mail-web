@@ -213,8 +213,8 @@
 .op-notice[data-read="false"] .op-notice-toggle::after {
   content: "";
   position: absolute;
-  top: 9px;
-  right: 8px;
+  top: calc(50% - 10px);
+  right: calc(50% - 11px);
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -363,4 +363,18 @@
   .sender-mark { width: 29px; height: 29px; border-radius: 9px; }
   .op-notice .op-notice-open { padding-inline: 2px; column-gap: 5px; }
   .op-notice .op-notice-toggle { width: 32px; }
+}
+
+/* Keep the icon and its hit area aligned in both the bell and mail list. */
+.op-notice[data-read="true"] .op-notice-toggle { color: var(--op-text-3); }
+.op-notice[data-read="false"] .op-notice-detail { font-weight: 500; color: var(--op-text-1); }
+.op-notice .op-notice-toggle:is(:focus-visible, :active):enabled { color: var(--op-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .op-notice .op-notice-toggle:hover:enabled { background: var(--op-tint); color: var(--op-accent); }
+  .op-notice .op-notice-open:hover:enabled .sender-mark { border-color: var(--op-hover-border); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html:not([data-quiet]) .op-notice-toggle svg { transition: translate 140ms ease-out; }
+  html:not([data-quiet]) .op-notice-toggle:enabled:hover svg { translate: 0 -1px; }
+  html:not([data-quiet]) .op-notice-open:hover:enabled .account-mark { --mark-open: 1; }
 }

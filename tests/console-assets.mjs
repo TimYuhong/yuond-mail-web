@@ -1,0 +1,23 @@
+// After npm run build. Sum initial JS and CSS, including preloads, so a new
+// entry dependency cannot hide a regression by simply moving out of index.js.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+const dist = process.argv[2] ?? 'dist';
+const html = readFileSync(join(dist, 'index.html'), 'utf8');
+const names = new Set(Array.from(html.matchAll(/(?:href|src)="\.\/(assets\/[^"]+\.(?:js|css))"/g), m => m[1]));
+const entry = Array.from(names, file => {
+  const data = readFileSync(join(dist, file));
+  return { file, bytes: data.length, gzip: gzipSync(data).length };
+});
+const scripts = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.js'));
+const largest = Math.max(...scripts.map(name => statSync(join(dist, 'assets', name)).size));
+const gzip = entry.reduce((sum, file) => sum + file.gzip, 0);
+console.table(entry);
+console.log({ gzip, largest });
+assert.ok(entry.some(item => item.file.endsWith('.js')) && entry.some(item => item.file.endsWith('.css')));
+assert.ok(gzip <= 290000, 'Initial HTML-referenced JS and CSS exceed 290 kB gzip');
+assert.ok(largest <= 500000, 'A JS asset exceeds 500 kB');
+assert.ok(![...names].some(name => /LoginPage|EChartCard|InboxDrawer/.test(name)));

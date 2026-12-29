@@ -457,6 +457,14 @@ declare module '@/lib/usePrefersReducedMotion' {
   export default function usePrefersReducedMotion(): boolean;
 }
 
+declare module '@/design-system/patterns/CommandCombobox.jsx' {
+  export { CommandCombobox as default } from '@/design-system/patterns';
+}
+
+declare module '@/design-system/patterns/CursorFeedbackToast.jsx' {
+  export { CursorFeedbackToast as default, dsFeedbackToast } from '@/design-system/patterns';
+}
+
 declare module '@/design-system/patterns' {
   import type * as React from 'react';
   type PatternTone = 'coral' | 'teal' | 'blue' | 'gold' | 'neutral';

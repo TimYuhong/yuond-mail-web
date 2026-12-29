@@ -156,7 +156,7 @@ export function PageTopbar({ leading, title, badge, actions, flush = false }: To
 
   const leftPortal = ctx.leftEl
     ? createPortal(
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2" data-leading={leading ? true : undefined}>
           {leading ? <div className="flex shrink-0 items-center">{leading}</div> : null}
           <h1
             tabIndex={-1}

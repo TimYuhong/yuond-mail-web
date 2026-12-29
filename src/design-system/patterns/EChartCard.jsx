@@ -1,20 +1,17 @@
 import usePrefersReducedMotion from '../../lib/usePrefersReducedMotion';
 import { useEffect, useRef, useState } from 'react';
-import { init, use } from 'echarts/core';
-import { BarChart, PieChart, ScatterChart } from 'echarts/charts';
-import {
-  GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent,
-} from 'echarts/components';
-import { LabelLayout } from 'echarts/features';
-import { SVGRenderer } from 'echarts/renderers';
+import { Button } from '../../components/ui/button';
+import { Skeleton } from '../../components/ui/skeleton';
 import { CHART_TOKENS, createBaseChartOption } from '../tokens/chart.js';
 import SectionCardHeading from './SectionCardHeading.jsx';
 
-// Keep this list in sync with DeliveryCharts and PerformanceCharts.
-use([
-  SVGRenderer, BarChart, PieChart, ScatterChart, GridComponent, GraphicComponent,
-  LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, LabelLayout,
-]);
+// Panel code stays light until a plot approaches the viewport. The feature
+// entry points share the renderer and tooltip but a pie needs no grid or bars.
+const loaders = {
+  pie: () => import('./charts/distribution.js'),
+  latency: () => import('./charts/latency.js'),
+  delivery: () => import('./charts/delivery.js'),
+};
 
 /**
  * Reusable ECharts SVG Card Pattern (Chart Norm A - Generic Reusable Spec).
@@ -48,6 +45,10 @@ export default function EChartCard({
   className = '',
 }) {
   const containerRef = useRef(null);
+  const kind = option.series?.some(series => series.type === 'pie') ? 'pie'
+    : option.legend ? 'latency' : 'delivery';
+  const [status, setStatus] = useState('loading');
+  const [attempt, setAttempt] = useState(0);
   const updateRef = useRef(null);
   const effectiveReducedMotion = usePrefersReducedMotion() || reducedMotion === true;
   const [isDark, setIsDark] = useState(() =>
@@ -71,11 +72,26 @@ export default function EChartCard({
     // latest snapshot matters when a card scrolls back into view.
     let near = typeof IntersectionObserver === 'undefined';
     let chart = null;
+    let init = null;
+    let requested = false;
+    setStatus('loading');
     let frame = 0;
     let pending = null;
     let disposed = false;
     const schedule = () => {
       if (disposed || !near || frame) return;
+      if (!init) {
+        if (requested) return;
+        requested = true;
+        loaders[kind]().then(runtime => {
+          if (disposed) return;
+          init = runtime.init;
+          schedule();
+        }).catch(() => {
+          if (!disposed) setStatus('error');
+        });
+        return;
+      }
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!near || disposed) return;
@@ -84,6 +100,7 @@ export default function EChartCard({
         if (!width || !height) return;
         if (!chart) {
           chart = init(el, null, { renderer: CHART_TOKENS.renderer, width, height });
+          setStatus('ready');
         } else if (chart.getWidth() !== width || chart.getHeight() !== height) {
           chart.resize({ width, height });
         }
@@ -115,11 +132,11 @@ export default function EChartCard({
       updateRef.current = null;
       chart?.dispose();
     };
-  }, []);
+  }, [kind, attempt]);
 
   useEffect(() => {
     updateRef.current?.(option, { reducedMotion: effectiveReducedMotion, dark: isDark });
-  }, [option, effectiveReducedMotion, isDark]);
+  }, [option, effectiveReducedMotion, isDark, kind, attempt]);
 
   return (
     <article
@@ -136,13 +153,18 @@ export default function EChartCard({
         badge={isDemoData ? '演示数据' : undefined}
         rightSlot={headerSlot}
       />
-      <div
-        ref={containerRef}
-        className="mt-4 w-full"
-        style={{ height }}
-        role="img"
-        aria-label={title}
-      />
+      <div className="relative mt-4 w-full" style={{ height }} aria-busy={status === 'loading'}>
+        <div ref={containerRef} className="h-full w-full" role="img" aria-label={title} />
+        {status === 'loading' && (
+          <Skeleton aria-hidden="true" className="absolute inset-0 motion-reduce:animate-none" />
+        )}
+        {status === 'error' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[var(--op-text-3)]">
+            <span role="alert">图表资源加载失败</span>
+            <Button type="button" size="xs" variant="outline" onClick={() => setAttempt(n => n + 1)}>重新加载</Button>
+          </div>
+        )}
+      </div>
       {footerNote ? (
         <p
           className="mt-3 text-[11px]"

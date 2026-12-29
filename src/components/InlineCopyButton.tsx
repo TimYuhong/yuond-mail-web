@@ -34,6 +34,7 @@ export function InlineCopyButton({
 }: InlineCopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const sequence = useRef(0);
+  const copying = useRef(false);
   const reset = useRef<number | undefined>(undefined);
   const hasText = text != null;
 
@@ -47,6 +48,8 @@ export function InlineCopyButton({
   }, [value]);
 
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
     const attempt = ++sequence.current;
     onBusyChange?.(true);
     try {
@@ -68,6 +71,7 @@ export function InlineCopyButton({
     } catch {
       if (attempt === sequence.current) toast.error('复制失败，请手动复制');
     } finally {
+      copying.current = false;
       onBusyChange?.(false);
     }
   }

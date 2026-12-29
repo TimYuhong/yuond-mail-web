@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
 import { parseSender } from '../lib/mailSender';
 import type { MailDetail } from '../lib/types';
+import { InlineCopyButton } from './InlineCopyButton';
 import { Button } from '@/components/ui/button';
 import JellyRadio from '@/components/JellyRadio';
 import MorphIcon from '@/components/MorphIcon';
@@ -32,7 +33,9 @@ export function InboxReader({
 }: InboxReaderProps) {
   const copyKey = `detail:${address}:${detail.id}`;
   const copied = copiedKey === copyKey;
-  const htmlAvailable = detail.has_html && Boolean(html.trim());
+  const htmlAvailable = useMemo(() => detail.has_html && Boolean(html.trim()), [detail.has_html, html]);
+  // Defer potentially large alternate text. Keep its scroll position once opened.
+  const [textVisited, setTextVisited] = useState(false);
   const showingHtml = viewMode === 'html' && htmlAvailable;
   const loadingHtml = detail.has_html && htmlPending && !htmlAvailable && viewMode === 'html';
   const sender = parseSender(detail.from ?? '');
@@ -47,6 +50,7 @@ export function InboxReader({
   function switchMode(value: string | number) {
     const mode = value === 'text' ? 'text' : 'html';
     if (mode === viewMode) return;
+    if (mode === 'text') setTextVisited(true);
     onViewMode(mode);
     modeMotion.current?.cancel();
     if (reducedMotion) return;
@@ -69,7 +73,10 @@ export function InboxReader({
             {senderName && senderName !== senderAddress && (
               <strong><bdi>{senderName}</bdi></strong>
             )}
-            <bdi dir="ltr">{senderAddress}</bdi>
+            <span className="inbox-reader-sender-address">
+              <bdi dir="ltr">{senderAddress}</bdi>
+              {/^[^\s@]+@[^\s@]+$/.test(sender.email) && <InlineCopyButton variant="ghost" label="复制发件人地址" value={sender.email} />}
+            </span>
           </div>
           <div className="inbox-reader-stamp">
             <time dateTime={detail.received_at} title={detail.received_at}>
@@ -119,15 +126,19 @@ export function InboxReader({
       </header>
       <div className="inbox-reader-body" ref={bodyRef}>
         <div id="mail-panel-html" hidden={!showingHtml}>
-          <iframe
-            title="邮件 HTML 预览"
-            srcDoc={htmlAvailable ? html : ''}
-            sandbox="allow-popups allow-popups-to-escape-sandbox"
-            referrerPolicy="no-referrer"
-          />
+          {htmlAvailable && (
+            <iframe
+              title="邮件 HTML 预览"
+              srcDoc={html}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              referrerPolicy="no-referrer"
+            />
+          )}
         </div>
         <div id="mail-panel-text" hidden={showingHtml} tabIndex={0} aria-label="纯文本正文" role="region">
-          <pre>{detail.text || (loadingHtml ? '正在加载网页…' : '(无纯文本正文)')}</pre>
+          {(!showingHtml || textVisited) && (
+            <pre>{detail.text || (loadingHtml ? '正在加载网页…' : '(无纯文本正文)')}</pre>
+          )}
         </div>
       </div>
       <footer className="inbox-reader-actions">

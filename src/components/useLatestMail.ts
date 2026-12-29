@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useAuthCore } from '@/context/AuthContext';
 import { fetchLatest, invalidateLatest, latestNeedsRevalidation, peekLatest } from '@/lib/latestPreview';
+import { createMailRefresh } from '@/lib/mailRefresh';
 import { normalizeMailAddress } from '@/lib/mailCache';
 import type { MailListItem } from '@/lib/types';
 
@@ -62,7 +63,8 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
           ? { ...prev, message: { ...prev.message, otp: '' } }
           : prev);
       } else if (mode === 'manual' || mode === 'hit') {
-        setState({ key: targetKey, message: null, loading: true, error: null });
+        setState(prev => prev.key === targetKey && prev.loading && !prev.message && !prev.error
+          ? prev : { key: targetKey, message: null, loading: true, error: null });
       }
 
       try {
@@ -103,31 +105,31 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
       }
     };
 
-    let burstTimer: number | undefined;
-    let burstMode: 'vault' | 'hit' = 'vault';
+    let pendingPush: 'vault' | 'hit' | undefined;
+    const refreshQueue = createMailRefresh(async () => {
+      const mode = pendingPush;
+      pendingPush = undefined;
+      if (mode && active) await run(mode);
+    });
     const schedulePush = (mode: 'vault' | 'hit') => {
-      // Hide a superseded code synchronously, but combine nearby invalidations.
+      if (pendingPush === 'hit' || pendingPush === mode) return;
+      // Clear invalid credentials immediately. Only the replacement lookup is rate limited.
       ++seq;
       controller?.abort();
       controller = null;
+      pendingPush = mode;
       if (mode === 'hit') {
-        burstMode = 'hit';
-        setState({ key: targetKey, message: null, loading: true, error: null });
+        setState(prev => prev.key === targetKey && prev.loading && !prev.message && !prev.error
+          ? prev : { key: targetKey, message: null, loading: true, error: null });
       } else {
         setState(prev => prev.message?.otp
           ? { ...prev, message: { ...prev.message, otp: '' } }
           : prev);
       }
-      if (burstTimer !== undefined) return;
-      burstTimer = window.setTimeout(() => {
-        burstTimer = undefined;
-        void run(burstMode);
-        burstMode = 'vault';
-      }, 65);
+      refreshQueue.schedule();
     };
     refreshRef.current = mode => {
-      window.clearTimeout(burstTimer);
-      burstTimer = undefined;
+      pendingPush = undefined;
       return run(mode);
     };
 
@@ -139,7 +141,7 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
         return;
       }
       if (source === 'poll') {
-        if (!controller && burstTimer === undefined) void run('silent');
+        if (!controller && pendingPush === undefined) void run('silent');
         return;
       }
       if (addresses.length) {
@@ -149,17 +151,17 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
       // Focus can preserve a warm entry. A hidden vault change can evict it.
       const cached = peekLatest(targetAddress, aliasId, sessionGen);
       if (cached && !latestNeedsRevalidation(targetAddress, aliasId, sessionGen)) {
+        pendingPush = undefined;
         controller?.abort();
         controller = null;
-        if (committed.current.message !== cached) {
-          setState({ key: targetKey, message: cached, loading: false, error: null });
-        }
+        setState(prev => prev.key === targetKey && prev.message === cached && !prev.loading && !prev.error
+          ? prev : { key: targetKey, message: cached, loading: false, error: null });
         return;
       }
       const changed = !cached || cached.id !== committed.current.message?.id ||
         cached.otp !== committed.current.message?.otp;
       if (changed && vaulted) schedulePush('vault');
-      else if (!controller && burstTimer === undefined) void run('silent');
+      else if (!controller && pendingPush === undefined) void run('silent');
     });
 
     // A prefetch may have completed or been invalidated between render and commit.
@@ -174,7 +176,7 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
 
     return () => {
       active = false;
-      window.clearTimeout(burstTimer);
+      refreshQueue.dispose();
       refreshRef.current = null;
       unsubscribe();
       controller?.abort();

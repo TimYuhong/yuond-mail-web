@@ -25,13 +25,15 @@ import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
-import { LoginPage } from './pages/LoginPage';
 import {
   getLoadedComponent,
   loadInboxDrawer,
   ROUTE_LOADERS,
   type ComponentLoader,
 } from './lib/routePreload';
+
+// Signed-in sessions do not need the login artwork, stylesheet or theme switcher.
+const loadLogin: ComponentLoader = () => import('./pages/LoginPage').then(m => ({ default: m.LoginPage }));
 
 const RouteRetryContext = createContext(0);
 
@@ -274,8 +276,8 @@ function LazyInboxDrawer() {
 export default function App() {
   const { booting, authenticated } = useAuthCore();
 
-  if (booting) {
-    return (
+  if (booting || !authenticated) {
+    const waiting = (
       <div
         className="flex min-h-dvh items-center justify-center"
         style={{ backgroundColor: 'var(--op-canvas)' }}
@@ -287,10 +289,14 @@ export default function App() {
         />
       </div>
     );
-  }
-
-  if (!authenticated) {
-    return <LoginPage />;
+    if (booting) return waiting;
+    return (
+      <RouteErrorBoundary resetKey="login">
+        <Suspense fallback={waiting}>
+          <LazyRoute loader={loadLogin} />
+        </Suspense>
+      </RouteErrorBoundary>
+    );
   }
 
   return (

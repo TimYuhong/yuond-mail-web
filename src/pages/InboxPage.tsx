@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Inbox } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { Button } from '@/components/ui/button';
@@ -89,11 +89,14 @@ function History() {
     { value: 'all', label: '全部主号' },
     ...accounts.map(a => ({ value: String(a.id), label: formatAccountDisplay(a) })),
   ], [accounts]);
+  // Bell updates should not recreate the open action for every historical row.
+  const latestNotices = useRef(notices);
+  useLayoutEffect(() => { latestNotices.current = notices; }, [notices]);
   const open = useCallback((mail: InboxItem) => {
-    const notice = notices.find(n => n.messageId === mail.id && n.address?.toLowerCase() === mail.address.toLowerCase());
+    const notice = latestNotices.current.find(n => n.messageId === mail.id && n.address?.toLowerCase() === mail.address.toLowerCase());
     if (notice) mark(notice.id, true);
     openInbox(mail.address, mail.is_vaulted, mail.id);
-  }, [notices, mark, openInbox]);
+  }, [mark, openInbox]);
   const page = result?.cursors.length ?? 1;
   const rows = result?.items ?? [];
   const filtered = filter.scope !== 'all' || filter.state !== 'all' || filter.accountId !== null || !!filter.q;

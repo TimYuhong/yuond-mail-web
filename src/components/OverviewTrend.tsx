@@ -1,7 +1,7 @@
 import { ChartColumn, ChartLine } from 'lucide';
 import MorphIcon from '@/components/MorphIcon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { memo, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ArrivalTrend } from '../lib/types';
 import { Button } from '@/components/ui/button';
 import { ConsoleFilter } from './ConsoleFilter';
@@ -100,11 +100,12 @@ type Props = {
   onRetry: () => void;
 };
 
-export function OverviewTrend({ data, loading, error, onRetry }: Props) {
+export const OverviewTrend = memo(function OverviewTrend({ data, loading, error, onRetry }: Props) {
   const titleId = useId();
   const [line, setLine] = useState(true);
   const gradientId = useId();
   const barsRef = useRef<HTMLDivElement>(null);
+  const scrub = useRef<{ id: number; x: number; y: number; left: number; width: number; index: number } | null>(null);
   const [range, setRange] = useState<RangeKey>('hourly');
   const [picked, setPicked] = useState<Record<RangeKey, number | null>>({
     hourly: null,
@@ -132,9 +133,9 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
   const selectedSlot = activeSlots[selectedIndex];
 
   const topValue = niceTop(Math.max(...values, 0));
-  const points = values.map((value, i) =>
+  const points = useMemo(() => values.map((value, i) =>
     `${(i + 0.5) * 100 / values.length},${100 - value * 100 / (topValue || 1)}`
-  ).join(' ');
+  ).join(' '), [values, topValue]);
   const axisTicks = [topValue, topValue * 0.75, topValue * 0.5, topValue * 0.25, 0];
   const note =
     total === 0
@@ -227,6 +228,30 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
             <div
               ref={barsRef}
               className="ov-trend-bars"
+              onPointerDown={event => {
+                if (!event.isPrimary || event.pointerType === 'mouse') return;
+                const { left, width } = event.currentTarget.getBoundingClientRect();
+                scrub.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left, width, index: -1 };
+              }}
+              onPointerMove={event => {
+                const drag = scrub.current;
+                if (!drag || drag.id !== event.pointerId || !drag.width) return;
+                if (drag.index === -1) {
+                  const dx = Math.abs(event.clientX - drag.x);
+                  if (dx < 6 || dx < Math.abs(event.clientY - drag.y)) return;
+                  // Capture only after horizontal intent. Taps still activate the
+                  // button and vertical gestures scroll the surrounding page.
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }
+                const ratio = (event.clientX - drag.left) / drag.width;
+                const index = Math.max(0, Math.min(values.length - 1, Math.floor(ratio * values.length)));
+                if (drag.index !== index) {
+                  drag.index = index;
+                  selectValue(index);
+                }
+              }}
+              onPointerUp={() => { scrub.current = null; }}
+              onPointerCancel={() => { scrub.current = null; }}
               role="group"
               aria-label={`${rangeLabel}各时段收到邮件数量`}
             >
@@ -337,4 +362,4 @@ export function OverviewTrend({ data, loading, error, onRetry }: Props) {
       )}
     </section>
   );
-}
+});

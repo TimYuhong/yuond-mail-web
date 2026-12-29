@@ -15,7 +15,10 @@
 }
 .inbox-history.mail-page { gap: 0; }
 .inbox-history .op-notice { flex-wrap: wrap; }
-.inbox-history .op-notice[data-expanded] { background: var(--op-workspace); }
+.inbox-history .op-notice[data-expanded] {
+  background: var(--op-workspace);
+  box-shadow: inset 2px 0 var(--op-action);
+}
 .inbox-history .op-notice .history-preview-trigger {
   color: var(--op-text-3);
   width: 34px;
@@ -62,6 +65,14 @@
   .history-search .console-account-select { flex-basis: max(102px, 37%); }
   .inbox-history .op-notices-list { padding-inline: 6px; }
   .inbox-history .history-preview { padding-inline: 2px; }
+  .inbox-history .history-preview .latest-mail-subject {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .history-page .history-status [role="status"] button { min-height: 34px; }
   .inbox-history .op-notice .history-preview-trigger,
   .inbox-history .op-notice .op-notice-toggle { width: 40px; height: 44px; }
   .history-page .op-table-footer { padding-block: 8px calc(8px + env(safe-area-inset-bottom)); }

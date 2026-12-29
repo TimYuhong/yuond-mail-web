@@ -258,7 +258,8 @@
   color: var(--op-text-2);
 }
 
-.maddy-step-panel {
+.maddy-step-panel,
+.maddy-domain-fields {
   display: flex;
   flex-direction: column;
   gap: 12px;

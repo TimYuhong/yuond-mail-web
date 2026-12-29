@@ -3,6 +3,7 @@ import { ConsoleRefresh } from './ConsoleRefresh';
 import {
   Suspense,
   lazy,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -50,6 +51,7 @@ const PerformanceCharts = lazy(() => import('./PerformanceCharts'));
 interface PerformancePanelProps {
   /** Optional counter incremented by parent topbar refresh button */
   refreshSignal?: number;
+  onBusyChange?: (loading: boolean) => void;
 }
 
 interface WindowOption {
@@ -579,7 +581,7 @@ const PRIORITY_METRIC_KEYS = [
   'server.event_pipeline_ms',
 ] as const;
 
-export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
+export const PerformancePanel = memo(function PerformancePanel({ refreshSignal = 0, onBusyChange }: PerformancePanelProps) {
   const reducedMotion = usePrefersReducedMotion();
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [view, setView] = useState<SnapshotView | null>(null);
@@ -589,6 +591,7 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
   // The selected radio changes before the request effect runs.
   const current = view?.window === windowSec ? view : null;
   const loading = refreshing || !current;
+  useEffect(() => onBusyChange?.(loading), [loading, onBusyChange]);
   const unsupported = current?.status === 'unsupported';
   const error = current?.status === 'error' ? current.message : null;
   const snapshot = current?.status === 'ok' ? current.data : null;
@@ -628,18 +631,12 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
     }
   }, []);
 
+  // A window change and a toolbar action in one commit need one request.
   useEffect(() => {
-    void loadSnapshot(windowSec);
-    return () => {
-      requestRef.current?.abort();
-    };
-  }, [windowSec, loadSnapshot]);
-
-  // Respond to parent topbar refresh clicks
-  useEffect(() => {
-    if (refreshSignal === prevSignalRef.current) return;
+    const forced = refreshSignal !== prevSignalRef.current;
     prevSignalRef.current = refreshSignal;
-    void loadSnapshot(windowSec, true);
+    void loadSnapshot(windowSec, forced);
+    return () => { requestRef.current?.abort(); };
   }, [refreshSignal, windowSec, loadSnapshot]);
 
   useEffect(() => {
@@ -1331,4 +1328,4 @@ export function PerformancePanel({ refreshSignal = 0 }: PerformancePanelProps) {
       )}
     </div>
   );
-}
+});

@@ -9,6 +9,7 @@ import { AccountMark } from '../components/AccountMark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
 import { useAuthCore } from '../context/AuthContext';
@@ -53,6 +54,8 @@ export function SettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [perfMounted, setPerfMounted] = useState<boolean>(initialTab === 'perf');
   const [perfRefreshNonce, setPerfRefreshNonce] = useState(0);
+  const [perfBusy, setPerfBusy] = useState(true);
+  const [sessionBusy, setSessionBusy] = useState(false);
 
   const [domains, setDomains] = useState<DomainEntry[]>([]);
   const [mailHost, setMailHost] = useState('');
@@ -62,6 +65,7 @@ export function SettingsPage() {
   const [domainsLoading, setDomainsLoading] = useState(false);
   const [checkingConn, setCheckingConn] = useState(false);
   const domainSeqRef = useRef(0);
+  const domainRequest = useRef<AbortController | null>(null);
   const checkingConnRef = useRef(false);
   const sessionRefreshRef = useRef(false);
 
@@ -86,9 +90,12 @@ export function SettingsPage() {
 
   const loadDomains = useCallback(async (): Promise<'ok' | 'error' | 'stale'> => {
     const seq = ++domainSeqRef.current;
+    domainRequest.current?.abort();
+    const controller = new AbortController();
+    domainRequest.current = controller;
     setDomainsLoading(true);
     try {
-      const res = await api.listDomains();
+      const res = await api.listDomains(controller.signal);
       if (seq !== domainSeqRef.current) return 'stale';
       if (!res || !Array.isArray(res.domains)) {
         throw new Error('域名状态响应格式异常');
@@ -107,16 +114,25 @@ export function SettingsPage() {
       setDomainsStatus('error');
       return 'error';
     } finally {
-      if (seq === domainSeqRef.current) setDomainsLoading(false);
+      if (seq === domainSeqRef.current) {
+        domainRequest.current = null;
+        setDomainsLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadDomains();
-    return () => {
-      domainSeqRef.current++;
-    };
-  }, [loadDomains]);
+    // A direct link to monitoring or security does not need the domain directory.
+    if (activeTab === 'status' && domainsStatus === 'loading' && !domainRequest.current) {
+      void loadDomains();
+    }
+  }, [activeTab, domainsStatus, loadDomains]);
+
+  useEffect(() => () => {
+    domainSeqRef.current++;
+    domainRequest.current?.abort();
+    domainRequest.current = null;
+  }, []);
 
   const hasDomainData = domainsUpdatedAt !== null;
   const connBusy = checkingConn || domainsLoading;
@@ -173,6 +189,7 @@ export function SettingsPage() {
   const handleCheckConn = async () => {
     if (checkingConnRef.current) return;
     checkingConnRef.current = true;
+    const seq = domainSeqRef.current;
     setCheckingConn(true);
     try {
       try {
@@ -181,6 +198,7 @@ export function SettingsPage() {
         toast.error(err instanceof Error && err.message ? err.message : '会话检查失败');
         return;
       }
+      if (seq !== domainSeqRef.current) return;
       api.invalidateDirectory();
       const domainResult = await loadDomains();
       if (domainResult === 'stale') return;
@@ -208,17 +226,19 @@ export function SettingsPage() {
 
   const handleTopbarRefresh = () => {
     if (activeTab === 'perf') {
-      setPerfRefreshNonce((n) => n + 1);
+      if (!perfBusy) setPerfRefreshNonce((n) => n + 1);
       return;
     }
     if (activeTab === 'security') {
       if (sessionRefreshRef.current) return;
       sessionRefreshRef.current = true;
+      setSessionBusy(true);
       void refreshSession()
         .then(() => toast.success('会话状态已刷新'))
         .catch((err) => toast.error(err instanceof Error ? err.message : '刷新会话失败'))
         .finally(() => {
           sessionRefreshRef.current = false;
+          setSessionBusy(false);
         });
       return;
     }
@@ -288,7 +308,7 @@ export function SettingsPage() {
         actions={
           <>
             {renderTabs(false)}
-            <ConsoleRefresh label="刷新当前页签状态" busy={activeTab === 'status' && connBusy}
+            <ConsoleRefresh label="刷新当前页签状态" busy={activeTab === 'status' ? connBusy : activeTab === 'perf' ? perfBusy : sessionBusy}
               onClick={handleTopbarRefresh} />
           </>
         }
@@ -656,8 +676,17 @@ export function SettingsPage() {
         hidden={activeTab !== 'perf'}
       >
         {perfMounted && (
-          <React.Suspense fallback={<p className="py-5 text-sm text-[var(--op-text-3)]" role="status">正在加载性能监控…</p>}>
-            <PerformancePanel refreshSignal={perfRefreshNonce} />
+          <React.Suspense fallback={
+            <div className="space-y-4" role="status">
+              <span className="sr-only">正在加载性能监控…</span>
+              <Skeleton className="h-8 w-full max-w-80" />
+              <div className="console-perf-hero-grid">
+                <Skeleton className="h-[190px] w-full rounded-[12px]" />
+                <Skeleton className="h-[190px] w-full rounded-[12px]" />
+              </div>
+            </div>
+          }>
+            <PerformancePanel refreshSignal={perfRefreshNonce} onBusyChange={setPerfBusy} />
           </React.Suspense>
         )}
       </section>

@@ -1,5 +1,5 @@
 import { modalLoaders } from '../lib/modalLoaders';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Globe, Loader2, Plus } from 'lucide-react';
 import { YuondMark } from '@/components/YuondMark';
@@ -21,11 +21,12 @@ import { useAuthCore, useVaultUnread } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { useLazyModals } from '../hooks/useLazyModals';
 import { api } from '../lib/api';
+import { createMailRefresh } from '../lib/mailRefresh';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
 
 
-function LetterArtwork() {
+const LetterArtwork = memo(function LetterArtwork() {
   return (
     <svg className="yu-letter" viewBox="0 0 270 210" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -150,7 +151,7 @@ function LetterArtwork() {
       </g>
     </svg>
   );
-}
+});
 
 function MetricCard({
   to, title, icon, value, children, alert,
@@ -209,7 +210,8 @@ function useArrivalTrend() {
   const pending = useRef(false);
   const debounce = useRef<number | undefined>(undefined);
 
-  const reload = useCallback(async (automatic = false) => {
+  const nextAutomatic = useRef(0);
+  const reload = useCallback(async function fetchTrend(automatic = false): Promise<void> {
     if (document.hidden) return;
     window.clearTimeout(debounce.current);
     debounce.current = undefined;
@@ -217,30 +219,39 @@ function useArrivalTrend() {
       pending.current = true;
       return;
     }
+    // Each snapshot aggregates up to seven days. Preserve the leading 500ms
+    // refresh, then cap the sustained rate without adding a polling timer.
+    const now = performance.now();
+    if (automatic && now < nextAutomatic.current) {
+      debounce.current = window.setTimeout(() => void fetchTrend(true), Math.ceil(nextAutomatic.current - now));
+      return;
+    }
+    if (automatic) nextAutomatic.current = now + 3_000;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
-    if (!automatic) setError(null);
-    do {
-      pending.current = false;
-      try {
-        const result = await api.getArrivalTrend(controller.signal);
-        if (controller.signal.aborted) return;
-        setData(result);
-        setError(null);
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        const message = err instanceof Error ? err.message.trim() : '';
-        setError(
-          message && message !== '收件趋势加载失败'
-            ? message
-            : '趋势接口暂未响应，请稍后重试'
-        );
-      }
-    } while (pending.current && !document.hidden);
+    if (!automatic) {
+      setLoading(true);
+      setError(null);
+    }
+    pending.current = false;
+    try {
+      const result = await api.getArrivalTrend(controller.signal);
+      if (controller.signal.aborted) return;
+      setData(result);
+      setError(null);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const message = err instanceof Error ? err.message.trim() : '';
+      setError(
+        message && message !== '收件趋势加载失败'
+          ? message
+          : '趋势接口暂未响应，请稍后重试'
+      );
+    }
     request.current = null;
     setLoading(false);
+    if (pending.current && !document.hidden) void fetchTrend(true);
   }, []);
 
   useEffect(() => {
@@ -336,6 +347,24 @@ export function OverviewPage() {
   const modals = useLazyModals(modalLoaders);
 
   const overviewRequest = useRef<AbortController | null>(null);
+  const countVersion = useRef(0);
+  const loadExternalTotal = useCallback(async (signal: AbortSignal) => {
+    const version = ++countVersion.current;
+    try {
+      const result = await api.listAliases({ limit: 1, offset: 0, signal, requireTotal: true });
+      if (signal.aborted || version !== countVersion.current) return false;
+      setExternalTotal(result.pagination.total);
+      setExternalError(null);
+      return true;
+    } catch (err) {
+      if (!signal.aborted && version === countVersion.current) {
+        setExternalError(err instanceof Error ? err.message : '加载邮箱总数失败');
+      }
+      return false;
+    } finally {
+      if (!signal.aborted && version === countVersion.current) setExternalLoad('idle');
+    }
+  }, []);
 
   const loadOverview = useCallback(async (mode: 'initial' | 'refresh' | 'silent' = 'refresh') => {
     const silent = mode === 'silent';
@@ -369,22 +398,7 @@ export function OverviewPage() {
       }
     );
 
-    const externalTask = api
-      .listAliases({ limit: 1, offset: 0, signal, requireTotal: true })
-      .then(
-        (aliasRes) => {
-          if (signal.aborted) return;
-          setExternalTotal(aliasRes.pagination.total);
-          setExternalError(null);
-          setExternalLoad('idle');
-        },
-        (err) => {
-          if (signal.aborted) return;
-          hadError = true;
-          setExternalError(err instanceof Error ? err.message : '加载邮箱总数失败');
-          setExternalLoad('idle');
-        }
-      );
+    const externalTask = loadExternalTotal(signal).then(ok => { if (!ok) hadError = true; });
 
     const domainsTask = api.listDomains(signal).then(
       (domRes) => {
@@ -421,14 +435,23 @@ export function OverviewPage() {
     if (!hadError) {
       setLastSuccessAt(Date.now());
     }
-  }, [refreshUnread, refreshVaultUnread]);
+  }, [loadExternalTotal, refreshUnread, refreshVaultUnread]);
 
   useEffect(() => {
     void loadOverview('initial');
+    // Vault SSE already refreshes the private count. Reconcile its external
+    // counterpart without invalidating the account and domain directories.
+    const scope = createMailRefresh(async () => {
+      const signal = overviewRequest.current?.signal;
+      if (signal && !signal.aborted) await loadExternalTotal(signal);
+    });
+    window.addEventListener('yuond:mail-scope', scope.schedule);
     return () => {
+      window.removeEventListener('yuond:mail-scope', scope.schedule);
+      scope.dispose();
       overviewRequest.current?.abort();
     };
-  }, [loadOverview]);
+  }, [loadOverview, loadExternalTotal]);
 
   const activeDomains = useMemo(
     () => (domains ?? [])

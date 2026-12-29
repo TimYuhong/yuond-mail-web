@@ -520,14 +520,6 @@ export function VaultPage() {
     return items.reduce((sum, it) => sum + vaultItemUnread(it, byAlias), 0);
   }, [items, vaultUnread, byAlias]);
 
-  const globalMatchCount = useMemo(
-    () =>
-      items.filter(
-        (it) => matchesVaultQuery(it, query) && (!unreadOnly || vaultItemUnread(it, byAlias) > 0)
-      ).length,
-    [items, query, unreadOnly, byAlias]
-  );
-
   const scopedItems = useMemo(() => {
     return items.filter((it) => {
       if (selectedCategory.mode === 'note') {
@@ -541,12 +533,19 @@ export function VaultPage() {
 
   const unreadItems = useMemo(() => scopedItems.filter(it => vaultItemUnread(it, byAlias) > 0), [scopedItems, byAlias]);
   const visibleItems = unreadOnly ? unreadItems : scopedItems;
+  // The cross-folder count is only visible when a category has no matches.
+  const globalMatchCount = useMemo(() => {
+    if (visibleItems.length || selectedCategory.mode === 'all') return 0;
+    return items.reduce((count, item) =>
+      count + Number((!unreadOnly || vaultItemUnread(item, byAlias) > 0) && matchesVaultQuery(item, query)), 0);
+  }, [items, query, unreadOnly, byAlias, selectedCategory.mode, visibleItems.length]);
 
+  const tablePanel = useRef<HTMLElement>(null);
   const warmupUnread = useCallback(
     (item: VaultItem) => vaultItemUnread(item, byAlias),
     [byAlias]
   );
-  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
+  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
     expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
@@ -567,7 +566,6 @@ export function VaultPage() {
     closeLatestPreview();
   }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
-  const tablePanel = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const viewport = tablePanel.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
     if (viewport) viewport.scrollTop = 0;

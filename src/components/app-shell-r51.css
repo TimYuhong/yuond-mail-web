@@ -346,6 +346,12 @@ a[aria-current='page'] .op-nav-icon {
     max-width: 100%;
     min-height: 48px;
   }
+  /* A long account title is repeated in full in the overview card. Shrink
+     this copy before wrapping the controls, leaving a separate island row. */
+  [data-r51-shell-topbar] > div:first-child:has([data-leading]) {
+    flex: 1 1 0;
+    min-width: 120px;
+  }
   [data-r51-shell-topbar] > div:last-child {
     margin-inline-start: auto;
     min-height: 44px;

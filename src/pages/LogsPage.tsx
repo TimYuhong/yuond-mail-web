@@ -1,7 +1,8 @@
+import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { useListTransition } from '@/hooks/useListTransition';
 import { StatusPill } from '../components/MailBadges';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
@@ -119,6 +120,121 @@ function formatLogSummary(attrs?: Record<string, unknown> | null): string {
   return parts.join(' · ');
 }
 
+const LogRow = memo(function LogRow({ row, accountMap, setDetailTarget }: {
+  row: LogEntry; accountMap: Map<number, Account>; setDetailTarget: (row: LogEntry) => void;
+}) {
+  const info = levelInfo(row.level);
+  const targetLabel =
+    row.address ||
+    (row.account_id
+      ? accountMap.has(Number(row.account_id))
+        ? formatAccountDisplay(accountMap.get(Number(row.account_id)))
+        : row.account_name || row.account_email || `#${row.account_id}`
+      : row.account_name || row.account_email || '');
+  const attrSummary = formatLogSummary(row.attributes);
+
+  return (
+    <TableRow className="console-data-row">
+      <TableCell
+        className="logs-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
+        style={{ color: 'var(--op-text-3)' }}
+      >
+        {formatShortTime(row.created_at)}
+      </TableCell>
+
+      <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
+        <span title={row.level}><StatusPill tone={info.tone} className="console-level">{info.label}</StatusPill></span>
+      </TableCell>
+
+      <TableCell
+        className="logs-col-source console-mono truncate py-2.5 text-[12px] whitespace-nowrap"
+        style={{ color: 'var(--op-text-2)' }}
+        title={row.source || undefined}
+      >
+        {row.source || '—'}
+      </TableCell>
+
+      <TableCell
+        className="logs-col-target truncate py-2.5 text-[12px] whitespace-nowrap"
+        style={{
+          color: targetLabel ? 'var(--op-text-2)' : 'var(--op-text-3)',
+          fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
+        }}
+        title={targetLabel || undefined}
+      >
+        {targetLabel ? (
+          <span
+            className="inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
+            style={{
+              backgroundColor: 'var(--op-recessed)',
+              color: 'var(--op-text-2)',
+            }}
+          >
+            {targetLabel}
+          </span>
+        ) : (
+          '—'
+        )}
+      </TableCell>
+
+      <TableCell className="logs-col-msg py-2.5 whitespace-normal">
+        <button
+          type="button"
+          className="block w-full min-w-0 max-w-full cursor-pointer text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)]"
+          onClick={() => setDetailTarget(row)}
+        >
+          <span
+            className="line-clamp-2 break-words"
+            style={{ overflowWrap: 'anywhere' }}
+          >
+            {row.message || '—'}
+          </span>
+        </button>
+        {attrSummary ? (
+          <span
+            className="logs-summary console-mono mt-0.5 block truncate text-[11px]"
+            style={{ color: 'var(--op-text-3)' }}
+            title={attrSummary}
+          >
+            {attrSummary}
+          </span>
+        ) : null}
+        {row.source ? (
+          <span className="logs-source-inline console-mono" title={row.source}>
+            {row.source}
+          </span>
+        ) : null}
+      </TableCell>
+
+      <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
+        {row.request_id ? (
+          <InlineCopyButton
+            value={row.request_id}
+            label={`${row.request_id} · 点击复制`}
+            text={<span className="min-w-0 truncate">{row.request_id}</span>}
+            variant="link"
+            className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:size-3 [&>svg]:opacity-65"
+          />
+        ) : (
+          <span style={{ color: 'var(--op-text-3)' }}>—</span>
+        )}
+      </TableCell>
+
+      <TableCell className="logs-col-action py-2.5 text-right whitespace-nowrap">
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-6 rounded-[6px] px-2 text-[11.5px]"
+          onClick={() => setDetailTarget(row)}
+        >
+          详情
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+});
+
 export function LogsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [items, setItems] = useState<LogEntry[]>([]);
@@ -190,7 +306,7 @@ export function LogsPage() {
     void api
       .listAccounts(controller.signal)
       .then((list) => {
-        if (!controller.signal.aborted) setAccounts(list);
+        if (!controller.signal.aborted) setAccounts(previous => reconcileAliasItems(previous, list));
       })
       .catch(() => null);
   }, []);
@@ -239,7 +355,7 @@ export function LogsPage() {
         setRefreshError(null);
         setLastSuccessAt(new Date().toISOString());
         setCommitted(scope);
-        setItems(res.items);
+        setItems(previous => reconcileAliasItems(previous, res.items));
         setTotal(res.pagination.total || res.items.length);
         setHasMore(Boolean(res.pagination.has_more));
       } catch (err) {
@@ -283,14 +399,23 @@ export function LogsPage() {
     if (!autoRefresh || loading) return;
     let cancelled = false;
     let timer: number | undefined;
+    let active = false;
     const tick = async () => {
+      if (document.hidden || cancelled || active) return;
+      active = true;
       await loadLogs(true);
-      if (cancelled) return;
-      timer = window.setTimeout(tick, 5000);
+      active = false;
+      if (!cancelled && !document.hidden) timer = window.setTimeout(tick, 5000);
     };
-    timer = window.setTimeout(tick, 5000);
+    const visibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    if (!document.hidden) timer = window.setTimeout(tick, 5000);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', visibility);
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [autoRefresh, loading, loadLogs]);
@@ -490,121 +615,7 @@ export function LogsPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((row) => {
-                const info = levelInfo(row.level);
-                const targetLabel =
-                  row.address ||
-                  (row.account_id
-                    ? accountMap.has(Number(row.account_id))
-                      ? formatAccountDisplay(accountMap.get(Number(row.account_id)))
-                      : row.account_name || row.account_email || `#${row.account_id}`
-                    : row.account_name || row.account_email || '');
-                const attrSummary = formatLogSummary(row.attributes);
-
-                return (
-                  <TableRow
-                    key={row.id}
-                    className="console-data-row"
-                  >
-                    <TableCell
-                      className="logs-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
-                      style={{ color: 'var(--op-text-3)' }}
-                    >
-                      {formatShortTime(row.created_at)}
-                    </TableCell>
-
-                    <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
-                      <span title={row.level}><StatusPill tone={info.tone} className="console-level">{info.label}</StatusPill></span>
-                    </TableCell>
-
-                    <TableCell
-                      className="logs-col-source console-mono truncate py-2.5 text-[12px] whitespace-nowrap"
-                      style={{ color: 'var(--op-text-2)' }}
-                      title={row.source || undefined}
-                    >
-                      {row.source || '—'}
-                    </TableCell>
-
-                    <TableCell
-                      className="logs-col-target truncate py-2.5 text-[12px] whitespace-nowrap"
-                      style={{
-                        color: targetLabel ? 'var(--op-text-2)' : 'var(--op-text-3)',
-                        fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
-                      }}
-                      title={targetLabel || undefined}
-                    >
-                      {targetLabel ? (
-                        <span
-                          className="inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
-                          style={{
-                            backgroundColor: 'var(--op-recessed)',
-                            color: 'var(--op-text-2)',
-                          }}
-                        >
-                          {targetLabel}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-
-                    <TableCell className="logs-col-msg py-2.5 whitespace-normal">
-                      <button
-                        type="button"
-                        className="block w-full min-w-0 max-w-full cursor-pointer text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)]"
-                        onClick={() => setDetailTarget(row)}
-                      >
-                        <span
-                          className="line-clamp-2 break-words"
-                          style={{ overflowWrap: 'anywhere' }}
-                        >
-                          {row.message || '—'}
-                        </span>
-                      </button>
-                      {attrSummary ? (
-                        <span
-                          className="logs-summary console-mono mt-0.5 block truncate text-[11px]"
-                          style={{ color: 'var(--op-text-3)' }}
-                          title={attrSummary}
-                        >
-                          {attrSummary}
-                        </span>
-                      ) : null}
-                      {row.source ? (
-                        <span className="logs-source-inline console-mono" title={row.source}>
-                          {row.source}
-                        </span>
-                      ) : null}
-                    </TableCell>
-
-                    <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
-                      {row.request_id ? (
-                        <InlineCopyButton
-                          value={row.request_id}
-                          label={`${row.request_id} · 点击复制`}
-                          text={<span className="min-w-0 truncate">{row.request_id}</span>}
-                          variant="link"
-                          className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:size-3 [&>svg]:opacity-65"
-                        />
-                      ) : (
-                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
-                      )}
-                    </TableCell>
-
-                    <TableCell className="logs-col-action py-2.5 text-right whitespace-nowrap">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        className="h-6 rounded-[6px] px-2 text-[11.5px]"
-                        onClick={() => setDetailTarget(row)}
-                      >
-                        详情
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
+              items.map(row => <LogRow key={row.id} row={row} accountMap={accountMap} setDetailTarget={setDetailTarget} />)
             )}
           </TableBody>
         </Table>

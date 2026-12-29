@@ -61,10 +61,10 @@ export function AccountModal({
 }: AccountModalProps) {
   const isEdit = Boolean(editing);
   const [mailboxType, setMailboxType] = useState<MailboxType>('icloud');
-  const [drafts, setDrafts] = useState<Record<MailboxType, AccountDraft>>({
+  const [drafts, setDrafts] = useState<Record<MailboxType, AccountDraft>>(() => ({
     icloud: createDraft('icloud'),
     custom: createDraft('custom'),
-  });
+  }));
   const [name, setName] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -73,7 +73,14 @@ export function AccountModal({
   const [error, setError] = useState('');
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      // The lazy component stays mounted. Drop both passwords on dismissal.
+      setDrafts(prev => prev.icloud.imapPassword || prev.custom.imapPassword ? {
+        icloud: { ...prev.icloud, imapPassword: '' },
+        custom: { ...prev.custom, imapPassword: '' },
+      } : prev);
+      return;
+    }
     setInvalidField('');
     setError('');
     setAdvancedOpen(false);
@@ -155,6 +162,11 @@ export function AccountModal({
 
   const fieldProps = (field: string) => ({
     name: 'imap-' + field,
+    onInput: () => {
+      if (invalidField !== field) return;
+      setInvalidField('');
+      setError('');
+    },
     'aria-invalid': invalidField === field,
     'aria-describedby': invalidField === field ? 'acct-error' : undefined,
   });
@@ -163,7 +175,7 @@ export function AccountModal({
     window.setTimeout(() => {
       const el = document.getElementById('acct-' + field) as HTMLInputElement | null;
       if (!el || el.disabled) return;
-      el.focus();
+      el.focus({ preventScroll: true });
       if (typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ block: 'nearest' });
       }

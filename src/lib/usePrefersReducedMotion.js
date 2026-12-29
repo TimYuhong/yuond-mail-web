@@ -1,3 +1,4 @@
+import { quietSignal, sharedSignal } from './motionSignals';
 import { useSyncExternalStore } from 'react';
 
 const QUERY = '(prefers-reduced-motion: reduce)';
@@ -13,17 +14,15 @@ function getMediaQueryList() {
   return mediaQueryList;
 }
 
-/** @param {() => void} onChange */
-function subscribe(onChange) {
+const subscribe = sharedSignal(notify => {
   const list = getMediaQueryList();
-  if (!list) return () => {};
-  window.addEventListener('yuond:quiet-motion', onChange);
-  list.addEventListener('change', onChange);
+  const dispose = quietSignal(notify);
+  list?.addEventListener('change', notify);
   return () => {
-    window.removeEventListener('yuond:quiet-motion', onChange);
-    list.removeEventListener('change', onChange);
+    dispose();
+    list?.removeEventListener('change', notify);
   };
-}
+});
 
 function getSnapshot() {
   return document.documentElement.hasAttribute('data-quiet') || Boolean(getMediaQueryList()?.matches);

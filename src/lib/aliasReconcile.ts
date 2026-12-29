@@ -24,7 +24,8 @@ export function isSameAliasItem<T extends { id: number }>(a: T, b: T): boolean {
   return sameValue(a, b);
 }
 
-// Keep unchanged row objects stable so memoized rows skip push-driven refreshes.
+// Shared by mailbox, account and event lists with unique numeric IDs.
+// Delivery history needs a composite key because one message can reach multiple aliases.
 export function reconcileAliasItems<T extends { id: number }>(prev: T[], next: T[]): T[] {
   if (prev === next) return prev;
   if (prev.length === 0) return next.length === 0 ? prev : [...next];

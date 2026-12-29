@@ -122,7 +122,7 @@ export function LoginPage() {
                 defaultValue="admin" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 placeholder="请输入用户名" readOnly={submitting}
                 aria-invalid={!!errors.username} aria-describedby={errors.username ? 'ym-user-error' : undefined}
-                onChange={() => setErrors(prev => ({ password: prev.password }))} />
+                onChange={() => { if (errors.username || errors.request) setErrors({ password: errors.password }); }} />
             </div>
             <div className="ym-feedback">
               {errors.username && <p id="ym-user-error" role={missingBoth ? undefined : 'alert'}>{errors.username}</p>}
@@ -136,9 +136,9 @@ export function LoginPage() {
                 required autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 placeholder="请输入密码" readOnly={submitting}
                 aria-invalid={!!errors.password} aria-describedby={errors.password ? 'ym-pass-error' : errors.request ? 'ym-request-error' : undefined}
-                onChange={() => setErrors(prev => ({ username: prev.username }))} />
+                onChange={() => { if (errors.password || errors.request) setErrors({ username: errors.username }); }} />
               <button type="button" disabled={submitting} aria-label={visible ? '隐藏密码' : '显示密码'}
-                aria-controls="login-password" onClick={() => setVisible(value => !value)}>
+                aria-controls="login-password" aria-pressed={visible} onMouseDown={event => event.preventDefault()} onClick={() => setVisible(value => !value)}>
                 {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
               </button>
             </div>

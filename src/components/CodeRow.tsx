@@ -27,6 +27,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
   const copyDisabled = rowInvalid || !item.otp;
 
   const holdTimer = useRef<number | undefined>(undefined);
+  const holdEvents = useRef<AbortController | null>(null);
   const suppressOpen = useRef(false);
   const copiedTimer = useRef<number | undefined>(undefined);
   const copySeq = useRef(0);
@@ -49,6 +50,8 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
   }, []);
 
   const stopHold = useCallback((resetClick = false) => {
+    holdEvents.current?.abort();
+    holdEvents.current = null;
     if (holdTimer.current !== undefined) {
       window.clearTimeout(holdTimer.current);
       holdTimer.current = undefined;
@@ -59,36 +62,28 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
 
   useEffect(() => {
     stopHold(true);
-  }, [hideDetails, item.id, stopHold]);
-
-  useEffect(() => {
-    const release = () => stopHold();
-    const cancel = () => { stopHold(true); copyLock.current = null; };
-    const visibility = () => {
-      if (document.hidden) stopHold(true);
-    };
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('blur', cancel);
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      window.removeEventListener('pointerup', release);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('blur', cancel);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [stopHold]);
+    copyLock.current = null;
+  }, [hideDetails, item.id, item.otp, stopHold]);
 
   useEffect(() => () => {
-    if (holdTimer.current !== undefined) window.clearTimeout(holdTimer.current);
+    holdEvents.current?.abort();
+    window.clearTimeout(holdTimer.current);
   }, []);
 
   function startHold(event: ReactPointerEvent<HTMLButtonElement>) {
     if (rowInvalid || !event.isPrimary || compact) return;
     if (!item.address || item.address === item.maskedAddress) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    suppressOpen.current = false;
-    if (holdTimer.current !== undefined) window.clearTimeout(holdTimer.current);
+    stopHold(true);
+    // Only the pressed row needs document-level release/cancel handling.
+    const events = new AbortController();
+    holdEvents.current = events;
+    const { signal } = events;
+    const cancel = () => stopHold(true);
+    window.addEventListener('pointerup', () => stopHold(), { signal });
+    window.addEventListener('pointercancel', cancel, { signal });
+    window.addEventListener('blur', cancel, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); }, { signal });
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = undefined;
       suppressOpen.current = true;
@@ -206,6 +201,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
         aria-label={copyLabel}
         title={copyLabel}
         onPointerCancel={() => { copyLock.current = null; }}
+        onBlur={() => { copyLock.current = null; }}
         onPointerDown={handleCopyPointerDown}
         onClick={handleCopy}
       >

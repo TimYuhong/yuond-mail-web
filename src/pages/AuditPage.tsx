@@ -1,7 +1,8 @@
+import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { useListTransition } from '@/hooks/useListTransition';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import {
-  useCallback,
+  memo, useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -222,6 +223,83 @@ function resultInfo(result?: string): {
   return { label: result?.trim() || '—', tone: 'muted', bucket: 'other' };
 }
 
+const AuditRow = memo(function AuditRow({ row }: {
+  row: AuditEntry;
+}) {
+  const result = resultInfo(row.result);
+  const formattedResource = formatResource(row);
+  return (
+    <TableRow className="console-data-row">
+      <TableCell
+        className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
+        style={{ color: 'var(--op-text-3)' }}
+      >
+        {formatShortTime(row.created_at)}
+      </TableCell>
+
+      <TableCell
+        className="audit-col-user py-2.5 text-[12.5px]"
+        style={{ color: 'var(--op-text-1)' }}
+        title={row.username || undefined}
+      >
+        <span className="audit-field-label">管理员</span>
+        <span className="font-medium">{row.username || '—'}</span>
+      </TableCell>
+
+      <TableCell
+        className="audit-col-action py-2.5 text-[12.5px] font-medium whitespace-normal"
+        style={{ color: 'var(--op-text-1)' }}
+        title={row.action || undefined}
+      >
+        {actionLabel(row.action, row.resource_type)}
+      </TableCell>
+
+      <TableCell className="audit-col-resource py-2.5 text-[12px] whitespace-nowrap">
+        <span className="audit-field-label">对象</span>
+        {formattedResource !== '—' ? (
+          <span
+            className="console-mono inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
+            style={{
+              backgroundColor: 'var(--op-recessed)',
+              color: 'var(--op-text-2)',
+            }}
+            title={formattedResource}
+          >
+            {formattedResource}
+          </span>
+        ) : (
+          <span style={{ color: 'var(--op-text-3)' }}>—</span>
+        )}
+      </TableCell>
+
+      <TableCell className="audit-col-result py-2.5 whitespace-nowrap">
+        <StatusDot tone={result.tone} label={result.label} className="text-[12px]" />
+      </TableCell>
+
+      <TableCell className="audit-col-reqid py-2.5 text-[11.5px] whitespace-normal">
+        <span className="audit-field-label shrink-0">编号</span>
+        {row.request_id ? (
+          <MailRowTooltip>
+              <InlineCopyButton
+                value={row.request_id}
+                title=""
+                label={`复制请求编号 ${row.request_id}`}
+                text={<span className="min-w-0 break-all">{row.request_id}</span>}
+                variant="link"
+                className="console-mono inline-flex h-auto min-h-7 max-w-full min-w-0 items-start justify-start gap-1 py-1 whitespace-normal text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
+              />
+            <TooltipContent className="max-w-[320px] break-all">
+              {row.request_id} · 点击复制
+            </TooltipContent>
+          </MailRowTooltip>
+        ) : (
+          <span style={{ color: 'var(--op-text-3)' }}>—</span>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+});
+
 export function AuditPage() {
   const [result, setResult] = useState<AuditPageData | null>(null);
   const [loadingPage, setLoadingPage] = useState<number | null>(null);
@@ -276,7 +354,9 @@ export function AuditPage() {
   const hasMore = result?.hasMore ?? false;
   const loading = loadingPage !== null;
   const scope = JSON.stringify([resultFilter, days, urlQuery]);
-  const retaining = Boolean(result && (result.scope !== scope || loading && committedPage !== loadingPage));
+  const typing = filterInput.trim() !== urlQuery.trim();
+  const retaining = Boolean(result && (result.scope !== scope || (typing && result.serverFiltered) ||
+    (committedPage !== pageParam && !loadError)));
   useListTransition(tablePanelRef, result ? JSON.stringify([result.scope, committedPage]) : null, 'tbody');
 
   const loadPage = useCallback(async (targetPage: number) => {
@@ -308,15 +388,15 @@ export function AuditPage() {
       }
       const res = await api.listAudit(PAGE_LIMIT, targetPage * PAGE_LIMIT, filters, controller.signal);
       if (seq !== reqSeqRef.current) return;
-      setResult({
+      setResult(previous => ({
         scope,
         page: targetPage,
         since,
         serverFiltered: res.serverFiltered,
-        items: res.items,
+        items: previous?.scope === scope ? reconcileAliasItems(previous.items, res.items) : res.items,
         total: res.pagination.total || res.items.length,
         hasMore: Boolean(res.pagination.has_more),
-      });
+      }));
       setFailedPage(null);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
@@ -427,9 +507,10 @@ export function AuditPage() {
         <div className="console-audit-query flex min-w-0 flex-auto items-center gap-2">
           <ConsoleSearch className="flex-1 @3xl:max-w-[360px]" value={filterInput} onChange={setFilterInput}
             maxLength={192} placeholder="筛选操作、管理员、对象或请求编号…" label="筛选审计记录"
+            onSubmit={() => { if (typing) updateParams({ q: filterInput.trim() }); }}
             onClear={() => { setFilterInput(''); updateParams({ q: null }); }} />
           <span className="ml-auto text-xs whitespace-nowrap text-[var(--op-text-3)] tabular-nums" role="status">
-            {loading || filterInput.trim() !== urlQuery.trim() ? '筛选中…' : !result ? '范围未确认'
+            {loading || typing ? '筛选中…' : !result ? '范围未确认'
               : result.serverFiltered ? `跨页匹配 ${total} 条` : `仅本页 · ${visibleItems.length} / ${items.length} 条`}
           </span>
         </div>
@@ -520,80 +601,7 @@ export function AuditPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              visibleItems.map((row) => {
-                const result = resultInfo(row.result);
-                const formattedResource = formatResource(row);
-                return (
-                  <TableRow key={row.id} className="console-data-row">
-                    <TableCell
-                      className="audit-col-time console-mono py-2.5 text-[12px] whitespace-nowrap"
-                      style={{ color: 'var(--op-text-3)' }}
-                    >
-                      {formatShortTime(row.created_at)}
-                    </TableCell>
-
-                    <TableCell
-                      className="audit-col-user py-2.5 text-[12.5px]"
-                      style={{ color: 'var(--op-text-1)' }}
-                      title={row.username || undefined}
-                    >
-                      <span className="audit-field-label">管理员</span>
-                      <span className="font-medium">{row.username || '—'}</span>
-                    </TableCell>
-
-                    <TableCell
-                      className="audit-col-action py-2.5 text-[12.5px] font-medium whitespace-normal"
-                      style={{ color: 'var(--op-text-1)' }}
-                      title={row.action || undefined}
-                    >
-                      {actionLabel(row.action, row.resource_type)}
-                    </TableCell>
-
-                    <TableCell className="audit-col-resource py-2.5 text-[12px] whitespace-nowrap">
-                      <span className="audit-field-label">对象</span>
-                      {formattedResource !== '—' ? (
-                        <span
-                          className="console-mono inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
-                          style={{
-                            backgroundColor: 'var(--op-recessed)',
-                            color: 'var(--op-text-2)',
-                          }}
-                          title={formattedResource}
-                        >
-                          {formattedResource}
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
-                      )}
-                    </TableCell>
-
-                    <TableCell className="audit-col-result py-2.5 whitespace-nowrap">
-                      <StatusDot tone={result.tone} label={result.label} className="text-[12px]" />
-                    </TableCell>
-
-                    <TableCell className="audit-col-reqid py-2.5 text-[11.5px] whitespace-normal">
-                      <span className="audit-field-label shrink-0">编号</span>
-                      {row.request_id ? (
-                        <MailRowTooltip>
-                            <InlineCopyButton
-                              value={row.request_id}
-                              title=""
-                              label={`复制请求编号 ${row.request_id}`}
-                              text={<span className="min-w-0 break-all">{row.request_id}</span>}
-                              variant="link"
-                              className="console-mono inline-flex h-auto min-h-7 max-w-full min-w-0 items-start justify-start gap-1 py-1 whitespace-normal text-left text-[11.5px] leading-snug font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:mt-0.5 [&>svg]:size-3 [&>svg]:opacity-65"
-                            />
-                          <TooltipContent className="max-w-[320px] break-all">
-                            {row.request_id} · 点击复制
-                          </TooltipContent>
-                        </MailRowTooltip>
-                      ) : (
-                        <span style={{ color: 'var(--op-text-3)' }}>—</span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
+              visibleItems.map(row => <AuditRow key={row.id} row={row} />)
             )}
           </TableBody>
         </Table>

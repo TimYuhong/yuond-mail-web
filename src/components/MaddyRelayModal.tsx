@@ -1,6 +1,6 @@
 import { ReviewSummary } from './ReviewSummary';
 import { startTask } from '../lib/tasks';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -89,8 +89,10 @@ export function MaddyRelayModal({
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
   const actionLockRef = useRef(false);
+  const domainRequest = useRef<AbortController | null>(null);
 
   const [domains, setDomains] = useState<string[]>([]);
+  const domainOptions = useMemo(() => domains.map(name => ({ value: name, label: name })), [domains]);
   const [domainsLoading, setDomainsLoading] = useState(false);
   const [domainsError, setDomainsError] = useState('');
   const [domain, setDomain] = useState('');
@@ -125,12 +127,16 @@ export function MaddyRelayModal({
   }, []);
 
   const loadDomains = useCallback(async () => {
-    const seq = ++reqSeqRef.current;
+    // Only cancel our directory subscription. A refresh must never invalidate
+    // the active create / verify / bind transaction or another page's request.
+    domainRequest.current?.abort();
+    const request = new AbortController();
+    domainRequest.current = request;
     setDomainsLoading(true);
     setDomainsError('');
     try {
-      const res = await api.listDomains();
-      if (!mountedRef.current || seq !== reqSeqRef.current) return;
+      const res = await api.listDomains(request.signal);
+      if (request.signal.aborted) return;
       const names = (Array.isArray(res.domains) ? res.domains : [])
         .filter((d) => d.in_maddy)
         .map((d) => d.domain)
@@ -141,17 +147,19 @@ export function MaddyRelayModal({
         setDomainsError('未找到已接入本机的域名，请先在域名管理中完成接入');
       }
     } catch (err) {
-      if (!mountedRef.current || seq !== reqSeqRef.current) return;
+      if (request.signal.aborted) return;
       setDomains([]);
+      setDomain('');
       setDomainsError(err instanceof Error ? err.message : '加载本机域名失败');
     } finally {
-      if (mountedRef.current && seq === reqSeqRef.current) {
+      if (domainRequest.current === request) {
+        domainRequest.current = null;
         setDomainsLoading(false);
       }
     }
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     reqSeqRef.current += 1;
     actionLockRef.current = false;
     if (!open) {
@@ -175,6 +183,10 @@ export function MaddyRelayModal({
     setActiveStep(1);
     setBusyAction('idle');
     if (!showBinding) void loadDomains();
+    return () => {
+      domainRequest.current?.abort();
+      domainRequest.current = null;
+    };
   }, [open, accountId, loadDomains, showBinding]);
 
   const clearRelayResults = () => {
@@ -185,7 +197,7 @@ export function MaddyRelayModal({
   };
 
   const handleProvision = async () => {
-    if (busy || actionLockRef.current) return;
+    if (busy || actionLockRef.current || domainRequest.current) return;
     if (!domain) {
       setActionError({ scope: 'provision', message: '请选择本机域名' });
       toast.error('请选择本机域名');
@@ -469,83 +481,76 @@ export function MaddyRelayModal({
                   选择本机域名并设置前缀，生成专用于 Apple 隐藏邮箱转发的收件箱。
                 </p>
 
-                {domainsLoading ? (
-                  <p role="status" className="flex items-center gap-1.5 text-xs" style={mutedText}>
-                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
-                    正在加载可用域名…
-                  </p>
-                ) : (
-                  <>
-                    <SearchableSelect
-                      className="op-searchable-select"
-                      label="本机域名"
-                      options={domains.map((name) => ({ value: name, label: name }))}
-                      value={domain}
-                      onValueChange={(value: string) => {
-                        setDomain(value);
+                <div className="maddy-domain-fields" aria-busy={domainsLoading}>
+                  <SearchableSelect
+                    className="op-searchable-select"
+                    label="本机域名"
+                    options={domainOptions}
+                    value={domain}
+                    onValueChange={(value: string) => {
+                      setDomain(value);
+                      clearRelayResults();
+                    }}
+                    placeholder={domainsLoading ? '正在加载可用域名…' : '选择已接入本机的域名'}
+                    emptyText="没有匹配的域名"
+                    disabled={domainsLoading || domains.length === 0 || busy}
+                  />
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="maddy-local-part"
+                      className="text-xs font-medium"
+                      style={{ color: 'var(--ds-text-subtle)' }}
+                    >
+                      邮箱前缀
+                    </label>
+                    <Input
+                      id="maddy-local-part"
+                      value={localPart}
+                      onChange={(e) => {
+                        setLocalPart(e.target.value);
                         clearRelayResults();
                       }}
-                      placeholder="选择已接入本机的域名"
-                      emptyText="没有匹配的域名"
-                      disabled={domains.length === 0 || busy}
+                      placeholder={`hme${accountId}`}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      aria-required="true"
+                      aria-invalid={prefixInvalid}
+                      aria-describedby={
+                        prefixInvalid
+                          ? 'maddy-provision-error maddy-local-part-hint'
+                          : 'maddy-local-part-hint'
+                      }
+                      disabled={busy}
                     />
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="maddy-local-part"
-                        className="text-xs font-medium"
-                        style={{ color: 'var(--ds-text-subtle)' }}
-                      >
-                        邮箱前缀
-                      </label>
-                      <Input
-                        id="maddy-local-part"
-                        value={localPart}
-                        onChange={(e) => {
-                          setLocalPart(e.target.value);
-                          clearRelayResults();
-                        }}
-                        placeholder={`hme${accountId}`}
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        aria-required="true"
-                        aria-invalid={prefixInvalid}
-                        aria-describedby={
-                          prefixInvalid
-                            ? 'maddy-provision-error maddy-local-part-hint'
-                            : 'maddy-local-part-hint'
-                        }
-                        disabled={busy}
-                      />
-                      <p id="maddy-local-part-hint" className="maddy-hint">
-                        2–32 位，小写字母或数字开头，仅含小写字母、数字及 . _ -。
-                      </p>
-                    </div>
-                    {domainsError ? (
-                      <p role="alert" className="maddy-error">
-                        {domainsError}
-                      </p>
-                    ) : null}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleProvision}
-                        disabled={busy || !domain}
-                      >
-                        {busyAction === 'provision' ? (
-                          <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
-                        )}
-                        {busyAction === 'provision' ? '正在创建…' : '创建独立收件箱'}
-                      </Button>
-                      <ConsoleRefresh label="刷新域名" text="刷新域名" size="sm"
-                        busy={domainsLoading} disabled={busy || domainsLoading} onClick={() => void loadDomains()} />
-                    </div>
-                  </>
-                )}
+                    <p id="maddy-local-part-hint" className="maddy-hint">
+                      2–32 位，小写字母或数字开头，仅含小写字母、数字及 . _ -。
+                    </p>
+                  </div>
+                  {domainsError ? (
+                    <p role="alert" className="maddy-error">
+                      {domainsError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleProvision}
+                      disabled={busy || domainsLoading || !domain}
+                    >
+                      {busyAction === 'provision' ? (
+                        <Loader2 className="size-3.5 animate-spin" strokeWidth={1.7} aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                      )}
+                      {busyAction === 'provision' ? '正在创建…' : '创建独立收件箱'}
+                    </Button>
+                    <ConsoleRefresh label="刷新域名" text={domainsLoading ? '加载中…' : domainsError ? '重新加载' : '刷新域名'} size="sm"
+                      busy={domainsLoading} disabled={busy || domainsLoading} onClick={() => void loadDomains()} />
+                  </div>
+                </div>
 
                 {actionError?.scope === 'provision' ? (
                   <p id="maddy-provision-error" role="alert" className="maddy-error">

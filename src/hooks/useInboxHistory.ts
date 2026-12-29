@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuthCore, useMailRefresh } from '@/context/AuthContext';
+import { isSameAliasItem } from '@/lib/aliasReconcile';
 import { api, ApiError } from '@/lib/api';
 import {
   allMail, historyQuery, messageKey, newerThan, pinFirst,
@@ -127,7 +128,18 @@ export function useInboxHistory() {
           return;
         }
         if (!cursor) baseline.current = data.items[0];
-        setResult({ ...data, request, cursors: pinFirst(request.cursors, data), anchor: baseline.current });
+        const snapshot = { ...data, request, cursors: pinFirst(request.cursors, data), anchor: baseline.current };
+        setResult(previous => {
+          if (!previous) return snapshot;
+          // A shared message can have many recipients. Preserve row identity only
+          // when both keys and all display/permission fields still match.
+          const current = new Map(previous.items.map(row => [messageKey(row), row]));
+          const items = snapshot.items.map(row => {
+            const prior = current.get(messageKey(row));
+            return prior && isSameAliasItem(prior, row) ? prior : row;
+          });
+          return { ...snapshot, items };
+        });
         setError('');
       } catch (err) {
         if (signal.aborted) return;

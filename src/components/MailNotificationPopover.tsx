@@ -231,7 +231,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
-        <button type="button" className="op-notice-bell" aria-label={`查看实时新信通知，${unread} 条未看通知`}>
+        <button type="button" className="op-notice-bell" data-has-mail={items.length > 0 || undefined} aria-label={`查看实时新信通知，${unread} 条未看通知`}>
           <Bell ref={bell} size={17} strokeWidth={1.7} aria-hidden="true" />
           {unread > 0 && <span aria-hidden="true">{unread}</span>}
         </button>

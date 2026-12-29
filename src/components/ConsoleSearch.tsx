@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -19,13 +19,19 @@ interface Props {
 // The page owns URL updates and debouncing. Enter can flush a pending search.
 export function ConsoleSearch({ id, type, className = '', onSubmit, label, placeholder, value, onChange, onClear, maxLength }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  // Keep provisional IME text local. Composing a Chinese character should
+  // not send intermediate Pinyin to the server or replace the URL.
+  const composing = useRef(false);
+  const [draft, setDraft] = useState<string | null>(null);
   function clear() {
+    composing.current = false;
+    setDraft(null);
     onClear();
     input.current?.focus();
   }
   return (
     <form role="search" aria-label={label} className={`console-search relative flex min-w-0 items-center ${className}`}
-      onSubmit={event => { event.preventDefault(); onSubmit?.(); }}>
+      onSubmit={event => { event.preventDefault(); if (!composing.current) onSubmit?.(); }}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-[var(--op-text-3)]" strokeWidth={1.7} />
       <Input
         id={id}
@@ -39,8 +45,21 @@ export function ConsoleSearch({ id, type, className = '', onSubmit, label, place
           event.stopPropagation();
           clear();
         }}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        value={draft ?? value}
+        enterKeyHint="search"
+        autoCapitalize="none"
+        autoCorrect="off"
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={event => {
+          if (!composing.current) return;
+          composing.current = false;
+          setDraft(null);
+          if (event.currentTarget.value !== value) onChange(event.currentTarget.value);
+        }}
+        onChange={event => {
+          if (composing.current) setDraft(event.target.value);
+          else if (event.target.value !== value) onChange(event.target.value);
+        }}
         maxLength={maxLength}
         placeholder={placeholder}
         aria-label={label}

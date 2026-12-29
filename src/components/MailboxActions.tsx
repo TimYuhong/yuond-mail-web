@@ -6,6 +6,21 @@ import { TooltipContent } from '@/components/ui/tooltip';
 import { MailRowTooltip } from './MailRowOverlays';
 import MorphIcon from '@/components/MorphIcon';
 
+// Preserve the domain as the local part shrinks. The parent supplies the flex row.
+export function MailboxAddress({ address }: { address: string }) {
+  const at = address.lastIndexOf('@');
+  return (
+    <>
+      <span className="truncate">{at > 0 ? address.slice(0, at) : address}</span>
+      {at > 0 && (
+        <span className={at > 6 ? 'truncate shrink-0 max-w-[calc(100%-6ch)]' : 'truncate'}>
+          {address.slice(at)}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function EmailAddressCell({
   address, label, unread = 0, onCopy, className = '', children,
 }: {
@@ -16,7 +31,6 @@ export function EmailAddressCell({
   className?: string;
   children?: ReactNode;
 }) {
-  const at = address.lastIndexOf('@');
   return (
     <div className={`mail-address-cell flex min-w-0 flex-col ${className}`.trim()}>
       <div className="mail-address-line flex min-w-0 items-center gap-1.5">
@@ -31,12 +45,7 @@ export function EmailAddressCell({
             aria-label={address}
             dir="ltr"
           >
-            <span className="truncate">{at > 0 ? address.slice(0, at) : address}</span>
-            {at > 0 && (
-              <span className={at > 6 ? 'truncate shrink-0 max-w-[calc(100%-6ch)]' : 'truncate'}>
-                {address.slice(at)}
-              </span>
-            )}
+            <MailboxAddress address={address} />
           </Button>
           <TooltipContent className="max-w-[320px] break-all">
             <span className="block">{address}</span>

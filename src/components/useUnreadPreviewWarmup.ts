@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { evictLatestIfOlder, fetchLatest, peekLatest } from '@/lib/latestPreview';
 import { parseServerTimestampMs } from '@/lib/mailEvents';
 
@@ -17,6 +17,7 @@ interface Candidate {
 }
 
 const MAX_CONCURRENT = 2;
+const ROW_DWELL_MS = 85;
 const RETRY_COOLDOWN_MS = 15_000;
 const MAX_ATTEMPTS = 500;
 
@@ -30,7 +31,8 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
   items: readonly T[],
   sessionGen: number,
   getUnread: (item: T) => number,
-  getAliasId: (item: T) => number
+  getAliasId: (item: T) => number,
+  panel: RefObject<HTMLElement | null>,
 ) {
   const attemptsRef = useRef(new Map<string, { at: number; meta: string }>());
   const candidates = useMemo(() => {
@@ -67,7 +69,8 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
     let hidden = document.hidden;
     const visible = new Set<number>();
     const elements = new Map<number, Element>();
-    const queue: number[] = [];
+    const queue = new Set<number>();
+    let timer: number | undefined;
     const active = new Map<number, AbortController>();
     attemptsRef.current.clear();
 
@@ -75,21 +78,28 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
       if (disposed || hidden) return;
       for (const entry of entries) {
         const id = Number((entry.target as HTMLElement).dataset.aliasRow);
-        if (!Number.isInteger(id)) continue;
+        if (!Number.isInteger(id) || elements.get(id) !== entry.target) continue;
         if (entry.isIntersecting) {
           if (!candidatesRef.current.has(id)) continue;
           visible.add(id);
           enqueue(id);
         } else {
-          visible.delete(id);
-          removeFromQueue(id);
+          release(id);
         }
       }
+      if (queue.size && active.size < MAX_CONCURRENT) pump();
     });
 
-    function removeFromQueue(id: number) {
-      const index = queue.indexOf(id);
-      if (index >= 0) queue.splice(index, 1);
+    function release(id: number) {
+      queue.delete(id);
+      visible.delete(id);
+      // Only release the speculative consumer. A clicked preview keeps the shared request alive.
+      active.get(id)?.abort();
+      active.delete(id);
+      if (!queue.size) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
     }
 
     // Returns true when the row needs a fetch, evicting a completed summary only if it is older.
@@ -105,9 +115,10 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
     }
 
     function pump() {
-      if (disposed || hidden) return;
-      while (active.size < MAX_CONCURRENT && queue.length > 0) {
-        const id = queue.shift()!;
+      if (disposed || hidden || timer !== undefined) return;
+      for (const id of queue) {
+        if (active.size >= MAX_CONCURRENT) break;
+        queue.delete(id);
         if (!visible.has(id) || active.has(id)) continue;
         const cand = candidatesRef.current.get(id);
         if (!cand || !shouldFetch(cand)) continue;
@@ -121,11 +132,17 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
 
     function enqueue(id: number) {
       if (disposed || hidden || !visible.has(id)) return;
-      const cand = candidatesRef.current.get(id);
-      if (!cand || !shouldFetch(cand)) return;
-      if (queue.includes(id) || active.has(id)) return;
-      queue.push(id);
-      pump();
+      const candidate = candidatesRef.current.get(id);
+      // Invalidate an old summary immediately even while speculative networking waits.
+      if (!candidate || !shouldFetch(candidate) || queue.has(id) || active.has(id)) return;
+      queue.add(id);
+      // Let rows pass during a fling without requesting mail for every single row.
+      if (timer === undefined) {
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          pump();
+        }, ROW_DWELL_MS);
+      }
     }
 
     function start(id: number, cand: Candidate, key: string, meta: string) {
@@ -168,19 +185,22 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
         if (current.has(id) && element.isConnected) continue;
         observer.unobserve(element);
         elements.delete(id);
-        visible.delete(id);
-        removeFromQueue(id);
+        release(id);
       }
-      for (const id of current.keys()) {
-        if (elements.has(id)) continue;
-        const element = document.querySelector<HTMLElement>(`[data-alias-row="${id}"]`);
-        if (!element) continue;
-        elements.set(id, element);
-        observer.observe(element);
+      if (elements.size < current.size) {
+        // One table-local pass even when hundreds of recipients become unread.
+        const rows = panel.current?.querySelectorAll<HTMLElement>('[data-alias-row]');
+        for (const element of rows ?? []) {
+          const id = Number(element.dataset.aliasRow);
+          if (!current.has(id) || elements.has(id)) continue;
+          elements.set(id, element);
+          observer.observe(element);
+        }
       }
       for (const id of visible) {
         if (current.has(id)) enqueue(id);
       }
+      pump();
     }
 
     function handleVisibility() {
@@ -191,7 +211,9 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
         observer.disconnect();
         elements.clear();
         visible.clear();
-        queue.length = 0;
+        queue.clear();
+        window.clearTimeout(timer);
+        timer = undefined;
         for (const controller of active.values()) controller.abort();
         active.clear();
         return;
@@ -213,9 +235,10 @@ export function useUnreadPreviewWarmup<T extends WarmupItem>(
       active.clear();
       visible.clear();
       elements.clear();
-      queue.length = 0;
+      queue.clear();
+      window.clearTimeout(timer);
       attemptsRef.current.clear();
       syncRef.current = null;
     };
-  }, [sessionGen]);
+  }, [sessionGen, panel]);
 }

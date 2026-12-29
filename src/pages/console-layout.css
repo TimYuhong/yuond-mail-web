@@ -551,24 +551,43 @@
 
 @container (max-width: 519px) {
   .console-audit-table [data-slot="table-row"] {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     grid-template-areas:
-      "action result"
-      "user time"
-      "resource resource"
-      "reqid reqid";
-    gap: 3px 8px;
-    padding: 8px 12px;
+      "action action result"
+      "user resource resource"
+      "reqid reqid time";
+    align-items: center;
+    gap: 1px 6px;
+    padding: 9px 12px 5px;
   }
 
-  .console-audit-table .console-data-row { contain-intrinsic-block-size: auto 110px; }
+  .console-audit-table .console-data-row { contain-intrinsic-block-size: auto 89px; }
+  .console-audit-table [data-slot="table-cell"]:is(.audit-col-user, .audit-col-resource) {
+    display: flex;
+    align-items: baseline;
+    font-size: 12px;
+    color: var(--op-text-2);
+  }
+  .console-audit-table .audit-field-label { flex-shrink: 0; }
+  .console-audit-table .audit-col-resource { justify-content: end; }
+  .console-audit-table .audit-col-resource .console-mono {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-audit-table [data-slot="table-cell"].audit-col-time { font-size: 11.5px; }
   .console-audit-table [data-slot="table-cell"].audit-col-reqid {
     align-items: center;
-    padding-top: 2px;
+    padding-top: 0;
+    border: 0;
+    gap: 0;
   }
+  .console-audit-table .audit-col-reqid .inline-copy { flex-shrink: 1; align-items: center; }
+  .console-audit-table .audit-col-reqid .inline-copy svg { margin-top: 0; }
   .console-audit-table [data-slot="table-cell"].audit-col-reqid button { min-height: 32px; }
 
   .console-audit-table [data-slot="table-cell"].audit-col-action {
+    font-weight: 600;
     font-size: 13px;
   }
 }
@@ -961,4 +980,42 @@
     grid-template-areas: "mark sender subject address time";
     column-gap: 16px;
   }
+}
+
+/* Use the same cells for both layouts. In particular, only one live
+   progress indicator is mounted for a running task. */
+@container (width < 42rem) {
+  .console-tasks-table :is([data-slot="table"], [data-slot="table-body"]) { display: block; }
+  .console-tasks-table [data-slot="table-header"] { display: none; }
+  .console-tasks-table .console-task-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "subject status" "result result" "time details";
+    align-items: center;
+    gap: 3px 12px;
+    padding: 10px 12px 6px;
+  }
+  .console-tasks-table .console-task-row [data-slot="table-cell"] { display: block; min-width: 0; padding: 0; }
+  .console-task-row .task-subject { grid-area: subject; }
+  .console-task-row .task-subject > :first-child { font-weight: 600; }
+  .console-task-row .task-time { grid-area: time; }
+  .console-task-row .task-status { grid-area: status; justify-self: end; align-self: start; }
+  .console-task-row .task-details { grid-area: details; justify-self: end; }
+  .console-tasks-table .console-task-row [data-slot="table-cell"].task-result {
+    grid-area: result;
+    color: var(--op-text-2);
+    font-size: 12px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .console-flush-table :is(.console-data-row, .console-task-row):is(:hover, :focus-within)
+    :is(.logs-col-action, .task-details) button:enabled {
+    background: var(--op-tint);
+    border-color: var(--op-tint-border);
+    color: var(--op-accent);
+  }
+}
+@media (max-width: 759px), (pointer: coarse) {
+  .console-flush-page .op-table-footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .console-flush-page .op-table-footer button[data-variant] { min-height: 36px; }
 }

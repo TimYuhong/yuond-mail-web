@@ -654,7 +654,7 @@ export function AliasesPage() {
     (item: AliasItem) => item.unread ?? unreadMap[item.address.toLowerCase()]?.unread ?? 0,
     [unreadMap]
   );
-  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId);
+  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
     expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,

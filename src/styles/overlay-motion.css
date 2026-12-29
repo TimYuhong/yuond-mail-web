@@ -1,3 +1,14 @@
+/* An animation shortened to 0.01ms still makes Radix wait for animationend.
+   In quiet mode skip presence animations, including delayed entrances. */
+html[data-quiet] :is(.ds-overlay-surface, .ds-overlay-scrim)[data-state] {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ds-overlay-surface, .ds-overlay-scrim)[data-state] {
+    animation: none !important;
+  }
+}
+
 /* Radix uses distinct animation names to track presence through dismissal. */
 @media (prefers-reduced-motion: no-preference) {
   /* Dialog: settled deceleration in, accelerated exit, backdrop matched to panel timing. */

@@ -40,6 +40,7 @@
 }
 
 .inbox-toolbar .inbox-toolbar-address {
+  display: flex;
   min-width: 0;
   margin: 0;
   overflow: hidden;

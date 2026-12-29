@@ -454,3 +454,14 @@
     animation: none;
   }
 }
+
+.account-skeletons [data-slot="skeleton"] {
+  background-color: var(--op-recessed-hover);
+  animation-delay: 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-skeletons [data-slot="skeleton"] { animation: none; }
+}
+@container (width < 560px) {
+  .account-skeletons > .account-list-card:last-child { display: none; }
+}

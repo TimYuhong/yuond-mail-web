@@ -505,17 +505,18 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
+        // Normal movement stays inside the current date group. Only a group boundary
+        // needs a document lookup or another batch of rows.
+        const adjacent = event.key === 'ArrowDown'
+          ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
+        if (adjacent instanceof HTMLElement && adjacent.hasAttribute('data-alias-id')) {
+          adjacent.focus();
+          return;
+        }
         if (event.key === 'ArrowDown' && rowIndex + 1 < groupTotal) {
           const group = groupsRef.current.find((entry) => entry.key === groupKey);
           const nextItem = group?.items[rowIndex + 1];
           if (nextItem) {
-            const existing = document.querySelector<HTMLElement>(
-              `#alias-date-directories tr[data-alias-id="${nextItem.id}"]`
-            );
-            if (existing) {
-              existing.focus();
-              return;
-            }
             pendingFocusIdRef.current = nextItem.id;
             revealGroupCount(groupKey, rowIndex + 1 + VISIBLE_ALIAS_ROW_BATCH);
             return;

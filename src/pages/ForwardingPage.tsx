@@ -1,11 +1,11 @@
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Inbox, Layers, Send, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
-import { AccountCard, useAccountCards } from '../components/AccountCard';
+import { AccountCard, AccountCardSkeletons, useAccountCards } from '../components/AccountCard';
 import { ConsoleStats } from '../components/ConsoleStats';
 import { ConsoleSearch } from '../components/ConsoleSearch';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
@@ -39,14 +39,18 @@ export function ForwardingPage() {
   const pending = loading || domainState === 'loading';
   const ready = !pending && domainState === 'ready' && !!mailHost.trim() && !listError;
   const keyword = query.trim().toLowerCase();
-  const accountsInScope = accounts.filter(a => !isCustomAccount(a));
-  const rows = accountsInScope.filter(a => !keyword ||
-    [formatAccountDisplay(a), a.email].some(field => field?.toLowerCase().includes(keyword)));
-  const groups = {
-    all: rows,
-    relay: rows.filter(a => usesLocalRelay(a, mailHost)),
-    direct: rows.filter(a => a.imap_host?.trim() && !usesLocalRelay(a, mailHost)),
-  };
+  const accountsInScope = useMemo(() => accounts.filter(a => !isCustomAccount(a)), [accounts]);
+  const groups = useMemo(() => {
+    const result: Record<Channel, Account[]> = { all: [], relay: [], direct: [] };
+    for (const account of accountsInScope) {
+      if (keyword && ![formatAccountDisplay(account), account.email]
+        .some(field => field?.toLowerCase().includes(keyword))) continue;
+      result.all.push(account);
+      if (usesLocalRelay(account, mailHost)) result.relay.push(account);
+      else if (account.imap_host?.trim()) result.direct.push(account);
+    }
+    return result;
+  }, [accountsInScope, keyword, mailHost]);
   const visible = groups[channel];
   const gridRows = useAccountGridRows(visible, ready);
   const panel = useRef<HTMLElement>(null);
@@ -70,7 +74,7 @@ export function ForwardingPage() {
         </div>
       </section>
       <section ref={panel} id="forwarding-list" className="account-list forwarding-cards min-w-0 flex-1" aria-label="主号转发配置" aria-busy={pending || refreshing}>
-        {pending ? <p role="status" className="p-5 text-sm">正在读取转发设置…</p> : !ready ? (
+        {pending ? <AccountCardSkeletons label="正在读取转发设置…" /> : !ready ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 p-5 text-sm text-[var(--op-status-warn-text)]">
             {listError || domainState === 'failed' ? '暂时无法确认转发配置' : '尚未配置本机收件服务'}
             <Button size="sm" variant="outline" className="console-tool-button" onClick={refresh} disabled={refreshing}>重试</Button>

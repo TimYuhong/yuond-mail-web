@@ -12,6 +12,7 @@
   scroll-padding-block: 16px;
 }
 [data-slot="dialog-content"] :is(form, fieldset, [data-slot="dialog-header"]) { min-width: 0; }
+[data-slot="dialog-content"] :is(input, textarea, [role="alert"]) { scroll-margin-block: 6px; }
 .ds-overlay-close {
   --close-size: var(--console-action-height);
   width: var(--close-size);
@@ -114,6 +115,8 @@
   gap: 3px;
   padding: 5px;
   overscroll-behavior: contain;
+  scroll-padding-block: 5px;
+  scrollbar-width: thin;
 }
 [data-slot="popover-content"] [role="option"],
 :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
@@ -135,6 +138,10 @@
 [data-slot="popover-content"] {
   max-width: calc(100vw - 16px);
   overscroll-behavior: contain;
+}
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) {
+  scroll-padding-block: 4px;
+  scrollbar-width: thin;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-quiet]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
@@ -166,6 +173,10 @@
   [data-slot="dialog-footer"] > [data-variant] { flex: 1 1 auto; }
 }
 @media (max-width: 759px), (pointer: coarse) {
+  :is([data-slot="dialog-content"], .op-navigation-sheet, [data-slot="popover-content"]) :is(button, [role="option"]),
+  :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
+    touch-action: manipulation;
+  }
   .ds-overlay-close { --close-size: var(--console-control-height); }
   [data-slot="dialog-title"] { padding-inline-end: var(--console-control-height); }
   [data-slot="dialog-content"] .inline-copy[data-size^="icon"] {

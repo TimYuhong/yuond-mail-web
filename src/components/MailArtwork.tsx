@@ -11,7 +11,7 @@ const illustrations = { tray, unread, stack, star };
 export type MailArt = keyof typeof illustrations;
 
 export const MailArtwork = memo(function MailArtwork({ kind }: { kind: MailArt }) {
-  return <img className="mail-art" data-art={kind} width="56" height="52" src={illustrations[kind]} alt="" draggable={false} />;
+  return <img className="mail-art" data-art={kind} width="56" height="52" decoding="async" src={illustrations[kind]} alt="" draggable={false} />;
 });
 
 export function MailStatLink({ label, value, to, art }: {

@@ -16,6 +16,10 @@ function liquidOutline(width: number, height: number, ms: number) {
   const cycles = Math.max(2, span / 61);
   const steps = Math.ceil(cycles * 8);
 
+  // Hundredths of a CSS pixel keep the same contour while reducing the
+  // path text parsed twice per frame by the SVG stroke and CSS clip path.
+  const px = (value: number) => Math.round(value * 100) / 100;
+
   // Two travelling waves, with a weaker reflection and different phases per rim.
   function edge(y: number, direction: number) {
     const phase = direction === 1 ? 0 : 1.7;
@@ -33,7 +37,7 @@ function liquidOutline(width: number, height: number, ms: number) {
       const strength = 0.58 + 0.6 * Math.abs(2 * u - 1);
       const next = y + amplitude * strength * Math.min(1, i / 3, (steps - 1 - i) / 3) * wave;
       const x = start + i * dx;
-      d += `Q${x} ${previous} ${x + dx / 2} ${(previous + next) / 2}`;
+      d += `Q${px(x)} ${px(previous)} ${px(x + dx / 2)} ${px((previous + next) / 2)}`;
       previous = next;
     }
     return d + `L${start + direction * span} ${y}`;

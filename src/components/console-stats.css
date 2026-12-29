@@ -1,6 +1,12 @@
 .op-seg-tabs.console-stat-tabs { flex: none; }
 .console-stat-tabs .acct-tb-stat-value {
-  color: var(--op-text-3);
+  min-width: 1.45em;
+  padding: 3px 5px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--op-recessed-hover);
+  color: var(--op-text-2);
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
@@ -8,7 +14,11 @@
 }
 .console-stat-tabs [aria-checked="true"] .acct-tb-stat-value {
   color: inherit;
+  background: color-mix(in srgb, var(--op-action) 11%, var(--op-tint));
   font-weight: 600;
+}
+@container console-sheet (width < 500px) {
+  .console-stat-tabs .acct-tb-stat-value { padding-inline: 3px; }
 }
 .console-stat-icon {
   --art-width: 20px;
@@ -23,11 +33,14 @@
 .console-stat-icon[data-filter="done"] { color: var(--op-status-ok-text); }
 
 @container console-sheet (width < 500px) {
-  .console-stat-icon { display: none; }
+  @container console-sheet (width < 500px) {
+  .console-stat-tabs .acct-tb-stat-value { padding-inline: 3px; }
+}
+.console-stat-icon { display: none; }
   .console-stat-tabs > .op-seg-tab { padding-inline: 4px; font-size: 12px; gap: 4px; }
 }
 @container console-sheet (width < 360px) {
   .op-seg-tabs.console-stat-tabs { gap: 0; }
   .console-stat-tabs > .op-seg-tab { padding-inline: 2px; gap: 2px; }
-  .console-stat-tabs .acct-tb-stat-value { font-size: 11px; }
+  .console-stat-tabs .acct-tb-stat-value { font-size: 11px; padding-inline: 2px; min-width: 1.15em; }
 }

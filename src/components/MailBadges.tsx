@@ -71,9 +71,11 @@ export function StatusDot({
       <span
         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] leading-tight font-medium tabular-nums ${className}`.trim()}
         style={{
-          backgroundColor: 'var(--op-recessed)',
-          borderColor: 'var(--op-border)',
-          color: DOT_LABEL_COLOR[tone],
+          backgroundColor: tone === 'muted' ? 'var(--op-recessed)' :
+            `color-mix(in srgb, var(--op-status-${tone}) 7%, var(--op-sheet))`,
+          borderColor: tone === 'muted' ? 'var(--op-border)' :
+            `color-mix(in srgb, var(--op-status-${tone}) 20%, var(--op-sheet))`,
+          color: tone === 'ok' ? 'var(--op-status-ok-text)' : DOT_LABEL_COLOR[tone],
         }}
       >
         <span className={`op-status-dot ${DOT_TONE_CLASS[tone]}`.trim()} aria-hidden="true" />

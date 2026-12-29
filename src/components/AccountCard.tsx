@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { ArrowUpRight, Server } from 'lucide-react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useIntentPreloader } from '@/lib/routePreload';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { StatusDot, type StatusDotTone } from './MailBadges';
 import { AccountMark } from './AccountMark';
@@ -25,6 +26,31 @@ export function useAccountCards() {
     reduce, listMounted, detailPreload: intentPreload.bind('accountDetail'), relayPreload: intentPreload.bind('relay'),
     listState: { accountsSearch: search, fromForwarding: pathname === '/forwarding' },
   }), [reduce, intentPreload, search, pathname]);
+}
+
+// Same grid and breakpoints as the real cards. Short reads skip the pulse.
+export function AccountCardSkeletons({ label }: { label: string }) {
+  return (
+    <div className="account-list-grid account-skeletons" role="status">
+      <span className="sr-only">{label}</span>
+      {[0, 1, 2].map(index => (
+        <div key={index} className="account-list-card" aria-hidden="true">
+          <header className="flex items-center gap-2.5">
+            <Skeleton className="size-10 shrink-0 rounded-lg" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-3 w-3/5" />
+              <Skeleton className="h-2 w-4/5" />
+            </div>
+          </header>
+          <div className="account-list-metrics"><Skeleton className="my-1.5 h-2.5 w-2/3" /></div>
+          <footer className="flex items-center justify-between">
+            <Skeleton className="h-3 w-14" />
+            <Skeleton className="h-8 w-20" />
+          </footer>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 type Props = ReturnType<typeof useAccountCards> & {

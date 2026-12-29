@@ -1,6 +1,6 @@
 import { ReviewSummary } from './ReviewSummary';
 import { BatchQuantity, useBatchGeneration } from './BatchGeneration';
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useModalSubmit } from './useModalSubmit';
@@ -72,7 +72,16 @@ export function AliasCreateModal({
   const selectedId = fixedAccountId === undefined ? accountId : String(fixedAccountId);
   const { raw: randomCount, setRaw: setRandomCount, amount, report } = useBatchGeneration(selectedId);
   useLayoutEffect(() => setReview(false), [mode, selectedId, randomCount]);
-  const selectedAccount = accounts.find((a) => String(a.id) === selectedId) || null;
+  const selectedAccount = useMemo(
+    () => accounts.find((a) => String(a.id) === selectedId) || null,
+    [accounts, selectedId]
+  );
+  const accountOptions = useMemo(
+    () => fixedAccountId == null
+      ? accounts.map(a => ({ value: String(a.id), label: formatAccountDisplay(a) }))
+      : [],
+    [accounts, fixedAccountId]
+  );
   const allowRandom = selectedAccount ? isCustomAccount(selectedAccount) : false;
 
   const submitLabel = mode !== 'random' || !allowRandom
@@ -148,16 +157,25 @@ export function AliasCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} noValidate>
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={event => {
+            // Enter belongs to the open account picker, including a search
+            // with no highlighted choice. Don't submit the previous account.
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing &&
+                event.target instanceof HTMLInputElement &&
+                event.target.matches('[role="combobox"][aria-expanded="true"]')) {
+              event.preventDefault();
+            }
+          }}
+          noValidate
+        >
           <fieldset disabled={submitting} className="min-w-0 space-y-3">
           {fixedAccountId === undefined ? (
             <SearchableSelect
               className="op-searchable-select"
               label="所属主号"
-              options={accounts.map((a) => ({
-                value: String(a.id),
-                label: formatAccountDisplay(a),
-              }))}
+              options={accountOptions}
               value={accountId}
               onValueChange={(val: string) => {
                 setAccountId(val);

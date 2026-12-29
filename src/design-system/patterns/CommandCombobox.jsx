@@ -93,6 +93,7 @@ export default function CommandCombobox({
   };
 
   const handleKeyDown = (event) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (!open) {

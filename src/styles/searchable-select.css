@@ -8,6 +8,18 @@
   color: var(--op-accent);
 }
 
+/* SearchableSelect and CommandCombobox both use a listbox. Only the select
+   has a persistent value independent of the hovered / keyboard option. */
+[data-slot="popover-content"] [role="option"][aria-selected="true"]:not([data-index]) {
+  box-shadow: inset 2px 0 var(--op-accent);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .op-searchable-select input[type="text"][role="combobox"] { font-size: 16px; }
+  .op-searchable-select input[role="combobox"] + button { touch-action: manipulation; }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .op-searchable-select input[role="combobox"]:enabled:not(:focus, [aria-invalid="true"], [aria-expanded="true"]):is(:hover, :has(+ button:hover)) {
     border-color: var(--op-hover-border);

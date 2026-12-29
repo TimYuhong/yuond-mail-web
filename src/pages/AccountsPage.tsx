@@ -11,6 +11,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { AccountCardSkeletons } from '../components/AccountCard';
+import { Skeleton } from '@/components/ui/skeleton';
 import { AccountList } from '../components/AccountList';
 import { AccountToolbar } from '../components/AccountToolbar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -252,7 +254,11 @@ export function AccountsPage() {
       )}
 
       {loading ? (
-        <div className="accounts-page-state" role="status">正在加载主号…</div>
+        <div className="account-list space-y-4">
+          <Skeleton className="h-16 rounded-xl" />
+          <Skeleton className="h-[var(--console-control-height)] w-2/3 max-w-80" />
+          <AccountCardSkeletons label="正在加载主号…" />
+        </div>
       ) : !rows.length ? (
         !listError && (
           <div className="accounts-page-state">

@@ -4,6 +4,7 @@ import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { SheetClose, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { MailboxAddress } from './MailboxActions';
 import { ConsoleRefresh } from './ConsoleRefresh';
 import { StatusPill } from './MailBadges';
 import './inbox-toolbar.css';
@@ -37,8 +38,9 @@ export function InboxToolbar({
         <span className="inbox-toolbar-tray" aria-hidden="true">
           <Mail className="inbox-toolbar-icon" strokeWidth={1.75} />
         </span>
-        <SheetTitle className="inbox-toolbar-address" title={`${address} · J 下一封 / K 上一封`}>
-          {address}
+        <SheetTitle className="inbox-toolbar-address" title={`${address} · J 下一封 / K 上一封`}
+          aria-label={address} dir="ltr">
+          <MailboxAddress address={address} />
         </SheetTitle>
         {isVaulted ? (
           <StatusPill tone="gold" bordered>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import type { Account, DomainEntry } from '../lib/types';
@@ -73,7 +74,7 @@ export function useAccounts() {
       () => api.listAccounts(signal),
       () => setListBusy(true),
       (list) => {
-        setAccounts(list);
+        setAccounts(previous => reconcileAliasItems(previous, list));
         setListError(null);
       },
       (error) => setListError(message(error, '加载主号失败')),

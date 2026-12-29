@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { ArrowLeft, MailOpen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
@@ -175,6 +176,7 @@ export function InboxDrawer() {
   const detailRequest = useRef<AbortController | null>(null);
   const verifyDetailRequest = useRef<AbortController | null>(null);
   const prefetchControllerRef = useRef<AbortController | null>(null);
+  const prefetchGeneration = useRef(0);
   const idlePrefetchHandleRef = useRef<IdleScheduleHandle | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const compensateTimerRef = useRef<{ id: number; action: BackgroundRefresh } | null>(null);
@@ -268,6 +270,7 @@ export function InboxDrawer() {
   }, []);
 
   const cancelPendingPrefetch = useCallback(() => {
+    ++prefetchGeneration.current;
     cancelIdleWork(idlePrefetchHandleRef.current);
     idlePrefetchHandleRef.current = null;
     if (hoverTimerRef.current !== null) {
@@ -407,11 +410,12 @@ export function InboxDrawer() {
     handleBackToList();
   }, [handleBackToList]);
 
+  const reducedMotion = usePrefersReducedMotion();
   const previousMobileOpen = useRef(mobileOpen);
   useLayoutEffect(() => {
     if (previousMobileOpen.current === mobileOpen) return;
     previousMobileOpen.current = mobileOpen;
-    if (!window.matchMedia?.('(max-width: 767px) and (prefers-reduced-motion: no-preference)').matches) return;
+    if (reducedMotion || !window.matchMedia?.('(max-width: 767px)').matches) return;
     const pane = drawerFocusRef.current?.querySelector<HTMLElement>(
       mobileOpen ? '.inbox-drawer-letter' : '.inbox-drawer-rail',
     );
@@ -421,7 +425,7 @@ export function InboxDrawer() {
       { duration: 160, easing: 'ease-out' },
     );
     return () => motion?.cancel();
-  }, [mobileOpen]);
+  }, [mobileOpen, reducedMotion]);
 
   useLayoutEffect(() => {
     const origin = mobileOpen ? mobileOriginRef.current : restoreOriginRef.current;
@@ -527,6 +531,8 @@ export function InboxDrawer() {
 
   const scheduleIdlePrefetch = useCallback(
     (targetAddress: string, items: MailListItem[]) => {
+      // An earlier idle callback may already be awaiting its first message.
+      const generation = ++prefetchGeneration.current;
       cancelIdleWork(idlePrefetchHandleRef.current);
       idlePrefetchHandleRef.current = null;
       const expectedSessionGen = sessionGenRef.current;
@@ -550,6 +556,7 @@ export function InboxDrawer() {
         void (async () => {
           for (const id of candidateIds) {
             if (
+              generation !== prefetchGeneration.current ||
               !isSessionCurrent(expectedSessionGen) ||
               targetAddress !== currentAddress.current ||
               !supportsPreviewRef.current ||
@@ -1807,8 +1814,8 @@ export function InboxDrawer() {
   };
 
   const canClear = listLoaded && serverSnapshot.totalCount > 0 && serverSnapshot.maxMessageId > 0;
-  const selectedListItem =
-    selectedId !== null ? messages.find((m) => m.id === selectedId) ?? null : null;
+  const selectedListItem = useMemo(() =>
+    selectedId !== null ? messages.find(m => m.id === selectedId) ?? null : null, [messages, selectedId]);
   // A refresh may move the open message beyond the loaded pages.
   useEffect(() => {
     if (selectedListItem) setSelectedUnread(selectedListItem.unread);
@@ -1832,7 +1839,7 @@ export function InboxDrawer() {
       : null);
 
   // Keep the server's original flags in the cache. Expose only renderable modes to the reader.
-  const readerDetail = detail && !htmlPending && !html
+  const readerDetail = useMemo(() => detail && !htmlPending && !html
     ? {
         ...detail,
         has_html: false,
@@ -1842,7 +1849,41 @@ export function InboxDrawer() {
             ? '此邮件未提供可预览的网页内容，也没有纯文本正文。'
             : '此邮件没有可显示的正文。',
       }
-    : detail;
+    : detail, [detail, htmlPending, html]);
+  // A detail render, view switch or toolbar copy does not touch the message rail.
+  const listCopy = copiedKey?.startsWith('list:') ? copiedKey : null;
+  const messageRows = useMemo(() => messages.map((msg, index) => {
+    const copyKey = `list:${address}:${msg.id}`;
+    const row = (
+      <InboxMessageRow
+        key={copyKey}
+        id={msg.id}
+        from={msg.from}
+        received_at={msg.received_at}
+        subject={msg.subject}
+        unread={msg.unread}
+        otp={msg.otp}
+        latest={index === 0}
+        arriving={msg === arrivingRow}
+        active={selectedId === msg.id}
+        copyKey={copyKey}
+        copied={listCopy === copyKey}
+        onSelect={handleSelectMessage}
+        onDelete={setDeleteTarget}
+        onHoverStart={handleHoverStart}
+        onHoverEnd={handleHoverEnd}
+        onCopy={handleCopyWithCheck}
+        onOtpRef={handleOtpButtonRef}
+      />
+    );
+    return msg.id === initialMessageId ? (
+      <div key={copyKey} ref={directRowRef} className="contents">{row}</div>
+    ) : row;
+  }), [
+    messages, address, arrivingRow, selectedId, listCopy, initialMessageId,
+    handleSelectMessage, handleHoverStart, handleHoverEnd, handleCopyWithCheck, handleOtpButtonRef,
+  ]);
+
   const liveConnected = mailboxSseConnected || sseConnected;
   const addressCopyKey = `address:${address}`;
   const copyAnnouncement =
@@ -1953,34 +1994,7 @@ export function InboxDrawer() {
                     </div>
                   ) : (
                     <>
-                      {messages.map((msg, index) => {
-                        const copyKey = `list:${address}:${msg.id}`;
-                        const row = (
-                          <InboxMessageRow
-                            key={copyKey}
-                            id={msg.id}
-                            from={msg.from}
-                            received_at={msg.received_at}
-                            subject={msg.subject}
-                            unread={msg.unread}
-                            otp={msg.otp}
-                            latest={index === 0}
-                            arriving={msg === arrivingRow}
-                            active={selectedId === msg.id}
-                            copyKey={copyKey}
-                            copied={copiedKey === copyKey}
-                            onSelect={handleSelectMessage}
-                            onDelete={setDeleteTarget}
-                            onHoverStart={handleHoverStart}
-                            onHoverEnd={handleHoverEnd}
-                            onCopy={handleCopyWithCheck}
-                            onOtpRef={handleOtpButtonRef}
-                          />
-                        );
-                        return msg.id === initialMessageId ? (
-                          <div key={copyKey} ref={directRowRef} className="contents">{row}</div>
-                        ) : row;
-                      })}
+                      {messageRows}
 
                       {nextCursor ? (
                         <div className="pt-1">

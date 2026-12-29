@@ -12,7 +12,7 @@ import type { ArrivalRecord } from '../lib/recentCodes';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
 import { noteSseSignal, resetDeliveryTiming } from '../lib/deliveryTiming';
 import type { VaultUnread } from '../lib/vaultUnread';
-import { dsFeedbackToast } from '@/design-system/patterns';
+import { dsFeedbackToast } from '@/design-system/patterns/CursorFeedbackToast.jsx';
 import type {
   MailListResponse,
   NewMailEvent,
@@ -897,11 +897,16 @@ export function useUnreadMap() {
   return unreadMap;
 }
 
+export function useMailAlerts() {
+  const alerts = useContext(MailAlertsContext);
+  if (!alerts) throw new Error('Missing mail alert provider');
+  return alerts;
+}
+
 export function useAuth(): AuthContextValue {
   const core = useAuthCore();
   const unreadMap = useUnreadMap();
-  const alerts = useContext(MailAlertsContext);
-  if (!alerts) throw new Error('useAuth must be used inside AuthProvider');
+  const alerts = useMailAlerts();
   return useMemo(() => ({ ...core, unreadMap, ...alerts }), [core, unreadMap, alerts]);
 }
 

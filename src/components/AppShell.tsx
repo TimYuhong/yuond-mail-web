@@ -28,27 +28,24 @@ import { Button } from '@/components/ui/button';
 import { rememberOverlayTrigger } from './ui/use-overlay-focus';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { CommandCombobox } from '@/design-system/patterns';
+import CommandCombobox from '@/design-system/patterns/CommandCombobox.jsx';
 import { MailNotificationPopover, NoticeHistoryProvider } from './MailNotificationPopover';
 import { AppearancePicker, useAccent } from './AppearancePicker';
 import { YuondMark } from './YuondMark';
 import { ArrivalIsland } from './ArrivalIsland';
 import { StatusDot } from './MailBadges';
-import { useAuth, useVaultUnread } from '../context/AuthContext';
+import { useAuthCore, useMailAlerts, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { hasChunk, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
 import './app-shell-r51.css';
 
 const INBOX_TRIGGER_SELECTOR =
-  '.mail-read-action, .latest-mail-open, .op-arrival-open, .op-code-open, .op-notice-open';
+  '.mail-read-action, .latest-mail-open, .op-arrival-open, .op-code-open, .op-notice-open, .op-notice-bell[data-has-mail]';
 
-function matchInboxTrigger(target: EventTarget | null, hasNotifications: boolean): Element | null {
+function matchInboxTrigger(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
-  const selector = hasNotifications
-    ? `${INBOX_TRIGGER_SELECTOR}, .op-notice-bell`
-    : INBOX_TRIGGER_SELECTOR;
-  const match = target.closest(selector);
+  const match = target.closest(INBOX_TRIGGER_SELECTOR);
   if (!match || match.matches(':disabled, [aria-disabled="true"]')) return null;
   return match;
 }
@@ -201,22 +198,27 @@ const SidebarNav = React.memo(function SidebarNav({
   }, [hoverX, hoverY]);
 
   useLayoutEffect(() => {
-    measureGeometry();
+    geometryRef.current.clear();
     const nav = navRef.current;
     if (!nav) return undefined;
 
-    const onGeometryChange = () => measureGeometry();
-    window.addEventListener('resize', onGeometryChange);
+    // Avoid reading the entire navigation twice per resize. During a width
+    // transition measurements are only needed when the pill is visible.
+    const onGeometryChange = () => {
+      if (hoveredIdRef.current) measureGeometry();
+      else geometryRef.current.clear();
+    };
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onGeometryChange) : null;
-    observer?.observe(nav);
+    if (observer) observer.observe(nav);
+    else window.addEventListener('resize', onGeometryChange);
     // Section headings also fold vertically. Keep the hover pill on its link.
     if (nav.lastElementChild) observer?.observe(nav.lastElementChild);
 
     let cancelled = false;
     document.fonts?.ready
       .then(() => {
-        if (!cancelled) measureGeometry();
+        if (!cancelled) onGeometryChange();
       })
       .catch(() => {});
 
@@ -446,13 +448,25 @@ const SidebarNav = React.memo(function SidebarNav({
   );
 });
 
+// A delivery changes the island and notification history. Keep the much
+// larger workspace tree out of that subscription.
+function AlertHistory({ children }: { children: React.ReactNode }) {
+  const { notifications } = useMailAlerts();
+  return <NoticeHistoryProvider items={notifications}>{children}</NoticeHistoryProvider>;
+}
+
+function LiveIsland({ reducedMotion }: { reducedMotion: boolean }) {
+  const { arrival } = useMailAlerts();
+  return <ArrivalIsland arrival={arrival} reducedMotion={reducedMotion} />;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const accent = useAccent();
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, notifications, arrival, logout, session, sessionGen } = useAuth();
+  const { sseConnected, logout, session, sessionGen } = useAuthCore();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   // Radix menus have their own anchor. Centered portals only need a short cue
@@ -495,7 +509,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const brandPreload = useIntentPreloader();
   const inboxPreload = useIntentPreloader();
   const hoveredInboxTriggerRef = useRef<Element | null>(null);
-  const hasNotifications = notifications.length > 0;
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -524,8 +537,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const topbar = topbarRef.current;
     if (!topbar) return;
     const root = document.documentElement;
+    let height = 0;
     const updateHeight = () => {
-      root.style.setProperty('--op-topbar-height', `${topbar.offsetHeight}px`);
+      const next = topbar.offsetHeight;
+      if (next === height) return;
+      height = next;
+      root.style.setProperty('--op-topbar-height', `${height}px`);
     };
     updateHeight();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
@@ -671,7 +688,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         heading: '页面导航',
         items: [
           { id: 'nav:/overview', label: '总览', meta: 'KPI 与实时状态' },
-          { id: 'nav:/inbox', label: '收件箱', meta: '最近来信与未读邮件' },
+          { id: 'nav:/inbox', label: '收件箱', meta: '历史邮件、主号与阅读状态', keywords: '未读 已读 收信 来信' },
           { id: 'nav:/forwarding', label: '转发设置', meta: 'iCloud 与 Maddy 转发' },
           { id: 'nav:/aliases', label: '外部邮箱', meta: '不含自用收藏', keywords: '全部邮箱 全部隐私邮箱 隐私邮箱 别名' },
           { id: 'nav:/vault', label: '自用收藏', meta: '按用途与主号隔离' },
@@ -1092,7 +1109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         hoveredInboxTriggerRef.current = null;
         return;
       }
-      const trigger = matchInboxTrigger(event.target, hasNotifications);
+      const trigger = matchInboxTrigger(event.target);
       if (!trigger) {
         if (hoveredInboxTriggerRef.current) {
           hoveredInboxTriggerRef.current = null;
@@ -1104,7 +1121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       hoveredInboxTriggerRef.current = trigger;
       inboxPreload.onHoverStart('inboxDrawer', event);
     },
-    [hasNotifications, inboxPreload]
+    [inboxPreload]
   );
 
   const handleFramePointerOut = useCallback(
@@ -1134,20 +1151,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleFramePointerDownCapture = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target, hasNotifications)) return;
+      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target)) return;
       hoveredInboxTriggerRef.current = null;
       inboxPreload.onPress('inboxDrawer', event);
     },
-    [hasNotifications, inboxPreload]
+    [inboxPreload]
   );
 
   const handleFrameFocusCapture = useCallback(
     (event: React.FocusEvent<HTMLDivElement>) => {
-      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target, hasNotifications)) return;
+      if (hasChunk('inboxDrawer') || !matchInboxTrigger(event.target)) return;
       hoveredInboxTriggerRef.current = null;
       inboxPreload.onFocus('inboxDrawer');
     },
-    [hasNotifications, inboxPreload]
+    [inboxPreload]
   );
 
   const frame = (
@@ -1267,7 +1284,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
 
-          <ArrivalIsland key={sessionGen} arrival={arrival} reducedMotion={reducedMotion} />
+          <LiveIsland reducedMotion={reducedMotion} />
 
           {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell */}
           <div className="flex shrink-0 items-center gap-1.5">
@@ -1304,5 +1321,5 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
-  return <NoticeHistoryProvider key={sessionGen} items={notifications}>{frame}</NoticeHistoryProvider>;
+  return <AlertHistory key={sessionGen}>{frame}</AlertHistory>;
 }

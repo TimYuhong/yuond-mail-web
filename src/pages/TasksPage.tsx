@@ -1,6 +1,6 @@
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
@@ -87,6 +87,38 @@ function TaskDetails({ task }: { task: Task }) {
   );
 }
 
+const TaskRow = memo(function TaskRow({ task, select }: {
+  task: Task; select: (id: number) => void;
+}) {
+  const time = formatShortTime(new Date(task.started).toISOString());
+  return (
+    <TableRow className="console-task-row cursor-pointer" onClick={() => select(task.id)}>
+      <TableCell className="task-time console-mono hidden pl-5 @2xl:table-cell">
+        <span className="text-xs text-[var(--op-text-3)]">{time}</span>
+      </TableCell>
+      <TableCell className="task-subject py-2.5 pl-3 whitespace-normal [overflow-wrap:anywhere] @2xl:pl-2">
+        <span className="font-medium">{task.title}</span> <span className="console-mono text-xs text-[var(--op-text-3)]">T-{task.id}</span>
+        <p className="text-xs text-[var(--op-text-3)]">{task.subject}</p>
+      </TableCell>
+      <TableCell className="task-status">
+        <StatusPill tone={task.state === 'done' ? 'success' : task.state === 'failed' ? 'danger' :
+          task.state === 'verify' ? 'warning' : 'info'}>
+          <StatusDot {...STATUS[task.state]} />
+        </StatusPill>
+      </TableCell>
+      <TableCell className="task-result hidden whitespace-normal [overflow-wrap:anywhere] @2xl:table-cell">
+        <TaskResult task={task} />
+      </TableCell>
+      <TableCell className="task-details pr-3 text-right @2xl:pr-5">
+        <Button variant="outline" size="xs" aria-label={`查看${task.title}详情，${task.subject}`}
+          onClick={(event) => { event.stopPropagation(); select(task.id); }}>
+          详情
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+});
+
 export function TasksPage() {
   const tasks = useTasks();
   const [filter, setFilter] = useState<Filter>('all');
@@ -160,7 +192,7 @@ export function TasksPage() {
         <modals.loaded.alias open={modals.openKey === 'alias'} accounts={accounts} initialMode="random"
           onOpenChange={(open) => modals.onOpenChange('alias', open)} onSuccess={reset} />
       )}
-      <div ref={panel} id={TABLE_ID} className="console-flush-table @container">
+      <div ref={panel} id={TABLE_ID} className="console-flush-table console-tasks-table @container">
         {visible.length === 0 ? (
           <ConsoleEmptyState
             icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <TaskFlight />}
@@ -186,37 +218,7 @@ export function TasksPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visible.map((task) => {
-                const time = formatShortTime(new Date(task.started).toISOString());
-                return (
-                  <TableRow key={task.id} className="console-task-row cursor-pointer" onClick={() => select(task.id)}>
-                    <TableCell className="console-mono hidden pl-5 @2xl:table-cell">
-                      <span className="text-xs text-[var(--op-text-3)]">{time}</span>
-                    </TableCell>
-                    <TableCell className="py-2.5 pl-3 whitespace-normal [overflow-wrap:anywhere] @2xl:pl-2">
-                      <span className="font-medium">{task.title}</span> <span className="console-mono text-xs text-[var(--op-text-3)]">T-{task.id}</span>
-                      <p className="text-xs text-[var(--op-text-3)]">{task.subject}</p>
-                      <div className="mt-1 text-xs text-[var(--op-text-2)] @2xl:hidden"><TaskResult task={task} /></div>
-                      <span className="console-mono text-xs text-[var(--op-text-3)] @2xl:hidden">{time}</span>
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill tone={task.state === 'done' ? 'success' : task.state === 'failed' ? 'danger' :
-                        task.state === 'verify' ? 'warning' : 'info'}>
-                        <StatusDot {...STATUS[task.state]} />
-                      </StatusPill>
-                    </TableCell>
-                    <TableCell className="hidden whitespace-normal [overflow-wrap:anywhere] @2xl:table-cell">
-                      <TaskResult task={task} />
-                    </TableCell>
-                    <TableCell className="pr-3 text-right @2xl:pr-5">
-                      <Button variant="outline" size="xs" aria-label={`查看${task.title}详情，${task.subject}`}
-                        onClick={(event) => { event.stopPropagation(); select(task.id); }}>
-                        详情
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
+              {visible.map(task => <TaskRow key={task.id} task={task} select={select} />)}
             </TableBody>
           </Table>
         )}

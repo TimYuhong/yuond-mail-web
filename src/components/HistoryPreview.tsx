@@ -40,14 +40,20 @@ export function HistoryPreview({ item, onOpen, onClose, inboxOpen }: HistoryPrev
   useLayoutEffect(() => {
     // Rejoin the cache on drawer close. Deleting a message there invalidates its entry.
     if (inboxOpen) return;
-    setMail(null);
     setError(null);
-    if (!active) return;
+    if (!active) {
+      setMail(null);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
-    void mailCache.load(
-      address, id, shared => fetchPreviewContent(address, id, shared, aliasId), { signal }
-    ).then(({ content: { detail } }) => {
+    const showPreview = async () => {
+      // A cached preview is ready before paint, with no loading flash after reading.
+      const cached = mailCache.get(address, id);
+      if (!cached) setMail(null);
+      const { detail } = cached ?? (await mailCache.load(
+        address, id, shared => fetchPreviewContent(address, id, shared, aliasId), { signal }
+      )).content;
       if (signal.aborted) return;
       // Other consumers (including the drawer) can populate the shared cache.
       checkDetailTarget(detail, address, id, aliasId);
@@ -56,8 +62,10 @@ export function HistoryPreview({ item, onOpen, onClose, inboxOpen }: HistoryPrev
         id, otp: detail.otp,
         excerpt: text || (detail.has_html ? '打开邮件查看网页正文' : '这封邮件没有可预览的正文'),
       });
-    }).catch(err => {
+    };
+    void showPreview().catch(err => {
       if (signal.aborted) return;
+      setMail(null);
       setError(err instanceof Error && err.message ? err.message : '读取邮件失败');
     });
     return () => controller.abort();

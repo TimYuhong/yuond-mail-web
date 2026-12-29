@@ -3,6 +3,7 @@ import type { Context, MouseEventHandler } from 'react';
 interface FocusHandlers {
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 export const rememberOverlayTrigger: MouseEventHandler<HTMLDivElement>;

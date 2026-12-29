@@ -32,7 +32,7 @@ export function ConsoleFilter<T extends string | number>({
       default: return;
     }
     event.preventDefault();
-    onChange(options[next].value);
+    if (options[next].value !== value) onChange(options[next].value);
     buttons.current[next]?.focus();
   }
 
@@ -59,7 +59,7 @@ export function ConsoleFilter<T extends string | number>({
             data-active={active}
             aria-label={option.name}
             className={`op-seg-tab ${buttonClassName}`}
-            onClick={() => onChange(option.value)}
+            onClick={() => { if (!active) onChange(option.value); }}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >
             {option.label}

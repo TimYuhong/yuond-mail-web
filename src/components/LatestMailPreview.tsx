@@ -32,22 +32,23 @@ export const previewExit = { height: previewFold, opacity: { duration: 0.18 } } 
 
 function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const currentId = useRef<number | null>(null);
+  const copySequence = useRef(0);
   const reset = useRef<number | undefined>(undefined);
   const icon = feedback === 'copied' ? Check : feedback === 'failed' ? CircleAlert : Copy;
   const action = feedback === 'copied' ? '已复制' : feedback === 'failed' ? '重试' : '复制';
 
   useLayoutEffect(() => {
-    currentId.current = messageId;
+    setFeedback('idle');
     return () => {
-      currentId.current = null;
+      ++copySequence.current;
       window.clearTimeout(reset.current);
     };
-  }, [messageId]);
+  }, [messageId, code]);
 
   const copy = async () => {
+    const attempt = ++copySequence.current;
     const ok = await copyText(code);
-    if (currentId.current !== messageId) return;
+    if (copySequence.current !== attempt) return;
     window.clearTimeout(reset.current);
     setFeedback(ok ? 'copied' : 'failed');
     reset.current = window.setTimeout(() => setFeedback('idle'), 1800);

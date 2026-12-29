@@ -4,7 +4,7 @@ import { ThemeProvider } from 'next-themes';
 import { MotionConfig } from 'motion/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
-import { CursorFeedbackToast } from '@/design-system/patterns';
+import CursorFeedbackToast from '@/design-system/patterns/CursorFeedbackToast.jsx';
 import { DarkCursorGlow } from './components/DarkCursorGlow';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';

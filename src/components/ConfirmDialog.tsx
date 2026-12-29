@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -35,15 +34,21 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<symbol | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState('');
   const busy = loading || confirming;
 
   // Batch actions can close the dialog themselves before their promise settles.
   useLayoutEffect(() => {
     if (!open) setConfirming(false);
+    else setError('');
     return () => {
       pending.current = null;
     };
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (open && error && !busy) cancelRef.current?.focus({ preventScroll: true });
+  }, [open, error, busy]);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && (busy || pending.current)) return;
@@ -54,11 +59,14 @@ export function ConfirmDialog({
     if (!open || busy || pending.current) return;
     const attempt = Symbol();
     pending.current = attempt;
+    setError('');
     setConfirming(true);
     try {
       await onConfirm();
     } catch (err) {
-      if (pending.current === attempt) toast.error(err instanceof Error ? err.message : '操作失败');
+      if (pending.current === attempt) {
+        setError(err instanceof Error && err.message ? err.message : '操作失败，请稍后重试');
+      }
     } finally {
       if (pending.current === attempt) {
         pending.current = null;
@@ -88,6 +96,7 @@ export function ConfirmDialog({
             {description}
           </DialogDescription>
         </DialogHeader>
+        {error && <p role="alert" className="text-xs font-medium text-[var(--ds-status-danger-text)]">{error}</p>}
         <DialogFooter>
           <Button
             ref={cancelRef}

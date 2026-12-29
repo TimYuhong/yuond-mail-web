@@ -218,7 +218,7 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: pan-y pinch-zoom;
 }
 
 .ov-trend-bar-fill {
@@ -506,16 +506,18 @@
 .ov-trend-point {
   position: absolute;
   bottom: var(--v);
-  transform: translateY(50%);
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background-color: var(--ov-bar);
-}
-.ov-trend-bar[aria-pressed="true"] .ov-trend-point {
-  background-color: var(--ov-bar-hi);
+  transform: translateY(50%) scale(.5);
   width: 10px;
   height: 10px;
+  border-radius: 50%;
+  background-color: var(--ov-bar);
+  pointer-events: none;
+  transition: transform 150ms var(--ov-ease), background-color 150ms var(--ov-ease),
+    box-shadow 150ms var(--ov-ease);
+}
+.ov-trend-bar[aria-pressed="true"] .ov-trend-point {
+  transform: translateY(50%) scale(1);
+  background-color: var(--ov-bar-hi);
   box-shadow: 0 0 0 4px var(--op-tint);
   border: 2px solid var(--op-sheet);
 }

@@ -103,7 +103,10 @@ export function NoteModal({
             <Input
               id="vault-note-input"
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setNote(e.target.value);
+                if (error) setError('');
+              }}
               placeholder={placeholder}
               maxLength={120}
               aria-invalid={!!error}
