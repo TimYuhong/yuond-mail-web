@@ -42,16 +42,16 @@ def _main():
     return main
 
 
-def _encode_cursor(internal_date: int, msg_id: int) -> str:
-    payload = f"{int(internal_date)}:{int(msg_id)}".encode("ascii")
+def _encode_cursor(internal_date: int, msg_id: int, *extra_ids: int) -> str:
+    payload = ":".join(str(int(n)) for n in (internal_date, msg_id, *extra_ids)).encode("ascii")
     return base64.urlsafe_b64encode(payload).decode("ascii")
 
 
-def _decode_cursor(cursor: str) -> tuple[int, int]:
+def _decode_cursor(cursor: str, *, fields: int = 2) -> tuple[int, ...]:
     """Strictly validate an opaque cursor; 400 on any malformed input.
 
     Enforces a length cap, the URL-safe base64 alphabet, a canonical
-    ``<date>:<id>`` payload (ASCII digits only, no sign, no leading zeros) and
+    ``<date>:<id>[:<id>...]`` payload (ASCII digits only, no sign, no leading zeros) and
     64-bit integer ranges.
     """
     if (
@@ -65,21 +65,15 @@ def _decode_cursor(cursor: str) -> tuple[int, int]:
         raw = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("ascii")
     except Exception as exc:
         raise HTTPException(status_code=400, detail="invalid cursor") from exc
-    if ":" not in raw:
-        raise HTTPException(status_code=400, detail="invalid cursor")
-    date_s, id_s = raw.split(":", 1)
-    if (
-        not date_s.isdigit()
-        or not id_s.isdigit()
-        or (len(date_s) > 1 and date_s[0] == "0")
-        or (len(id_s) > 1 and id_s[0] == "0")
+    parts = raw.split(":")
+    if len(parts) != fields or any(
+        not part.isdigit() or (len(part) > 1 and part[0] == "0") for part in parts
     ):
         raise HTTPException(status_code=400, detail="invalid cursor")
-    internal_date = int(date_s)
-    msg_id = int(id_s)
-    if not (0 <= internal_date <= _BIGINT_MAX) or not (1 <= msg_id <= _BIGINT_MAX):
+    values = tuple(map(int, parts))
+    if values[0] > _BIGINT_MAX or any(not 1 <= n <= _BIGINT_MAX for n in values[1:]):
         raise HTTPException(status_code=400, detail="invalid cursor")
-    return internal_date, msg_id
+    return values
 
 
 async def page(request, alias: dict, limit: int, cursor: str | None) -> dict:
@@ -175,21 +169,26 @@ async def page(request, alias: dict, limit: int, cursor: str | None) -> dict:
     }
 
 
+def headers(row: dict) -> dict[str, str]:
+    """Render sender and subject without reading the MIME file or extracting OTPs."""
+    try:
+        senders = json.loads(row.get("from_json") or "[]")
+        sender = format_address_list(senders) if isinstance(senders, list) else ""
+    except (TypeError, ValueError, RecursionError):
+        sender = ""
+    return {"from": sender or "-", "subject": row.get("subject") or _UNKNOWN_SUBJECT}
+
+
 async def item(request, row: dict, unread: bool, *, measure_otp: bool = False, latest: bool = True) -> dict:
     """Render one list item (same shape as the legacy list endpoints) with OTP cleaned."""
     main = _main()
-    try:
-        from_list = json.loads(row.get("from_json") or "[]")
-    except Exception:
-        from_list = []
     start = time.perf_counter() if measure_otp else None
     otp = await main._clean_message_row_otp(row, latest=latest)
     if start is not None:
         main.perf.record("server.otp_ms", (time.perf_counter() - start) * 1000)
     return {
         "id": int(row["id"]),
-        "subject": row.get("subject") or _UNKNOWN_SUBJECT,
-        "from": format_address_list(from_list) or "-",
+        **headers(row),
         "received_at": format_ts(row.get("internal_date")),
         "otp": otp,
         "content_state": row.get("content_state") or "",
@@ -213,10 +212,6 @@ async def preview(request, row: dict) -> dict:
         row.get("content_path") or ""
     )
     try:
-        from_list = json.loads(row.get("from_json") or "[]")
-    except Exception:
-        from_list = []
-    try:
         to_list = json.loads(row.get("to_json") or "[]")
     except Exception:
         to_list = []
@@ -224,8 +219,7 @@ async def preview(request, row: dict) -> dict:
     return {
         "id": int(row["id"]),
         "address": address,
-        "subject": row.get("subject") or _UNKNOWN_SUBJECT,
-        "from": format_address_list(from_list) or "-",
+        **headers(row),
         "to": format_address_list(to_list) or address,
         "received_at": format_ts(row.get("internal_date")),
         "otp": clean_otp(row.get("otp") or "", row.get("subject") or "", text_body, html_body),

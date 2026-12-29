@@ -352,6 +352,37 @@ class ReadStateStore:
                 result.update((int(a), int(m)) for a, m in rows)
         return result
 
+    def _inbox_flags(
+        self, pairs: list[tuple[int, int]]
+    ) -> tuple[set[tuple[int, int]], dict[int, tuple[int, str]]]:
+        """Probe only the requested deliveries in the read and vault indexes."""
+        read: set[tuple[int, int]] = set()
+        vault: dict[int, tuple[int, str]] = {}
+        # The two placeholders per pair must fit SQLite's historic 999-variable limit.
+        batch_size = 400
+        with self._lock:
+            conn = self._require_conn()
+            for start in range(0, len(pairs), batch_size):
+                batch = pairs[start:start + batch_size]
+                values = ",".join(["(?, ?)"] * len(batch))
+                rows = conn.execute(
+                    f"""
+                    WITH target(alias_id, message_id) AS (VALUES {values})
+                    SELECT t.alias_id, t.message_id, r.message_id, v.account_id, v.address
+                    FROM target t
+                    LEFT JOIN read_messages r
+                      ON r.alias_id = t.alias_id AND r.message_id = t.message_id
+                    LEFT JOIN vault_aliases v ON v.alias_id = t.alias_id
+                    """,
+                    [value for pair in batch for value in pair],
+                )
+                for aid, mid, read_mid, account_id, address in rows:
+                    if read_mid is not None:
+                        read.add((aid, mid))
+                    if account_id is not None:
+                        vault[aid] = (account_id, address)
+        return read, vault
+
     def count(self, alias_id: int | None = None) -> int:
         with self._lock:
             conn = self._require_conn()
@@ -1345,6 +1376,13 @@ class ReadStateStore:
     ) -> set[tuple[int, int]]:
         return await self._run_async(
             self.get_read_pairs_for_aliases, list(alias_ids)
+        )
+
+    async def ainbox_flags(
+        self, pairs: Iterable[tuple[int, int]]
+    ) -> tuple[set[tuple[int, int]], dict[int, tuple[int, str]]]:
+        return await self._run_async(
+            self._inbox_flags, [(int(aid), int(mid)) for aid, mid in pairs]
         )
 
     async def amark_read(self, alias_id: int, message_ids: int | Iterable[int]) -> None:

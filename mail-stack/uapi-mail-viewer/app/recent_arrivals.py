@@ -156,16 +156,23 @@ async def recent_arrivals(request, *, alias_id=None, message_id=None) -> dict:
     if single:
         return await _snapshot(request, alias_id, message_id)
 
+    return await coalesced_snapshot(
+        ("arrivals", id(request.app.state)),
+        lambda started: _snapshot(request, started=started),
+    )
+
+
+async def coalesced_snapshot(token, fetch) -> dict:
+    """Only share waiting work. A request after a write must get a fresh snapshot."""
     loop = asyncio.get_running_loop()
     pending = _inflight.get(loop)
     if pending is None:
         pending = _inflight[loop] = {}
-    token = id(request.app.state)
     entry = pending.get(token)
     if entry is None or entry["started"] or entry["task"].done():
-        entry = {"started": False}
+        entry = {"started": False, "waiters": 0}
         task = asyncio.create_task(
-            _snapshot(request, started=lambda: entry.__setitem__("started", True))
+            fetch(lambda: entry.__setitem__("started", True))
         )
         entry["task"] = task
         pending[token] = entry
@@ -179,4 +186,12 @@ async def recent_arrivals(request, *, alias_id=None, message_id=None) -> dict:
         task.add_done_callback(finished)
     else:
         task = entry["task"]
-    return await asyncio.shield(task)
+    entry["waiters"] += 1
+    try:
+        return await asyncio.shield(task)
+    finally:
+        entry["waiters"] -= 1
+        if not entry["waiters"] and not task.done():
+            if pending.get(token) is entry:
+                pending.pop(token, None)
+            task.cancel()

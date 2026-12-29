@@ -87,30 +87,50 @@ const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mar
   onOpen?: () => void;
   openInbox: ReturnType<typeof useAuthCore>['openInbox'];
 }) {
-  const { id, sender, subject, address, time, isVaulted } = item;
+  return (
+    <li ref={rowRef} className="op-notice" data-read={read}>
+      <MailRowContent item={item} read={read} hideDetails={hideDetails}
+        onToggle={() => mark(item.id, !read)}
+        onOpen={() => {
+          if (!item.address) return;
+          if (!read) mark(item.id, true);
+          onOpen?.();
+          openInbox(item.address, Boolean(item.isVaulted), item.messageId);
+        }} />
+    </li>
+  );
+});
+
+export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, preview, busy, mail }: {
+  item: Pick<MailNotification, 'sender' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
+  read: boolean;
+  hideDetails: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+  preview?: ReactNode;
+  busy?: boolean;
+  mail?: boolean;
+}) {
+  const { sender, subject, address, time, isVaulted } = item;
   const vaulted = Boolean(isVaulted);
   const title = hideDetails ? '新邮件' : sender || subject || (!address && item.title) || '新邮件';
   const detail = !hideDetails && sender && subject ? subject : undefined;
-  const action = read ? '标为未看' : '标为已看';
+  const action = mail ? (read ? '标为未读' : '标为已读') : (read ? '标为未看' : '标为已看');
+  const noun = mail ? '邮件' : '通知';
   const tooltip = hideDetails
     ? '新邮件，内容已隐藏'
     : [title, detail, address].filter(Boolean).join('\n');
   return (
-    <li ref={rowRef} className="op-notice" data-read={read}>
+    <>
       <button
         type="button"
-        disabled={!address}
+        disabled={!address || busy}
         className="op-notice-open"
         title={tooltip}
-        onClick={() => {
-          if (!address) return;
-          if (!read) mark(id, true);
-          onOpen?.();
-          openInbox(address, Boolean(item.isVaulted), item.messageId);
-        }}
+        onClick={onOpen}
       >
         <SenderMark sender={hideDetails ? undefined : sender} />
-        <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
+        <span className="sr-only">{mail ? (read ? '已读，读信' : '未读，读信') : (read ? '已看通知' : '未看通知')}{!mail && address && '，打开收件箱'}</span>
         <span className="op-notice-heading">
           <bdi className="op-notice-title truncate">{title}</bdi>
           {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
@@ -122,18 +142,21 @@ const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mar
           <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
         </span>
       </button>
+      {preview}
       <button
         type="button"
         className="op-notice-toggle"
-        title={`将通知${action}`}
-        aria-label={`将「${title}」的通知${action}`}
-        onClick={() => mark(id, !read)}
+        title={`将${noun}${action}`}
+        aria-label={`将「${title}」的${noun}${action}`}
+        disabled={busy}
+        aria-busy={busy || undefined}
+        onClick={onToggle}
       >
         {read ? <MailOpen size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
       </button>
-    </li>
+    </>
   );
-});
+}
 
 export function NoticeBulkAction() {
   const { toggleAll, unread } = useNoticeHistory();

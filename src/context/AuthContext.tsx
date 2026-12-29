@@ -665,6 +665,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!active()) return;
       setSseConnected(true);
       tracker.changed(++notifSeqRef.current);
+      window.dispatchEvent(new Event('yuond:mail-scope'));
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
       revalidate();

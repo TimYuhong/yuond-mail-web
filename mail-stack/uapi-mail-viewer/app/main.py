@@ -17,7 +17,7 @@ import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -57,7 +57,7 @@ from .mail_parser import (
 )
 from .public_view import render_public_token_entry_page, render_public_view_page
 
-from . import otp_pipeline, recent_arrivals, arrival_trend, live_mail, mail_events, mail_reader, mail_stats, otp_fast, perf
+from . import otp_pipeline, inbox, recent_arrivals, arrival_trend, live_mail, mail_events, mail_reader, mail_stats, otp_fast, perf
 
 ADMIN_PREFIX = os.environ.get("ADMIN_PREFIX", "/demo-console/admin").rstrip("/")
 API_PREFIX = f"{ADMIN_PREFIX}/api/v1/mail-box"
@@ -1113,6 +1113,26 @@ async def get_recent_arrivals(
     ))
 
 
+@app.get(f"{API_PREFIX}/inbox", dependencies=[Depends(require_admin_write)])
+async def get_inbox(
+    request: Request,
+    limit: int = Query(default=30, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=128),
+    after: str | None = Query(default=None, max_length=128),
+    account_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
+    scope: Literal["all", "external", "vault"] = Query(default="all"),
+    state: Literal["all", "read", "unread"] = Query(default="all"),
+    q: str = Query(default="", max_length=200),
+):
+    start = time.perf_counter()
+    data = await inbox.page(
+        request, limit=limit, cursor=cursor, after=after, account_id=account_id,
+        scope=scope, state=state, q=q,
+    )
+    _perf_record("inbox", start)
+    return _no_store_json(data)
+
+
 @app.get(f"{API_PREFIX}/messages", response_model=MessagesListResponse, dependencies=[Depends(require_admin)])
 async def list_messages(request: Request, address: str = Query(..., min_length=1)):
     addr = address.strip().lower()
@@ -1287,6 +1307,19 @@ async def mark_message_read(
     aid = await mail_reader.mark_read(request, address, msg_id)
     invalidate_unread_cache(aid)
     _perf_record("mark_read", start)
+    return Response(status_code=204)
+
+
+@app.post(f"{API_PREFIX}/messages/{{msg_id}}/unread", dependencies=[Depends(require_admin_write)])
+async def mark_message_unread(
+    request: Request,
+    msg_id: int,
+    address: str = Query(..., min_length=1),
+):
+    start = time.perf_counter()
+    aid = await inbox.mark_unread(request, address, msg_id)
+    invalidate_unread_cache(aid)
+    _perf_record("mark_unread", start)
     return Response(status_code=204)
 
 

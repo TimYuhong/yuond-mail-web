@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Copy } from 'lucide';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -25,7 +25,9 @@ const overlaySelector =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]';
 
 // Use the same curve for both rows so their combined height stays steady on a switch.
-const fold = { duration: 0.265, ease: [0.24, 0.8, 0.25, 1] } as const;
+export const previewFold = { duration: 0.265, ease: [0.24, 0.8, 0.25, 1] } as const;
+
+export const previewExit = { height: previewFold, opacity: { duration: 0.18 } } as const;
 
 function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -74,27 +76,39 @@ function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   );
 }
 
-function DelayedLoadingHint() {
+function DelayedLoadingHint({ text }: { text: string }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => setVisible(true), 160);
     return () => window.clearTimeout(timer);
   }, []);
-  return visible ? '正在读取最新来信…' : null;
+  return visible ? text : null;
 }
 
-export function LatestMailPreview({
-  address, aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
-}: PreviewProps) {
-  const vaulted = Boolean(useMatch('/vault'));
-  const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
+interface PreviewPanelProps extends Pick<PreviewProps, 'inboxOpen' | 'inert' | 'onOpen' | 'onClose'> {
+  mail: { id: number; otp: string } | null;
+  loading: boolean;
+  error: string | null;
+  triggerId: string;
+  aliasRowId?: number;
+  onRefresh: () => void;
+  onDrawerClose?: () => void;
+  loadingText: string;
+  emptyText?: string;
+  closeLabel: string;
+  children: ReactNode;
+}
+
+// Latest and historical messages share one set of actions and keyboard behavior.
+export function MailPreviewPanel({
+  mail, loading, error, triggerId, aliasRowId, inboxOpen, inert, onOpen, onClose, onRefresh,
+  onDrawerClose, loadingText, emptyText, closeLabel, children,
+}: PreviewPanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(inboxOpen);
   const openedHere = useRef(false);
   const restoreFocus = useRef(false);
-  const mail = error ? null : message;
-  const sender = parseSender(mail?.from ?? '');
   const otp = mail?.otp?.trim();
 
   useLayoutEffect(() => {
@@ -103,9 +117,8 @@ export function LatestMailPreview({
     if (!closed) return;
     restoreFocus.current = openedHere.current;
     openedHere.current = false;
-    // Auth already invalidated this address when closing the drawer.
-    refresh('drawer');
-  }, [inboxOpen, refresh]);
+    onDrawerClose?.();
+  }, [inboxOpen, onDrawerClose]);
 
   useEffect(() => {
     if (!restoreFocus.current || inboxOpen || loading) return;
@@ -117,7 +130,7 @@ export function LatestMailPreview({
       const overlay = document.querySelector(overlaySelector);
       restoreFocus.current = false;
       if (inert || !canRestore() || overlay) return;
-      const target = openButton.current ?? document.getElementById(`alias-preview-trigger-${aliasId}`);
+      const target = openButton.current ?? document.getElementById(triggerId);
       target?.focus({ preventScroll: true });
     };
     const waitForSheet = () => {
@@ -139,7 +152,7 @@ export function LatestMailPreview({
     };
     frame = requestAnimationFrame(waitForSheet);
     return () => cancelAnimationFrame(frame);
-  }, [aliasId, inboxOpen, inert, loading]);
+  }, [triggerId, inboxOpen, inert, loading]);
 
   useEffect(() => {
     if (inert || inboxOpen) return;
@@ -151,15 +164,70 @@ export function LatestMailPreview({
       if (
         target !== document.body &&
         !panel.current?.contains(target) &&
-        !target.matches(`[data-alias-row="${aliasId}"]`) &&
-        !target.closest(`#alias-preview-trigger-${aliasId}, #alias-more-${aliasId}`)
+        !target.closest(`#${triggerId}`) &&
+        !(aliasRowId && (target.matches(`[data-alias-row="${aliasRowId}"]`) || target.closest(`#alias-more-${aliasRowId}`)))
       ) return;
       event.preventDefault();
       onClose();
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [aliasId, inboxOpen, inert, onClose]);
+  }, [triggerId, aliasRowId, inboxOpen, inert, onClose]);
+
+  return (
+    <div className="latest-mail-preview" ref={panel} data-loading={loading || undefined}>
+      <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />
+      {mail ? (
+        <div className="latest-mail-info" aria-live="polite" aria-atomic="true">
+          {children}
+        </div>
+      ) : (
+        <div className="latest-mail-status" role={error ? 'alert' : 'status'} aria-busy={loading}>
+          {error || (loading ? <DelayedLoadingHint text={loadingText} /> : emptyText)}
+        </div>
+      )}
+      <div className="latest-mail-actions">
+        {mail ? (
+          <>
+            {otp && <PreviewCode key={mail.id} code={otp} messageId={mail.id} />}
+            <button
+              ref={openButton}
+              type="button"
+              className="latest-mail-open"
+              onClick={() => {
+                openedHere.current = true;
+                onOpen(mail.id);
+              }}
+            >
+              查看邮件 <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="latest-mail-refresh"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            {error ? '重试' : '刷新'}
+          </button>
+        )}
+      </div>
+      <button type="button" className="latest-mail-close" aria-label={closeLabel} onClick={onClose}>
+        <X size={15} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+export function LatestMailPreview({
+  address, aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
+}: PreviewProps) {
+  const vaulted = Boolean(useMatch('/vault'));
+  const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
+  const mail = error ? null : message;
+  const sender = parseSender(mail?.from ?? '');
 
   return (
     <TableRow
@@ -173,12 +241,26 @@ export function LatestMailPreview({
           className="latest-preview-motion overflow-hidden"
           initial={reducedMotion ? false : { height: openingHeight }}
           animate={{ height: 'auto' }}
-          transition={reducedMotion ? { duration: 0 } : fold}
+          transition={reducedMotion ? { duration: 0 } : previewFold}
         >
-          <div className="latest-mail-preview" ref={panel} data-loading={loading || undefined}>
-            <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />
-            {mail ? (
-              <div className="latest-mail-info" aria-live="polite" aria-atomic="true">
+          <MailPreviewPanel
+            mail={mail}
+            loading={loading}
+            error={error}
+            triggerId={`alias-preview-trigger-${aliasId}`}
+            aliasRowId={aliasId}
+            inboxOpen={inboxOpen}
+            inert={inert}
+            onOpen={onOpen}
+            onClose={onClose}
+            onRefresh={() => refresh()}
+            onDrawerClose={() => refresh('drawer')}
+            loadingText="正在读取最新来信…"
+            emptyText={sseConnected ? '暂无来信 · 实时接收中' : '暂无来信 · 实时连接未建立'}
+            closeLabel="收起最新来信"
+          >
+            {mail && (
+              <>
                 <div key={`from-${mail.id}`} className="latest-mail-byline">
                   <strong title={sender.full} dir="auto">
                     {sender.name || sender.email || sender.full || '未知发件人'}
@@ -190,45 +272,9 @@ export function LatestMailPreview({
                 <span key={`subject-${mail.id}`} className="latest-mail-subject" title={mail.subject} dir="auto">
                   {mail.subject || '无主题'}
                 </span>
-              </div>
-            ) : (
-              <div className="latest-mail-status" role={error ? 'alert' : 'status'} aria-busy={loading}>
-                {error || (loading ? <DelayedLoadingHint /> : '暂无来信')}
-                {!error && !loading && (sseConnected ? ' · 实时接收中' : ' · 实时连接未建立')}
-              </div>
+              </>
             )}
-            <div className="latest-mail-actions">
-              {mail ? (
-                <>
-                  {otp && <PreviewCode key={mail.id} code={otp} messageId={mail.id} />}
-                  <button
-                    ref={openButton}
-                    type="button"
-                    className="latest-mail-open"
-                    onClick={() => {
-                      openedHere.current = true;
-                      onOpen(mail.id);
-                    }}
-                  >
-                    查看邮件 <ArrowRight size={14} aria-hidden="true" />
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="latest-mail-refresh"
-                  disabled={loading}
-                  onClick={() => refresh()}
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {error ? '重试' : '刷新'}
-                </button>
-              )}
-            </div>
-            <button type="button" className="latest-mail-close" aria-label="收起最新来信" onClick={onClose}>
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
+          </MailPreviewPanel>
         </motion.div>
       </TableCell>
     </TableRow>
@@ -247,7 +293,7 @@ export function ClosingPreviewRow({
           className="latest-preview-motion overflow-hidden"
           initial={{ height, opacity: 1 }}
           animate={{ height: 0, opacity: 0 }}
-          transition={reducedMotion ? { duration: 0 } : { height: fold, opacity: { duration: 0.18 } }}
+          transition={reducedMotion ? { duration: 0 } : previewExit}
           onAnimationComplete={onFinish}
         >
           <div className="latest-mail-preview latest-mail-fold" />

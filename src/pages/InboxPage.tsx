@@ -1,87 +1,190 @@
-import { useListTransition } from '@/hooks/useListTransition';
-import { useRef, useState, useMemo } from 'react';
-import { Inbox } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Inbox } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import { ConsoleRefresh } from '@/components/ConsoleRefresh';
-import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
-import { ConsoleFilter } from '../components/ConsoleFilter';
-import { ConsoleSearch } from '../components/ConsoleSearch';
-import { MailStatLink } from '../components/MailArtwork';
-import { NoticeBulkAction, NotificationList, useNoticeHistory } from '../components/MailNotificationPopover';
-import { useAuthCore, useRecentCodes, useVaultUnread } from '../context/AuthContext';
-import { PageTopbar } from '../context/TopbarContext';
-import { useUnreadSummary } from '../hooks/useUnreadSummary';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
+import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
+import { ConsoleFilter } from '@/components/ConsoleFilter';
+import { ConsoleSearch } from '@/components/ConsoleSearch';
+import { MailStatLink } from '@/components/MailArtwork';
+import { MailRowContent, useNoticeHistory } from '@/components/MailNotificationPopover';
+import { MailboxPreviewButton } from '@/components/MailboxActions';
+import { HistoryPreview } from '@/components/HistoryPreview';
+import { SearchableSelect } from '@/design-system/patterns';
+import { useAuthCore, useRecentCodes, useVaultUnread } from '@/context/AuthContext';
+import { PageTopbar } from '@/context/TopbarContext';
+import { useInboxHistory } from '@/hooks/useInboxHistory';
+import { useListTransition } from '@/hooks/useListTransition';
+import { useUnreadSummary } from '@/hooks/useUnreadSummary';
+import { api } from '@/lib/api';
+import { formatAccountDisplay, formatShortTime } from '@/lib/format';
+import { allMail, messageKey, type InboxFilter, type InboxItem } from '@/lib/inboxHistory';
+import { parseSender } from '@/lib/mailSender';
+import type { Account } from '@/lib/types';
 import './console-layout.css';
-
-type Scope = 'all' | 'external' | 'vault' | 'unseen';
+import './inbox-history.css';
 
 export function InboxPage() {
-  const { items, readIds, unread } = useNoticeHistory();
-  const { hideDetails, refreshUnread, refreshVaultUnread } = useAuthCore();
-  const { refresh, unavailable } = useRecentCodes();
+  const { sessionGen } = useAuthCore();
+  return <History key={sessionGen} />;
+}
+
+const HistoryRow = memo(function HistoryRow({ item, expanded, hideDetails, busy, inboxOpen, onPreview, onOpen, onToggle }: {
+  item: InboxItem;
+  expanded: boolean;
+  hideDetails: boolean;
+  busy: boolean;
+  inboxOpen: boolean;
+  onPreview: (id: string | null) => void;
+  onOpen: (item: InboxItem) => void;
+  onToggle: (item: InboxItem) => void;
+}) {
+  const sender = parseSender(item.from);
+  const open = () => onOpen(item);
+  const date = new Date(item.received_at);
+  const short = formatShortTime(item.received_at);
+  const time = date.getFullYear() < new Date().getFullYear() ? date.getFullYear() + '-' + short.slice(0, 5) : short;
+  return (
+    <li className="op-notice" data-read={!item.unread} data-expanded={expanded || undefined}>
+      <MailRowContent mail read={!item.unread} hideDetails={hideDetails} busy={busy}
+        item={{ title: '邮件', subject: item.subject || '（无主题）', time, address: item.address,
+          sender: sender.name || sender.email || sender.full || '未知发件人', isVaulted: item.is_vaulted }}
+        onOpen={open} onToggle={() => onToggle(item)}
+        preview={!hideDetails && <MailboxPreviewButton layout="history" rowId={item.id} aliasId={item.alias_id}
+          expanded={expanded} onToggle={() => onPreview(expanded ? null : messageKey(item))} />} />
+      {!hideDetails && <AnimatePresence initial={false}>
+        {expanded && <HistoryPreview key={messageKey(item)} item={item} inboxOpen={inboxOpen}
+          onOpen={open} onClose={() => onPreview(null)} />}
+      </AnimatePresence>}
+    </li>
+  );
+});
+
+function History() {
+  const { hideDetails, refreshUnread, refreshVaultUnread, openInbox, inboxTarget, sseConnected } = useAuthCore();
+  const { refresh } = useRecentCodes();
+  const { items: notices, mark } = useNoticeHistory();
   const external = useUnreadSummary();
   const vault = useVaultUnread();
-  const [refreshing, setRefreshing] = useState(false);
-  const [scope, setScope] = useState<Scope>('all');
-  const [query, setQuery] = useState('');
-  const keyword = hideDetails ? '' : query.trim().toLowerCase();
+  const { result, pending, switching, error, news, busy, filter, toggle, scopeVersion,
+    modify, reload, turn, retry, transitionKey } = useInboxHistory();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [directoryError, setDirectoryError] = useState(false);
+  const [directoryVersion, loadAccounts] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  useListTransition(list, scope);
-  const rows = useMemo(() => items.filter(item => {
-    if (scope === 'unseen' && readIds.includes(item.id)) return false;
-    if (scope === 'vault' && !item.isVaulted) return false;
-    if (scope === 'external' && item.isVaulted) return false;
-    return !keyword || [item.sender, item.subject, item.address].some(value => value?.toLowerCase().includes(keyword));
-  }), [items, scope, readIds, keyword]);
-  const update = async () => {
-    setRefreshing(true);
+  useListTransition(list, transitionKey, '[data-slot="table-body"]');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.listAccounts(controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setAccounts(data);
+      setDirectoryError(false);
+    }).catch(() => { if (!controller.signal.aborted) setDirectoryError(true); });
+    return () => controller.abort();
+  }, [directoryVersion, scopeVersion]);
+  const options = useMemo(() => [
+    { value: 'all', label: '全部主号' },
+    ...accounts.map(a => ({ value: String(a.id), label: formatAccountDisplay(a) })),
+  ], [accounts]);
+  const open = useCallback((mail: InboxItem) => {
+    const notice = notices.find(n => n.messageId === mail.id && n.address?.toLowerCase() === mail.address.toLowerCase());
+    if (notice) mark(notice.id, true);
+    openInbox(mail.address, mail.is_vaulted, mail.id);
+  }, [notices, mark, openInbox]);
+  const page = result?.cursors.length ?? 1;
+  const rows = result?.items ?? [];
+  const filtered = filter.scope !== 'all' || filter.state !== 'all' || filter.accountId !== null || !!filter.q;
+  const locked = pending || !!error || !!busy.size;
+  const reset = () => modify(allMail);
+  const update = () => {
+    loadAccounts(n => n + 1);
     refresh(false);
-    try {
-      await Promise.all([refreshUnread(), refreshVaultUnread()]);
-    } finally {
-      setRefreshing(false);
-    }
+    void refreshUnread();
+    void refreshVaultUnread();
+    reload();
   };
+  useEffect(() => {
+    if (hideDetails || switching || error || !rows.some(row => messageKey(row) === expanded)) setExpanded(null);
+  }, [hideDetails, switching, error, rows, expanded]);
+
   return (
-    <BlurFade className="console-flush-page @container">
-      <PageTopbar title="收件箱" flush badge={<span className="console-topbar-count">{items.length} 条通知</span>} actions={
-        <ConsoleRefresh label="刷新收件箱" busy={refreshing} onClick={update} />
+    <BlurFade className="console-flush-page history-page @container">
+      <PageTopbar title="收件箱" flush actions={
+        <ConsoleRefresh label="刷新收件箱" busy={switching} onClick={update} />
       } />
-      <section className="op-toolbar-strip inbox-filter-row" aria-label="最近来信">
+      <section className="op-toolbar-strip inbox-filter-row" aria-label="筛选邮件">
         <div className="mail-stat-row">
           <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />
           <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
         </div>
-        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-between gap-2">
-          <ConsoleFilter<Scope> label="来信范围" className="console-fill" controls="inbox-notices" options={[
-            { value: 'all', label: '全部' }, { value: 'external', label: '外部' },
-            { value: 'vault', label: '自用' }, { value: 'unseen', label: `未看通知 ${unread}` },
-          ]} value={scope} onChange={setScope} />
-          {hideDetails ? <small>已隐藏来信详情</small> : (
-            <ConsoleSearch className="flex-auto sm:max-w-80" label="搜索最近来信" placeholder="搜索发件人、主题或收件地址…" value={query}
-              onChange={setQuery} onClear={() => setQuery('')} />
+        <div className="history-segments">
+          <ConsoleFilter<InboxFilter['scope']> label="来信范围" controls="inbox-history" options={[
+            { value: 'all', label: '全部' }, { value: 'external', label: '外部' }, { value: 'vault', label: '自用' },
+          ]} value={filter.scope} onChange={scope => modify({ scope })} />
+          <ConsoleFilter<InboxFilter['state']> label="阅读状态" controls="inbox-history" options={[
+            { value: 'all', label: '不限' }, { value: 'unread', label: '未读' }, { value: 'read', label: '已读' },
+          ]} value={filter.state} onChange={state => modify({ state })} />
+        </div>
+        <div className="history-search">
+          <SearchableSelect className="console-account-select op-searchable-select" options={options}
+            label="按主号筛选邮件" value={String(filter.accountId ?? 'all')} placeholder="筛选主号…"
+            onValueChange={(v: string) => modify({ accountId: v === 'all' ? null : Number(v) })} />
+          {hideDetails ? <small>已隐藏来信详情</small> :
+            <ConsoleSearch className="flex-1" label="搜索历史邮件" placeholder="发件人、主题或收件地址…" maxLength={200}
+              value={filter.q} onChange={q => modify({ q }, !!q.trim())} onClear={() => modify({ q: '' })} onSubmit={reload} />}
+        </div>
+      </section>
+      <div className="history-status flex min-h-10 items-center gap-2 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-5">
+        <h2 className="font-medium">历史邮件</h2>
+        {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
+        <div role="status" className="ml-auto text-[var(--op-text-3)]">
+          {news.available && !switching ? (
+            <Button size="xs" onClick={reload} disabled={busy.size > 0}>
+              <ArrowUp aria-hidden="true" />有新邮件，查看最新
+            </Button>
+          ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
+        </div>
+      </div>
+      {directoryError && <div role="alert" className="history-warning">
+        主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>
+      </div>}
+      {error && <div role="alert" className="history-warning">
+        {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
+        <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
+      </div>}
+      <section id="inbox-history" ref={list} className="console-flush-table mail-page inbox-history"
+        aria-label="来信列表" aria-busy={pending}>
+        <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
+          {rows.length ? (
+            <ul className="op-notices-list">
+              {rows.map(item => <HistoryRow key={messageKey(item)} item={item}
+                expanded={!hideDetails && expanded === messageKey(item)} hideDetails={hideDetails}
+                inboxOpen={expanded === messageKey(item) && !!inboxTarget} busy={busy.has(messageKey(item))}
+                onPreview={setExpanded} onOpen={open} onToggle={toggle} />)}
+            </ul>
+          ) : !result ? !error && (
+            <div aria-hidden="true" className="space-y-4 p-4">
+              {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-8 w-full" />)}
+            </div>
+          ) : (
+            <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
+              actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
           )}
         </div>
       </section>
-      <section id="inbox-notices" className="console-flush-table inbox-history" aria-label="来信列表">
-        <div className="flex min-h-10 items-center gap-2 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-5">
-          <h2 className="font-medium">最近来信</h2>
-          <span role="status" className="text-[var(--op-text-3)]">{rows.length} 条</span>
-          {items.length > 0 && !keyword && scope === 'all' && <NoticeBulkAction />}
+      <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
+        <span role="status" className="tabular-nums">
+          {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
+        </span>
+        <div className="flex items-center gap-1">
+          {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
+          <Button variant="outline" size="xs" disabled={locked || page === 1} onClick={() => turn(-1)}>上一页</Button>
+          <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
         </div>
-        {unavailable && <div role="alert" className="flex items-center gap-3 p-3 text-xs text-[var(--op-status-warn-text)]">
-          最近来信暂时无法更新<Button size="xs" variant="outline" onClick={update} disabled={refreshing}>重试</Button>
-        </div>}
-        <div ref={list}>
-          {rows.length ? <NotificationList rows={rows} /> : unavailable && !items.length ? null : (
-            <ConsoleEmptyState icon={<Inbox />} title={items.length ? '没有符合条件的通知' : '暂无最近来信'}
-              actions={items.length ? <Button size="xs" variant="outline" onClick={() => { setQuery(''); setScope('all'); }}>清空筛选</Button> : undefined} />
-          )}
-        </div>
-      </section>
-      <footer className="op-table-footer text-xs leading-5 text-[var(--op-text-3)]">
-        最多显示最近 50 条通知 · 标记通知已看不改变邮件已读状态
       </footer>
     </BlurFade>
   );

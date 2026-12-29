@@ -12,7 +12,8 @@ import { InboxToolbar } from './InboxToolbar';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuthCore, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
 import { copyText } from '../lib/format';
-import { mailCache, normalizeMailAddress, type CachedMailContent } from '../lib/mailCache';
+import { mailCache, normalizeMailAddress } from '../lib/mailCache';
+import { checkDetailTarget, fetchPreviewContent } from '../lib/mailPreview';
 import {
   appendMailPage,
   hasServerPreviewSupport,
@@ -112,12 +113,6 @@ function cancelIdleWork(handle: IdleScheduleHandle | null): void {
     window.cancelIdleCallback(handle.id);
   } else {
     window.clearTimeout(handle.id);
-  }
-}
-
-function checkDetailTarget(detail: MailDetail, address: string, id: number) {
-  if (detail.id !== id || normalizeMailAddress(detail.address) !== normalizeMailAddress(address)) {
-    throw new Error('邮件与当前邮箱或所选邮件不匹配');
   }
 }
 
@@ -496,25 +491,6 @@ export function InboxDrawer() {
     [cancelPendingPrefetch]
   );
 
-  const fetchPreviewContent = useCallback(
-    async (
-      targetAddress: string,
-      msgId: number,
-      signal: AbortSignal
-    ): Promise<CachedMailContent> => {
-      const d = await api.getMessageDetail(msgId, targetAddress, { preview: true, signal });
-      checkDetailTarget(d, targetAddress, msgId);
-      // The standalone /html endpoint marks mail read. A preview is final even without HTML.
-      const inlineHtml = typeof d.html === 'string' && d.html.trim() ? d.html : '';
-      return {
-        detail: d,
-        html: inlineHtml,
-        htmlResolved: true,
-      };
-    },
-    []
-  );
-
   const prefetchMessage = useCallback(
     async (targetAddress: string, msgId: number) => {
       const expectedSessionGen = sessionGenRef.current;
@@ -546,7 +522,7 @@ export function InboxDrawer() {
         // Ignore aborted or failed background prefetch requests.
       }
     },
-    [fetchPreviewContent, isSessionCurrent]
+    [isSessionCurrent]
   );
 
   const scheduleIdlePrefetch = useCallback(
@@ -705,7 +681,7 @@ export function InboxDrawer() {
         }
       }
     },
-    [fetchPreviewContent, handleBackToList, isSessionCurrent]
+    [handleBackToList, isSessionCurrent]
   );
 
   const cancelListRequests = useCallback(() => {
@@ -1167,7 +1143,7 @@ export function InboxDrawer() {
         }
       }
     },
-    [address, fetchPreviewContent, handleBackToList, initialMessageId, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread, refreshVaultUnread]
+    [address, handleBackToList, initialMessageId, isSessionCurrent, isVaulted, markOpenedRead, refreshUnread, refreshVaultUnread]
   );
 
   loadDetailRef.current = loadDetail;

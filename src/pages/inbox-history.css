@@ -1,0 +1,76 @@
+.history-page .inbox-filter-row { gap: 8px 14px; }
+.history-segments, .history-search, .history-warning {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.history-search { flex: 1 1 370px; }
+.history-search .console-account-select { flex: 0 0 clamp(130px, 36%, 200px); }
+.history-warning {
+  color: var(--op-status-warn-text);
+  padding: 8px 14px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.inbox-history.mail-page { gap: 0; }
+.inbox-history .op-notice { flex-wrap: wrap; }
+.inbox-history .op-notice[data-expanded] { background: var(--op-workspace); }
+.inbox-history .op-notice .history-preview-trigger {
+  color: var(--op-text-3);
+  width: 34px;
+  height: 34px;
+}
+.inbox-history .op-notice .history-preview-trigger[aria-expanded="true"] {
+  color: var(--op-action);
+  background: var(--op-recessed);
+}
+.inbox-history .op-notice button:disabled { cursor: wait; }
+.inbox-history .op-notice-toggle[aria-busy] { opacity: .55; }
+.inbox-history .history-preview { padding-inline: 8px; }
+.history-page .op-table-footer button { padding-inline: 10px; height: var(--console-action-height); }
+
+@media (min-width: 1024px) and (min-height: 540px) {
+  .console-flush-page.history-page { flex: 1 1 0; min-height: 0; }
+  .history-page .inbox-history {
+    min-height: 120px;
+    flex: 1 1 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+@media (max-width: 1023px) {
+  .history-page .history-status {
+    position: sticky;
+    z-index: 9;
+    top: var(--op-topbar-height, 52px);
+  }
+  html:has(.history-page) { scroll-padding-top: calc(var(--op-topbar-height, 52px) + 40px); }
+}
+@container (width < 1100px) {
+  .history-page .inbox-filter-row { justify-content: space-between; }
+  .history-page .inbox-filter-row .mail-stat-row { width: auto; flex: 1; }
+  .history-search { flex-basis: 100%; }
+}
+@container (width < 690px) {
+  .history-page .inbox-filter-row { gap: 7px; }
+  .history-page .inbox-filter-row .mail-stat-row { flex-basis: 100%; }
+  .history-segments { width: 100%; }
+  .history-segments .console-segments, .history-segments .op-seg-tab { flex: 1 1 0; }
+  .history-segments .op-seg-tab { padding-inline: 4px; }
+  .history-search .console-account-select { flex-basis: max(102px, 37%); }
+  .inbox-history .op-notices-list { padding-inline: 6px; }
+  .inbox-history .history-preview { padding-inline: 2px; }
+  .inbox-history .op-notice .history-preview-trigger,
+  .inbox-history .op-notice .op-notice-toggle { width: 40px; height: 44px; }
+  .history-page .op-table-footer { padding-block: 8px calc(8px + env(safe-area-inset-bottom)); }
+  .history-page .op-table-footer button { padding-inline: 8px; min-height: 36px; }
+}
+@container (width < 365px) {
+  .history-page .op-table-footer button { padding-inline: 5px; }
+  .inbox-history .op-notice .history-preview-trigger,
+  .inbox-history .op-notice .op-notice-toggle { width: 36px; }
+  .inbox-history .op-notice { padding-inline-end: 0; }
+  .inbox-history .op-notice-open { column-gap: 4px; padding-inline: 1px; }
+}

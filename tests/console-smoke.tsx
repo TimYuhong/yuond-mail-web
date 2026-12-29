@@ -17,6 +17,11 @@ import { AccountToolbar } from '../src/components/AccountToolbar';
 import { EmailAddressCell, MailboxPreviewButton, MailboxReadButton } from '../src/components/MailboxActions';
 import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
+import { allMail } from '../src/lib/inboxHistory';
+import { InboxPage } from '../src/pages/InboxPage';
+import { MailRowContent, NoticeHistoryProvider } from '../src/components/MailNotificationPopover';
+import { mailCache } from '../src/lib/mailCache';
+import { fetchPreviewContent, checkDetailTarget } from '../src/lib/mailPreview';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { BatchQuantity } from '../src/components/BatchGeneration';
 import { OverviewDistribution } from '../src/components/OverviewDistribution';
@@ -234,10 +239,46 @@ for (const scale of [0, 1]) {
   assert.doesNotMatch(html, /NaN|Infinity/);
   assert.equal(html.match(/class="ov-trend-bar"/g)?.length, 24);
 }
+const history = render(<AuthProvider><NoticeHistoryProvider items={[]}><InboxPage /></NoticeHistoryProvider></AuthProvider>);
+assert.match(history, /阅读状态/);
+assert.match(history, /按主号筛选邮件/);
+assert.match(history, /下一页/);
+const hidden = render(<MailRowContent mail hideDetails read={false} onToggle={() => {}} onOpen={() => {}}
+  item={{ sender: 'PrivateName', title: 'PrivateName', address: mailAddress, subject: 'PrivateSubject', time: '10:00' }} />);
+assert.doesNotMatch(hidden, /PrivateName|PrivateSubject|@studio/);
+assert.match(hidden, /邮件标为已读/);
+const preview = render(<MailboxPreviewButton layout="history" rowId={7} aliasId={23} expanded onToggle={() => {}} />);
+assert.match(preview, /id="history-preview-trigger-23-7"/);
+assert.match(preview, /aria-controls="history-preview-23-7"/);
 console.log('PASS component rendering');
 
 const originalFetch = globalThis.fetch;
 try {
+  const stop = new AbortController();
+  let previewReads = 0;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(String(url), 'http://localhost');
+    if (path.pathname.endsWith('/inbox')) {
+      assert.equal(options?.cache, 'no-store');
+      assert.equal(options?.signal, stop.signal);
+      assert.equal(path.searchParams.get('after'), 'iPage==');
+      assert.equal(path.searchParams.get('limit'), '1');
+      return Response.json({ items: [], next_cursor: null, first_cursor: null });
+    }
+    assert.ok(path.pathname.endsWith('/messages/7'));
+    assert.equal(path.searchParams.get('preview'), '1');
+    assert.equal(path.searchParams.get('address'), mailAddress);
+    previewReads++;
+    return Response.json({ id: 7, address: mailAddress, alias_id: 23, text: 'preview', html: '' });
+  };
+  assert.deepEqual((await api.listInbox(allMail, null, stop.signal, 1, 'iPage==')).items, []);
+  const readers = Array.from({ length: 100 }, () => mailCache.load(mailAddress, 7,
+    signal => fetchPreviewContent(mailAddress, 7, signal, 23)));
+  const batch = await Promise.all(readers);
+  assert.equal(previewReads, 1);
+  assert.throws(() => checkDetailTarget(batch[0].content.detail, mailAddress, 7, 24));
+  mailCache.clearAll();
+  console.log('PASS inbox preview sharing, privacy and arrival query');
   let calls = 0;
   globalThis.fetch = async (url, options) => {
     calls++;

@@ -15,6 +15,13 @@ export function useListTransition(
     if (!changed) return;
     const viewport = panel.current.querySelector('[data-slot="table-container"]') ?? panel.current;
     viewport.scrollTop = 0;
+    // On phones the document owns scrolling. A committed change of history
+    // page starts at the first row, while a drawer refresh keeps its position.
+    if (viewport.classList.contains('inbox-history') && getComputedStyle(viewport).overflowY !== 'auto') {
+      const workspace = viewport.closest<HTMLElement>('.yuond-workspace-scroll');
+      if (workspace) workspace.scrollTop = 0;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (reduced) return;
     const body = selector ? panel.current.querySelector(selector) : panel.current;
     // Account cards already animate their own positions.

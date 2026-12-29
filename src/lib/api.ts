@@ -1,3 +1,4 @@
+import { historyQuery, parseHistory, HISTORY_SIZE, type InboxFilter } from './inboxHistory';
 import { clearTaskSession, batchReceipt, reserveBatch, startTask } from './tasks';
 import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
@@ -355,6 +356,9 @@ class MailWebApi {
     if (res.ok && isWrite && (rest.method === 'DELETE' || rest.method === 'PATCH' ||
         url.endsWith('/vault') || url.endsWith('/vault/batch-delete'))) {
       window.dispatchEvent(new Event('yuond:mail-updated'));
+    }
+    if (res.ok && isWrite && /\/(?:read|unread|mark-all-read)\?/.test(url) && this.sessionSeq === reqSeq) {
+      window.dispatchEvent(new Event('yuond:mail-flags'));
     }
     if (res.status === 204) return undefined as T;
 
@@ -952,6 +956,14 @@ class MailWebApi {
     return { as_of, hourly, daily };
   }
 
+  async listInbox(filter: InboxFilter, cursor: string | null, signal: AbortSignal, limit = HISTORY_SIZE, after?: string | null) {
+    const query = historyQuery(filter, cursor, limit, after);
+    const result = await this.requestJson<unknown>(`${getMailBoxBase()}/inbox?${query}`, {
+      cache: 'no-store', signal,
+    });
+    return parseHistory(result, filter, limit);
+  }
+
   async recentArrivals(signal: AbortSignal, target?: { aliasId: number; messageId: number }) {
     const query = target ? `?alias_id=${target.aliasId}&message_id=${target.messageId}` : '';
     return this.requestJson<unknown>(`${getMailBoxBase()}/recent-arrivals${query}`, {
@@ -1111,6 +1123,13 @@ class MailWebApi {
   async markMessageRead(msgId: number, address: string, signal?: AbortSignal): Promise<void> {
     await this.requestJson<void>(
       `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}/read?address=${encodeURIComponent(address)}`,
+      { method: 'POST', isWrite: true, signal }
+    );
+  }
+
+  async markMessageUnread(msgId: number, address: string, signal?: AbortSignal): Promise<void> {
+    await this.requestJson<void>(
+      `${getMailBoxBase()}/messages/${encodeURIComponent(String(msgId))}/unread?address=${encodeURIComponent(address)}`,
       { method: 'POST', isWrite: true, signal }
     );
   }

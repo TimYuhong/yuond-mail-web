@@ -38,20 +38,21 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
 
 // Follow the real fold size, including a reversal mid-animation. Use one
 // scrollport per page and return control immediately on a user scroll.
-function usePreviewScroll(expandedId: number | null, closing: { id: number; height: number } | null) {
+export function usePreviewScroll(panelId: string | null, closingHeight = 0) {
   const shift = useRef(0);
   useLayoutEffect(() => {
     const restore = shift.current;
     shift.current = 0;
-    const fold = expandedId !== null
-      ? document.getElementById(`latest-preview-${expandedId}`)?.querySelector<HTMLElement>('.latest-preview-motion')
-      : closing && document.getElementById(`closing-preview-${closing.id}`);
+    if (!panelId) return;
+    const panel = document.getElementById(panelId);
+    const fold = panel?.matches('.latest-preview-motion') ? panel : panel?.querySelector<HTMLElement>('.latest-preview-motion');
     if (!fold) return;
-    const table = fold.closest<HTMLElement>('[data-slot="table-container"]');
+    const table = fold.closest<HTMLElement>('[data-slot="table-container"], .inbox-history');
     const workspace = fold.closest<HTMLElement>('.yuond-workspace-scroll');
     if (!table || !workspace) return;
     const vault = !!table.closest('.vault-table-panel');
-    const viewport = vault ? table : getComputedStyle(workspace).overflowY === 'auto'
+    const localScroll = vault || (table.matches('.inbox-history') && getComputedStyle(table).overflowY === 'auto');
+    const viewport = localScroll ? table : getComputedStyle(workspace).overflowY === 'auto'
       ? workspace : document.documentElement;
     const isDocument = viewport === document.documentElement;
     const footer = table.parentElement?.querySelector('.op-table-footer');
@@ -59,8 +60,8 @@ function usePreviewScroll(expandedId: number | null, closing: { id: number; heig
     const start = viewport.scrollTop;
     let last = start;
     const observer = new ResizeObserver(([entry]) => {
-      if (closing) {
-        if (restore) viewport.scrollTop = start - restore * (1 - entry.contentRect.height / closing.height);
+      if (closingHeight > 0) {
+        if (restore) viewport.scrollTop = start - restore * (1 - entry.contentRect.height / closingHeight);
       } else {
         // The root's rect moves with scrollY. Only a nested scroller has a fixed DOM edge.
         const bounds = isDocument ? null : viewport.getBoundingClientRect();
@@ -91,7 +92,7 @@ function usePreviewScroll(expandedId: number | null, closing: { id: number; heig
       events.removeEventListener('touchmove', stop);
       events.removeEventListener('scroll', onScroll);
     };
-  }, [expandedId, closing]);
+  }, [panelId, closingHeight]);
 }
 
 export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {
@@ -100,7 +101,10 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   const [openingHeight, setOpeningHeight] = useState(0);
   const previewTrigger = useRef<HTMLElement | null>(null);
 
-  usePreviewScroll(expandedAliasId, expandedAliasId === null ? closingPreview : null);
+  usePreviewScroll(
+    expandedAliasId !== null ? `latest-preview-${expandedAliasId}` : closingPreview && `closing-preview-${closingPreview.id}`,
+    expandedAliasId === null ? closingPreview?.height : undefined,
+  );
 
   const finishClosing = useCallback(() => setClosingPreview(null), []);
 
