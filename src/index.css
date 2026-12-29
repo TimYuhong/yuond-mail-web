@@ -3,6 +3,7 @@
 @import "./styles/switch.css";
 @import "./styles/searchable-select.css";
 @import "./styles/overlay-motion.css";
+@source not "../mail-stack";
 
 /* ==========================================================================
  * Obsidian & Porcelain Flagship Design System (App-layer tokens & primitives)

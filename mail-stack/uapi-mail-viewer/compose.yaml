@@ -1,0 +1,85 @@
+services:
+  uapi-mail-viewer:
+    container_name: uapi-mail-viewer
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: uapi-mail-viewer:local
+    restart: unless-stopped
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    user: "10001:10001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:20019:20019"
+    environment:
+      IDLE_ADAPTIVE_SYNC: "1"
+      MAIL_EVENTS_ENABLED: "1"
+      ADMIN_PREFIX: "${ADMIN_PREFIX:?required}"
+      UAPI_INTERNAL_BASE: "http://icloud-api:8080${ADMIN_PREFIX:?required}/api/v1"
+      UAPI_SESSION_URL: "http://icloud-api:8080${ADMIN_PREFIX:?required}/api/v1/auth/session"
+      UAPI_PUBLIC_HOST: "${UAPI_PUBLIC_HOST:?required}"
+      PUBLIC_SHORT_ORIGIN: "${PUBLIC_SHORT_ORIGIN:?required}"
+      UAPI_OTP_INTERNAL_URL: http://icloud-api:8080/api/v1/otp
+      UAPI_ADMIN_USER: "${UAPI_ADMIN_USER:?required}"
+      UAPI_ADMIN_PASSWORD: "${UAPI_ADMIN_PASSWORD:?required}"
+      MADDY_IMAP_HOST: "${MADDY_IMAP_HOST:?required}"
+      MADDY_IMAP_PORT: "993"
+      MADDY_IMAP_SNI: "${MADDY_IMAP_SNI:?required}"
+      MADDY_IMAP_USER: "${MADDY_IMAP_USER:?required}"
+      MADDY_IMAP_PASSWORD: "${MADDY_IMAP_PASSWORD:?required}"
+      MADDY_ADMIN_SOCKET: /run/maddy-admin/admin.sock
+      MASTER_KEY_FILE: /app/keys/master.key
+      IDLE_SYNC_DEBOUNCE_MS: "150"
+      IDLE_SYNC_CONCURRENCY: "8"
+      IDLE_DISCOVER_INTERVAL_S: "60"
+      PG_POOL_MIN_SIZE: "2"
+      PG_POOL_MAX_SIZE: "16"
+      PG_SOCKET_DIR: /var/run/postgresql
+      PG_CREDENTIALS_FILE: /run/icloud-api-database/credentials
+      MAIL_ARCHIVE_DIR: /app/mail-archive
+      READS_DB_PATH: /app/data/mail-viewer-reads.db
+      MIME_PARSE_CONCURRENCY: "2"
+      SSE_MAX_CLIENTS: "500"
+      TZ: Asia/Shanghai
+    volumes:
+      - icloud-api_postgres_socket:/var/run/postgresql
+      - icloud-api_postgres_config:/run/icloud-api-database:ro
+      - icloud-api_icloud_api_mail_archive:/app/mail-archive
+      - icloud-api_icloud_api_keys:/app/keys:ro
+      - ./data:/app/data
+      - /run/maddy-admin:/run/maddy-admin
+    networks:
+      - icloud-api_default
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:20019/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  icloud-api_postgres_socket:
+    external: true
+  icloud-api_postgres_config:
+    external: true
+  icloud-api_icloud_api_mail_archive:
+    external: true
+  icloud-api_icloud_api_keys:
+    external: true
+
+networks:
+  icloud-api_default:
+    external: true

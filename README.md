@@ -1,5 +1,7 @@
 # Yuond Mail Web Admin
 
+完整服务端源码、配置模板和版本对应关系见 [mail-stack](mail-stack/README.md)。根目录仍是当前 React 管理端，`deploy/uapi-mail-viewer` 保留了早期增量补丁，完整源码已经包含这些功能。
+
 React 19 + Vite + Tailwind CSS v4 admin console built strictly on top of original **TimYu'ui V1.2** components and `--ds-*` tokens from `my-design-system`.
 
 ## Features

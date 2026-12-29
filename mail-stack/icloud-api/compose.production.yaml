@@ -1,0 +1,7 @@
+# Overlay for a source build without machine-specific binary mounts.
+services:
+  icloud-api:
+    mem_limit: 768m
+    memswap_limit: 1536m
+    extra_hosts:
+      - "mail.example.org:host-gateway"
