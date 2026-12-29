@@ -5,6 +5,14 @@
     var(--op-canvas);
 }
 
+/* The shell mounts once per session. Internal navigation keeps its own motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .op-app-frame-r51 { animation: ym-console-enter 250ms cubic-bezier(.2,.7,.3,1); }
+}
+@keyframes ym-console-enter {
+  from { opacity: .58; transform: translateY(6px); }
+}
+
 .op-app-frame-r51 .op-sidebar-sheet-r51,
 .op-app-frame-r51 .op-sheet-r51 {
   border-color: color-mix(in srgb, var(--op-border) 92%, transparent);
