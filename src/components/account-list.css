@@ -6,40 +6,65 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
-  gap: 16px;
+  gap: 12px;
 }
 
 @container (min-width: 660px) {
   .account-list .account-list-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 17px;
+    gap: 16px;
   }
 }
 
-/* The shorter forwarding cards can fit a third column in wide workspaces. */
 .forwarding-cards {
   padding: clamp(12px, 1.5vw, 20px);
   background: var(--op-workspace);
 }
 
 @container (min-width: 1010px) {
-  .forwarding-cards .account-list-grid {
+  .account-list .account-list-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-.account-list .account-list-card {
+/* Keep containment on the three sections so the outer card can share grid tracks. */
+.account-list .account-list-card > :is(header, .account-list-content, footer) {
   container-type: inline-size;
+  min-width: 0;
+}
+
+.account-list .account-list-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
-  padding: 18px;
+  --card-control: var(--console-control-height);
+  padding: 16px;
   border: 1px solid var(--op-border);
   border-radius: 12px;
   background-color: var(--op-sheet);
   box-shadow: var(--op-shadow-card);
   transition: translate 160ms ease-out, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.account-list .account-list-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Align each row's details and actions even when only one address wraps.
+   Keep independent heights in a single column and on older browsers. */
+@supports (grid-template-rows: subgrid) {
+  @container (min-width: 660px) {
+    .account-list .account-list-card {
+      display: grid;
+      grid-row: span 3;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: subgrid;
+    }
+  }
 }
 
 .account-list .account-list-card:focus-within {
@@ -56,17 +81,16 @@
 }
 
 /* --- Header --- */
-.account-list .account-list-card-head {
+.account-list .account-list-heading {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px 10px;
-  min-width: 0;
+  align-items: center;
+  gap: 4px 8px;
 }
 
 .account-list .account-list-card-id {
   display: flex;
-  flex: 1 1 0;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
@@ -85,7 +109,7 @@
 }
 
 .account-list .account-list-card-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -93,7 +117,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 8px;
+  gap: 2px 7px;
   min-width: 0;
 }
 
@@ -129,26 +153,36 @@
 }
 
 .account-list .account-list-sub {
-  margin: 1px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  overflow: hidden;
+  margin: 3px 0 0;
   color: var(--op-text-3);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
+.account-list .account-list-sub > :is(bdi, span) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+/* A wrapped server starts flush with the address. Clip the separator in the gap. */
+.account-list .account-list-sub > span:not(:first-child) { position: relative; }
+.account-list .account-list-sub > span:not(:first-child)::before {
+  content: '·';
+  position: absolute;
+  inset-inline-start: -7px;
+}
+
 .account-list .account-list-status {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  max-width: 42%;
-  min-width: 0;
-  padding-top: 2px;
-  color: var(--op-text-2);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  min-height: 21px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .account-list .account-list-status .op-status-dot {
@@ -156,33 +190,20 @@
   height: 6px;
 }
 
-.account-list .account-list-status-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.account-list .account-list-card[data-status='ok'] .account-list-status-label {
+.account-list .account-list-card[data-status="ok"] .account-list-status > span:last-child {
   color: var(--op-status-ok-text);
 }
 
-.account-list .account-list-card[data-status='warning'] .account-list-status-label,
-.account-list .account-list-card[data-status='pending'] .account-list-status-label {
-  color: var(--op-status-warn-text);
+.account-list .account-list-body {
+  padding: 9px 11px;
+  min-height: 60px;
+  border-radius: var(--console-control-radius);
 }
 
-.account-list .account-list-card[data-status='error'] .account-list-status-label {
-  color: var(--op-status-err-text);
-}
-
-.account-list .account-list-card[data-status='disabled'] .account-list-status-label {
-  color: var(--op-text-3);
-}
-
-/* --- Metrics strip: no nested box, quiet vertical dividers --- */
 .account-list .account-list-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 2px 0;
+  align-items: center;
 }
 
 .account-list .account-list-metric {
@@ -250,7 +271,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  height: auto;
+  min-height: var(--console-action-height);
   padding: 0 4px 0 0;
   border: 0;
   border-radius: 6px;
@@ -307,43 +329,41 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 10px;
-  margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--op-border-subtle);
-}
-
-.account-list .account-list-foot-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 4px;
-  min-width: 0;
+  margin-top: auto;
 }
 
 .account-list .account-list-foot-actions {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
-  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-inline-start: auto;
 }
 
-.account-list .account-list-detail-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
+.account-list .account-list-card-foot :is(a, button) {
+  height: var(--card-control);
   padding: 0 8px;
-  border-radius: 7px;
-  background-color: transparent;
-  color: var(--op-accent);
+  gap: 4px;
+  border-radius: var(--console-control-radius);
+  color: var(--op-text-2);
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease;
+  touch-action: manipulation;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease, transform 150ms ease;
+}
+
+.account-list .account-list-card-foot .account-list-detail-link {
+  color: var(--op-accent);
+  margin-inline-start: -5px;
+  padding-inline: 5px;
+}
+
+.account-list .account-list-card-foot .account-list-btn {
+  width: var(--card-control);
+  padding: 0;
 }
 
 .account-list .account-list-detail-link svg {
@@ -358,45 +378,13 @@
   outline-offset: 2px;
 }
 
-.account-list .account-list-relay-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--op-border-subtle);
-  border-radius: 7px;
-  background-color: transparent;
-  color: var(--op-text-2);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease,
-    transform 150ms ease;
-}
-
-.account-list .account-list-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--op-text-2);
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
-}
-
-.account-list .account-list-btn.is-submitted {
+.account-list button.account-list-btn.is-submitted {
   background-color: color-mix(in srgb, var(--op-status-ok) 12%, transparent);
   color: var(--op-status-ok);
 }
 
-.account-list .account-list-btn[data-state='open'],
-.account-list .account-list-btn[aria-expanded='true'] {
+.account-list button.account-list-btn[data-state='open'],
+.account-list button.account-list-btn[aria-expanded='true'] {
   background-color: var(--op-tint);
   color: var(--op-text-1);
 }
@@ -464,78 +452,37 @@
   }
 }
 
-/* Long names can push the badge to a new line instead of wrapping a few
-   characters at a time. Keep the address below the name and badge. */
-.forwarding-cards .account-list-card-head {
-  position: relative;
-  padding-inline-start: 50px;
-  min-height: 40px;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-}
-
-.forwarding-cards :is(.account-list-card-id, .account-list-card-title) { display: contents; }
-.forwarding-cards .account-list-icon { position: absolute; inset-inline-start: 0; }
-.forwarding-cards .account-list-sub { order: 1; flex-basis: 100%; margin: 0; }
-
-@container (width < 310px) {
-  .forwarding-cards .account-list-type-tag { display: none; }
-}
-
-@container (max-width: 320px) {
-  .account-list .account-list-card {
-    padding-inline: 12px;
-  }
-}
-
-@container (max-width: 345px) {
+/* The card, not the viewport, determines room for actions and identifiers. */
+@container (width < 355px) {
+  .account-list .account-list-type-tag { display: none; }
+  .account-list .account-list-card-id { gap: 7px; }
   .account-list .account-list-metrics {
-    grid-template-columns: minmax(0, .78fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, .78fr) minmax(0, 1.05fr) minmax(0, 1.17fr);
+    padding-inline: 8px;
   }
-
-  .account-list .account-list-metric-label {
-    gap: 3px;
-  }
-
-  .account-list .account-list-metric {
-    padding-inline: 6px;
-  }
+  .account-list .account-list-metric-label { gap: 3px; }
+  .account-list .account-list-metric { padding-inline: 6px; }
 }
 
-/* Keep taps comfortable on phones and narrow tablets. */
-@media (pointer: coarse), (max-width: 600px) {
-  .account-list .account-list-status {
-    max-width: 46%;
-  }
+@container (width < 300px) {
+  .account-list .account-list-icon,
+  .account-list .account-list-icon .account-mark { width: 32px; height: 32px; }
+  .account-list .account-list-heading { column-gap: 5px; }
+  .account-list .account-list-name { font-size: 14px; }
+  .account-list .account-list-status { padding-inline: 6px; }
+  .account-list .account-list-card-foot .account-list-relay-btn { padding-inline: 6px; }
+  .account-list .account-list-relay-btn svg,
+  .account-list .account-list-metric-label svg { display: none; }
+  .account-list .account-list-metric-value { font-size: 12px; }
+  .account-list .account-list-foot-actions { gap: 2px; }
+}
 
-  .account-list .account-list-card-foot {
-    gap: 6px;
-  }
+@container (width < 340px) {
+  .account-list .account-list-card { padding: 12px; }
+}
 
-  .account-list .account-list-detail-link,
-  .account-list .account-list-relay-btn,
-  .account-list .account-list-btn {
-    min-height: 40px;
-  }
-
-  .account-list .account-list-detail-link {
-    padding: 0 5px;
-  }
-
-  .account-list .account-list-relay-btn {
-    padding: 0 5px;
-  }
-
-  .account-list .account-list-btn {
-    width: 40px;
-    height: 40px;
-    border-radius: 9px;
-  }
-
-  .account-list .account-list-issue-toggle {
-    min-height: 40px;
-    padding: 0 8px 0 0;
-  }
+@media (pointer: coarse), (max-width: 759px) {
+  .account-list .account-list-issue-toggle { min-height: var(--card-control); }
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -572,6 +519,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .account-list .account-list-card-foot :is(a, button),
   .account-list .account-list-card,
   .account-list .account-list-btn,
   .account-list .account-list-relay-btn,

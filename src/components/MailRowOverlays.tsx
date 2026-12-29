@@ -2,7 +2,7 @@ import { cloneElement, useCallback, useState, type ComponentProps, type ReactEle
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 // Keep real buttons in the tab order and let the browser handle nested scrollports.
 const pending = new Map<Element, () => void>();
@@ -46,28 +46,32 @@ export function MailRowTooltip({ children }: {
   );
 }
 
-export function MailRowMenu({ id, label, children }: {
+export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, onOpenChange }: {
   id: number;
   label: string;
+  variant?: 'account' | 'alias';
+  tooltip?: string;
+  onOpenChange?: (open: boolean) => void;
   children: () => ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
+  const account = variant === 'account';
   const button = (
     <Button
       type="button"
       variant="ghost"
-      size="icon-xs"
-      className="size-[26px]"
-      id={`alias-more-${id}`}
+      size={account ? "icon-sm" : "icon-xs"}
+      className={account ? "account-list-btn" : "size-[26px]"}
+      id={account ? `account-more-${id}` : `alias-more-${id}`}
       aria-label={label}
     >
-      <MoreHorizontal className="size-3.5" strokeWidth={1.7} />
+      <MoreHorizontal className={account ? "size-4" : "size-3.5"} strokeWidth={1.7} />
     </Button>
   );
 
   // Match the trigger's first activation, then retain Radix for focus restoration and reopening.
   if (!mounted) {
-    return cloneElement<ComponentProps<typeof Button>>(button, {
+    const trigger = cloneElement<ComponentProps<typeof Button>>(button, {
       'aria-haspopup': 'menu',
       'aria-expanded': false,
       onPointerDown: (event) => {
@@ -82,10 +86,22 @@ export function MailRowMenu({ id, label, children }: {
       },
       onClick: () => setMounted(true),
     });
+    return tooltip ? (
+      <MailRowTooltip>
+        {trigger}
+        <TooltipContent sideOffset={6}>{tooltip}</TooltipContent>
+      </MailRowTooltip>
+    ) : trigger;
   }
+  const trigger = <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>;
   return (
-    <DropdownMenu defaultOpen>
-      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+    <DropdownMenu defaultOpen onOpenChange={onOpenChange}>
+      {tooltip ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          <TooltipContent sideOffset={6}>{tooltip}</TooltipContent>
+        </Tooltip>
+      ) : trigger}
       <DropdownMenuContent align="end" className="w-44">
         {children()}
       </DropdownMenuContent>

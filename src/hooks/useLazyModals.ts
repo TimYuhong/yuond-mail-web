@@ -112,7 +112,7 @@ export function useLazyModals<TLoaders extends ModalLoaders>(
     });
   }, []);
 
-  const isBusy = () => loadingKeyRef.current !== null || openKeyRef.current !== null;
+  const isBusy = useCallback(() => loadingKeyRef.current !== null || openKeyRef.current !== null, []);
 
   return { loaded, openKey, slowTrigger, open, onOpenChange, isBusy };
 }

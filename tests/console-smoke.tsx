@@ -9,6 +9,8 @@ import { ConsoleStats } from '../src/components/ConsoleStats';
 import { ConsoleRefresh, ConsoleReset } from '../src/components/ConsoleRefresh';
 import { ConsoleFilter } from '../src/components/ConsoleFilter';
 import { ConsoleSearch } from '../src/components/ConsoleSearch';
+import { AccountList } from '../src/components/AccountList';
+import { buildAccountRows } from '../src/lib/accountHealth';
 import { AccountToolbar } from '../src/components/AccountToolbar';
 import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
@@ -104,6 +106,39 @@ function ForwardingSample({ sample }: { sample: Account }) {
 const relayAccount = { ...account, id: 24, enabled: true, name: '示例主号', email: 'tim@icloud.example', imap_username: 'relay-private@domain.example' };
 const relayCard = render(<ForwardingSample sample={relayAccount} />);
 assert.match(relayCard, /account-list-card/);
+assert.match(relayCard, /account-list-status/);
+assert.match(relayCard, /account-list-relay-btn/);
+assert.match(toolbar, /data-count="5"/);
+assert.doesNotMatch(toolbar, /待确认/);
+const longAddress = 'notification.office-12345678901234567890@department.example';
+const healthRows = buildAccountRows([
+  { ...relayAccount, last_sync_status: 'ok', alias_count: 12345 },
+  { ...relayAccount, id: 25, last_sync_status: 'error', email: longAddress, alias_count: 3 },
+  { ...relayAccount, id: 26, enabled: false, alias_count: 0 },
+  { ...relayAccount, id: 27, last_sync_status: '', alias_count: 1 },
+], [], 'mx.example.com', 'ready');
+const statusBar = render(<AccountToolbar rows={healthRows} filter="attention" query=""
+  onFilterChange={() => {}} onQueryChange={() => {}} />);
+assert.match(statusBar, /data-count="6" data-wide="true"/);
+assert.match(statusBar, />12349</);
+assert.match(statusBar, /待确认/);
+assert.match(statusBar, /aria-pressed="true" aria-label="需关注 1 个，点击取消筛选"/);
+const checking = render(<AccountToolbar rows={[healthRows[3]]} filter="all" checking
+  query="" onFilterChange={() => {}} onQueryChange={() => {}} />);
+assert.match(checking, /aria-busy="true"/);
+assert.match(checking, /需关注，正在检查/);
+assert.doesNotMatch(checking, /需关注 0 个|data-count="6"/);
+const incomplete = render(<AccountToolbar rows={[{ ...healthRows[0], count: null }]} filter="all"
+  query="" onFilterChange={() => {}} onQueryChange={() => {}} />);
+assert.match(incomplete, /部分主号邮箱数暂不可用/);
+assert.match(incomplete, />—</);
+const accountGrid = render(<AccountList rows={healthRows} syncingIds={new Set([25])}
+  onSync={async () => true} onRelay={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+assert.ok(accountGrid.includes(`<bdi>${longAddress}</bdi>`));
+assert.match(accountGrid, /最近同步失败/);
+assert.match(accountGrid, /aria-label="正在同步 示例主号"/);
+assert.match(accountGrid, /aria-label="更多操作 示例主号"/);
+assert.match(accountGrid, /account-list-relay-btn/);
 assert.ok(relayCard.includes('href="/accounts/24"'));
 assert.match(relayCard, /查看配置 · 示例主号/);
 assert.match(relayCard, /r•••@domain.example/);
@@ -193,7 +228,24 @@ try {
   assert.equal(calls, 3);
   globalThis.fetch = async () => Response.json({ data: { items: [] } });
   assert.equal((await api.listAudit()).serverFiltered, false);
+  let directoryCalls = 0;
+  globalThis.fetch = async url => {
+    directoryCalls++;
+    return Response.json(String(url).endsWith('/domains')
+      ? { domains: [], mail_host: 'mx.example.com' }
+      : { data: { items: [relayAccount] } });
+  };
+  const cached = await Promise.all([api.listAccounts(), api.listDomains()]);
+  assert.equal(api.peekDirectory().accounts, cached[0]);
+  assert.equal(api.peekDirectory().domains, cached[1]);
+  await Promise.all([api.listAccounts(), api.listDomains()]);
+  assert.equal(directoryCalls, 2);
+  api.invalidateDirectory();
+  assert.deepEqual(api.peekDirectory(), { accounts: undefined, domains: undefined });
+  await api.listAccounts();
+  assert.equal(directoryCalls, 3);
   api.resetSession();
+  assert.equal(api.peekDirectory().accounts, undefined);
   assert.equal(getTasks().length, 0);
   console.log('PASS mock API contract and task history');
 } finally {

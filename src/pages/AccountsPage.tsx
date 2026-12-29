@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -17,7 +17,7 @@ import { PageTopbar } from '../context/TopbarContext';
 import { useAccountFilters } from '../hooks/useAccountFilters';
 import { useAccounts } from '../hooks/useAccounts';
 import { useLazyModals } from '../hooks/useLazyModals';
-import { useAccountsReturnPosition } from '../hooks/useReturnPosition';
+import { useAccountGridRows } from '../hooks/useReturnPosition';
 import { buildAccountRows, type AccountFilter } from '../lib/accountHealth';
 import { api } from '../lib/api';
 import { usesLocalRelay, formatAccountDisplay } from '../lib/format';
@@ -89,23 +89,24 @@ export function AccountsPage() {
     });
   }, [rows, filter, keyword]);
 
-  const openAccount = (account: Account | null, trigger = 'card-edit') => {
-    void modals.open('account', trigger, {
+  const { open, isBusy } = modals;
+  const openAccount = useCallback((account: Account | null, trigger = 'card-edit') => {
+    void open('account', trigger, {
       beforeOpen: () => setEditingAccount(account),
       toastOnSlow: trigger === 'card-edit',
     });
-  };
+  }, [open]);
 
-  const openRelay = (account: Account) => {
-    void modals.open('relay', 'card-relay', {
+  const openRelay = useCallback((account: Account) => {
+    void open('relay', 'card-relay', {
       beforeOpen: () => setMaddyTarget(account),
       toastOnSlow: true,
     });
-  };
+  }, [open]);
 
-  const requestDelete = (account: Account) => {
-    if (!modals.isBusy()) setDeleteTarget(account);
-  };
+  const requestDelete = useCallback((account: Account) => {
+    if (!isBusy()) setDeleteTarget(account);
+  }, [isBusy]);
 
   const clearFilters = () => {
     updateFilters('', 'all');
@@ -141,7 +142,7 @@ export function AccountsPage() {
   const domainFailed = domainState === 'failed' || Boolean(domainsError);
   const waitingForHealth = filter === 'attention' && domainState === 'loading';
 
-  useAccountsReturnPosition(!loading && !waitingForHealth);
+  const gridRows = useAccountGridRows(visibleRows, !loading && !waitingForHealth);
 
   return (
     <BlurFade className="console-accounts-scope" duration={0.16}>
@@ -277,6 +278,7 @@ export function AccountsPage() {
         <div ref={scope} className="flex min-w-0 flex-col gap-[16px]">
           <AccountToolbar
             rows={rows}
+            checking={domainState === 'loading'}
             filter={filter}
             onFilterChange={(value) => updateFilters(query, value)}
             query={query}
@@ -284,7 +286,7 @@ export function AccountsPage() {
           />
           {visibleRows.length ? (
             <AccountList
-              rows={visibleRows}
+              rows={gridRows}
               syncingIds={syncingIds}
               onSync={sync}
               onEdit={openAccount}

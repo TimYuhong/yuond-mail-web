@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Inbox, Layers, Send, Server } from 'lucide-react';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -8,12 +8,11 @@ import { AccountCard, useAccountCards } from '../components/AccountCard';
 import { ConsoleStats } from '../components/ConsoleStats';
 import { ConsoleSearch } from '../components/ConsoleSearch';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
-import { StatusDot } from '../components/MailBadges';
 import { useLazyModals } from '../hooks/useLazyModals';
 import type { Account } from '../lib/types';
 import { PageTopbar } from '../context/TopbarContext';
 import { useAccountFilters } from '../hooks/useAccountFilters';
-import { useAccountsReturnPosition } from '../hooks/useReturnPosition';
+import { useAccountGridRows } from '../hooks/useReturnPosition';
 import { useAccounts } from '../hooks/useAccounts';
 import { formatAccountDisplay, isCustomAccount, maskedRelayTarget, usesLocalRelay } from '../lib/format';
 import './console-layout.css';
@@ -33,12 +32,12 @@ export function ForwardingPage() {
   const [target, setTarget] = useState<Account>();
   const modals = useLazyModals(loaders);
   const cards = useAccountCards();
-  const configure = (account: Account) => {
-    void modals.open('relay', 'card-relay', { beforeOpen: () => setTarget(account), toastOnSlow: true });
-  };
+  const { open } = modals;
+  const configure = useCallback((account: Account) => {
+    void open('relay', 'card-relay', { beforeOpen: () => setTarget(account), toastOnSlow: true });
+  }, [open]);
   const pending = loading || domainState === 'loading';
   const ready = !pending && domainState === 'ready' && !!mailHost.trim() && !listError;
-  useAccountsReturnPosition(!pending);
   const keyword = query.trim().toLowerCase();
   const accountsInScope = accounts.filter(a => !isCustomAccount(a));
   const rows = accountsInScope.filter(a => !keyword ||
@@ -49,6 +48,7 @@ export function ForwardingPage() {
     direct: rows.filter(a => a.imap_host?.trim() && !usesLocalRelay(a, mailHost)),
   };
   const visible = groups[channel];
+  const gridRows = useAccountGridRows(visible, ready);
   const filtered = channel !== 'all' || !!keyword;
 
   return (
@@ -77,7 +77,7 @@ export function ForwardingPage() {
           actions={filtered ? <Button size="sm" variant="outline" className="console-tool-button" onClick={() => updateFilters('', 'all')}>清空筛选</Button> :
             <Button asChild size="sm"><Link to="/accounts">前往主号管理</Link></Button>} /> :
           <div className="account-list-grid">
-            {visible.map(account => (
+            {gridRows.map(account => (
               <ForwardingCard key={account.id} account={account} mailHost={mailHost} cards={cards} onConfigure={configure} />
             ))}
           </div>}
@@ -99,7 +99,7 @@ interface ForwardingCardProps {
   onConfigure: (account: Account) => void;
 }
 
-export function ForwardingCard({ account, mailHost, cards, onConfigure }: ForwardingCardProps) {
+export const ForwardingCard = memo(function ForwardingCard({ account, mailHost, cards, onConfigure }: ForwardingCardProps) {
   const name = formatAccountDisplay(account);
   const relay = usesLocalRelay(account, mailHost);
   const host = account.imap_host?.trim();
@@ -113,16 +113,11 @@ export function ForwardingCard({ account, mailHost, cards, onConfigure }: Forwar
       name={name}
       secondary={account.email && account.email !== name ? account.email : `主号 #${account.id}`}
       status={account.enabled ? undefined : 'disabled'}
-      badge={
-        <StatusDot pill tone={!account.enabled ? 'muted' : relay ? 'ok' : host ? 'muted' : 'warn'}
-          label={account.enabled ? mode : `已停用 · ${mode}`} />
-      }
-      actions={
-        <Button type="button" size="sm" variant="outline" onClick={() => onConfigure(account)}
-          className="console-tool-button" aria-label={`${action} · ${name}`}>{action}</Button>
-      }
+      tone={!account.enabled ? 'muted' : relay ? 'ok' : host ? 'muted' : 'warn'}
+      label={account.enabled ? mode : `已停用 · ${mode}`}
+      relay={{ label: action, description: `${action} · ${name}`, onClick: () => onConfigure(account) }}
     >
-      <div className="op-card-recessed flex min-w-0 items-center gap-2.5 px-3 py-2.5 text-[var(--op-text-3)]">
+      <div className="op-card-recessed account-list-body flex min-w-0 items-center gap-2.5 text-[var(--op-text-3)]">
         <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
         <div className="min-w-0 space-y-0.5">
           <div className="text-xs">{relay ? '转发至' : 'IMAP 服务器'}</div>
@@ -133,4 +128,4 @@ export function ForwardingCard({ account, mailHost, cards, onConfigure }: Forwar
       </div>
     </AccountCard>
   );
-}
+});

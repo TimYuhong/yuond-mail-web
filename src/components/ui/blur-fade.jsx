@@ -18,7 +18,8 @@ export function BlurFade({
 }) {
   const reduce = usePrefersReducedMotion()
   const ref = useRef(null)
-  const inViewResult = useInView(ref, { once: true, margin: inViewMargin })
+  const inactiveRef = useRef(null)
+  const inViewResult = useInView(inView && !reduce ? ref : inactiveRef, { once: true, margin: inViewMargin })
   const isInView = !inView || inViewResult
   // Keep explicit effects for custom in-view reveals. Page entries only fade.
   const axis = direction === "left" || direction === "right" ? "x" : "y"

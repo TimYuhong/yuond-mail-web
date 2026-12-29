@@ -61,6 +61,13 @@ const RAW_LOADERS: Record<PreloadChunkKey, ComponentLoader> = {
 
 // Keeps both in-flight and resolved promises; failed promises are evicted so retries re-import.
 const chunkPromises = new Map<PreloadChunkKey, Promise<LoadedComponentModule>>();
+// An already-preloaded route can mount synchronously without a fallback frame.
+const loadedComponents = new WeakMap<ComponentLoader, ComponentType>();
+
+export function getLoadedComponent(loader: ComponentLoader) {
+  return loadedComponents.get(loader);
+}
+
 const activePreloads = new Set<PreloadChunkKey>();
 
 function getConnection(): NetworkInformationLike | null {
@@ -101,7 +108,11 @@ export function loadChunk(key: PreloadChunkKey): Promise<LoadedComponentModule> 
     return Promise.reject(err);
   }
 
-  const promise = raw.catch((err) => {
+  const promise = raw.then((module) => {
+    const loader = key === 'inboxDrawer' ? loadInboxDrawer : ROUTE_LOADERS[key];
+    loadedComponents.set(loader, module.default);
+    return module;
+  }).catch((err) => {
     if (chunkPromises.get(key) === promise) {
       chunkPromises.delete(key);
     }

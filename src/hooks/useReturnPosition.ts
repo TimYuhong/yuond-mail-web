@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuthCore } from '../context/AuthContext';
 
@@ -29,7 +29,20 @@ function hashListKey(value: string): number {
   return hash >>> 0;
 }
 
-export function useAccountsReturnPosition(ready: boolean) {
+// Render four desktop rows first. Let React interrupt offscreen work on navigation
+// or typing. A return from details needs the full grid to restore scroll and focus.
+const FIRST_ROWS = 12;
+
+export function useAccountGridRows<T>(rows: T[], ready: boolean) {
+  const [restoring] = useState(() => savedPosition !== null);
+  const largeGrid = ready && !restoring && rows.length > FIRST_ROWS;
+  const showAll = useDeferredValue(largeGrid, false);
+  const deferTail = largeGrid && !showAll;
+  useAccountsReturnPosition(ready && !deferTail);
+  return deferTail ? rows.slice(0, FIRST_ROWS) : rows;
+}
+
+function useAccountsReturnPosition(ready: boolean) {
   const { sessionGen } = useAuthCore();
   const { pathname, search } = useLocation();
   const listHash = hashListKey(pathname + search);

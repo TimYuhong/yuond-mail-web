@@ -11,7 +11,6 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusDot, type StatusDotTone } from '../components/MailBadges';
-import { PerformancePanel } from '../components/PerformancePanel';
 import { useAuthCore } from '../context/AuthContext';
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
@@ -19,6 +18,10 @@ import { formatShortTime } from '../lib/format';
 import { detectAdminBase, maskAdminPrefix } from '../lib/runtime';
 import type { DomainEntry } from '../lib/types';
 import './console-layout.css';
+
+const PerformancePanel = React.lazy(() =>
+  import('../components/PerformancePanel').then(module => ({ default: module.PerformancePanel }))
+);
 
 type SettingsTab = 'status' | 'perf' | 'security';
 
@@ -652,7 +655,11 @@ export function SettingsPage() {
         aria-labelledby="settings-tab-perf"
         hidden={activeTab !== 'perf'}
       >
-        {perfMounted ? <PerformancePanel refreshSignal={perfRefreshNonce} /> : null}
+        {perfMounted && (
+          <React.Suspense fallback={<p className="py-5 text-sm text-[var(--op-text-3)]" role="status">正在加载性能监控…</p>}>
+            <PerformancePanel refreshSignal={perfRefreshNonce} />
+          </React.Suspense>
+        )}
       </section>
 
       {/* Tab 3: Security Settings (Centered Restrained Layout) */}

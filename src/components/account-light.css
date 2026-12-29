@@ -21,7 +21,7 @@
   }
 
   /* DarkCursorGlow already supplies pointer feedback in the dark theme. */
-  .dark .account-surface .account-list-light {
+  :is(.dark, [data-quiet]) .account-surface .account-list-light {
     display: none;
   }
 
@@ -30,15 +30,13 @@
     transition-duration: 150ms;
   }
 
-  .account-surface .account-list-light::before {
-    content: '';
+  .account-surface .account-list-light > span {
     position: absolute;
     left: -180px;
     top: -180px;
     width: 360px;
     height: 360px;
     background: radial-gradient(circle closest-side, color-mix(in srgb, var(--op-action) 10%, transparent), transparent);
-    transform: translate(var(--light-x, 0px), var(--light-y, 0px));
     transition: transform 100ms ease-out;
   }
 }

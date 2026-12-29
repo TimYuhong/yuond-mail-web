@@ -492,6 +492,14 @@ class MailWebApi {
   }
 
   // ---------- Accounts ----------
+  // Read through the same TTL and invalidation checks as listAccounts/listDomains.
+  peekDirectory() {
+    return {
+      accounts: directoryCache.peek<Account[]>('accounts'),
+      domains: directoryCache.peek<DomainsResponse>('domains'),
+    };
+  }
+
   peekAccount(accountId: number): Account | undefined {
     if (!Number.isSafeInteger(accountId) || accountId <= 0) return undefined;
     return directoryCache.peek<Account[]>('accounts')?.find((account) => account.id === accountId);

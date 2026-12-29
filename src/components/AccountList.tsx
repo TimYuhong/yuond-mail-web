@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, RefreshCw } from 'lucide';
 import {
@@ -7,19 +7,17 @@ import {
   Clock,
   Inbox,
   Mail,
-  MoreHorizontal,
   Pencil,
-  Server,
   Trash2,
 } from 'lucide-react';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Button } from '@/components/ui/button';
+import type { StatusDotTone } from './MailBadges';
+import { TooltipContent } from '@/components/ui/tooltip';
+import { MailRowMenu, MailRowTooltip } from './MailRowOverlays';
 import type { AccountRowModel } from '../lib/accountHealth';
 import type { Account } from '../lib/types';
 import MorphIcon from '@/components/MorphIcon';
@@ -34,13 +32,8 @@ interface AccountListProps {
   onRelay: (a: Account) => void;
 }
 
-const STATUS_DOT_CLASS: Record<AccountRowModel['status'], string> = {
-  ok: 'is-ok',
-  warning: 'is-warn',
-  error: 'is-err',
-  disabled: '',
-  pending: 'is-warn',
-  unknown: '',
+const STATUS_TONE: Record<AccountRowModel['status'], StatusDotTone> = {
+  ok: 'ok', warning: 'warn', error: 'err', disabled: 'muted', pending: 'warn', unknown: 'muted',
 };
 
 const CHANNEL_LABEL: Record<string, string> = {
@@ -73,8 +66,6 @@ function formatSyncedTime(value?: string | null): { label: string; full: string 
 
 function getSecondaryIdentity(row: AccountRowModel): string {
   const { account, name, custom } = row;
-  const parts: string[] = [];
-  const host = account.imap_host?.trim() || '';
   const email = account.email?.trim() || '';
   const main = name.trim().toLowerCase();
 
@@ -89,14 +80,9 @@ function getSecondaryIdentity(row: AccountRowModel): string {
       remark.toLowerCase() !== domain &&
       remark.toLowerCase() !== main &&
       remark.toLowerCase() !== email.toLowerCase();
-    if (hasRemark) parts.push(remark);
-    if (host) parts.push(host);
-  } else {
-    if (email && email.toLowerCase() !== main) parts.push(email);
-    if (host) parts.push(host);
+    return hasRemark ? remark : '';
   }
-
-  return parts.length > 0 ? parts.join(' · ') : `#${account.id}`;
+  return email.toLowerCase() !== main ? email : '';
 }
 
 function getChannelLabel(channel: string): string {
@@ -105,7 +91,7 @@ function getChannelLabel(channel: string): string {
   return CHANNEL_LABEL[raw] || raw;
 }
 
-function AccountListCard({
+const AccountListCard = memo(function AccountListCard({
   row,
   syncing,
   cards,
@@ -123,7 +109,6 @@ function AccountListCard({
   onRelay: (a: Account) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [pendingSync, setPendingSync] = useState(false);
   const [submittedSync, setSubmittedSync] = useState(false);
   const syncBusyRef = useRef(false);
@@ -178,7 +163,6 @@ function AccountListCard({
   };
 
   const handleMenuOpenChange = (open: boolean) => {
-    setMenuOpen(open);
     if (open) return;
     const action = pendingActionRef.current;
     pendingActionRef.current = null;
@@ -206,65 +190,39 @@ function AccountListCard({
       secondary={secondary}
       custom={custom}
       status={status}
-      badge={
-        <span className="account-list-status" title={label}>
-          <span
-            className={`op-status-dot ${STATUS_DOT_CLASS[status]}`.trim()}
-            aria-hidden="true"
-          />
-          <span className="account-list-status-label">{label}</span>
-        </span>
-      }
-      extraLink={!custom ? (
-        <button
-          type="button"
-          className="account-list-relay-btn"
-          aria-label={`Maddy 转发 ${name}`}
-          onClick={() => onRelay(account)}
-        >
-          <Server size={13} strokeWidth={1.7} aria-hidden="true" />
-          Maddy 转发
-        </button>
-      ) : null}
+      server={account.imap_host?.trim()}
+      tone={STATUS_TONE[status]}
+      label={label}
+      relay={custom ? undefined : {
+        label: 'Maddy 转发', description: `Maddy 转发 ${name}`, onClick: () => onRelay(account),
+      }}
       actions={
         <>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className={`account-list-btn${showSubmitted ? ' is-submitted' : ''}`}
-                onClick={() => void handleSync()}
-                aria-disabled={busy || undefined}
-                aria-busy={busy || undefined}
-                aria-label={syncLabel}
-                title={syncHint}
-              >
-                <MorphIcon
-                  icon={showSubmitted ? Check : RefreshCw}
-                  className={busy ? 'account-list-spin' : undefined}
-                  size={15}
-                  strokeWidth={showSubmitted ? 2 : 1.7}
-                />
-              </button>
-            </TooltipTrigger>
+          <MailRowTooltip>
+            <Button variant="ghost" size="icon-sm"
+              type="button"
+              className={`account-list-btn${showSubmitted ? ' is-submitted' : ''}`}
+              onClick={() => void handleSync()}
+              aria-disabled={busy || undefined}
+              aria-busy={busy || undefined}
+              aria-label={syncLabel}
+              title={syncHint}
+            >
+              <MorphIcon
+                icon={showSubmitted ? Check : RefreshCw}
+                className={busy ? 'account-list-spin' : undefined}
+                size={15}
+                strokeWidth={showSubmitted ? 2 : 1.7}
+              />
+            </Button>
             <TooltipContent sideOffset={6}>{syncHint}</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <DropdownMenu open={menuOpen} onOpenChange={handleMenuOpenChange}>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="account-list-btn"
-                    aria-label={`更多操作 ${name}`}
-                  >
-                    <MoreHorizontal size={16} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent sideOffset={6}>更多操作</TooltipContent>
-              <DropdownMenuContent align="end" className="w-44">
+          </MailRowTooltip>
+          <MailRowMenu
+            variant="account" id={account.id} label={`更多操作 ${name}`}
+            tooltip="更多操作" onOpenChange={handleMenuOpenChange}
+          >
+            {() => (
+              <>
                 <DropdownMenuItem
                   className="gap-2"
                   aria-label={`编辑 ${name}`}
@@ -283,13 +241,13 @@ function AccountListCard({
                   <Trash2 size={14} strokeWidth={1.7} aria-hidden="true" />
                   删除主号
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Tooltip>
+              </>
+            )}
+          </MailRowMenu>
         </>
       }
     >
-      <div className="account-list-metrics">
+      <div className="op-card-recessed account-list-body account-list-metrics">
         <div className="account-list-metric">
           <span className="account-list-metric-label">
             <Mail size={14} strokeWidth={1.7} aria-hidden="true" />
@@ -327,7 +285,7 @@ function AccountListCard({
 
       {issue ? (
         <div className="account-list-issue">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="account-list-issue-toggle"
             aria-expanded={expanded}
@@ -343,7 +301,7 @@ function AccountListCard({
               strokeWidth={1.8}
               aria-hidden="true"
             />
-          </button>
+          </Button>
           <motion.div
             className="account-list-issue-shell"
             initial={false}
@@ -365,7 +323,7 @@ function AccountListCard({
       ) : null}
     </AccountCard>
   );
-}
+});
 
 export function AccountList({
   rows,

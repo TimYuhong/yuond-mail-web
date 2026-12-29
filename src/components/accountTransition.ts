@@ -8,7 +8,7 @@ function clearPending() {
   pending = undefined;
 }
 
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => document.documentElement.hasAttribute('data-quiet') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const parts = (node: HTMLElement) => Array.from(node.querySelectorAll('.account-mark, [data-account-name]'));
 
 export function useAccountTransition(id: number, side: Side) {

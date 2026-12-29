@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
+import { useQuietMotion } from '../lib/quietMotion';
 import { useTheme } from 'next-themes';
 
 export function DarkCursorGlow() {
   const { resolvedTheme } = useTheme();
+  const quiet = useQuietMotion();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const glow = ref.current;
-    if (!glow || resolvedTheme !== 'dark') return;
+    if (!glow || resolvedTheme !== 'dark' || quiet) return;
 
     const media = window.matchMedia(
       '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
@@ -68,7 +70,7 @@ export function DarkCursorGlow() {
       window.removeEventListener('blur', hide);
       document.removeEventListener('visibilitychange', hide);
     };
-  }, [resolvedTheme]);
+  }, [resolvedTheme, quiet]);
 
   return <div ref={ref} aria-hidden="true" className="op-cursor-glow" />;
 }

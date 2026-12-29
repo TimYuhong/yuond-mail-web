@@ -1,6 +1,2 @@
-import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-
-export function cn(...inputs) {
-  return twMerge(clsx(inputs));
-}
+// Keep existing import paths on the same class merger as the UI primitives.
+export { cn } from 'cn';

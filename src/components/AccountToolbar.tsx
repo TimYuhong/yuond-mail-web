@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { CircleAlert, CircleCheck, CirclePause, Clock3, Layers, Mail, type LucideIcon } from 'lucide-react';
 import { StatValue } from './StatValue';
 import { ConsoleSearch } from './ConsoleSearch';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
@@ -7,6 +8,7 @@ import './account-toolbar.css';
 
 type Props = {
   rows: AccountRowModel[];
+  checking?: boolean;
   filter: AccountFilter;
   onFilterChange: (f: AccountFilter) => void;
   query: string;
@@ -20,8 +22,21 @@ const FILTER_OPTIONS: ReadonlyArray<{ value: AccountFilter; label: string }> = [
   { value: 'attention', label: '需关注' },
 ];
 
+function Stat({ label, value, icon: Icon }: { label: string; value: number | string; icon: LucideIcon }) {
+  return (
+    <>
+      <span className="acct-tb-stat-head">
+        <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
+        {label}
+      </span>
+      <StatValue value={value} />
+    </>
+  );
+}
+
 export function AccountToolbar({
   rows,
+  checking = false,
   filter,
   onFilterChange,
   query,
@@ -64,48 +79,35 @@ export function AccountToolbar({
     };
   }, [rows]);
 
-  const statCount = 5 + (summary.unconfirmed > 0 ? 1 : 0);
+  // While domains load, keep the summary stable and avoid reporting a false zero.
+  const pendingHealth = checking && summary.unconfirmed > 0;
+  const showUnconfirmed = !pendingHealth && summary.unconfirmed > 0;
+  const statCount = showUnconfirmed ? 6 : 5;
 
   return (
     <section className="acct-tb" aria-label="主号概览与筛选">
       <div
         className="acct-tb-summary"
         data-count={statCount}
+        data-wide={(summary.emailTotal ?? 0) >= 10000 || summary.total >= 10000 || undefined}
         role="group"
+        aria-busy={pendingHealth || undefined}
         aria-label="主号概览统计"
       >
-        <span className="acct-tb-stat">
-          <span className="acct-tb-stat-head">
-            <span className="acct-tb-stat-label">主号总数</span>
-          </span>
-          <StatValue value={summary.total} />
+        <span className="acct-tb-stat" data-tone="primary">
+          <Stat label="主号总数" value={summary.total} icon={Layers} />
         </span>
-
-        <span
-          className="acct-tb-stat"
-          data-incomplete={summary.emailTotal === null ? 'true' : undefined}
-          title={summary.emailTotal === null ? '部分主号邮箱数暂不可用' : undefined}
-        >
-          <span className="acct-tb-stat-head">
-            <span className="acct-tb-stat-label">邮箱总数</span>
-          </span>
-          <StatValue value={summary.emailTotal === null ? '—' : summary.emailTotal} />
+        <span className="acct-tb-stat" data-tone="mail" data-incomplete={summary.emailTotal === null || undefined}
+          title={summary.emailTotal === null ? '部分主号邮箱数暂不可用' : undefined}>
+          <Stat label="邮箱总数" value={summary.emailTotal ?? '—'} icon={Mail} />
         </span>
-
-        <span className="acct-tb-stat" data-tone={summary.ok > 0 ? 'ok' : undefined}>
-          <span className="acct-tb-stat-head">
-            {summary.ok > 0 ? <span className="acct-tb-dot is-ok" aria-hidden="true" /> : null}
-            <span className="acct-tb-stat-label">正常</span>
-          </span>
-          <StatValue value={summary.ok} />
+        <span className="acct-tb-stat" data-tone={pendingHealth ? 'muted' : 'ok'} data-incomplete={pendingHealth || undefined}>
+          <Stat label="正常" value={pendingHealth ? '—' : summary.ok} icon={CircleCheck} />
         </span>
-
         <button
           type="button"
           className="acct-tb-stat is-action"
-          data-tone={
-            summary.attention > 0 ? (summary.hasError ? 'err' : 'warn') : undefined
-          }
+          data-tone={!summary.attention ? 'muted' : summary.hasError ? 'err' : 'warn'}
           disabled={summary.attention === 0}
           aria-pressed={summary.attention > 0 ? filter === 'attention' : undefined}
           aria-label={
@@ -113,7 +115,7 @@ export function AccountToolbar({
               ? `需关注 ${summary.attention} 个，点击${
                   filter === 'attention' ? '取消筛选' : '筛选'
                 }`
-              : '需关注 0 个'
+              : pendingHealth ? '需关注，正在检查' : '需关注 0 个'
           }
           title={
             summary.attention > 0
@@ -126,41 +128,16 @@ export function AccountToolbar({
             onFilterChange(filter === 'attention' ? 'all' : 'attention')
           }
         >
-          <span className="acct-tb-stat-head">
-            {summary.attention > 0 ? (
-              <span
-                className={`acct-tb-dot ${summary.hasError ? 'is-err' : 'is-warn'}`}
-                aria-hidden="true"
-              />
-            ) : null}
-            <span className="acct-tb-stat-label">需关注</span>
-          </span>
-          <StatValue value={summary.attention} />
+          <Stat label="需关注" value={pendingHealth && !summary.attention ? '—' : summary.attention} icon={CircleAlert} />
         </button>
-
-        <span className="acct-tb-stat" data-tone={summary.disabled > 0 ? 'disabled' : undefined}>
-          <span className="acct-tb-stat-head">
-            {summary.disabled > 0 ? (
-              <span className="acct-tb-dot is-muted" aria-hidden="true" />
-            ) : null}
-            <span className="acct-tb-stat-label">停用</span>
-          </span>
-          <StatValue value={summary.disabled} />
+        <span className="acct-tb-stat" data-tone="disabled">
+          <Stat label="停用" value={summary.disabled} icon={CirclePause} />
         </span>
-
-        {summary.unconfirmed > 0 ? (
-          <span
-            className="acct-tb-stat"
-            data-tone="pending"
-            title="部分主号状态待确认"
-          >
-            <span className="acct-tb-stat-head">
-              <span className="acct-tb-dot is-muted" aria-hidden="true" />
-              <span className="acct-tb-stat-label">待确认</span>
-            </span>
-            <StatValue value={summary.unconfirmed} />
+        {showUnconfirmed && (
+          <span className="acct-tb-stat" data-tone="pending" title="部分主号状态待确认">
+            <Stat label="待确认" value={summary.unconfirmed} icon={Clock3} />
           </span>
-        ) : null}
+        )}
       </div>
 
       <div className="acct-tb-controls">

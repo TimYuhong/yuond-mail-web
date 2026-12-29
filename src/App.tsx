@@ -2,6 +2,7 @@ import {
   Component,
   createContext,
   lazy,
+  memo,
   Suspense,
   useContext,
   useLayoutEffect,
@@ -9,7 +10,6 @@ import {
   useRef,
   type ComponentType,
   type ErrorInfo,
-  type LazyExoticComponent,
   type ReactNode,
 } from 'react';
 import { HashRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -27,6 +27,7 @@ import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import {
+  getLoadedComponent,
   loadInboxDrawer,
   ROUTE_LOADERS,
   type ComponentLoader,
@@ -36,20 +37,20 @@ const RouteRetryContext = createContext(0);
 
 const lazyComponentCache = new WeakMap<
   ComponentLoader,
-  { nonce: number; component: LazyExoticComponent<ComponentType> }
+  { nonce: number; component: ComponentType }
 >();
 
 function getLazyComponent(
   loader: ComponentLoader,
   retryNonce: number
-): LazyExoticComponent<ComponentType> {
+): ComponentType {
   const cached = lazyComponentCache.get(loader);
   if (cached && cached.nonce === retryNonce) {
     return cached.component;
   }
   // Suspense retries the render after rejection. Keep the rejected component
   // until the boundary advances the nonce so the error reaches its fallback.
-  const component = lazy(loader);
+  const component = getLoadedComponent(loader) ?? lazy(loader);
   lazyComponentCache.set(loader, { nonce: retryNonce, component });
   return component;
 }
@@ -179,8 +180,8 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
     lastPath.current = pathname;
   }, [pathname]);
 
-  const enteringDetail = matchPath('/accounts', from) && matchPath('/accounts/:id', pathname);
-  const leavingDetail = matchPath('/accounts/:id', from) && matchPath('/accounts', pathname);
+  const enteringDetail = (from === '/accounts' || from === '/forwarding') && matchPath('/accounts/:id', pathname);
+  const leavingDetail = matchPath('/accounts/:id', from) && (pathname === '/accounts' || pathname === '/forwarding');
   const x = enteringDetail ? 8 : leavingDetail ? -8 : 0;
 
   return (
@@ -196,7 +197,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
   );
 }
 
-function AuthenticatedRoutes() {
+const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
   const location = useLocation();
   return (
     <RouteErrorBoundary resetKey={location.pathname}>
@@ -220,7 +221,7 @@ function AuthenticatedRoutes() {
       </Suspense>
     </RouteErrorBoundary>
   );
-}
+});
 
 function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => void }) {
   const { inboxTarget, closeInbox } = useAuthCore();

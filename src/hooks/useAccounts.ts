@@ -43,14 +43,17 @@ function createLoader<T>(
 }
 
 export function useAccounts() {
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [domains, setDomains] = useState<DomainEntry[]>([]);
-  const [mailHost, setMailHost] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [listBusy, setListBusy] = useState(true);
-  const [domainsBusy, setDomainsBusy] = useState(true);
-  const [helperAvailable, setHelperAvailable] = useState<boolean | null>(null);
-  const [domainState, setDomainState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [initial] = useState(() => api.peekDirectory());
+  const [accounts, setAccounts] = useState<Account[]>(initial.accounts ?? []);
+  const [domains, setDomains] = useState<DomainEntry[]>(initial.domains?.domains ?? []);
+  const [mailHost, setMailHost] = useState(initial.domains?.mail_host ?? '');
+  const [loading, setLoading] = useState(!initial.accounts);
+  const [listBusy, setListBusy] = useState(!initial.accounts);
+  const [domainsBusy, setDomainsBusy] = useState(!initial.domains);
+  const [helperAvailable, setHelperAvailable] = useState<boolean | null>(
+    typeof initial.domains?.helper_available === 'boolean' ? initial.domains.helper_available : null
+  );
+  const [domainState, setDomainState] = useState<'loading' | 'ready' | 'failed'>(initial.domains ? 'ready' : 'loading');
   const [listError, setListError] = useState<string | null>(null);
   const [domainsError, setDomainsError] = useState<string | null>(null);
   const [syncingIds, setSyncingIds] = useState<ReadonlySet<number>>(() => new Set());
@@ -124,14 +127,16 @@ export function useAccounts() {
     }
 
     actions.current = { refresh, sync };
-    void loadAccounts();
-    void loadDomains();
+    // A write or session change can invalidate entries between render and commit.
+    const current = api.peekDirectory();
+    if (!initial.accounts || initial.accounts !== current.accounts) void loadAccounts();
+    if (!initial.domains || initial.domains !== current.domains) void loadDomains();
     return () => {
       actions.current = null;
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [initial]);
 
   const refresh = useCallback(async () => {
     await actions.current?.refresh();

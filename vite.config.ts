@@ -18,6 +18,17 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       sourcemap: false,
       target: 'es2020',
+      // Keep the React runtime cacheable across changes to console pages.
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('commonjsHelpers.js') ||
+              /\/node_modules\/(?:react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) {
+              return 'ui-runtime';
+            }
+          },
+        },
+      },
     },
     server: devTarget
       ? {

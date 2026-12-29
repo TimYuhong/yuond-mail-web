@@ -369,7 +369,10 @@ export function MaddyRelayModal({
             接入本机 Maddy 转发
           </DialogTitle>
           <DialogDescription className="[overflow-wrap:anywhere]">
-            将 {accountEmail || '当前 iCloud 主号'} 的隐藏邮箱转发至本机 Maddy 实时收信，保留历史邮件。
+            {accountEmail && (
+              <bdi dir="ltr" className="mb-1 block font-medium text-[var(--op-text-1)]">{accountEmail}</bdi>
+            )}
+            将此主号的隐藏邮箱转发至本机 Maddy，实时收信并保留历史邮件。
           </DialogDescription>
         </DialogHeader>
 
