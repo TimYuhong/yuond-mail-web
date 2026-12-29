@@ -102,6 +102,17 @@ export function AccountCard({
           </span>
           <div className="account-list-card-title">
             <div className="account-list-heading">
+              <StatusDot
+                pill={status !== 'ok'}
+                className="account-list-status"
+                tone={tone}
+                label={status === 'ok' ? (
+                  <>
+                    <span className="account-list-health">{label}</span>
+                    <span className="account-list-health-short" title={label}>正常</span>
+                  </>
+                ) : label}
+              />
               <Link
                 id={nameId}
                 data-account-name=""
@@ -111,7 +122,6 @@ export function AccountCard({
               >
                 {name}
               </Link>
-              <StatusDot pill className="account-list-status" tone={tone} label={label} />
             </div>
             {secondary && <p className="account-list-sub"><bdi>{secondary}</bdi></p>}
           </div>
@@ -121,7 +131,7 @@ export function AccountCard({
       <footer className="account-list-card-foot">
         <Button asChild size="sm" variant="ghost" className="account-list-detail-link">
           <Link {...link} aria-label={`进入 ${name} 详情`}>
-            进入详情
+            <span><span className="account-list-enter">进入</span>详情</span>
             <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
           </Link>
         </Button>

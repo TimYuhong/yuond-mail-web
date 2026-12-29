@@ -5,7 +5,6 @@ import {
   ChevronDown,
   CircleAlert,
   Clock,
-  Inbox,
   Mail,
   Pencil,
   Trash2,
@@ -249,18 +248,16 @@ const AccountListCard = memo(function AccountListCard({
       <div className="account-list-metrics">
         <span title="邮箱数">
           <Mail aria-hidden="true" />
-          {count ?? '—'} 个邮箱
+          <strong>{count ?? '—'}</strong> 个邮箱
+        </span>
+        <span title="收件方式">
+          <span className="sr-only">收件方式</span>
+          {getChannelLabel(channel)}
         </span>
         <span title={synced.full ? `最近同步 ${synced.full}` : '暂无同步记录'}>
           <Clock aria-hidden="true" />
           <span className="sr-only">最近同步</span>
-          <span className="account-list-time" aria-hidden="true">同步</span>
           {synced.label}
-        </span>
-        <span title="收件方式">
-          <Inbox aria-hidden="true" />
-          <span className="sr-only">收件方式</span>
-          {getChannelLabel(channel)}
         </span>
       </div>
 
