@@ -941,14 +941,14 @@
   }
 }
 
-/* Task totals are the filter itself. Keep the shared sliding plate and keyboard model. */
-.console-task-summary {
+/* Summary totals double as filters. Keep the shared sliding plate and keyboard model. */
+.console-stat-summary {
   position: relative;
   overflow: hidden;
   padding: 8px;
   background: linear-gradient(105deg, var(--op-sheet) 25%, var(--op-recessed) 70%, var(--op-tint));
 }
-.console-task-summary .task-flight {
+.console-stat-summary .task-flight {
   position: absolute;
   right: 10px;
   top: 7%;
@@ -957,22 +957,23 @@
   color: var(--op-accent);
   pointer-events: none;
 }
-.console-task-stats [data-filter="attention"] { color: var(--op-status-warn-text); }
-.console-task-stats [data-filter="running"] { color: var(--mail-info); }
-.console-task-stats [data-filter="done"] { color: var(--op-status-ok-text); }
+.console-stat-tabs [data-filter="attention"] { color: var(--op-status-warn-text); }
+.console-stat-tabs [data-filter="running"] { color: var(--mail-info); }
+.console-stat-tabs [data-filter="done"] { color: var(--op-status-ok-text); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .task-flight { transition: transform 180ms ease; }
-  html:not([data-quiet]) .console-task-summary:hover .task-flight { transform: translate(4px,-3px); }
+  html:not([data-quiet]) .console-stat-summary:hover .task-flight { transform: translate(4px,-3px); }
 }
-.console-task-summary .console-task-stats {
+.console-stat-summary .console-stat-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
   background: transparent;
   border: 0;
   padding: 2px;
 }
-.console-task-stats > .op-seg-tab {
+.console-stat-tabs > .op-seg-tab {
   height: auto;
   min-width: 0;
   flex-direction: column;
@@ -981,9 +982,30 @@
   border-radius: 9px;
   font-size: 13px;
 }
-.console-task-stats [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
+.console-stat-tabs [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
 @container (min-width: 42rem) {
-  .console-task-summary .console-task-stats { width: calc(100% - min(18%, 200px)); }
-  .console-task-stats > .op-seg-tab { align-items: flex-start; padding: 13px 18px; }
-  .console-task-stats .acct-tb-stat-value { font-size: 30px; line-height: 34px; }
+  .console-stat-summary:has(.task-flight) .console-stat-tabs { width: calc(100% - min(18%, 200px)); }
+  .console-stat-tabs > .op-seg-tab { align-items: flex-start; padding: 13px 18px; }
+  .console-stat-tabs .acct-tb-stat-value { font-size: 30px; line-height: 34px; }
+}
+
+.inbox-history .op-notices-list {
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow: visible;
+}
+.inbox-history .op-notice { border-radius: 0; }
+.inbox-history .op-notice-open { padding-block: 12px; }
+.inbox-history .op-notice-detail { font-weight: 500; }
+.inbox-history .op-notice[data-read="true"] .op-notice-detail { color: var(--op-text-3); font-weight: 400; }
+@container (min-width: 42rem) {
+  .inbox-history .op-notice-open {
+    grid-template-columns: auto minmax(0, .8fr) minmax(0, 1.4fr) auto;
+    grid-template-areas:
+      "mark sender subject time"
+      "mark sender address time";
+    column-gap: 12px;
+    padding-inline-start: 10px;
+  }
 }

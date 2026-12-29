@@ -4,66 +4,74 @@ import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import './SlidingSegments.css';
 
 type Props = ComponentPropsWithoutRef<'div'> & { selection: string | number };
+type Box = { x: number; y: number; width: number; height: number };
 
 export function SlidingSegments({ selection, children, ...props }: Props) {
   const group = useRef<HTMLDivElement>(null);
   const plate = useRef<HTMLSpanElement>(null);
   const previous = useRef<Props['selection'] | null>(null);
+  const painted = useRef<Box | null>(null);
   const reduced = usePrefersReducedMotion();
 
   useLayoutEffect(() => {
     const root = group.current!;
     const indicator = plate.current!;
     const active = root.querySelector<HTMLButtonElement>(
-      '.op-seg-tab:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])'
+      ':scope > .op-seg-tab:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])'
     );
     if (!active) {
       indicator.hidden = true;
-      previous.current = null;
+      painted.current = previous.current = null;
       return;
     }
 
     let animation: { stop: () => void } | undefined;
-    let lastBox: { x: number; y: number; width: number; height: number } | undefined;
-    const place = (slide = false) => {
-      // Measure in the scrollable group's own coordinates. The plate scrolls with the buttons.
-      const box = active.getBoundingClientRect();
-      if (!box.width) {
-        animation?.stop();
-        lastBox = undefined;
+    let last: Box | undefined;
+    function place(button: HTMLButtonElement, slide = false) {
+      // Both elements share a positioned parent. Viewport rects would apply
+      // an ancestor's zoom or transform a second time, including inside dialogs.
+      const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = button;
+      if (last && last.x === x && last.y === y && last.width === width && last.height === height) return;
+      animation?.stop();
+      if (!width || !height) {
         indicator.hidden = true;
+        painted.current = null;
+        last = undefined;
         return;
       }
-      const origin = root.getBoundingClientRect();
-      const x = box.left - origin.left + root.scrollLeft - root.clientLeft;
-      const y = box.top - origin.top + root.scrollTop - root.clientTop;
-      // Ignore the observer's initial callback without interrupting a slide.
-      if (lastBox && lastBox.x === x && lastBox.y === y &&
-          lastBox.width === box.width && lastBox.height === box.height) return;
-      lastBox = { x, y, width: box.width, height: box.height };
-      const before = slide ? indicator.getBoundingClientRect() : null;
-      const borderRadius = getComputedStyle(active).borderRadius;
-      animation?.stop();
+      const target = { x, y, width, height };
+      last = target;
+      const from = painted.current;
       indicator.hidden = false;
       Object.assign(indicator.style, {
-        left: `${x}px`, top: `${y}px`, width: `${box.width}px`, height: `${box.height}px`,
-        borderRadius, transform: 'none',
+        left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`,
+        borderRadius: getComputedStyle(button).borderRadius, transform: 'none',
       });
-      if (before?.width) {
-        // Invert only the decoration, starting from the currently painted frame on interruption.
-        const from = `translateX(${before.left - box.left}px) scaleX(${before.width / box.width})`;
-        indicator.style.transform = from;
-        animation = animate(indicator, { transform: [from, 'translateX(0px) scaleX(1)'] }, {
-          type: 'spring', duration: 0.33, bounce: 0.16,
-        });
+      if (!slide || !from || from.y !== y || from.height !== height) {
+        painted.current = target;
+        return;
       }
-    };
+      // Animate only the decoration. Interrupted slides resume from the painted
+      // position, and the resting plate never retains an animation transform.
+      const draw = (progress: number) => {
+        const left = x + (from.x - x) * (1 - progress);
+        const size = width + (from.width - width) * (1 - progress);
+        painted.current = { x: left, y, width: size, height };
+        indicator.style.transform = progress === 1 ? 'none'
+          : `translateX(${left - x}px) scaleX(${size / width})`;
+      };
+      draw(0);
+      animation = animate(0, 1, {
+        type: 'spring', duration: 0.33, bounce: 0.16,
+        onUpdate: draw, onComplete: () => draw(1),
+      });
+    }
 
-    place(!reduced && previous.current !== null && previous.current !== selection);
+    place(active, !reduced && previous.current !== null && previous.current !== selection);
     previous.current = selection;
-    const observer = new ResizeObserver(() => place());
+    const observer = new ResizeObserver(() => place(active));
     observer.observe(root);
-    root.querySelectorAll('.op-seg-tab').forEach((button) => observer.observe(button));
+    root.querySelectorAll(':scope > .op-seg-tab').forEach(button => observer.observe(button));
     return () => {
       observer.disconnect();
       animation?.stop();

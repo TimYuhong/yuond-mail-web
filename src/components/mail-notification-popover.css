@@ -167,17 +167,26 @@
 }
 
 .op-notice-open {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark sender time"
+    "mark subject subject"
+    "mark address address";
+  align-items: center;
   flex: 1;
   min-width: 0;
-  gap: 2px;
-  padding: 10px 4px 10px 11px;
+  gap: 2px 8px;
+  padding: 10px 4px 10px 7px;
   text-align: left;
   border-radius: inherit;
   color: var(--op-text-3);
 }
 
+.op-notice-heading { grid-area: sender; display: flex; min-width: 0; align-items: center; gap: 6px; }
+.op-notice-time { grid-area: time; justify-self: end; }
+.op-notice-detail { grid-area: subject; }
+.op-notice-address { grid-area: address; min-width: 0; }
 .op-notice-open:disabled { cursor: default; }
 .op-notice-title { min-width: 0; color: var(--op-text-1); font-size: 13px; font-weight: 600; }
 .op-notice-vault {
@@ -214,7 +223,9 @@
 }
 
 .op-notice-bell:focus-visible,
-.op-notices button:focus-visible {
+.op-notices button:focus-visible,
+.op-notice button:focus-visible,
+.op-notices-bulk:focus-visible {
   outline: 2px solid var(--ds-border-focus);
   outline-offset: -2px;
 }
@@ -340,7 +351,7 @@
   flex: none;
   width: 35px;
   height: 35px;
-  margin-left: 7px;
+  grid-area: mark;
   overflow: hidden;
   background: var(--op-sheet);
   border: 1px solid var(--op-border-subtle);
@@ -350,7 +361,7 @@
 .op-notice-open > span { min-width: 0; max-width: 100%; }
 .op-notice-open .op-notice-detail { max-width: 100%; }
 @media (max-width: 480px) {
-  .sender-mark { margin-left: 2px; width: 29px; height: 29px; border-radius: 9px; }
-  .op-notice .op-notice-open { padding-inline: 7px 2px; }
+  .sender-mark { width: 29px; height: 29px; border-radius: 9px; }
+  .op-notice .op-notice-open { padding-inline: 2px; column-gap: 5px; }
   .op-notice .op-notice-toggle { width: 32px; }
 }

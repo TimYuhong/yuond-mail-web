@@ -15,7 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/design-system/patterns';
 import { api } from '../lib/api';
-import { formatShortTime } from '../lib/format';
+import { formatShortTime, maskedRelayTarget } from '../lib/format';
 import type {
   MaddyRelayProvisionResponse,
   MaddyRelayVerificationCodeResponse,
@@ -331,8 +331,7 @@ export function MaddyRelayModal({
   };
 
   if (showBinding && boundTarget) {
-    const at = boundTarget.lastIndexOf('@');
-    const target = at > 0 ? boundTarget[0] + '•••' + boundTarget.slice(at) : '已配置收件账号';
+    const target = maskedRelayTarget(boundTarget);
     return (
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="sm:max-w-[440px]">

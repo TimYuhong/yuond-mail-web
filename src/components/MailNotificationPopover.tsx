@@ -78,7 +78,6 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
           : [title, detail, address].filter(Boolean).join('\n');
         return (
           <li key={id} ref={index === 0 ? firstRow : undefined} className="op-notice" data-read={read}>
-            <SenderMark sender={hideDetails ? undefined : sender} />
             <button
               type="button"
               disabled={!address}
@@ -91,16 +90,15 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
                 openInbox(address, Boolean(item.isVaulted), item.messageId);
               }}
             >
+              <SenderMark sender={hideDetails ? undefined : sender} />
               <span className="sr-only">{read ? '已看通知' : '未看通知'}{address && '，打开收件箱'}</span>
-              <span className="flex items-center gap-2">
+              <span className="op-notice-heading">
                 <bdi className="op-notice-title truncate">{title}</bdi>
-                <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
-                  <span className="text-[11px] tabular-nums">{time}</span>
-                </span>
+                {!hideDetails && vaulted ? <span className="op-notice-vault">自用</span> : null}
               </span>
+              <span className="op-notice-time text-[11px] tabular-nums">{time}</span>
               {detail && <bdi className="op-notice-detail truncate">{detail}</bdi>}
-              <span className="flex items-center gap-1 text-[11.5px]">
+              <span className="op-notice-address flex items-center gap-1 text-[11.5px]">
                 <Inbox size={12} className="shrink-0" aria-hidden="true" />
                 <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
               </span>
@@ -121,10 +119,20 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
   );
 }
 
+export function NoticeBulkAction() {
+  const { toggleAll, unread } = useNoticeHistory();
+  return (
+    <button type="button" onClick={toggleAll} className="op-notices-bulk">
+      {unread ? <CheckCheck size={15} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}
+      {unread ? '全部已看' : '恢复未看'}
+    </button>
+  );
+}
+
 export const MailNotificationPopover = memo(function MailNotificationPopover({
   reducedMotion,
 }: Props) {
-  const { items, unread, toggleAll } = useNoticeHistory();
+  const { items, unread } = useNoticeHistory();
   const { hideDetails, setHideDetails } = useAuthCore();
   const { codes, more, unavailable, refresh } = useRecentCodes();
   const headingId = useId();
@@ -199,10 +207,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
               <span role="status" className="op-notices-count">
                 {unread ? `${unread} 条未看通知` : '通知已看完'}
               </span>
-              <button type="button" onClick={toggleAll} className="op-notices-bulk">
-                {unread ? <CheckCheck size={15} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}
-                {unread ? '全部已看' : '恢复未看'}
-              </button>
+              <NoticeBulkAction />
             </>
           )}
         </div>

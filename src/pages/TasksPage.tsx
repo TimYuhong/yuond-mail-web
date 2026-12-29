@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
-import { ConsoleFilter } from '@/components/ConsoleFilter';
+import { ConsoleStats } from '@/components/ConsoleStats';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { StatusDot, StatusPill } from '@/components/MailBadges';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -13,7 +13,6 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageTopbar } from '../context/TopbarContext';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
-import { StatValue } from '@/components/StatValue';
 import { Progress } from '@/components/ui/progress';
 import { useLazyModals } from '../hooks/useLazyModals';
 import { toast } from 'sonner';
@@ -33,8 +32,8 @@ const STATUS = {
 } as const;
 const FILTERS = [
   { value: 'all', label: '全部', Icon: ListChecks },
-  { value: 'attention', label: '需处理', Icon: CircleAlert },
   { value: 'running', label: '进行中', Icon: Clock3 },
+  { value: 'attention', label: '需处理', Icon: CircleAlert },
   { value: 'done', label: '已完成', Icon: CircleCheck },
 ] as const;
 type Filter = (typeof FILTERS)[number]['value'];
@@ -167,27 +166,9 @@ export function TasksPage() {
         }
       />
       <section className="op-toolbar-strip" aria-label="本次会话">
-        <div className="console-task-summary op-card">
-          <ConsoleFilter<Filter>
-            label="任务状态"
-            className="console-task-stats"
-            controls={TABLE_ID}
-            options={FILTERS.map(({ value, label, Icon }) => ({
-              value, name: `${label} ${groups[value].length} 项`,
-              label: (
-                <>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Icon data-filter={value} className="hidden size-4 @md:inline" strokeWidth={1.7} aria-hidden="true" />{label}
-                  </span>
-                  <StatValue value={groups[value].length} />
-                </>
-              ),
-            }))}
-            value={filter}
-            onChange={setFilter}
-          />
-          <TaskFlight />
-        </div>
+        <ConsoleStats<Filter> label="任务状态" controls={TABLE_ID} artwork={<TaskFlight />}
+          options={FILTERS.map(option => ({ ...option, count: groups[option.value].length }))}
+          value={filter} onChange={setFilter} />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-[13px] font-medium text-[var(--op-text-1)]">{FILTERS.find(option => option.value === filter)?.label}任务</span>

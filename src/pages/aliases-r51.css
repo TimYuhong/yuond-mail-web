@@ -354,15 +354,17 @@
   min-width: 0;
   padding: 10px clamp(12px, 1.3vw, 24px);
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: clamp(14px, 2.2vw, 42px);
   --art-width: 48px;
   border-radius: 10px;
 }
+.mail-source-stats .op-seg-tab > span:first-child { min-width: 4.5em; }
 .mail-source-stats .acct-tb-stat-value { font-size: 23px; line-height: 26px; }
 .mail-source-stats [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
 @media (max-width: 879px), (max-height: 610px) {
   .aliases-page .mail-source-stats .op-seg-tab { padding: 5px 1px; justify-content: center; }
   .mail-source-stats .op-seg-tab > :not(:first-child) { display: none; }
-  .mail-source-stats .op-seg-tab > span:first-child { text-align: center; gap: 1px; }
+  .mail-source-stats .op-seg-tab > span:first-child { text-align: center; min-width: 0; gap: 1px; }
   .mail-source-stats .acct-tb-stat-value { font-size: 17px; line-height: 21px; }
 }

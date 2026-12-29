@@ -10,9 +10,10 @@ import { api } from '../src/lib/api';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { BatchQuantity } from '../src/components/BatchGeneration';
 import { OverviewDistribution } from '../src/components/OverviewDistribution';
-import { accountSuffix, usesLocalRelay } from '../src/lib/format';
+import { accountSuffix, maskedRelayTarget, usesLocalRelay } from '../src/lib/format';
 import type { Account } from '../src/lib/types';
 import { getTasks, startTask } from '../src/lib/tasks';
+import { ForwardingPage } from '../src/pages/ForwardingPage';
 import { TasksPage } from '../src/pages/TasksPage';
 import { OverviewTrend } from '../src/components/OverviewTrend';
 import { LogsPage } from '../src/pages/LogsPage';
@@ -44,6 +45,13 @@ const account = { email: 'custom@example.com', imap_host: ' MX.Example.com ' } a
 assert.equal(usesLocalRelay(account, 'mx.example.com'), true);
 assert.equal(usesLocalRelay(account, ''), false);
 assert.equal(usesLocalRelay(null, 'mx.example.com'), false);
+assert.equal(maskedRelayTarget(' relay-user@mx.example.com '), 'r•••@mx.example.com');
+assert.equal(maskedRelayTarget('internal_username'), '已配置收件账号');
+assert.equal(maskedRelayTarget(null), '已配置收件账号');
+assert.match(emptyTasks, /进行中 0 项.*需处理 0 项.*已完成 0 项/);
+const forwarding = render(<ForwardingPage />);
+assert.match(forwarding, /搜索转发主号/);
+assert.match(forwarding, /Maddy 转发/);
 assert.equal(accountSuffix(account), 'example.com');
 assert.equal(accountSuffix({ ...account, email_suffix: '@custom.example' }), 'custom.example');
 const distribution = render(<OverviewDistribution external={2} vault={1} cloud={1} custom={2} loading={false} />);
@@ -52,6 +60,7 @@ assert.match(distribution, /data-sliding-segments/);
 assert.match(emptyTasks, /console-topbar-count|console-flush-page/);
 for (const [html, count, panel] of [
   [emptyTasks, 4, 'tasks-table-panel'],
+  [forwarding, 3, 'forwarding-list'],
   [render(<AuditPage />), 3, 'audit-table-panel'],
   [render(<LogsPage />), 5, 'logs-table-panel'],
 ] as const) {

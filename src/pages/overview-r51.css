@@ -81,7 +81,7 @@
   line-height: 18px;
   padding: 0;
 }
-.r51-recent .op-notice-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 7px; }
+.r51-recent .op-notice-open { row-gap: 0; padding-block: 7px; }
 .r51-recent .op-notice-detail { font-size: 12px; }
 .r51-recent .r51-heading { margin-bottom: 6px; }
 .r51-overview .r51-notice[data-tone="running"] {

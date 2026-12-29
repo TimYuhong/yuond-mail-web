@@ -42,6 +42,12 @@ export function accountSuffix(account: Account): string {
   return (account.email_suffix || account.email || '').trim().replace(/^.*@/, '');
 }
 
+export function maskedRelayTarget(target?: string | null): string {
+  const address = target?.trim() ?? '';
+  const at = address.lastIndexOf('@');
+  return at > 0 ? address[0] + '•••' + address.slice(at) : '已配置收件账号';
+}
+
 export function usesLocalRelay(account: Account | null, mailHost: string): boolean {
   return Boolean(account?.imap_host?.trim() && mailHost.trim() &&
     account.imap_host.trim().toLowerCase() === mailHost.trim().toLowerCase());
