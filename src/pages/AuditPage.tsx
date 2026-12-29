@@ -13,6 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuTrigger,
@@ -455,21 +456,7 @@ export function AuditPage() {
               </Button>
             ) : null}
 
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={() => void loadPage(committedPage)}
-              disabled={loading}
-              aria-label="刷新审计记录"
-            >
-              <RefreshCw
-                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
-                strokeWidth={1.7}
-              />
-              <span className="hidden sm:inline">刷新</span>
-            </Button>
+            <ConsoleRefresh label="刷新审计记录" busy={loading} onClick={() => void loadPage(committedPage)} />
           </>
         }
       />

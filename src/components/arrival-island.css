@@ -1,12 +1,6 @@
 /* Compact arrival capsule + in-place recent-code panel. */
 .op-mail-island.arrival-island {
-  position: fixed;
-  z-index: var(--ds-z-sticky);
-  top: 62px;
-  left: 50%;
-  translate: -50% 0;
   align-self: center;
-  width: min(360px, calc(100vw - 24px));
   height: auto;
   min-width: 0;
   padding: 0;
@@ -19,17 +13,6 @@
   font-size: 13px;
   color: #53505a;
   white-space: normal;
-}
-
-@container mail-island-slot (min-width: 360px) {
-  .op-mail-island.arrival-island {
-    position: relative;
-    top: auto;
-    left: auto;
-    inset: auto;
-    translate: none;
-    width: min(360px, 100%);
-  }
 }
 
 .arrival-island .arrival-bar {
@@ -391,10 +374,6 @@
 .arrival-island .arrival-panel { border-radius: inherit; border-top: 0; background: var(--op-sheet); }
 @media (min-width: 640px) {
   .arrival-island .arrival-bar { height: 46px; padding-block: 1px; }
-  .op-mail-island.arrival-island { width: min(420px, calc(100vw - 24px)); }
-  @container mail-island-slot (min-width: 360px) {
-    .op-mail-island.arrival-island { width: min(420px, 100%); }
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .arrival-island .arrival-row { animation: arrival-content-in 180ms ease-out both; }
@@ -428,10 +407,11 @@
   border-radius: 10px;
 }
 @media (pointer: coarse) { .arrival-earlier { min-height: 38px; } }
-@media (max-width: 639px) {
-  .op-mail-island.arrival-island {
-    top: calc(var(--op-topbar-height, 52px) + 10px);
-    width: min(420px, 100vw - 24px);
+@container console-sheet (width < 940px) {
+  /* Let the existing motion height drive the header during expansion too. */
+  .arrival-island .arrival-panel-wrap {
+    position: relative;
+    inset: auto;
   }
 }
 @media (max-width: 319px) {

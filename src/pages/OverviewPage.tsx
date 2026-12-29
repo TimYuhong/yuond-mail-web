@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Globe, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Globe, Loader2, Plus } from 'lucide-react';
 import { YuondMark } from '@/components/YuondMark';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { Skeleton } from '@/components/ui/skeleton';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -674,8 +675,9 @@ export function OverviewPage() {
         }
         actions={
           <>
-            <Button
-              type="button"
+            <ConsoleRefresh
+              label="刷新总览"
+              busy={loading}
               variant="ghost"
               size="sm"
               className="r51-action max-sm:size-9 max-sm:px-0"
@@ -683,12 +685,7 @@ export function OverviewPage() {
                 void loadOverview();
                 trend.onRetry();
               }}
-              disabled={loading}
-              aria-label="刷新总览"
-            >
-              <RefreshCw className={`size-3.5 ${loading && !reducedMotion ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              <span className="hidden sm:inline">刷新</span>
-            </Button>
+            />
             <Button
               type="button"
               size="sm"

@@ -941,54 +941,6 @@
   }
 }
 
-/* Summary totals double as filters. Keep the shared sliding plate and keyboard model. */
-.console-stat-summary {
-  position: relative;
-  overflow: hidden;
-  padding: 8px;
-  background: linear-gradient(105deg, var(--op-sheet) 25%, var(--op-recessed) 70%, var(--op-tint));
-}
-.console-stat-summary .task-flight {
-  position: absolute;
-  right: 10px;
-  top: 7%;
-  width: min(17%, 185px);
-  height: 86%;
-  color: var(--op-accent);
-  pointer-events: none;
-}
-.console-stat-tabs [data-filter="attention"] { color: var(--op-status-warn-text); }
-.console-stat-tabs [data-filter="running"] { color: var(--mail-info); }
-.console-stat-tabs [data-filter="done"] { color: var(--op-status-ok-text); }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .task-flight { transition: transform 180ms ease; }
-  html:not([data-quiet]) .console-stat-summary:hover .task-flight { transform: translate(4px,-3px); }
-}
-.console-stat-summary .console-stat-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-  background: transparent;
-  border: 0;
-  padding: 2px;
-}
-.console-stat-tabs > .op-seg-tab {
-  height: auto;
-  min-width: 0;
-  flex-direction: column;
-  padding: 12px 0;
-  gap: 8px;
-  border-radius: 9px;
-  font-size: 13px;
-}
-.console-stat-tabs [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
-@container (min-width: 42rem) {
-  .console-stat-summary:has(.task-flight) .console-stat-tabs { width: calc(100% - min(18%, 200px)); }
-  .console-stat-tabs > .op-seg-tab { align-items: flex-start; padding: 13px 18px; }
-  .console-stat-tabs .acct-tb-stat-value { font-size: 30px; line-height: 34px; }
-}
-
 .inbox-history .op-notices-list {
   padding: 0 10px;
   font-size: 13px;

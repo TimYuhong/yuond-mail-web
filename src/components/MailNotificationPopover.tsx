@@ -255,7 +255,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
             <span className="op-notices-pref-copy">
               <span className="op-notices-pref-title">隐藏通知详情</span>
               <span id={prefDescId} className="op-notices-pref-desc">
-                总览和通知隐藏来信详情。验证码仅显示平台、备注和脱敏邮箱。
+                总览、收件箱和通知隐藏来信详情。验证码仅显示平台、备注和脱敏邮箱。
               </span>
             </span>
             <Switch

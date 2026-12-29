@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { MailStatLink, MailArtwork } from '../src/components/MailArtwork';
 import { SenderMark } from '../src/components/SenderMark';
+import { ConsoleStats } from '../src/components/ConsoleStats';
+import { ConsoleRefresh } from '../src/components/ConsoleRefresh';
 import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
 import { TooltipProvider } from '../src/components/ui/tooltip';
@@ -34,6 +36,22 @@ assert.match(unknownSender, /class="account-mark"/);
 assert.doesNotMatch(unknownSender, /#a259ff|example.org|<img/);
 assert.doesNotMatch(render(<SenderMark />), /account-mark|#a259ff/);
 assert.match(render(<StatusPill tone="info">信息</StatusPill>), /var\(--mail-info\)/);
+const mailboxFilters = render(<ConsoleStats label="筛选外部邮箱" controls="aliases-table-panel"
+  value="all" onChange={() => {}} unit="" options={[
+    { value: 'all', label: '全部', count: 0, art: <MailArtwork kind="stack" /> },
+    { value: 'icloud', label: 'iCloud', count: '—' },
+  ]} />);
+assert.match(mailboxFilters, /aria-label="全部 0"/);
+assert.match(mailboxFilters, /aria-label="iCloud"/);
+assert.match(mailboxFilters, /data-sliding-segments/);
+assert.match(mailboxFilters, /console-stat-tabs/);
+const busyRefresh = render(<ConsoleRefresh label="刷新收件箱" busy onClick={() => {}} />);
+assert.match(busyRefresh, /aria-label="刷新收件箱"/);
+assert.match(busyRefresh, /aria-busy="true"/);
+assert.match(busyRefresh, /disabled=""/);
+assert.match(busyRefresh, /motion-safe:animate-spin/);
+const manualRefresh = render(<ConsoleRefresh label="刷新日志" busy disabled={false} onClick={() => {}} />);
+assert.doesNotMatch(manualRefresh, /disabled=""/);
 const emptyTasks = render(<TasksPage />);
 assert.match(emptyTasks, /暂无任务/);
 assert.match(emptyTasks, /aria-label="搜索任务"/);

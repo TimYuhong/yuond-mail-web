@@ -84,13 +84,10 @@ a[aria-current='page'] .op-nav-icon {
 .op-mail-island {
   --arrival-edge: #f5bbc1;
   --arrival-halo: rgb(244 133 149 / 33%);
-  position: fixed;
+  position: relative;
   z-index: var(--ds-z-sticky);
   isolation: isolate;
-  top: 62px;
-  left: 50%;
-  translate: -50% 0;
-  width: min(520px, calc(100vw - 32px));
+  width: min(420px, 100%, 100vw - 24px);
   height: 44px;
   padding: 0 42px;
   display: flex;
@@ -231,30 +228,37 @@ a[aria-current='page'] .op-nav-icon {
 
 .op-mail-island button:focus-visible { outline: 2px solid #6585c8; outline-offset: -2px; }
 
-/* Measure only the gap between the actual title and action slots. */
-.op-mail-island-slot {
-  display: contents;
+/* Measure the workspace after sidebar layout, including during collapse.
+   Keep the slot in flow at every size. There is no row without an arrival. */
+.op-sheet-r51 {
+  container: console-sheet / inline-size;
 }
 
-@media (min-width: 640px) {
+.op-mail-island-slot {
+  display: flex;
+  min-width: 0;
+  justify-content: center;
+  flex: 1 0 360px;
+}
+[data-r51-shell-topbar] > div:has(+ .op-mail-island-slot) {
+  flex: 0 1 auto;
+}
+
+/* Allow room for the title, 360px island, actions and header padding. */
+@container console-sheet (width < 940px) {
+  [data-r51-shell-topbar]:has(> .op-mail-island-slot) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+  }
   [data-r51-shell-topbar] > div:has(+ .op-mail-island-slot) {
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    min-height: 51px;
   }
   .op-mail-island-slot {
-    display: flex;
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: center;
-    container: mail-island-slot / inline-size;
-  }
-}
-@container mail-island-slot (min-width: 360px) {
-  .op-mail-island {
-    position: relative;
-    width: min(520px, 100%);
-    min-width: 0;
-    inset: auto;
-    translate: none;
+    order: 1;
+    flex-basis: 100%;
+    padding-bottom: 8px;
   }
 }
 
@@ -264,7 +268,6 @@ a[aria-current='page'] .op-nav-icon {
 
 @media (max-width: 540px) {
   .op-mail-island {
-    width: calc(100vw - 24px);
     padding: 0 36px 0 16px;
     font-size: 13px;
     gap: 5px;
@@ -321,6 +324,9 @@ a[aria-current='page'] .op-nav-icon {
 }
 
 @media (max-width: 1023px) {
+  html:has([data-r51-shell-topbar]) {
+    scroll-padding-top: var(--op-topbar-height, 52px);
+  }
   .op-app-frame-r51 [data-r51-shell-topbar='true'] {
     box-shadow: 0 1px 0 color-mix(in srgb, var(--op-border) 72%, transparent),
       0 8px 24px -22px color-mix(in srgb, var(--op-text-1) 24%, transparent);

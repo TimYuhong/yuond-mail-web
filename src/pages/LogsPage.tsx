@@ -7,13 +7,8 @@ import { useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
+import { ConsoleDetailDialog } from '@/components/ConsoleDetailDialog';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -408,20 +403,7 @@ export function LogsPage() {
               </Button>
             ) : null}
 
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="h-[30px] rounded-[7px] px-2.5 text-[12px]"
-              onClick={handleManualRefresh}
-              aria-label="刷新日志"
-            >
-              <RefreshCw
-                className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
-                strokeWidth={1.7}
-              />
-              <span className="hidden sm:inline">刷新</span>
-            </Button>
+            <ConsoleRefresh label="刷新日志" busy={loading} onClick={handleManualRefresh} disabled={false} />
           </>
         }
       />
@@ -753,52 +735,45 @@ export function LogsPage() {
         </div>
       </footer>
 
-      <Dialog open={Boolean(detailTarget)} onOpenChange={(open) => !open && setDetailTarget(null)}>
-        <DialogContent className="max-h-[88dvh] gap-3 overflow-y-auto p-4 sm:max-w-[620px] sm:p-5">
-          <DialogHeader className="gap-1 pr-7 text-left">
-            <DialogTitle className="text-[15px] leading-snug font-semibold">日志详情</DialogTitle>
-            <DialogDescription className="text-[12px] leading-relaxed">
-              完整的日志元数据与结构化属性，时间按本地时区显示，原始值保留在 JSON 中。
-            </DialogDescription>
-          </DialogHeader>
-          {detailTarget ? (
-            <div className="space-y-3">
-              <dl className="console-detail-list text-[12px]">
-                {detailMeta.map((meta) => (
-                  <div key={meta.label} className="console-detail-row">
-                    <dt className="console-detail-key">{meta.label}</dt>
-                    <dd className={`console-detail-val ${meta.mono ? 'console-mono' : ''}`}>
-                      {meta.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+      <ConsoleDetailDialog
+        open={Boolean(detailTarget)}
+        onClose={() => setDetailTarget(null)}
+        title="日志详情"
+        description="完整的日志元数据与结构化属性，时间按本地时区显示，原始值保留在 JSON 中。"
+        actions={detailTarget && (
+          <InlineCopyButton
+            value={JSON.stringify(detailTarget, null, 2)}
+            label="复制日志"
+            text="复制日志"
+            className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
+          />
+        )}
+      >
+        {detailTarget ? (
+          <div className="space-y-3">
+            <dl className="console-detail-list text-[12px]">
+              {detailMeta.map((meta) => (
+                <div key={meta.label} className="console-detail-row">
+                  <dt className="console-detail-key">{meta.label}</dt>
+                  <dd className={`console-detail-val ${meta.mono ? 'console-mono' : ''}`}>
+                    {meta.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
 
-              <div className="console-detail-section">
-                <p className="console-detail-label">消息</p>
-                <p className="console-detail-message">{detailTarget.message || '—'}</p>
-              </div>
-
-              <div className="console-detail-section">
-                <p className="console-detail-label">JSON 属性</p>
-                <pre className="console-detail-json console-mono">{attributesJson || '—'}</pre>
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
-                <InlineCopyButton
-                  value={JSON.stringify(detailTarget, null, 2)}
-                  label="复制日志"
-                  text="复制日志"
-                  className="h-8 gap-1.5 px-2.5 text-sm has-[>svg]:px-2.5"
-                />
-                <Button type="button" size="sm" onClick={() => setDetailTarget(null)}>
-                  关闭
-                </Button>
-              </div>
+            <div className="console-detail-section">
+              <p className="console-detail-label">消息</p>
+              <p className="console-detail-message">{detailTarget.message || '—'}</p>
             </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+
+            <div className="console-detail-section">
+              <p className="console-detail-label">JSON 属性</p>
+              <pre className="console-detail-json console-mono" tabIndex={0}>{attributesJson || '—'}</pre>
+            </div>
+          </div>
+        ) : null}
+      </ConsoleDetailDialog>
     </BlurFade>
   );
 }

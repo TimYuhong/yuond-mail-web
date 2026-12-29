@@ -4,7 +4,7 @@ import { useId } from 'react';
 export function TaskFlight() {
   const id = useId();
   return (
-    <svg className="task-flight hidden @2xl:block" viewBox="0 0 225 115" aria-hidden="true">
+    <svg className="w-11 text-[var(--op-accent)]" viewBox="0 0 225 115" aria-hidden="true">
       <defs>
         <linearGradient id={id} x2=".65" y2="1">
           <stop stopColor="white" />

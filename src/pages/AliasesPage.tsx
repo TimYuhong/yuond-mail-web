@@ -1,8 +1,7 @@
 import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
-import { StatValue } from '../components/StatValue';
 import { MailArtwork } from '../components/MailArtwork';
-import { ConsoleFilter } from '@/components/ConsoleFilter';
+import { ConsoleStats } from '@/components/ConsoleStats';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -16,7 +15,6 @@ import {
   MailPlus,
   MoreHorizontal,
   Plus,
-  RefreshCw,
   SearchX,
   Star,
   Trash2,
@@ -29,6 +27,7 @@ import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMai
 import { BlurFade } from '@/components/ui/blur-fade';
 import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
@@ -842,22 +841,11 @@ export function AliasesPage() {
   const quickOptions = ([
     ['all', '全部', 'stack'], ['unread', '有未读', 'unread'],
     ['custom', '自建域名', 'tray'], ['icloud', 'iCloud', 'cloud'],
-  ] as const).map(([value, title, art]) => {
-    const count = data?.counts?.[value] ?? priorCounts?.[value];
-    return {
-      value,
-      name: count == null ? title : `${title} ${count}`,
-      label: (
-        <>
-          <span className="grid min-w-0 gap-1 text-left">
-            <span>{title}</span>
-            <StatValue value={count ?? '—'} />
-          </span>
-          {art === 'cloud' ? <AccountMark name="iCloud" custom={false} /> : <MailArtwork kind={art} />}
-        </>
-      ),
-    };
-  });
+  ] as const).map(([value, label, art]) => ({
+    value, label,
+    count: data?.counts?.[value] ?? priorCounts?.[value] ?? '—',
+    art: art === 'cloud' ? <AccountMark name="iCloud" custom={false} /> : <MailArtwork kind={art} />,
+  }));
   const hasPageItems = visibleItems.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = hasPageItems ? page * PAGE_SIZE + visibleItems.length : 0;
@@ -891,18 +879,14 @@ export function AliasesPage() {
         flush
         actions={
           <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="op-topbar-btn aliases-refresh"
+            <ConsoleRefresh
+              label="刷新列表"
+              busy={loading || refreshing}
               onClick={refresh}
               disabled={refreshing}
-              aria-label="刷新列表"
-            >
-              <RefreshCw className={`size-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              <span className="hidden sm:inline">刷新</span>
-            </Button>
+              variant="ghost" size="sm"
+              className="op-topbar-btn aliases-refresh"
+            />
 
             <Button
               type="button"
@@ -1003,17 +987,16 @@ export function AliasesPage() {
 
       <BlurFade duration={0.15} offset={0} blur="0px" className="mail-page aliases-page aliases-flush-page">
         {/* Seamless Full-Bleed Toolbar Strip */}
-        <div className="op-toolbar-strip space-y-2">
-          <ConsoleFilter
-            value={quickFilter}
-            options={quickOptions}
-            className="mail-source-stats" buttonClassName="tabular-nums"
-            label="筛选外部邮箱"
-            controls={ALIASES_TABLE_ID}
-            onChange={setQuickFilter}
-          />
-
+        <div className="op-toolbar-strip">
           <div className="aliases-search-row flex flex-wrap items-center gap-2">
+            <ConsoleStats<QuickFilter>
+              label="筛选外部邮箱"
+              controls={ALIASES_TABLE_ID}
+              value={quickFilter}
+              options={quickOptions}
+              unit=""
+              onChange={setQuickFilter}
+            />
             <form
               className="mail-search min-w-[200px] flex-1 sm:max-w-[340px]"
               onSubmit={(e) => {

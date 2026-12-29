@@ -7,9 +7,7 @@ import { InlineCopyButton } from '@/components/InlineCopyButton';
 import { StatusDot, StatusPill } from '@/components/MailBadges';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+import { ConsoleDetailDialog } from '@/components/ConsoleDetailDialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageTopbar } from '../context/TopbarContext';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
@@ -54,16 +52,10 @@ function TaskResult({ task }: { task: Task }) {
   );
 }
 
-function TaskDetails({ task, close }: { task: Task; close: () => void }) {
-  const { title, subject, started, state, requestId, addresses } = task;
+function TaskDetails({ task }: { task: Task }) {
+  const { started, state, requestId, addresses } = task;
   return (
     <>
-      <DialogHeader className="gap-1 pr-7 text-left">
-        <DialogTitle className="text-[15px] leading-snug font-semibold">{title}</DialogTitle>
-        <DialogDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
-          T-{task.id} · {subject}
-        </DialogDescription>
-      </DialogHeader>
       <dl className="console-detail-list text-xs">
         <div className="console-detail-row">
           <dt className="console-detail-key">开始时间</dt>
@@ -93,14 +85,6 @@ function TaskDetails({ task, close }: { task: Task; close: () => void }) {
           <pre className="console-detail-json console-mono" tabIndex={0}>{addresses.join('\n')}</pre>
         </section>
       )}
-      <DialogFooter>
-        {requestId && (
-          <Button asChild variant="outline" size="sm">
-            <Link to={'/audit?q=' + encodeURIComponent(requestId)}>查看操作审计</Link>
-          </Button>
-        )}
-        <Button size="sm" onClick={close}>关闭</Button>
-      </DialogFooter>
     </>
   );
 }
@@ -165,19 +149,13 @@ export function TasksPage() {
           </Button>
         }
       />
-      <section className="op-toolbar-strip" aria-label="本次会话">
-        <ConsoleStats<Filter> label="任务状态" controls={TABLE_ID} artwork={<TaskFlight />}
+      <section className="op-toolbar-strip flex flex-wrap items-center justify-between gap-2" aria-label="本次会话">
+        <ConsoleStats<Filter> label="任务状态" controls={TABLE_ID}
           options={FILTERS.map(option => ({ ...option, count: groups[option.value].length }))}
           value={filter} onChange={setFilter} />
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[13px] font-medium text-[var(--op-text-1)]">{FILTERS.find(option => option.value === filter)?.label}任务</span>
-            <span className="text-xs text-[var(--op-text-3)]">本次会话保留最近 30 项，刷新或退出后清空</span>
-          </div>
-          <div className="relative flex min-w-0 flex-auto items-center @2xl:max-w-[360px]">
-            <ConsoleSearch label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
-              onChange={setQuery} onClear={() => setQuery('')} />
-          </div>
+        <div className="relative flex min-w-0 flex-auto items-center @3xl:max-w-[360px]">
+          <ConsoleSearch label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
+            onChange={setQuery} onClear={() => setQuery('')} />
         </div>
       </section>
       {modals.loaded.alias && (
@@ -187,7 +165,7 @@ export function TasksPage() {
       <div id={TABLE_ID} className="console-flush-table @container">
         {visible.length === 0 ? (
           <ConsoleEmptyState
-            icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <ListChecks className="size-5" strokeWidth={1.7} />}
+            icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <TaskFlight />}
             title={filtered ? '暂无符合条件的任务' : '暂无任务'}
             description={filtered ? '试试其他关键词，或清空筛选查看本次会话的所有任务。' : '批量生成邮箱、修改标签、检测 MX 和切换转发的结果会显示在这里。'}
             actions={filtered ? (
@@ -245,14 +223,23 @@ export function TasksPage() {
           </Table>
         )}
       </div>
-      <footer className="op-table-footer text-xs text-[var(--op-text-3)] tabular-nums" role="status">
+      <footer className="op-table-footer flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[var(--op-text-3)] tabular-nums" role="status">
         {filtered ? `匹配 ${visible.length} 项，共 ${tasks.length} 项` : `共 ${tasks.length} 项任务`}
+        <span>保留最近 30 项，刷新或退出后清空</span>
       </footer>
-      <Dialog open={Boolean(current)} onOpenChange={(open) => { if (!open) close(); }}>
-        <DialogContent className="max-h-[88dvh] gap-3 overflow-y-auto p-4 sm:max-w-[620px] sm:p-5">
-          {current && <TaskDetails task={current} close={close} />}
-        </DialogContent>
-      </Dialog>
+      <ConsoleDetailDialog
+        open={Boolean(current)}
+        onClose={close}
+        title={current?.title ?? '任务详情'}
+        description={current && `T-${current.id} · ${current.subject}`}
+        actions={current?.requestId && (
+          <Button asChild variant="outline" size="sm">
+            <Link to={'/audit?q=' + encodeURIComponent(current.requestId)}>查看操作审计</Link>
+          </Button>
+        )}
+      >
+        {current && <TaskDetails task={current} />}
+      </ConsoleDetailDialog>
     </BlurFade>
   );
 }

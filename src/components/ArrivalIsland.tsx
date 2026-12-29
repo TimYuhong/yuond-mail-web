@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -134,12 +135,17 @@ export function ArrivalIsland({
     if (swipeRef.current?.pointerId === event.pointerId) swipeRef.current = null;
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return;
+    const events = new AbortController();
+    const { signal } = events;
+    const editing = () => document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+    let leavingEditor = false;
+    let releaseTimer: number | undefined;
     const sync = () => {
+      if (signal.aborted) return;
       const dialog = document.querySelector('[role="alertdialog"], [role="dialog"][data-state="open"]:not(.inbox-drawer-r51), .op-notices[data-state="open"]');
-      const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
-      const blocked = Boolean(dialog || editing);
+      const blocked = Boolean(dialog || editing() || leavingEditor);
       setBlocked(blocked);
       if (blocked) {
         setExpanded(false);
@@ -147,16 +153,33 @@ export function ArrivalIsland({
         setFocused(false);
       }
     };
-    sync();
+    // A pointer blurs the input before its click is dispatched. Re-inserting the
+    // row in that gap would move the filter out from under the finger.
+    const release = () => {
+      if (!leavingEditor) return;
+      window.clearTimeout(releaseTimer);
+      releaseTimer = window.setTimeout(() => {
+        leavingEditor = false;
+        sync();
+      }, 0);
+    };
+    document.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || !editing()) return;
+      window.clearTimeout(releaseTimer);
+      leavingEditor = true;
+    }, { signal, capture: true });
+    document.addEventListener('pointerup', release, { signal, capture: true });
+    document.addEventListener('pointercancel', release, { signal, capture: true });
+    window.addEventListener('blur', release, { signal });
+    document.addEventListener('focusin', sync, { signal });
+    document.addEventListener('focusout', () => queueMicrotask(sync), { signal });
     const observer = new MutationObserver(sync);
     observer.observe(document.body, { childList: true });
-    const afterBlur = () => queueMicrotask(sync);
-    document.addEventListener('focusin', sync);
-    document.addEventListener('focusout', afterBlur);
+    sync();
     return () => {
+      events.abort();
+      window.clearTimeout(releaseTimer);
       observer.disconnect();
-      document.removeEventListener('focusin', sync);
-      document.removeEventListener('focusout', afterBlur);
     };
   }, [active]);
 

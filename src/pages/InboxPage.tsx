@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Inbox, RefreshCw } from 'lucide-react';
+import { Inbox } from 'lucide-react';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { ConsoleEmptyState } from '../components/ConsoleEmptyState';
 import { ConsoleFilter } from '../components/ConsoleFilter';
 import { ConsoleSearch } from '../components/ConsoleSearch';
@@ -41,9 +42,9 @@ export function InboxPage() {
   };
   return (
     <BlurFade className="console-flush-page @container">
-      <PageTopbar title="收件箱" flush badge={<span className="console-topbar-count">{items.length} 条通知</span>} actions={<Button variant="outline" size="sm" onClick={update} disabled={refreshing}>
-        <RefreshCw className={refreshing ? 'size-3.5 motion-safe:animate-spin' : 'size-3.5'} />刷新
-      </Button>} />
+      <PageTopbar title="收件箱" flush badge={<span className="console-topbar-count">{items.length} 条通知</span>} actions={
+        <ConsoleRefresh label="刷新收件箱" busy={refreshing} onClick={update} />
+      } />
       <section className="op-toolbar-strip space-y-3" aria-label="最近来信">
         <div className="mail-stat-row">
           <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />

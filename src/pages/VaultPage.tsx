@@ -21,6 +21,7 @@ import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMai
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenuItem,
@@ -557,17 +558,13 @@ export function VaultPage() {
           <>
             <div className="vault-topbar-groups">{renderGroupTabs()}</div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="op-topbar-btn"
+            <ConsoleRefresh
+              label="刷新自用收藏"
+              busy={loading}
               onClick={() => loadVault(false)}
-              aria-label="刷新自用收藏"
-            >
-              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
-              <span className="hidden sm:inline">刷新</span>
-            </Button>
+              disabled={false} size="sm"
+              className="op-topbar-btn"
+            />
           </>
         }
       />

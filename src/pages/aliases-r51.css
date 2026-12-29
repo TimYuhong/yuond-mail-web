@@ -4,16 +4,12 @@
   background: var(--op-workspace);
 }
 .aliases-page .op-toolbar-strip {
-  margin: 18px var(--alias-gutter) 13px;
+  margin: 12px var(--alias-gutter);
   padding: 0;
   border: 0;
   background: transparent;
 }
 .aliases-page .aliases-search-row { gap: 10px; }
-@media (min-width: 1280px) {
-  .aliases-page .aliases-search-row { flex-wrap: wrap; }
-  .aliases-page .op-seg-tabs { flex-shrink: 0; }
-}
 .aliases-page .mail-search { min-width: 160px; }
 .aliases-page .aliases-toolbar-select { width: clamp(135px, 15vw, 179px); }
 .aliases-page .aliases-toolbar-select > label {
@@ -29,31 +25,12 @@
 }
 .aliases-page .mail-search-input,
 .aliases-page .aliases-toolbar-select input {
-  height: 36px;
+  height: 34px;
   background: var(--op-sheet);
   border: 1px solid var(--op-border);
   box-shadow: var(--op-shadow-card);
   font-size: 13px;
   border-radius: 9px;
-}
-.aliases-page .op-seg-tabs {
-  min-width: 0;
-  max-width: 100%;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--op-sheet);
-  border: 1px solid var(--op-border);
-}
-.aliases-page .op-seg-tab {
-  flex: 0 0 auto;
-  height: 29px;
-  padding-inline: 8px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.aliases-page .op-seg-tabs .op-seg-tab {
-  color: var(--op-text-2);
-  font-weight: 500;
 }
 .aliases-page .mail-batch-bar {
   margin: 0 var(--alias-gutter) 12px;
@@ -155,15 +132,7 @@
     gap: 8px;
   }
   .aliases-page .mail-search, .aliases-page .aliases-toolbar-select { width: 100%; min-width: 0; max-width: none; }
-  .aliases-page .op-seg-tabs {
-    grid-column: 1 / -1;
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    padding: 2px;
-    gap: 1px;
-  }
-  .aliases-page .op-seg-tab { flex: 1 0 auto; min-width: max-content; padding: 0 3px; font-size: 12px; }
+  .aliases-page .console-stat-tabs { grid-column: 1 / -1; width: 100%; }
   .aliases-page .mail-table, .aliases-page .mail-table tbody { display: block; width: 100%; }
   .aliases-page .mail-table thead { display: none; }
   .aliases-page .mail-mobile-select { display: flex; padding: 8px 12px; }
@@ -340,31 +309,16 @@
   .op-sheet-r51 .op-topbar-btn.aliases-create { width: 30px; padding: 0; }
 }
 
-.aliases-page .mail-source-stats {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  padding: 5px;
-  border-radius: 14px;
-  box-shadow: var(--op-shadow-card);
+/* Budget the minimum search width before flex line-breaking, then grow it.
+   A max-content basis would orphan the shortcut button at laptop widths. */
+@container console-sheet (width >= 980px) {
+  .aliases-page .mail-search { flex-basis: 160px; }
 }
-.aliases-page .mail-source-stats .op-seg-tab {
-  height: auto;
-  min-width: 0;
-  padding: 10px clamp(12px, 1.3vw, 24px);
-  align-items: center;
-  justify-content: center;
-  gap: clamp(14px, 2.2vw, 42px);
-  --art-width: 48px;
-  border-radius: 10px;
+@container console-sheet (760px <= width < 980px) {
+  .aliases-page .console-stat-tabs { width: 100%; }
+  .aliases-page .console-stat-tabs > .op-seg-tab { flex: 1 0 auto; }
+  .aliases-page .mail-search { max-width: none; }
 }
-.mail-source-stats .op-seg-tab > span:first-child { min-width: 4.5em; }
-.mail-source-stats .acct-tb-stat-value { font-size: 23px; line-height: 26px; }
-.mail-source-stats [aria-checked="true"] .acct-tb-stat-value { color: var(--op-accent); }
-@media (max-width: 879px), (max-height: 610px) {
-  .aliases-page .mail-source-stats .op-seg-tab { padding: 5px 1px; justify-content: center; }
-  .mail-source-stats .op-seg-tab > :not(:first-child) { display: none; }
-  .mail-source-stats .op-seg-tab > span:first-child { text-align: center; min-width: 0; gap: 1px; }
-  .mail-source-stats .acct-tb-stat-value { font-size: 17px; line-height: 21px; }
+@container console-sheet (width < 1160px) {
+  .aliases-page .aliases-toolbar-meta > span { display: none; }
 }

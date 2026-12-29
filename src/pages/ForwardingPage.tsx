@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Inbox, Layers, RefreshCw, Send } from 'lucide-react';
+import { ArrowUpRight, Inbox, Layers, Send } from 'lucide-react';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { AccountMark } from '../components/AccountMark';
 import { ConsoleStats } from '../components/ConsoleStats';
 import { ConsoleSearch } from '../components/ConsoleSearch';
@@ -49,14 +50,12 @@ export function ForwardingPage() {
   return (
     <BlurFade className="console-flush-page @container">
       <PageTopbar title="转发设置" flush badge={<span className="console-topbar-count">iCloud</span>} actions={
-        <Button size="sm" variant="outline" onClick={refresh} disabled={refreshing}>
-          <RefreshCw className={refreshing ? 'size-3.5 motion-safe:animate-spin' : 'size-3.5'} />刷新
-        </Button>
+        <ConsoleRefresh label="刷新转发设置" busy={refreshing} onClick={refresh} />
       } />
-      <section className="op-toolbar-strip" aria-label="iCloud 收件方式">
+      <section className="op-toolbar-strip flex flex-wrap items-center gap-2" aria-label="iCloud 收件方式">
         <ConsoleStats<Channel> label="按收件方式筛选" controls="forwarding-list" value={channel} onChange={setChannel}
           options={channels.map(option => ({ ...option, count: ready ? groups[option.value].length : '—' }))} />
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-between gap-3">
           <div className="relative flex min-w-0 flex-auto items-center @2xl:max-w-[340px]">
             <ConsoleSearch label="搜索转发主号" placeholder="搜索主号名称或邮箱…" value={query}
               onChange={setQuery} onClear={() => setQuery('')} />

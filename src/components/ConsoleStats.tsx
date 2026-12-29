@@ -2,39 +2,38 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ConsoleFilter } from './ConsoleFilter';
 import { StatValue } from './StatValue';
+import './console-stats.css';
 
 type Metric<T extends string> = {
   value: T;
   label: string;
   count: number | string;
-  Icon: LucideIcon;
+  Icon?: LucideIcon;
+  art?: ReactNode;
 };
 
-export function ConsoleStats<T extends string>({ label, controls, options, value, onChange, artwork }: {
+export function ConsoleStats<T extends string>({ label, controls, options, value, onChange, unit = ' 项' }: {
   label: string;
   controls: string;
   options: readonly Metric<T>[];
   value: T;
   onChange: (value: T) => void;
-  artwork?: ReactNode;
+  unit?: string;
 }) {
   return (
-    <div className="console-stat-summary op-card">
-      <ConsoleFilter<T> label={label} controls={controls} className="console-stat-tabs"
-        value={value} onChange={onChange}
-        options={options.map(({ value, label, count, Icon }) => ({
-          value, name: `${label} ${count} 项`,
-          label: (
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <Icon data-filter={value} className="hidden size-4 @md:inline" strokeWidth={1.7} aria-hidden="true" />
-                {label}
-              </span>
-              <StatValue value={count} />
-            </>
-          ),
-        }))} />
-      {artwork}
-    </div>
+    <ConsoleFilter<T> label={label} controls={controls} className="console-stat-tabs"
+      value={value} onChange={onChange}
+      options={options.map(({ value, label, count, Icon, art }) => ({
+        value, name: count === '—' ? label : `${label} ${count}${unit}`,
+        label: (
+          <>
+            <span className="console-stat-icon" data-filter={value} aria-hidden="true">
+              {Icon ? <Icon size={14} strokeWidth={1.7} /> : art}
+            </span>
+            {label}
+            <StatValue value={count} />
+          </>
+        ),
+      }))} />
   );
 }

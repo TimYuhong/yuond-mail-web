@@ -4,6 +4,7 @@ import { Globe, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
+import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -168,18 +169,13 @@ export function AccountsPage() {
         title="主号管理"
         actions={
           <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
+            <ConsoleRefresh
+              label="刷新主号列表"
+              busy={refreshing}
               onClick={refresh}
-              disabled={refreshing}
-              aria-label="刷新主号列表"
-            >
-              <RefreshCw className={refreshing ? 'size-3.5 motion-safe:animate-spin' : 'size-3.5'} />
-              刷新
-            </Button>
+              variant="ghost"
+              className="hidden h-[30px] rounded-[7px] px-2.5 text-[12px] sm:inline-flex"
+            />
             <Button
               type="button"
               variant="outline"
