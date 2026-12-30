@@ -8,7 +8,7 @@ interface ConsoleFilterProps<T extends string | number> {
   tabs?: { idPrefix: string; panelPrefix: string };
   className?: string;
   buttonClassName?: string;
-  options: readonly { value: T; label: ReactNode; name?: string }[];
+  options: readonly { value: T; label: ReactNode; name?: string; controls?: string }[];
   value: T;
   onChange: (value: T) => void;
   /** A page with pending navigation can cancel it by reselecting the visible value. */
@@ -61,7 +61,7 @@ export function ConsoleFilter<T extends string | number>({
             role={tabs ? 'tab' : 'radio'}
             aria-selected={tabs ? active : undefined}
             aria-checked={tabs ? undefined : active}
-            aria-controls={tabs ? tabs.panelPrefix + option.value : controls}
+            aria-controls={tabs ? tabs.panelPrefix + option.value : option.controls ?? controls}
             tabIndex={active ? 0 : -1}
             data-active={active}
             aria-label={option.name}

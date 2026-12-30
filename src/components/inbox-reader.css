@@ -246,6 +246,7 @@
   flex: 1 0 0;
   min-height: max(180px, 32dvh);
   position: relative;
+  overflow: clip;
   border-block: 1px solid var(--op-border);
 }
 
@@ -255,8 +256,28 @@
   overflow: auto;
 }
 
-.inbox-reader-body > div[hidden] {
-  display: none;
+/* Keep both scrollports mounted. Interrupting a change reverses the current
+   transition instead of resetting the iframe or replaying an entrance. */
+.inbox-reader-body > div[aria-hidden="true"] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-reader-body[data-switching-enabled] > div {
+    transition: opacity var(--ds-duration-fast) ease,
+      transform var(--ds-duration-normal) cubic-bezier(.2,.8,.25,1),
+      visibility var(--ds-duration-normal);
+  }
+
+  .inbox-reader-body > div[aria-hidden="true"] {
+    transform: translateX(-10px);
+  }
+
+  .inbox-reader-body > div[role="region"][aria-hidden="true"] {
+    transform: translateX(10px);
+  }
 }
 
 .inbox-reader-body iframe {

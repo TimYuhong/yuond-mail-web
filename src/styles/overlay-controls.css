@@ -92,7 +92,7 @@
 }
 
 /* Size the existing animated chips without changing their motion or pressed states. */
-:is([data-slot="dialog-content"], .inbox-reader-actions) .jelly-radio--compact {
+[data-slot="dialog-content"] .jelly-radio--compact {
   --jr-h: var(--console-control-height);
   --jr-radius: var(--console-control-radius);
   --jr-font: 13px;
@@ -100,8 +100,6 @@
   --jr-pad-y: 0px;
   --jr-px: 10px;
   --jr-gap: 6px;
-}
-[data-slot="dialog-content"] .jelly-radio--compact {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

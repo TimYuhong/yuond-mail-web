@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
@@ -10,7 +10,7 @@ import { SenderMark } from './SenderMark';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineCopyButton } from './InlineCopyButton';
 import { Button } from '@/components/ui/button';
-import JellyRadio from '@/components/JellyRadio';
+import { ConsoleFilter } from './ConsoleFilter';
 import MorphIcon from '@/components/MorphIcon';
 import './inbox-reader.css';
 
@@ -51,23 +51,12 @@ export function InboxReader(props: InboxReaderProps) {
   const senderName = sender.name;
   const senderAddress = sender.email || sender.full || '未知发件人';
   const attachments = detail.attachments ?? [];
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const modeMotion = useRef<Animation | undefined>(undefined);
   const reducedMotion = usePrefersReducedMotion();
-  useLayoutEffect(() => () => modeMotion.current?.cancel(), [reducedMotion]);
+  const animateMode = htmlAvailable && textVisited && !reducedMotion;
 
-  function switchMode(value: string | number) {
-    const mode = value === 'text' ? 'text' : 'html';
-    if (mode === viewMode) return;
+  function switchMode(mode: 'html' | 'text') {
     if (mode === 'text') setTextVisited(true);
     onViewMode(mode);
-    modeMotion.current?.cancel();
-    if (reducedMotion) return;
-    modeMotion.current = bodyRef.current?.animate?.(
-      [{ transform: `translateX(${mode === 'text' ? 6 : -6}px)`, opacity: 0.72 },
-       { transform: 'translateX(0)', opacity: 1 }],
-      { duration: 130, easing: 'ease-out' },
-    );
   }
 
   return (
@@ -138,8 +127,8 @@ export function InboxReader(props: InboxReaderProps) {
           </details>
         )}
       </header>
-      <div className="inbox-reader-body" ref={bodyRef}>
-        <div id={panel + "-html"} hidden={!showingHtml}>
+      <div className="inbox-reader-body" data-switching-enabled={animateMode || undefined}>
+        <div id={panel + "-html"} inert={!showingHtml} aria-hidden={!showingHtml}>
           {htmlAvailable && (
             <iframe
               title="邮件网页正文"
@@ -149,7 +138,7 @@ export function InboxReader(props: InboxReaderProps) {
             />
           )}
         </div>
-        <div id={panel + "-text"} hidden={showingHtml} tabIndex={0} aria-label="纯文本正文" role="region">
+        <div id={panel + "-text"} inert={showingHtml} aria-hidden={showingHtml} tabIndex={0} aria-label="纯文本正文" role="region">
           {loading ? (
             <div className="history-reader-loading grid gap-3 py-5" role="status" aria-label="正在读取邮件">
               <Skeleton className="h-3 w-1/4" />
@@ -165,14 +154,13 @@ export function InboxReader(props: InboxReaderProps) {
       </div>
       <footer className="inbox-reader-actions">
         {htmlAvailable ? (
-          <JellyRadio
-            compact
-            ariaLabel="邮件视图模式"
+          <ConsoleFilter<'html' | 'text'>
+            label="邮件视图模式"
             value={viewMode}
             onChange={switchMode}
-            items={[
-              { value: 'html', label: '网页', ariaControls: panel + '-html' },
-              { value: 'text', label: '纯文本', ariaControls: panel + '-text' },
+            options={[
+              { value: 'html', label: '网页', controls: panel + '-html' },
+              { value: 'text', label: '纯文本', controls: panel + '-text' },
             ]}
           />
         ) : (

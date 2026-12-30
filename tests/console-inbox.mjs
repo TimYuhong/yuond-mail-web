@@ -35,7 +35,7 @@ function checkInbox() {
     };
   });
   const otp = ['111111', '234567', '', '987654'];
-  const body = i => '独立正文 [' + i + ']';
+  const body = i => '独立正文 [' + i + ']' + (i === 4 ? '\n长邮件测试'.repeat(90) : '');
   const calls = [], reads = [], responded = new Set(), failures = [];
   // Release A only after B has rendered, even if the app already aborted A.
   let release;
@@ -212,13 +212,25 @@ function checkInbox() {
     const frame = reader().querySelector('iframe');
     assert(frame.hasAttribute('sandbox') && frame.srcdoc.includes('网页正文'), 'Missing sandboxed HTML');
     assert(control('网页')?.getAttribute('aria-checked') === 'true', 'HTML is not the default');
+    const plate = reader().querySelector('[data-sliding-segments] .op-seg-plate');
+    const plain = reader().querySelector('[aria-label="纯文本正文"]');
+    const web = frame.parentElement;
+    assert(plate && plain.inert && !web.inert, 'Missing shared mode selector or inactive panel');
+    assert(control('网页').getAttribute('aria-controls') === web.id &&
+      control('纯文本').getAttribute('aria-controls') === plain.id, 'Mismatched mode targets');
     control('纯文本').click();
-    await wait(() => text() === body(4), 'plain alternative');
+    await wait(() => text() === body(4) && web.inert && !plain.inert, 'plain alternative');
+    plain.scrollTop = 135;
+    const saved = plain.scrollTop;
     control('网页').click();
     await wait(() => control('网页').getAttribute('aria-checked') === 'true' && frame.offsetWidth, 'HTML restored');
     assert(reader().querySelector('iframe') === frame, 'Recreated iframe on mode change');
-    control('纯文本').click();
-    await wait(() => control('纯文本').getAttribute('aria-checked') === 'true', 'plain again');
+    control('网页').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await wait(() => control('纯文本').getAttribute('aria-checked') === 'true' &&
+      getComputedStyle(web).visibility === 'hidden' && getComputedStyle(plain).opacity === '1', 'plain again');
+    assert(saved > 0 && plain.scrollTop === saved && !plain.inert && web.inert, 'Lost plain scroll or focus isolation');
+    assert(plate.isConnected && reader().querySelector('iframe') === frame, 'Remounted mode selector or HTML');
+    await wait(() => Math.abs(plate.offsetLeft - control('纯文本').offsetLeft) <= 1, 'mode indicator alignment');
     control('删除邮件').click();
     await wait(() => select('[role="dialog"]'), 'delete confirmation');
     all('[role="dialog"] button').find(b => b.textContent.trim() === '取消').click();
