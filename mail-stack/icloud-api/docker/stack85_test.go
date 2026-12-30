@@ -118,10 +118,10 @@ func (l lab80) stack(t *testing.T, ctx context.Context, project string, progress
 func (s *stack85) identity(t *testing.T, ctx context.Context, l lab80) {
 	t.Helper()
 	for _, c := range s.containers {
-		raw, e := l.docker(ctx, "inspect", "--type", "container", "--format", "{{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}", c.id).Output()
+		raw, e := l.docker(ctx, "inspect", "--type", "container", "--format", "{{.Id}} {{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}", c.id).Output()
 		check80(t, e)
 		got := strings.TrimSpace(string(raw))
-		if !strings.HasPrefix(got, "true 0 ") || (c.start != "" && got != c.start) {
+		if !strings.HasPrefix(got, c.id+" true 0 ") || (c.start != "" && got != c.start) {
 			t.Fatal("container restarted", c.name)
 		}
 		c.start = got
@@ -160,8 +160,14 @@ func (v stats85) record(c *container85, index int, phase string, ms int64) (stri
 		working -= inactive
 	}
 	cpu := v.CPU.Usage.Total
-	if v.ID != c.id || cpu == 0 || cpu < c.cpu || working == 0 || v.PIDs.Current == 0 {
-		return "", fmt.Errorf("invalid or reset container sample for %s", c.name)
+	// Moby 28's one-shot response omits ID on running Linux containers.
+	// The local socket URL selects one full ID without redirects; inspect
+	// verifies that ID, start time and restart count on both sides of the run.
+	if v.ID != "" && v.ID != c.id {
+		return "", fmt.Errorf("wrong container for %s", c.name)
+	}
+	if cpu == 0 || cpu < c.cpu || working == 0 || v.PIDs.Current == 0 {
+		return "", fmt.Errorf("invalid or reset sample for %s (cpu=%d last=%d working=%d pids=%d)", c.name, cpu, c.cpu, working, v.PIDs.Current)
 	}
 	c.cpu = cpu
 	var read, write uint64
@@ -244,6 +250,13 @@ func TestStackCounters85(t *testing.T) {
 	line, e := v.record(c, 1, "before", 123)
 	if e != nil || line != "1,before,123,nginx,42,300,225,11,17,2,1" {
 		t.Fatal(line, e)
+	}
+	v.ID = ""
+	if _, e = v.record(c, 2, "before", 124); e != nil {
+		t.Fatal("one-shot counters rejected", e)
+	}
+	if _, e = (stats85{}).record(c, 2, "before", 124); e == nil {
+		t.Fatal("empty response accepted")
 	}
 	v.CPU.Usage.Total = 1
 	if _, e = v.record(c, 1, "before", 124); e == nil {

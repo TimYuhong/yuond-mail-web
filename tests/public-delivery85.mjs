@@ -9,6 +9,15 @@ export async function publicDelivery({browser, headful, guest, short, token, sen
     failures.push(category);
     metric('public_failure=' + category);
   }
+  // A fresh headful Chrome can start built-in extension workers. Never
+  // accept a web worker, including one from another HTTP origin. Keep the
+  // native desktop context to observe real tab visibility without forced focus.
+  const webWorker = worker => !/^(chrome-extension|chrome):/.test(worker.url());
+  const noWorkers = async page => {
+    assert.equal(page.context().serviceWorkers().filter(webWorker).length, 0);
+    assert.equal(await page.evaluate(async () =>
+      (await navigator.serviceWorker.getRegistrations()).length), 0);
+  };
   async function visit(path, mobile) {
     const context = mobile ? await browser.newContext({
       viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
@@ -16,8 +25,8 @@ export async function publicDelivery({browser, headful, guest, short, token, sen
     // Playwright's serviceWorkers: 'block' injects a navigator.serviceWorker
     // read into every document. The sandboxed mail iframe correctly rejects
     // that access. Bypass workers at the network layer in both clean contexts.
-    assert.equal(context.serviceWorkers().length, 0);
-    context.on('serviceworker', () => fail('worker_started'));
+    assert.equal(context.serviceWorkers().filter(webWorker).length, 0);
+    context.on('serviceworker', worker => { if (webWorker(worker)) fail('worker_started'); });
     await context.route('**/*', route => {
       if (!route.request().serviceWorker()) return route.fallback();
       fail('worker_request');
@@ -68,6 +77,7 @@ export async function publicDelivery({browser, headful, guest, short, token, sen
       return route.continue();
     });
     await page.goto(guest + path);
+    await noWorkers(page);
     await until(() => held && subscribed, 'missing first requests');
     const rows = page.locator('.reader-row .reader-open');
     const expect = async n => {
@@ -145,11 +155,11 @@ export async function publicDelivery({browser, headful, guest, short, token, sen
   stage('public revocation');
   console.log('vault');
   assert.equal((await receive()).vault,true);
-  for (const {page,context} of [a,b]) {
+  for (const {page} of [a,b]) {
     await page.getByRole('heading',{name:'链接已失效'}).waitFor();
     assert.equal(await page.locator('.reader-row, iframe, .reader-article').count(),0);
     assert.ok(!(await page.locator('body').innerText()).includes('Delivery'));
-    assert.equal(context.serviceWorkers().length, 0);
+    await noWorkers(page);
   }
   assert.deepEqual(failures,[]);
   metric('public_live=2/2 native_background=1 idle_reads=0 revoked=2/2');
