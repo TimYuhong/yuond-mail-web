@@ -142,7 +142,7 @@ func (r *Reader) filters(ctx context.Context, q Query) (selection, bool, error) 
 
 // Check the exact delivery, never the message ID alone. The explicit ordinal
 // keeps each result attached to its row regardless of SQLite's join order.
-func (r *Reader) flags(ctx context.Context, batch []delivery) error {
+func flags(ctx context.Context, state rowSource, batch []delivery) error {
 	var values strings.Builder
 	args := make([]any, 0, 2*len(batch))
 	for i, d := range batch {
@@ -152,7 +152,7 @@ func (r *Reader) flags(ctx context.Context, batch []delivery) error {
 		fmt.Fprintf(&values, "(%d,?,?)", i)
 		args = append(args, d.aliasID, d.id)
 	}
-	rows, err := r.state.QueryContext(ctx, `WITH target(i,alias_id,message_id) AS (VALUES `+values.String()+`)
+	rows, err := state.QueryContext(ctx, `WITH target(i,alias_id,message_id) AS (VALUES `+values.String()+`)
         SELECT t.i, r.message_id IS NOT NULL,v.account_id,v.address
         FROM target t
         LEFT JOIN read_messages r ON r.alias_id=t.alias_id AND r.message_id=t.message_id

@@ -289,7 +289,7 @@ export function useInboxHistory() {
 
   const write = useCallback(async (item: InboxItem, action: 'read' | 'unread' | 'delete') => {
     const key = messageKey(item);
-    if (writes.current.has(key)) return;
+    if (writes.current.has(key) || writes.current.has('history')) return;
     const controller = new AbortController();
     writes.current.set(key, controller);
     setBusy(new Set(writes.current.keys()));
@@ -339,6 +339,41 @@ export function useInboxHistory() {
     }
   }, [refreshUnread, refreshVaultUnread, invalidate]);
 
+  // A read on page N includes earlier pages, but never follows a newer SSE head.
+  const markHistory = async (firstCursor: string, notices: string[]) => {
+    if (!firstCursor || result?.cursors[0] !== firstCursor || result.request.filter !== filter ||
+        error || writes.current.size || filter.state === 'read') {
+      throw new Error('邮件范围已变化，请关闭后重试');
+    }
+    const controller = new AbortController();
+    writes.current.set('history', controller);
+    setBusy(new Set(['history']));
+    try {
+      const response = await api.markHistoryRead(filter, firstCursor, notices, controller.signal);
+      if (controller.signal.aborted) return;
+      // Keep a reader open. A fresh pinned snapshot reconciles concurrent writes.
+      select(prev => prev?.unread ? { ...prev, unread: false } : prev);
+      setResult(prev => prev?.request.filter === filter && prev.cursors[0] === firstCursor
+        ? { ...prev, items: prev.items.map(row => row.unread ? { ...row, unread: false } : row) }
+        : prev);
+      // Do not unwind an empty unread list one page at a time.
+      if (filter.state === 'unread') setRequest(first(filter));
+      return response;
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && err.status === 404) throw new Error('当前服务尚不支持批量已读，请先升级后端');
+      throw new Error('未能确认已读结果，正在刷新列表，请稍后重试');
+    } finally {
+      if (!controller.signal.aborted) {
+        writes.current.delete('history');
+        setBusy(new Set(writes.current.keys()));
+        invalidate();
+        void refreshUnread();
+        void refreshVaultUnread();
+      }
+    }
+  };
+
   const toggle = useCallback((item: InboxItem) => write(item, item.unread ? 'read' : 'unread'), [write]);
 
   function turn(direction: MailDirection, pivot?: InboxItem, focus = false) {
@@ -370,7 +405,7 @@ export function useInboxHistory() {
 
   return {
     result, pending, crossing: crossing?.direction, switching: pending && !request.quiet && !crossing, error, news, busy, filter, toggle,
-    scopeVersion, modify, reload, turn, current, select: choose, write, remember,
+    scopeVersion, modify, reload, turn, current, select: choose, write, markHistory, remember,
     retry: () => { setError(''); setRequest({ ...request, debounce: false }); },
     transitionKey: result && historyQuery(result.request.filter, result.cursors.at(-1) ?? null),
   };

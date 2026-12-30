@@ -26,7 +26,7 @@ var eventRoutes = map[string]string{
 	"GET /messages/:id/html": "message_html", "POST /messages/:id/read": "message_read",
 	"POST /messages/:id/unread": "message_unread", "GET /unread": "unread",
 	"GET /recent-arrivals": "recent_arrivals", "GET /arrival-trend": "arrival_trend",
-	"GET /inbox": "inbox", "POST /mark-all-read": "mark_all_read",
+	"GET /inbox": "inbox", "POST /inbox/mark-all-read": "mark_all_read", "POST /mark-all-read": "mark_all_read",
 	"POST /domains": "domains_create", "GET /domains": "domains_list", "POST /domains/check-mx": "domains_check_mx",
 	"GET /view-link": "view_link", "POST /short-links/batch": "short_links_batch",
 	"GET /vault": "vault_list", "POST /vault": "vault_create", "POST /vault/batch-delete": "vault_batch_delete",

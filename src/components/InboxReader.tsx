@@ -70,7 +70,7 @@ export function InboxReader(props: InboxReaderProps) {
         )}
         <h3 dir="auto">{detail.subject || '（无主题）'}</h3>
         <div className="inbox-reader-meta">
-          {props.embedded && <SenderMark sender={senderName || senderAddress} />}
+          {props.embedded && <SenderMark sender={senderName || senderAddress} email={sender.email} />}
           <div className="inbox-reader-sender">
             {senderName && senderName !== senderAddress && (
               <strong><bdi>{senderName}</bdi></strong>

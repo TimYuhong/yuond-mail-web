@@ -1101,10 +1101,10 @@ export function OverviewPage() {
             <p className="r51-empty">暂无活跃自定义域名</p>
           ) : (
             <div
-              className="r51-domain-scroll"
+              className="r51-domain-scroll overflow-auto"
               role="region"
               aria-label="域名监听列表"
-              tabIndex={activeDomains.length > 5 ? 0 : undefined}
+              tabIndex={0}
             >
               <ListHoverPill selector="tbody tr" />
               <table aria-labelledby="r51-listeners">

@@ -79,6 +79,42 @@ func TestPostgresArchiveLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify()
+	t.Run("seen queue", func(t *testing.T) {
+		tx, err := db.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		mid := timings[0].MessageID
+		aliases, ids := []int64{first.ID, second.ID}, []int64{mid, mid}
+		// Local mailbox UIDs must not be used against the upstream INBOX.
+		if _, err := tx.ExecContext(ctx, "UPDATE alias_messages SET mailbox_uid=50"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.QueueArchiveSeen(ctx, tx, aliases, []int64{mid, mid + 1}); err != store.ErrNotFound {
+			t.Fatalf("accepted unrelated delivery: %v", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE imap_sync_states SET uid_validity=78"); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := db.QueueArchiveSeen(ctx, tx, aliases, ids); err != nil || n != 0 {
+			t.Fatalf("queued a stale generation: %d, %v", n, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM imap_sync_states"); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []int64{1, 0} {
+			if n, err := db.QueueArchiveSeen(ctx, tx, aliases, ids); err != nil || n != want {
+				t.Fatalf("shared UID queued %d times, want %d: %v", n, want, err)
+			}
+		}
+		var ok bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM imap_seen_tasks WHERE account_id=$1 AND uid_validity=77 AND uid=1)
+			AND NOT EXISTS (SELECT 1 FROM consumed_messages)`, account.ID).Scan(&ok); err != nil || !ok {
+			t.Fatalf("wrong INBOX position or consumed API snapshot: %v", err)
+		}
+	})
 	if _, err := db.DB().ExecContext(ctx, "UPDATE aliases SET mailbox_uid_next=4294967295 WHERE id=$1", second.ID); err != nil {
 		t.Fatal(err)
 	}

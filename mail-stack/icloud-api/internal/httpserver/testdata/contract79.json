@@ -12,6 +12,7 @@
     ["GET","/console-test/admin/api/v1/mail-box/unread",["require_admin"]],
     ["GET","/console-test/admin/api/v1/mail-box/recent-arrivals",["require_admin_write"]],
     ["GET","/console-test/admin/api/v1/mail-box/inbox",["require_admin_write"]],
+    ["POST","/console-test/admin/api/v1/mail-box/inbox/mark-all-read",["require_admin_write_csrf"]],
     ["GET","/console-test/admin/api/v1/mail-box/messages",["require_admin"]],
     ["GET","/console-test/admin/api/v1/mail-box/messages/{msg_id}",["require_admin"]],
     ["POST","/console-test/admin/api/v1/mail-box/messages/{msg_id}/read",["require_admin_write"]],
@@ -55,7 +56,7 @@
     ["GET","/console-test/admin/api/v1/mail-box/accounts/{account_id}/maddy-relay/verification-code",["require_admin"]],
     ["POST","/console-test/admin/api/v1/mail-box/accounts/{account_id}/maddy-relay/bind",["require_admin_write_csrf"]]
   ],
-  "anonymous": [401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,200,401,401,401,401,200,200,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401],
+  "anonymous": [401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,200,401,401,401,401,200,200,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401],
   "pages": [
     {
       "items": [

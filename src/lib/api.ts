@@ -366,7 +366,7 @@ class MailWebApi {
         url.endsWith('/vault') || url.endsWith('/vault/batch-delete'))) {
       window.dispatchEvent(new Event('yuond:mail-updated'));
     }
-    if (res.ok && current && isWrite && /\/(?:read|unread|mark-all-read)\?/.test(url)) {
+    if (res.ok && current && isWrite && /\/(?:read|unread|mark-all-read)(?:\?|$)/.test(url)) {
       window.dispatchEvent(new Event('yuond:mail-flags'));
     }
     if (res.status === 204) return undefined as T;
@@ -1160,6 +1160,24 @@ class MailWebApi {
     }
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
     return res.text();
+  }
+
+  async markHistoryRead(filter: InboxFilter, first: string, noticeIds: string[], signal: AbortSignal) {
+    if (!first || filter.state === 'read') throw new Error('无效的已读范围');
+    const result = await this.requestJson<{ changed: number; queued: number; notice_ids: string[] }>(
+      `${getMailBoxBase()}/inbox/mark-all-read`,
+      {
+        method: 'POST', isWrite: true, signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scope: filter.scope, account_id: filter.accountId ?? 0, q: filter.q.trim(),
+          first_cursor: first, notice_ids: noticeIds.slice(0, 100),
+        }),
+      }
+    );
+    if (!Number.isSafeInteger(result?.changed) || result.changed < 0 ||
+        !Number.isSafeInteger(result.queued) || result.queued < 0 || !Array.isArray(result.notice_ids) ||
+        result.notice_ids.some(id => !noticeIds.includes(id))) throw new Error('未能确认已读结果');
+    return result;
   }
 
   async markAllRead(address: string): Promise<void> {

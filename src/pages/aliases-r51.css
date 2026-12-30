@@ -14,7 +14,7 @@
 @media (max-width: 767px) {
   .aliases-page .aliases-search-row {
     display: grid;
-    grid-template-columns: minmax(0,1fr) minmax(105px,32%);
+    grid-template-columns: minmax(105px,32%) minmax(0,1fr);
     gap: 8px;
   }
   .aliases-page .console-search, .aliases-page .console-account-select { width: 100%; min-width: 0; max-width: none; }

@@ -544,11 +544,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const scrollKey = location.pathname + '?' + vaultAccountParam;
   const priorScrollKey = useRef(scrollKey);
-  useEffect(() => {
+  // Writing either scroll position forces layout of the incoming page. Only
+  // reset the surfaces that moved, before the first frame of the new route.
+  const scrolled = useRef({ page: false, main: false });
+  useLayoutEffect(() => {
+    const remember = () => { scrolled.current.page = true; };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => window.removeEventListener('scroll', remember);
+  }, []);
+  useLayoutEffect(() => {
     if (priorScrollKey.current === scrollKey) return;
     priorScrollKey.current = scrollKey;
-    if (mainRef.current) mainRef.current.scrollTop = 0;
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    if (scrolled.current.main && mainRef.current) mainRef.current.scrollTop = 0;
+    if (scrolled.current.page) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    scrolled.current.main = scrolled.current.page = false;
   }, [scrollKey]);
 
   useEffect(() => {
@@ -1299,6 +1308,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Scrollable Workspace Content */}
         <main
           ref={mainRef}
+          onScroll={() => { scrolled.current.main = true; }}
           className={
             flush
               ? 'yuond-workspace-scroll flex w-full flex-1 flex-col lg:min-h-0 lg:overflow-y-auto'

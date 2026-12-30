@@ -25,6 +25,15 @@ function useHistoryState(items: MailNotification[]) {
       item.id === id ? read : previous.includes(item.id)
     ).map(item => item.id));
   }, []);
+  const markBatch = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const snapshot = latest.current;
+    setBeforeAll(null);
+    setReadIds(previous => {
+      const read = new Set([...previous, ...ids]);
+      return snapshot.filter(item => read.has(item.id)).map(item => item.id);
+    });
+  }, []);
   return useMemo(() => {
     const unread = items.filter(item => !readIds.includes(item.id)).length;
     function toggleAll() {
@@ -37,8 +46,8 @@ function useHistoryState(items: MailNotification[]) {
       }
     }
 
-    return { items, readIds, unread, mark, toggleAll };
-  }, [items, readIds, beforeAll, mark]);
+    return { items, readIds, unread, mark, markBatch, toggleAll };
+  }, [items, readIds, beforeAll, mark, markBatch]);
 }
 
 const HistoryContext = createContext<ReturnType<typeof useHistoryState> | null>(null);
@@ -104,8 +113,9 @@ export const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetai
   );
 });
 
-export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, selected, busy, mail }: {
-  item: Pick<MailNotification, 'sender' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
+export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, selected, busy, mail, senderEmail }: {
+  senderEmail?: string;
+  item: Pick<MailNotification, 'sender' | 'brand' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
   read: boolean;
   hideDetails: boolean;
   onOpen: () => void;
@@ -134,7 +144,7 @@ export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, sele
         title={tooltip}
         onClick={onOpen}
       >
-        <SenderMark sender={hideDetails ? undefined : sender} />
+        {hideDetails ? <SenderMark /> : <SenderMark sender={sender} email={senderEmail} brand={item.brand} />}
         <span className="sr-only">{mail ? (read ? '已读，读信' : '未读，读信') : (read ? '已看通知' : '未看通知')}{!mail && address && '，打开收件箱'}</span>
         <span className="op-notice-heading">
           <bdi className="op-notice-title truncate">{title}</bdi>

@@ -12,6 +12,7 @@
 | GET | M/unread | admin | 只读 | 未读汇总或指定地址 |
 | GET | M/recent-arrivals | strict | 只读 | 最近来信，按投递标识定位 |
 | GET | M/inbox | strict | 只读 | 历史页和新信探测 |
+| POST | M/inbox/mark-all-read | csrf | 写入 | 在首屏游标以内按筛选批量已读并排队同步主号 |
 | GET | M/messages | admin | 只读 | 单邮箱列表和旧版分页 |
 | GET | M/messages/{msg_id} | admin | 条件写入 | preview=1 不标已读，正常打开标已读 |
 | POST | M/messages/{msg_id}/read | strict | 写入 | 已读，返回 204 |

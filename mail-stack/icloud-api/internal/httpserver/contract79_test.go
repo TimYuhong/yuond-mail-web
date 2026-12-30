@@ -66,7 +66,7 @@ func contract79Routes(t *testing.T, r http.Handler, api string) {
 	t.Helper()
 	table := contract79Read(t, "testdata/contract79-routes.md")
 	routes := regexp.MustCompile(`(?m)^\| (GET|POST|DELETE|PUT|PATCH) \| (\S+) \| (\w+) \|`).FindAllStringSubmatch(string(table), -1)
-	if len(routes) != 54 {
+	if len(routes) != 55 {
 		t.Fatalf("route count %d", len(routes))
 	}
 	codes := historic79(t).Anonymous

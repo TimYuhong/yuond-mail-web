@@ -34,6 +34,20 @@
   background-color: var(--op-workspace);
 }
 
+/* Keep the filter row and columns at the same width while an empty list,
+   a skeleton and a full page trade places. Phones scroll the document.
+   The split inbox and vault manage their own inner scrollports. */
+@media (min-width: 64rem) {
+  .yuond-workspace-scroll:has(.aliases-page, .console-flush-page:not(.history-page)) {
+    scrollbar-gutter: stable;
+  }
+}
+@media (width < 64rem) {
+  html:has(.aliases-page, .console-flush-page:not(.history-page)) {
+    scrollbar-gutter: stable;
+  }
+}
+
 .op-nav-icon {
   color: var(--op-text-3);
 }

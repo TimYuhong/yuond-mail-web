@@ -124,38 +124,26 @@ func (r *Reader) Page(ctx context.Context, q Query) (Page, error) {
 	var last key
 	// Consecutive notifications often share the exact sender JSON. Reuse only
 	// the immediately preceding rendering within this request.
-	var previousFrom, sender string
+	matches := matcher(q)
 	for {
 		sqlText, args := statement(q, hints, before, after, size)
-		rows, err := r.candidates(ctx, sqlText, args, size)
+		rows, err := candidates(ctx, r.archive, sqlText, args, size)
 		if err != nil {
 			return Page{}, err
 		}
 		if len(rows) == 0 {
 			return page, nil
 		}
-		if err := r.flags(ctx, rows); err != nil {
+		if err := flags(ctx, r.state, rows); err != nil {
 			return Page{}, err
 		}
 		prior := len(page.Items)
 		for _, row := range rows {
-			if q.Scope != "all" && (q.Scope == "vault") != row.vaulted {
-				continue
+			sender, ok, err := matches(&row)
+			if err != nil {
+				return Page{}, err
 			}
-			if q.State != "all" && (q.State == "read") != row.read {
-				continue
-			}
-			if row.vaulted && (row.vaultAccount != row.accountID || row.vaultAddress != lower.String(strings.TrimSpace(row.address))) {
-				return Page{}, &Error{409, "vault membership changed"}
-			}
-			if sender == "" || previousFrom != row.from {
-				previousFrom, sender = row.from, senderText(row.from)
-			}
-			if row.subject == "" {
-				row.subject = unknownSubject
-			}
-			if q.Q != "" && !strings.Contains(lower.String(sender), q.Q) &&
-				!strings.Contains(lower.String(row.subject), q.Q) && !strings.Contains(lower.String(row.address), q.Q) {
+			if !ok {
 				continue
 			}
 			if len(page.Items) == q.Limit {
@@ -186,5 +174,34 @@ func (r *Reader) Page(ctx context.Context, q Query) (Page, error) {
 			next = min(next, max(size, (2*needed*size+hits-1)/hits))
 		}
 		size = next
+	}
+}
+
+// History rendering and bulk changes must apply identical scope, ownership
+// and displayed-text checks, including archived sender JSON and empty subjects.
+func matcher(q Query) func(*delivery) (string, bool, error) {
+	lower := cases.Lower(language.Und)
+	var previousFrom, sender string
+	return func(row *delivery) (string, bool, error) {
+		if q.Scope != "all" && (q.Scope == "vault") != row.vaulted {
+			return "", false, nil
+		}
+		if q.State != "all" && (q.State == "read") != row.read {
+			return "", false, nil
+		}
+		if row.vaulted && (row.vaultAccount != row.accountID || row.vaultAddress != lower.String(strings.TrimSpace(row.address))) {
+			return "", false, &Error{409, "vault membership changed"}
+		}
+		if sender == "" || previousFrom != row.from {
+			previousFrom, sender = row.from, senderText(row.from)
+		}
+		if row.subject == "" {
+			row.subject = unknownSubject
+		}
+		if q.Q != "" && !strings.Contains(lower.String(sender), q.Q) &&
+			!strings.Contains(lower.String(row.subject), q.Q) && !strings.Contains(lower.String(row.address), q.Q) {
+			return "", false, nil
+		}
+		return sender, true, nil
 	}
 }

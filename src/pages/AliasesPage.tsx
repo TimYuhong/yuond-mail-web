@@ -313,7 +313,7 @@ export function AliasesPage() {
   const reducedMotion = usePrefersReducedMotion();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
   const unreadMap = useUnreadMap();
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(() => api.peekDirectory().accounts ?? []);
   const [request, setRequest] = useState<AliasRequest>({
     filter: initialParams.filter ?? (location.state?.quickFilter === 'unread' ? 'unread' : 'all'),
     accountId: initialParams.accountId,
@@ -369,7 +369,7 @@ export function AliasesPage() {
     const { signal } = controller;
     void api.listAccounts(signal).then((list) => {
       if (signal.aborted) return;
-      setAccounts(list);
+      setAccounts(previous => reconcileAliasItems(previous, list));
       setAccountError('');
     }).catch((err) => {
       if (!signal.aborted) setAccountError(err instanceof Error && err.message ? err.message : '主号列表加载失败');
@@ -525,7 +525,7 @@ export function AliasesPage() {
 
   // Carry only IDs across pages. A filter or session change starts a new selection.
   useLayoutEffect(() => {
-    setSelectedIds(new Set());
+    setSelectedIds(previous => previous.size ? new Set() : previous);
     setTagOpen(false);
     setRetryLabel('');
   }, [activeQuery, quickFilter, acctIdNum, sessionGen]);
@@ -1187,23 +1187,21 @@ export function AliasesPage() {
               unit=""
               onChange={setQuickFilter}
             />
+            <SearchableSelect
+              className="console-account-select op-searchable-select"
+              options={filterItems}
+              disabled={accounts.length === 0 && acctIdNum === null}
+              label="按主号筛选邮箱"
+              value={acctIdNum === null ? 'all' : String(acctIdNum)}
+              onValueChange={(val: string) => {
+                const accountId = val === 'all' ? null : Number(val);
+                setRequest({ filter: quickFilter, accountId, query: activeQuery, page: 0 });
+              }}
+              placeholder="筛选主号…"
+            />
             <ConsoleSearch id="aliases-search" label="搜索邮箱地址、邮箱标签或主号"
               className="flex-1 sm:max-w-[340px]" placeholder="搜索邮箱…" value={queryInput}
               onChange={changeQuery} onClear={clearQuery} onSubmit={applyQueryNow} />
-
-            {accounts.length > 0 || acctIdNum !== null ? (
-              <SearchableSelect
-                className="console-account-select op-searchable-select"
-                options={filterItems}
-                label="按主号筛选邮箱"
-                value={acctIdNum === null ? 'all' : String(acctIdNum)}
-                onValueChange={(val: string) => {
-                  const accountId = val === 'all' ? null : Number(val);
-                  setRequest({ filter: quickFilter, accountId, query: activeQuery, page: 0 });
-                }}
-                placeholder="筛选主号…"
-              />
-            ) : null}
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
               <Popover>

@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Inbox } from 'lucide-react';
+import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ArrowUp, CheckCheck, Inbox } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
@@ -21,6 +23,7 @@ import { useListTransition } from '@/hooks/useListTransition';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useUnreadSummary } from '@/hooks/useUnreadSummary';
 import { api } from '@/lib/api';
+import { reconcileAliasItems } from '@/lib/aliasReconcile';
 import { formatAccountDisplay, formatShortTime } from '@/lib/format';
 import { allMail, messageKey, newerThan, type InboxFilter, type InboxItem, type MailDirection } from '@/lib/inboxHistory';
 import { parseSender } from '@/lib/mailSender';
@@ -49,7 +52,7 @@ const HistoryRow = memo(function HistoryRow({ item, selected, hideDetails, busy,
   return (
     <li className="op-notice" data-read={!item.unread} data-selected={selected || undefined}>
       {selected && <MailActiveBackground scope="history" />}
-      <MailRowContent mail read={!item.unread} hideDetails={hideDetails} busy={busy}
+      <MailRowContent mail read={!item.unread} hideDetails={hideDetails} busy={busy} senderEmail={sender.email}
         item={{ title: '邮件', subject: item.subject || '（无主题）', time, address: item.address,
           sender: sender.name || sender.email || sender.full || '未知发件人', isVaulted: item.is_vaulted }}
         selected={selected} onOpen={() => onOpen(item)} onToggle={() => onToggle(item)} />
@@ -60,11 +63,11 @@ const HistoryRow = memo(function HistoryRow({ item, selected, hideDetails, busy,
 function History() {
   const { hideDetails, refreshUnread, refreshVaultUnread, openInbox, sseConnected } = useAuthCore();
   const { refresh } = useRecentCodes();
-  const { items: notices, mark } = useNoticeHistory();
+  const { items: notices, mark, markBatch } = useNoticeHistory();
   const external = useUnreadSummary();
   const vault = useVaultUnread();
   const { result, pending, crossing, switching, error, news, busy, filter, toggle, scopeVersion,
-    modify, reload, turn, retry, transitionKey, current, select, write, remember } = useInboxHistory();
+    modify, reload, turn, retry, transitionKey, current, select, write, markHistory, remember } = useInboxHistory();
   const [mobile, setMobile] = useState(false);
   useLayoutEffect(() => {
     const media = window.matchMedia('(max-width: 767px), (max-width: 1023px) and (max-height: 500px)');
@@ -74,7 +77,7 @@ function History() {
     return () => media.removeEventListener('change', sync);
   }, []);
   const reading = !!current && mobile;
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(() => api.peekDirectory().accounts ?? []);
   const [directoryError, setDirectoryError] = useState(false);
   const [directoryVersion, loadAccounts] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -106,7 +109,7 @@ function History() {
     const controller = new AbortController();
     api.listAccounts(controller.signal).then(data => {
       if (controller.signal.aborted) return;
-      setAccounts(data);
+      setAccounts(previous => reconcileAliasItems(previous, data));
       setDirectoryError(false);
     }).catch(() => { if (!controller.signal.aborted) setDirectoryError(true); });
     return () => controller.abort();
@@ -140,6 +143,24 @@ function History() {
   const rows = result?.items ?? [];
   const filtered = filter.scope !== 'all' || filter.state !== 'all' || filter.accountId !== null || !!filter.q;
   const locked = pending || !!error || !!busy.size;
+  const [confirmation, setConfirmation] = useState<{ first: string; filter: InboxFilter; version: number } | null>(null);
+  const firstCursor = result?.cursors[0];
+  const otherUnread = (filter.scope !== 'vault' && external.mails > 0) ||
+    (filter.scope !== 'external' && (!vault || vault.mails > 0));
+  const canMark = !!firstCursor && rows.length > 0 && !locked && filter.state !== 'read' &&
+    (rows.some(row => row.unread) || (otherUnread && (page > 1 || !!result?.next_cursor)));
+  const markOpen = confirmation?.filter === filter && confirmation.version === scopeVersion;
+  const scopeName = filter.scope === 'all' ? '外部和自用邮箱' : filter.scope === 'vault' ? '自用邮箱' : '外部邮箱';
+  const accountName = filter.accountId === null ? '全部主号'
+    : options.find(option => option.value === String(filter.accountId))?.label ?? '所选主号';
+  const confirmRead = async () => {
+    if (!confirmation || !markOpen) return;
+    const receipt = await markHistory(confirmation.first, latestNotices.current.map(n => n.id));
+    if (!receipt) return;
+    markBatch(receipt.notice_ids);
+    setConfirmation(null);
+    toast.success(receipt.changed ? `已将 ${receipt.changed} 封邮件标为已读` : '没有需要标记的未读邮件');
+  };
   const reset = () => modify(allMail);
   const update = () => {
     loadAccounts(n => n + 1);
@@ -263,18 +284,21 @@ function History() {
           ]} value={filter.state} onChange={state => modify({ state })} />
         </div>
         <div className="history-search">
-          {hideDetails ? <small>已隐藏来信详情</small> :
-            <ConsoleSearch className="flex-1" label="搜索历史邮件" placeholder="发件人、主题或收件地址…" maxLength={200}
-              value={filter.q} onChange={q => modify({ q }, !!q.trim())} onClear={() => modify({ q: '' })} onSubmit={reload} />}
           <SearchableSelect className="console-account-select op-searchable-select" options={options}
             label="按主号筛选邮件" value={String(filter.accountId ?? 'all')} placeholder="筛选主号…"
             onValueChange={(v: string) => modify({ accountId: v === 'all' ? null : Number(v) })} />
+          {hideDetails ? <small>已隐藏来信详情</small> :
+            <ConsoleSearch className="flex-1" label="搜索历史邮件" placeholder="发件人、主题或收件地址…" maxLength={200}
+              value={filter.q} onChange={q => modify({ q }, !!q.trim())} onClear={() => modify({ q: '' })} onSubmit={reload} />}
         </div>
         <div className="mail-stat-row">
           <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />
           <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
         </div>
       </section>
+      <ConfirmDialog open={markOpen} title="将历史邮件全部标为已读？"
+        description={`${accountName} · ${scopeName}${filter.q.trim() ? ' · 当前搜索结果' : ''}\n这会将所有页中符合条件的邮件标为已读，并在后台同步到主号。新到的邮件仍保留未读。`}
+        confirmLabel="全部标为已读" onOpenChange={open => { if (!open) setConfirmation(null); }} onConfirm={confirmRead} />
       <div className="history-workspace" onKeyDown={handleKey}>
         <div className="console-list-panel history-panel" inert={reading}>
           <div className="history-status flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-4">
@@ -287,6 +311,10 @@ function History() {
                 </Button>
               ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
             </div>
+            <Button type="button" size="xs" variant="ghost" disabled={!canMark}
+              onClick={() => firstCursor && setConfirmation({ first: firstCursor, filter, version: scopeVersion })}>
+              <CheckCheck aria-hidden="true" />全部已读
+            </Button>
           </div>
           {directoryError && <div role="alert" className="history-warning">
             主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>

@@ -143,10 +143,11 @@ jobs:
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           YUOND_LAB=true ICLOUD_API_EVENTS_PG_TEST=true go test -mod=readonly -count=1 -timeout=3m -v \
-            -run '^Test(UnreadSnapshots84|FlagCommit84|VaultQueries85|ProcessedRetention85)$' \
+            -run '^Test(UnreadSnapshots84|FlagCommit84|HistoryRead|VaultQueries85|ProcessedRetention85)$' \
             ./internal/viewer ./internal/httpserver ./internal/events | tee "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestUnreadSnapshots84 ' "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestFlagCommit84 ' "$RUNNER_TEMP/sync85.log"
+          grep -q '^--- PASS: TestHistoryRead ' "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestVaultQueries85 ' "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestProcessedRetention85 ' "$RUNNER_TEMP/sync85.log"
       - name: Verify mailbox links, delayed commits, outbox replay and timing

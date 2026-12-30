@@ -11,6 +11,50 @@ import (
 	"icloud-api/internal/domain"
 )
 
+// QueueArchiveSeen records the upstream INBOX positions for exact delivery
+// pairs already locked by the caller in tx. A mailbox_uid belongs only to the
+// alias, and reading mail must not consume the legacy one-time API snapshot.
+// The caller wakes the IMAP worker after committing tx.
+func (s *Store) QueueArchiveSeen(ctx context.Context, tx *sql.Tx, aliasIDs, messageIDs []int64) (int64, error) {
+	if len(aliasIDs) != len(messageIDs) {
+		return 0, fmt.Errorf("queue archive seen: mismatched delivery keys")
+	}
+	if len(aliasIDs) == 0 {
+		return 0, nil
+	}
+	// A cursor can temporarily disappear after an alias edit. In that case
+	// use the original UIDVALIDITY, which MarkSeen always verifies on SELECT.
+	// Do not send tasks already known to belong to a retired generation.
+	var matched, queued int64
+	err := tx.QueryRowContext(ctx, `
+		WITH deliveries AS (
+			SELECT m.account_id, m.uid_validity, m.upstream_uid, st.uid_validity AS current_generation
+			FROM unnest($1::bigint[], $2::bigint[]) AS k(alias_id, message_id)
+			JOIN alias_messages am USING (alias_id, message_id)
+			JOIN aliases a ON a.id = am.alias_id
+			JOIN archived_messages m ON m.id = am.message_id AND m.account_id = a.account_id
+			LEFT JOIN imap_sync_states st ON st.account_id = m.account_id
+		), added AS (
+			INSERT INTO imap_seen_tasks(account_id, uid_validity, uid, created_at)
+			SELECT DISTINCT account_id, uid_validity, upstream_uid, $3::bigint
+			FROM deliveries
+			WHERE (SELECT count(*) FROM deliveries) = cardinality($1::bigint[])
+			  AND (current_generation IS NULL OR current_generation = uid_validity)
+			ORDER BY account_id, uid_validity, upstream_uid
+			ON CONFLICT (account_id, uid_validity, uid) DO NOTHING
+			RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM deliveries), count(*) FROM added`,
+		aliasIDs, messageIDs, timestamp(s.now())).Scan(&matched, &queued)
+	if err != nil {
+		return 0, fmt.Errorf("queue archive seen: %w", err)
+	}
+	if matched != int64(len(aliasIDs)) {
+		return 0, ErrNotFound
+	}
+	return queued, nil
+}
+
 // ConsumeLatestMessage atomically claims one exact alias snapshot and queues
 // its IMAP \Seen update. False means the snapshot changed, became unavailable,
 // or was already consumed. The database account-row lock follows the same

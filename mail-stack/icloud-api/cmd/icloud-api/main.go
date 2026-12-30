@@ -215,6 +215,7 @@ func run() error {
 		}
 		defer reader.Close()
 		web.SetInboxReader(reader)
+		publicIMAPService.SetReadState(reader.StateDB())
 		messages := viewer.New(db.DB(), reader.StateDB(), cfg.MailContentDir)
 		defer messages.Close()
 		if err := web.SetNext(messages, owner.DB); err != nil {

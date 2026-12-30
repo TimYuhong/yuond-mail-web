@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -39,6 +40,8 @@ type Session struct {
 	credentialVersion int64
 	selected          bool
 	messages          []domain.ArchivedMailboxMessage
+	state             *sql.DB
+	seen              map[int64]bool // last flags sent to this selected mailbox
 }
 
 var _ imapserver.SessionSASL = (*Session)(nil)
@@ -52,6 +55,7 @@ func (s *Session) Close() error {
 	s.binding = domain.MailboxBinding{}
 	s.credentialVersion = 0
 	s.messages = nil
+	s.seen = nil
 	s.selected = false
 	return nil
 }
@@ -153,6 +157,43 @@ func (server *xoauth2Server) Next(response []byte) ([]byte, bool, error) {
 	return nil, true, nil
 }
 
+// readFlags takes one indexed snapshot per alias. An archive row may be
+// shared with other recipients, each with its own independent read state.
+func (s *Session) readFlags(messages []domain.ArchivedMailboxMessage) (map[int64]bool, error) {
+	if s.state == nil || len(messages) == 0 {
+		return nil, nil
+	}
+	lo, hi := messages[0].ID, messages[0].ID
+	for _, m := range messages[1:] {
+		lo, hi = min(lo, m.ID), max(hi, m.ID)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := s.state.QueryContext(ctx, `
+		SELECT message_id FROM read_messages WHERE alias_id=? AND message_id BETWEEN ? AND ?`,
+		s.binding.Alias.ID, lo, hi)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := make(map[int64]bool)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		seen[id] = true
+	}
+	return seen, rows.Err()
+}
+
+func messageFlags(seen bool) []imap.Flag {
+	if seen {
+		return []imap.Flag{imap.FlagSeen}
+	}
+	return nil
+}
+
 func (s *Session) Select(mailbox string, _ *imap.SelectOptions) (*imap.SelectData, error) {
 	if err := s.refreshBinding(); err != nil {
 		return nil, err
@@ -164,20 +205,35 @@ func (s *Session) Select(mailbox string, _ *imap.SelectOptions) (*imap.SelectDat
 	if err != nil {
 		return nil, err
 	}
-	s.messages = messages
+	seen, err := s.readFlags(messages)
+	if err != nil {
+		return nil, err
+	}
+	var firstUnseen uint32
+	if seen != nil {
+		for i, message := range messages {
+			if !seen[message.ID] {
+				firstUnseen = uint32(i + 1)
+				break
+			}
+		}
+	}
+	s.messages, s.seen = messages, seen
 	s.selected = true
 	return &imap.SelectData{
-		Flags:          []imap.Flag{imap.FlagSeen},
-		PermanentFlags: []imap.Flag{},
-		NumMessages:    uint32(len(messages)),
-		UIDNext:        imap.UID(s.binding.Alias.MailboxUIDNext),
-		UIDValidity:    s.binding.Alias.MailboxUIDValidity,
+		Flags:             []imap.Flag{imap.FlagSeen},
+		PermanentFlags:    []imap.Flag{},
+		NumMessages:       uint32(len(messages)),
+		FirstUnseenSeqNum: firstUnseen,
+		UIDNext:           imap.UID(s.binding.Alias.MailboxUIDNext),
+		UIDValidity:       s.binding.Alias.MailboxUIDValidity,
 	}, nil
 }
 
 func (s *Session) Unselect() error {
 	s.selected = false
 	s.messages = nil
+	s.seen = nil
 	return nil
 }
 
@@ -235,7 +291,17 @@ func (s *Session) Status(mailbox string, options *imap.StatusOptions) (*imap.Sta
 		data.UIDValidity = s.binding.Alias.MailboxUIDValidity
 	}
 	if options.NumUnseen {
-		data.NumUnseen = &count
+		seen, err := s.readFlags(messages)
+		if err != nil {
+			return nil, err
+		}
+		unseen := count
+		for _, message := range messages {
+			if seen[message.ID] {
+				unseen--
+			}
+		}
+		data.NumUnseen = &unseen
 	}
 	if options.NumDeleted {
 		data.NumDeleted = &zero
@@ -257,6 +323,13 @@ func (s *Session) Fetch(writer *imapserver.FetchWriter, numberSet imap.NumSet, o
 	if err := s.refreshBinding(); err != nil {
 		return err
 	}
+	var seen map[int64]bool
+	if options.Flags {
+		var err error
+		if seen, err = s.readFlags(s.messages); err != nil {
+			return err
+		}
+	}
 	for index, message := range s.messages {
 		sequence := uint32(index + 1)
 		if !numberSetContains(numberSet, sequence, imap.UID(message.MailboxUID)) {
@@ -265,7 +338,7 @@ func (s *Session) Fetch(writer *imapserver.FetchWriter, numberSet imap.NumSet, o
 		response := writer.CreateMessage(sequence)
 		response.WriteUID(imap.UID(message.MailboxUID))
 		if options.Flags {
-			response.WriteFlags([]imap.Flag{})
+			response.WriteFlags(messageFlags(seen[message.ID]))
 		}
 		if options.InternalDate {
 			response.WriteInternalDate(message.InternalDate)
@@ -317,6 +390,10 @@ func (s *Session) Fetch(writer *imapserver.FetchWriter, numberSet imap.NumSet, o
 		if err := response.Close(); err != nil {
 			return err
 		}
+		if options.Flags && s.seen != nil {
+			// The automatic Poll after FETCH must not send this response twice.
+			s.seen[message.ID] = seen[message.ID]
+		}
 	}
 	return nil
 }
@@ -362,12 +439,16 @@ func (s *Session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 	if err := s.refreshBinding(); err != nil {
 		return nil, err
 	}
+	seen, err := s.readFlags(s.messages)
+	if err != nil {
+		return nil, err
+	}
 	var sequenceSet imap.SeqSet
 	var uidSet imap.UIDSet
 	data := &imap.SearchData{}
 	for index, message := range s.messages {
 		sequence := uint32(index + 1)
-		matched, err := s.messageMatches(message, sequence, criteria)
+		matched, err := s.messageMatches(message, sequence, criteria, seen[message.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -398,7 +479,7 @@ func (s *Session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 	return data, nil
 }
 
-func (s *Session) messageMatches(message domain.ArchivedMailboxMessage, sequence uint32, criteria *imap.SearchCriteria) (bool, error) {
+func (s *Session) messageMatches(message domain.ArchivedMailboxMessage, sequence uint32, criteria *imap.SearchCriteria, seen bool) (bool, error) {
 	if criteria == nil {
 		return true, nil
 	}
@@ -420,7 +501,12 @@ func (s *Session) messageMatches(message domain.ArchivedMailboxMessage, sequence
 		return false, nil
 	}
 	for _, flag := range criteria.Flag {
-		if flag != "" {
+		if flag != "" && (!seen || !strings.EqualFold(string(flag), string(imap.FlagSeen))) {
+			return false, nil
+		}
+	}
+	for _, flag := range criteria.NotFlag {
+		if seen && strings.EqualFold(string(flag), string(imap.FlagSeen)) {
 			return false, nil
 		}
 	}
@@ -447,17 +533,17 @@ func (s *Session) messageMatches(message domain.ArchivedMailboxMessage, sequence
 		}
 	}
 	for _, not := range criteria.Not {
-		matched, err := s.messageMatches(message, sequence, &not)
+		matched, err := s.messageMatches(message, sequence, &not, seen)
 		if err != nil || matched {
 			return false, err
 		}
 	}
 	for _, pair := range criteria.Or {
-		left, err := s.messageMatches(message, sequence, &pair[0])
+		left, err := s.messageMatches(message, sequence, &pair[0], seen)
 		if err != nil {
 			return false, err
 		}
-		right, err := s.messageMatches(message, sequence, &pair[1])
+		right, err := s.messageMatches(message, sequence, &pair[1], seen)
 		if err != nil || !left && !right {
 			return false, err
 		}
@@ -479,12 +565,25 @@ func (s *Session) Poll(writer *imapserver.UpdateWriter, _ bool) error {
 	if err != nil {
 		return err
 	}
+	seen, err := s.readFlags(messages)
+	if err != nil {
+		return err
+	}
 	if len(messages) != len(s.messages) {
 		if err := writer.WriteNumMessages(uint32(len(messages))); err != nil {
 			return err
 		}
 	}
-	s.messages = messages
+	if seen != nil {
+		for i, message := range messages {
+			if seen[message.ID] != s.seen[message.ID] {
+				if err := writer.WriteMessageFlags(uint32(i+1), imap.UID(message.MailboxUID), messageFlags(seen[message.ID])); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	s.messages, s.seen = messages, seen
 	return nil
 }
 

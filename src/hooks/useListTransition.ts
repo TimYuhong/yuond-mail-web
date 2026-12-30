@@ -42,11 +42,13 @@ export function useListTransition(
     // Local search resets the viewport without replaying a reveal on every character.
     if (reduced || !changed) return;
     const body = selector ? panel.current.querySelector(selector) : panel.current;
+    // Enter from the leading edge. A positive offset extends the scrollable
+    // end of a tightly fitted table, briefly forcing scrollbars on both axes.
     // Account cards already animate their own positions.
     const enter = body?.animate?.(
       body.matches('.account-list')
         ? [{ opacity: 0.78 }, { opacity: 1 }]
-        : [{ opacity: 0.78, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+        : [{ opacity: 0.78, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }],
       { duration: 155, easing: 'cubic-bezier(.2,.8,.25,1)' }
     );
     return () => enter?.cancel();

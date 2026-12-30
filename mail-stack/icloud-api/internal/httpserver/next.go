@@ -74,6 +74,7 @@ func (s *Server) registerNext(m *gin.RouterGroup) {
 	m.POST("/messages/:id/read", s.nextRead)
 	m.POST("/messages/:id/unread", s.nextRead)
 	m.POST("/mark-all-read", s.nextRead)
+	m.POST("/inbox/mark-all-read", s.adminAPICSRF(), s.readHistory)
 	m.DELETE("/messages", s.removeDelivery)
 	m.DELETE("/messages/:id", s.removeDelivery)
 	m.POST("/short-links/batch", s.batchLinks)

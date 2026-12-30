@@ -138,3 +138,21 @@ func (h *Hub) offer(alias int64, e Signal) {
 		}
 	}
 }
+
+// PublishFlags refreshes only affected mailbox streams and sends one coarse
+// resync to each admin, regardless of how many deliveries changed.
+func (h *Hub) PublishFlags(aliases map[int64]struct{}) {
+	if len(aliases) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e := Signal{Kind: "change", Queued: time.Now()}
+	h.offer(0, e)
+	for aid := range aliases {
+		if aid > 0 {
+			e.Alias = aid
+			h.offer(aid, e)
+		}
+	}
+}

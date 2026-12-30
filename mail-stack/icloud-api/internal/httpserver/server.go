@@ -89,8 +89,8 @@ func (s *Server) SetAccountLocker(locker func(context.Context, int64, func() err
 	s.lockAccount = locker
 }
 
-// SetSeenNotifier wakes the durable IMAP flag worker after a legacy direct
-// link consumes a message. It is optional for embedders without that worker.
+// SetSeenNotifier wakes the durable IMAP flag worker for history batches
+// and legacy direct-link consumption. It is optional for embedders without that worker.
 func (s *Server) SetSeenNotifier(notify func()) {
 	s.seenNotify = notify
 }

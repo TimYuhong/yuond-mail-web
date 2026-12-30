@@ -1,19 +1,66 @@
 import { memo } from 'react';
 import { CalendarDays, Mail } from 'lucide-react';
+import { senderBrand, type SenderBrand } from '../lib/senderBrand';
 import { YuondMark } from './YuondMark';
 import { AccountMark } from './AccountMark';
 
-// Presentation only. Never send private sender names or addresses to an icon service.
-export const SenderMark = memo(function SenderMark({ sender }: { sender?: string }) {
+const openAI = (
+  <svg width="23" height="23" viewBox="-130 -130 260 260" className="text-[var(--op-text-1)]"
+    fill="none" stroke="currentColor" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
+    {[0, 60, 120, 180, 240, 300].map(angle => (
+      <path key={angle} transform={`rotate(${angle})`} d="M-38 -22 38 -66 93 -34A56 56 0 0 1 76 69" />
+    ))}
+  </svg>
+);
+
+export const SenderMark = memo(function SenderMark({ sender, email, brand }: {
+  sender?: string; email?: string; brand?: SenderBrand;
+}) {
   const name = sender?.trim() || '';
-  const key = name.toLowerCase();
+  const key = brand ?? senderBrand(name, email);
   let mark;
   switch (key) {
+    case 'openai':
+      mark = openAI;
+      break;
+    case 'google':
+      mark = (
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" strokeWidth="4.5">
+          <path stroke="#ea4335" d="M3.5 7.7A9.5 9.5 0 0 1 18.5 5" />
+          <path stroke="#fbbc05" d="M3.6 16.5a9.5 9.5 0 0 1 0-9" />
+          <path stroke="#34a853" d="M3.5 16.3a9.5 9.5 0 0 0 15 2.6" />
+          <path stroke="#4285f4" d="M18.3 19.1Q21.4 16.5 21 12H12" />
+        </svg>
+      );
+      break;
+    case 'microsoft':
+      mark = (
+        <svg width="19" height="19" viewBox="0 0 19 19">
+          <path fill="#f25022" d="M0 0h9v9H0z" />
+          <path fill="#7fba00" d="M10 0h9v9h-9z" />
+          <path fill="#00a4ef" d="M0 10h9v9H0z" />
+          <path fill="#ffb900" d="M10 10h9v9h-9z" />
+        </svg>
+      );
+      break;
+    case 'apple':
+      mark = (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" className="text-[var(--op-text-1)]">
+          <path d="M12 6C12 3.5 14.3 1 16.7.7 17 3.1 14.5 6 12 6ZM20.5 8.4a5 5 0 0 0 .7 9c-1 2.7-3.2 5.8-4.8 5.8-1.5 0-2.4-1-4.2-1s-2.9 1-4.2 1C5.3 23.2 2 16.8 2.7 12c.5-3.3 2.9-5.6 6-5.6 1.6 0 2.7 1 3.8 1 1 0 2.7-1.1 4.4-1.1 1.6 0 2.8.7 3.6 2.1Z" />
+        </svg>
+      );
+      break;
+    case 'telegram':
+      mark = (
+        <svg width="23" height="23" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="12" fill="#229ed9" />
+          <path fill="white" d="M5 11.5 17.7 6q1.2-.5 1 .9l-2 10.6q-.3 1.4-1.6.6l-4.7-3.4q-.6-.5.1-1.2l5-4.7q.3-.6-.4-.2l-6.4 4.1q-.7.5-1.4.3L5 12.4q-1.2-.4 0-.9" />
+        </svg>
+      );
+      break;
     case 'yuond':
-    case 'yuond mail':
       mark = <YuondMark size={23} className="text-[#eb662e]" />;
       break;
-    case 'google calendar':
     case 'calendar':
       mark = <CalendarDays size={21} className="text-[var(--mail-info)]" />;
       break;
@@ -47,11 +94,8 @@ export const SenderMark = memo(function SenderMark({ sender }: { sender?: string
     case 'notion':
       mark = <b className="font-serif text-xl text-[var(--op-text-1)]">N</b>;
       break;
-    case '':
-      mark = <Mail size={17} />;
-      break;
     default:
-      return <span className="sender-mark" aria-hidden="true"><AccountMark name={name} custom size="sm" /></span>;
+      mark = name ? <AccountMark name={name} custom size="sm" /> : <Mail size={17} />;
   }
   return <span className="sender-mark" aria-hidden="true">{mark}</span>;
 });

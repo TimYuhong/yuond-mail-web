@@ -117,6 +117,7 @@
   min-height: 0;
   flex: 1 1 0;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   overflow-anchor: none;
 }
 .inbox-history .op-notices-list {
@@ -150,6 +151,9 @@
 .history-panel .op-notice[data-selected] .op-notice-title { color: var(--op-accent); font-weight: 600; }
 .history-panel .op-notice[data-selected] .sender-mark { border-color: var(--op-tint-border); }
 @container history-list (width < 365px) {
+  .history-panel .history-status { column-gap: 4px; padding-inline: 9px; }
+  .history-panel .history-status button[aria-label="清空筛选"] span { display: none; }
+  .history-panel .history-status button { padding-inline: 5px; }
   .history-panel .op-notice-open { column-gap: 7px; padding-inline-start: 9px; }
   .history-panel .op-notice .sender-mark { width: 29px; height: 29px; border-radius: 9px; }
   .history-panel .op-notice-toggle { width: 32px; }

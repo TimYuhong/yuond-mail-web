@@ -51,6 +51,7 @@ export interface MailNotification {
   address?: string;
   color?: string;
   sender?: string;
+  brand?: ArrivalRecord['brand'];
   subject?: string;
 }
 
@@ -447,7 +448,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const incoming = rows.map(row => ({
       id: row.id, address: row.address, isVaulted: row.isVaulted,
       archivedMs: row.archivedMs, messageId: row.messageId, expiresAt: row.expiresAt,
-      sender: row.sender, subject: row.subject, title: row.sender || '新邮件',
+      sender: row.sender, brand: row.brand, subject: row.subject, title: row.sender || '新邮件',
       description: '点击打开邮件', time: formatShortTime(new Date(row.receivedMs).toISOString()),
     }));
     const now = Date.now();

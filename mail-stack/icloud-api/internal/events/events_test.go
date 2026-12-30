@@ -16,6 +16,27 @@ import (
 	"icloud-api/internal/domain"
 )
 
+func TestBulkFlagsFanout(t *testing.T) {
+	h := NewHub(4, 1)
+	global, first, second, other := h.Subscribe(0), h.Subscribe(1), h.Subscribe(2), h.Subscribe(3)
+	h.PublishFlags(map[int64]struct{}{1: {}, 2: {}})
+	for i, sub := range []*Subscription{global, first, second, other} {
+		defer sub.Close()
+		if i == 3 {
+			if len(sub.queue) != 0 {
+				t.Fatal("unrelated mailbox received an event")
+			}
+			continue
+		}
+		if len(sub.queue) != 1 {
+			t.Fatal("expected one refresh per stream")
+		}
+		if e := <-sub.Next(); e.Kind != "change" || e.Alias != int64(i) || e.Message != 0 {
+			t.Fatalf("unexpected change: %+v", e)
+		}
+	}
+}
+
 func TestHubIsolationOverflowReplay(t *testing.T) {
 	h := NewHub(3, 1)
 	g, a, b := h.Subscribe(0), h.Subscribe(11), h.Subscribe(12)

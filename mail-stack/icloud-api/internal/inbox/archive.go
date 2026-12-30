@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -117,8 +118,12 @@ func statement(q Query, s selection, before, after *cursor, size int) (string, [
 	return sqlText, args
 }
 
-func (r *Reader) candidates(ctx context.Context, sqlText string, args []any, size int) ([]delivery, error) {
-	rows, err := r.archive.QueryContext(ctx, sqlText, args...)
+type rowSource interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func candidates(ctx context.Context, archive rowSource, sqlText string, args []any, size int) ([]delivery, error) {
+	rows, err := archive.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -189,6 +189,31 @@ test('P22 · OTP exposure follows both server clocks, redaction and recipient id
   }
 });
 
+test('local sender marks respect full domain labels and keep sender addresses out of notifications', () => {
+  const item = { alias_id: 1, account_id: 5, message_id: 7, is_vaulted: false, address: 'inbox@box.test',
+    received_ms: server, archived_ms: server, note: '', subject: '', otp: '' };
+  for (const [sender, brand] of [
+    ['"ChatGPT" <noreply@tm.openai.com>', 'openai'],
+    ['登录验证 <news@EMAIL.CHATGPT.COM>', 'openai'],
+    ['OpenAI', 'openai'],
+    ['noreply_at_tm_openai_com_abc@icloud.com', 'openai'],
+    ['ChatGPT <relay@privaterelay.appleid.com>', 'openai'],
+    ['GitHub <noreply@github.com>', 'github'],
+    ['Google Calendar <noreply@calendar.google.com>', 'calendar'],
+    ['账号 <security@accountprotection.microsoft.com>', 'microsoft'],
+    ['OpenAI <notice@notopenai.com>', 'other'],
+    ['ChatGPT <notice@openai.com.example.org>', 'other'],
+    ['ChatGPT <notice@openai.com>, notice@other.test', 'other'],
+    ['Google <user@gmail.com>', 'other'],
+  ]) {
+    const [row] = parseArrivals({ items: [{ ...item, sender }], more: false, server_ms: server }, server).rows;
+    assert.equal(row.brand, brand, sender);
+    if (sender.startsWith('"ChatGPT"')) assert.equal(row.sender, 'ChatGPT');
+    assert.doesNotMatch(row.sender, /@/);
+    assert.ok(!Object.hasOwn(codeOnly(row), 'brand'));
+  }
+});
+
 test('P23 · notification redactions always replace stale fields even on partial snapshots', () => {
   const entries = [5, 4, 3, 2, 1].map(n => ({ id: '1:' + n, archivedMs: n, messageId: n,
     expiresAt: n, subject: 'notice', otp: n > 2 ? '123456' : '' }));

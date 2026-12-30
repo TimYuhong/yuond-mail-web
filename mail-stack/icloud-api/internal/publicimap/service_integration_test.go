@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +17,119 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"icloud-api/internal/domain"
+	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
 )
 
+func TestIMAPSViewerReadFlags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "viewer.db")
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	if _, err := writer.Exec(`PRAGMA journal_mode=WAL;
+		CREATE TABLE read_messages(alias_id INTEGER, message_id INTEGER, PRIMARY KEY(alias_id, message_id));
+		CREATE TABLE vault_aliases(alias_id INTEGER, account_id INTEGER, address TEXT);`); err != nil {
+		t.Fatal(err)
+	}
+	state, err := inbox.OpenReadState(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = state.Close() })
+	db, _, service, _, alias, credentials := startIMAPV2Fixture(t, state)
+	messages, err := db.ListArchivedMailboxMessages(t.Context(), alias.ID)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("fixture: %v", err)
+	}
+	// Another recipient's copy of the second message is already read.
+	if _, err := writer.Exec("INSERT INTO read_messages VALUES (?, ?), (?, ?)",
+		alias.ID, messages[0].ID, alias.ID+1, messages[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	updates := make(chan *imapclient.FetchMessageBuffer, 2)
+	client := dialIMAPV2Client(t, service.Address(), &imapclient.UnilateralDataHandler{
+		Fetch: func(data *imapclient.FetchMessageData) {
+			message, _ := data.Collect()
+			select {
+			case updates <- message:
+			default:
+			}
+		},
+	})
+	defer client.Close()
+	if err := client.Login(alias.Address, credentials.IMAPPassword).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	checkUnseen := func(want uint32) {
+		t.Helper()
+		status, err := client.Status("INBOX", &imap.StatusOptions{NumUnseen: true}).Wait()
+		if err != nil || status.NumUnseen == nil || *status.NumUnseen != want {
+			t.Fatalf("expected UNSEEN %d, got %#v, %v", want, status, err)
+		}
+	}
+	checkUnseen(1)
+	if _, err := client.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	seen := imap.SearchCriteria{Flag: []imap.Flag{imap.FlagSeen}}
+	unseen := imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagSeen}}
+	for _, tc := range []struct {
+		criteria imap.SearchCriteria
+		want     []imap.UID
+	}{
+		{seen, []imap.UID{1}},
+		{unseen, []imap.UID{2}},
+		{imap.SearchCriteria{Not: []imap.SearchCriteria{seen}}, []imap.UID{2}},
+		{imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{seen, unseen}}}, []imap.UID{1, 2}},
+	} {
+		got, err := client.UIDSearch(&tc.criteria, nil).Wait()
+		if err != nil || !slices.Equal(got.AllUIDs(), tc.want) {
+			t.Fatalf("UID SEARCH expected %v, got %#v, %v", tc.want, got, err)
+		}
+	}
+	fetch := func(first, second bool) {
+		t.Helper()
+		got, err := client.Fetch(imap.UIDSetNum(1, 2), &imap.FetchOptions{Flags: true}).Collect()
+		if err != nil || len(got) != 2 || slices.Contains(got[0].Flags, imap.FlagSeen) != first ||
+			slices.Contains(got[1].Flags, imap.FlagSeen) != second {
+			t.Fatalf("expected FETCH FLAGS %v/%v, got %v, %v", first, second, got, err)
+		}
+	}
+	fetch(true, false)
+	idle, err := client.Idle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Exec("INSERT INTO read_messages VALUES (?,?)", alias.ID, messages[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case update := <-updates:
+		if update == nil || update.UID != 2 || !slices.Contains(update.Flags, imap.FlagSeen) {
+			t.Fatalf("IDLE flags: %#v", update)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("missing IDLE flag change")
+	}
+	if err := idle.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := idle.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	checkUnseen(0)
+	if _, err := writer.Exec("DELETE FROM read_messages WHERE alias_id=? AND message_id=?", alias.ID, messages[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	fetch(false, true)
+	checkUnseen(1)
+}
+
 func TestIMAPSReadOnlyMailboxPasswordLoginFetchIdleAndRotation(t *testing.T) {
-	db, cipher, service, account, alias, credentials := startIMAPV2Fixture(t)
+	db, cipher, service, account, alias, credentials := startIMAPV2Fixture(t, nil)
 	client := dialIMAPV2Client(t, service.Address(), nil)
 	defer client.Close()
 	if err := client.Login(alias.Address, credentials.IMAPPassword).Wait(); err != nil {
@@ -161,7 +270,7 @@ func TestIMAPSReadOnlyMailboxPasswordLoginFetchIdleAndRotation(t *testing.T) {
 }
 
 func TestIMAPSXOAUTH2LoginAndRotationInvalidation(t *testing.T) {
-	db, cipher, service, _, alias, credentials := startIMAPV2Fixture(t)
+	db, cipher, service, _, alias, credentials := startIMAPV2Fixture(t, nil)
 	now := time.Now().UTC()
 	accessToken, err := cipher.IssueAliasAccessToken(
 		alias.ID, alias.CredentialVersion, alias.RefreshTokenHash, now.Add(time.Hour),
@@ -223,7 +332,7 @@ func (*xoauth2TestClient) Next([]byte) ([]byte, error) {
 }
 
 func startIMAPV2Fixture(
-	t *testing.T,
+	t *testing.T, state *sql.DB,
 ) (*store.Store, *secure.Cipher, *Service, domain.Account, domain.Alias, domain.AliasCredentials) {
 	t.Helper()
 	ctx := context.Background()
@@ -295,6 +404,7 @@ func startIMAPV2Fixture(
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.SetReadState(state)
 	if err := service.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
