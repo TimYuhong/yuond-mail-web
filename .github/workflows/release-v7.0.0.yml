@@ -1,0 +1,104 @@
+name: Yuond Mail v7.0.0 release
+
+# This release is bound to one fast-forward from the archived main.
+# The migration branch only rehearses packaging. No server credentials,
+# deployment targets, image registry or arbitrary release inputs are used.
+on:
+  push:
+    branches: [main, migration/yuond-v7-inbox]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      startsWith(github.event.head_commit.message, 'Release Yuond Mail v7.0.0 ') &&
+      (github.ref == 'refs/heads/migration/yuond-v7-inbox' ||
+       (github.ref == 'refs/heads/main' && github.event.before == '7befaf45a44f58c0cd32a4c5c550284f8ac072a2'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Check release lineage and build the two front ends
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor cf055d3824418575a5b4d7f2d3af65b549e34c57 HEAD
+          bash scripts/verify-history.sh "$RUNNER_TEMP/history"
+          node -e 'const lock = require("./package-lock.json"); for (const p of [require("./package.json"), lock, lock.packages[""]]) if (p.version !== "7.0.0") process.exit(1)'
+          npm ci
+          npm run build
+          npm run build:reader
+          git diff --exit-code --quiet HEAD --
+      - name: Package only static files and deployment guides
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/yuond-release"
+          mkdir "$out"
+          test -s dist/console-release.json && test -s dist-reader/index.html
+          test -z "$(find dist dist-reader \( ! -type d ! -type f -o -name '.env*' -o -name '*.key' -o -name '*.map' \) -print -quit)"
+          tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner \
+            -czf "$out/yuond-mail-v7.0.0-web.tar.gz" dist dist-reader
+          cp docs/v7.0.0-{docker,migration}.md docs/release-v7.0.0.md "$out/"
+          cd "$out"
+          sha256sum yuond-mail-v7.0.0-web.tar.gz v7.0.0-docker.md v7.0.0-migration.md > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: yuond-v7.0.0
+          path: ${{ runner.temp }}/yuond-release/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.before == '7befaf45a44f58c0cd32a4c5c550284f8ac072a2'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the annotated tag and stable release from this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh run download "$GITHUB_RUN_ID" -n yuond-v7.0.0 -D files
+          cd files
+          sha256sum -c SHA256SUMS
+          api="repos/$GITHUB_REPOSITORY"
+          ref() { gh api "$api/git/ref/$1" --jq .object.sha; }
+          test "$(ref heads/main)" = "$GITHUB_SHA"
+          test "$(ref heads/migration/yuond-v7-inbox)" = "$GITHUB_SHA"
+          test "$(ref tags/archive/pre-ui)" = f445299ad1d0be26c522f4dd6d31debfabb51e79
+          test "$(ref tags/v6.6.0)" = 7eacd280c9bc8403ba6d0d2054a4089c7317ce4f
+          tag=v7.0.0
+          # Ref creation is atomic. Never overwrite an existing tag or release.
+          if ! object=$(ref "tags/$tag" 2>/dev/null); then
+            object=$(gh api -X POST "$api/git/tags" -f "tag=$tag" -f type=commit \
+              -f "object=$GITHUB_SHA" -f message="Yuond Mail v7.0.0" --jq .sha)
+            gh api -X POST "$api/git/refs" -f "ref=refs/tags/$tag" -f "sha=$object" --silent
+          fi
+          test "$(ref tags/$tag)" = "$object"
+          test "$(gh api "$api/git/tags/$object" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$tag" --verify-tag --target "$GITHUB_SHA" --latest \
+            --title 'Yuond Mail v7.0.0' --notes-file release-v7.0.0.md \
+            yuond-mail-v7.0.0-web.tar.gz v7.0.0-docker.md v7.0.0-migration.md SHA256SUMS

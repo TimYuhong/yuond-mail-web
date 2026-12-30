@@ -1,8 +1,12 @@
 # Yuond Mail 服务端部署与交接
 
-V8.0 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、验证码、未读统计、短链、SSE 和 IMAPS。PostgreSQL 保存邮件索引与事件，本地 SQLite WAL 保存已读、收藏、短链和暂存转发。React 管理端和独立读信页分开构建。运行容器和宿主机助手均无需安装 Python。
+v7.0.0 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、验证码、未读统计、短链、SSE 和 IMAPS。PostgreSQL 保存邮件索引与事件，本地 SQLite WAL 保存已读、收藏、短链和暂存转发。React 管理端和独立读信页分开构建。运行容器和宿主机助手均无需安装 Python。
 
-正式发布前，请先核对 [V8.4.1 + V8.5 公开读信、四服务轻载与磁盘管理](../docs/console-v8.5.md)、[V8.4 浏览器收件与同步验收](../docs/console-v8.4.md)、[V8.3 轻载基线](../docs/console-v8.3.md)和 [V8.2 历史归档与迁移记录](../docs/console-v8.2.md)。已有单实例升级前，请先读 [V8.0 发布与回退手册](../docs/console-v8.0.md)，检查[就绪与性能指标](../docs/console-v8.0-monitor.md)和[数据库状态](../docs/console-v8.0-database.md)。独立验证见 [Docker 部署演练](../docs/console-v8.0-docker.md)。下文保留从旧架构首次切换的步骤。
+## v7.0.0 运维入口
+
+- [全新服务器 Docker 部署](../docs/v7.0.0-docker.md)覆盖基础服务、自建域名、前端发布、验收与排错。
+- [原始 main 和 V6.6 数据迁移](../docs/v7.0.0-migration.md)覆盖停写、完整恢复点、卷映射、增量回退。下文的旧版本号仅供追溯，回退时必须保留自己原先实际使用的版本。
+- [公开读信与四服务实测](../docs/console-v8.5.md)、[迁移演练](../docs/console-v8.2.md)、[就绪与性能指标](../docs/console-v8.0-monitor.md)和[数据库检查](../docs/console-v8.0-database.md)记录正式版所用的验收依据。已完成单实例切换后的兼容升级另见[发布与回退手册](../docs/console-v8.0.md)。
 
 ## 新环境准备
 
@@ -16,7 +20,7 @@ V8.0 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、�
 
 **先核对两个旧版隐式默认值。** Compose 现在与 Go 配置一致，默认禁止弱收件人头回退，不预置信任私网代理。使用 Cloudflare → Gmail 等转发链路时，先用隔离样本核验正确归属、歧义收件人拒绝和真实投递。依赖仅有 To/Cc 的旧链路可能不再命中，切换前复核转发规则与 `ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS`。核实 API 看到的直接上游地址，只把实际代理 IP 或精确 CIDR 填入 `ICLOUD_API_TRUSTED_PROXIES`，再核对客户端地址和限流。生产组合强制安全 Cookie，必须使用 HTTPS。
 
-1. 保留旧镜像、两套配置、密钥、证书和 `81f8040` 源码。停止旧调度及所有写入，等待旧进程、同步、IDLE 和事件消费者退出。旧版不识别新锁。禁止同时写同一状态目录。停写期间制作[完整恢复集](../docs/console-v7.7-backup.md)，同步保全原始卷、PostgreSQL 安装标识与配置、Maddy 数据。先在隔离机器恢复验证。
+1. 保留旧镜像、两套配置、密钥、证书和实际部署的旧版源码。停止旧调度及所有写入，等待旧进程、同步、IDLE 和事件消费者退出。旧版不识别新锁。禁止同时写同一状态目录。停写期间制作[完整恢复集](../docs/console-v7.7-backup.md)，同步保全原始卷、PostgreSQL 安装标识与配置、Maddy 数据。先在隔离机器恢复验证。
 2. 保持原 Compose 项目名和卷标识。将 `ICLOUD_API_VIEWER_VOLUME` 指向旧服务 `./data` 的**绝对目录**，保留 `mail-viewer-reads.db` 和同目录的 WAL、SHM。禁止只挂单文件或用空目录代替。检查 UID 10001 的读写权限，确认短链、已读和暂存转发属于同一套库。已有业务数据但缺少状态库时，程序拒绝初始化。空库初始化可以通过设置 `ICLOUD_API_INIT_EMPTY_STATE=false` 关闭。
 3. 移除旧写回地址 `ICLOUD_API_VIEWER_ORIGIN` 和指向 20019 的上游。默认组合启动单个 Go 实例。核对真实鉴权、短链、归档、读信、收藏、验证码、事件和实际收件后，才切换主机路由与调度。具体检查及限制见[验收记录](../docs/console-v7.7-7.8.md)。
 4. 回退时，先撤走流量、暂停调度并终止新写入者，核对切换后的新邮件与变更。状态兼容时，用原目录和同一套数据库恢复旧部署。数据异常时先隔离当前状态，再从完整恢复点恢复并核对增量，避免丢失切换后的投递。旧服务、代理、助手与调度作为一个版本恢复。切勿执行 `docker compose down -v`。

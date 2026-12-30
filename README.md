@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="./mail-stack/README.md#新环境准备">部署邮局</a> &nbsp;·&nbsp;
+  <a href="https://github.com/TimYuhong/yuond-mail-web/releases/tag/v7.0.0">v7.0.0 正式版</a> &nbsp;·&nbsp;
+  <a href="./docs/v7.0.0-docker.md">Docker 部署</a> &nbsp;·&nbsp;
+  <a href="./docs/v7.0.0-migration.md">旧版迁移</a> &nbsp;·&nbsp;
   <a href="#本地开发">本地开发</a> &nbsp;·&nbsp;
   <a href="./mail-stack/icloud-api/docs/openapi.yaml">OpenAPI</a> &nbsp;·&nbsp;
   <a href="#项目结构">项目结构</a>
@@ -41,12 +43,17 @@
 
 ## 部署邮局
 
-首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。V8.0 由 Go 服务同时负责核心 API 和读信，需配套 PostgreSQL、状态卷和独立的 React 读信静态资源。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
+**[Yuond Mail v7.0.0 正式版](https://github.com/TimYuhong/yuond-mail-web/releases/tag/v7.0.0)** 将管理 API、同步、事件和公开读信合入同一 Go 服务，配套 PostgreSQL、SQLite 状态卷和两套 React 静态资源。自建域名额外需要 Maddy、DNS、TLS 与宿主机助手。
+
+- **全新服务器**　按 [Docker 部署教程](./docs/v7.0.0-docker.md) 准备域名、配置、持久化卷和反向代理。Release 提供两套前端的预构建包，后端通过 Compose 从同一标签构建。
+- **已有邮件或主号**　先读 [旧版数据迁移与回退教程](./docs/v7.0.0-migration.md)。保留旧版完整恢复点，确认旧写入者退出，使用原有项目名和卷。不要用空库初始化来修复缺失的旧数据。
+
+正式版本号为 `v7.0.0`。下列 V7.x 和 V8.x 文档记录研发及验收阶段，部署以正式标签和上面两份教程为准。
 
 | 你要做的事 | 从这里开始 |
 | --- | --- |
 | 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
-| V7 分支当前验收 | [V8.4.1 + V8.5 公开读信、四服务 30 分钟实测和磁盘管理](./docs/console-v8.5.md) |
+| 正式版验收依据 | [V8.4.1 + V8.5 公开读信、四服务 30 分钟实测和磁盘管理](./docs/console-v8.5.md) |
 | V8.4 管理端基线 | [V8.4 浏览器收件、验证码与跨会话同步](./docs/console-v8.4.md) |
 | V8.3 轻载基线 | [30 分钟自动收件、同步和空闲占用](./docs/console-v8.3.md) |
 | V8.2 发布准备 | [历史归档、迁移和回退](./docs/console-v8.2.md) |
@@ -62,7 +69,7 @@
 
 ## 本地开发
 
-在仓库根目录使用 Node.js 22 和 npm。前端使用 React 19、TypeScript、Vite 和 Tailwind CSS 4。
+在仓库根目录使用 Node.js 24 和 npm。前端使用 React 19、TypeScript、Vite 和 Tailwind CSS 4。
 
 ```sh
 npm ci

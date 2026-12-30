@@ -7,3 +7,6 @@ dist-reader
 *.log
 .DS_Store
 Thumbs.db
+
+# Maddy runtime database, credentials and TLS keys
+/mail-stack/maddy/data/
