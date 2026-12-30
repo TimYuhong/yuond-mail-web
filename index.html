@@ -19,7 +19,43 @@
     <title>Yuond Mail 管理后台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="console-boot" role="status" style="padding:18vh 1rem;text-align:center;font:14px/2 system-ui;color:var(--op-text-2,inherit)">
+        <span>正在加载邮箱…</span>
+        <a href="" style="margin-inline-start:8px;color:var(--op-action,#00796b)">重新加载</a>
+      </div>
+    </div>
+    <script>
+      // A failed static import prevents even the route boundary from starting.
+      // React replaces this status on its first commit. Wait for window.load
+      // so an ordinary slow download never consumes a recovery attempt.
+      (() => {
+        const status = document.getElementById('console-boot')
+        const url = location.href
+        status.querySelector('a').onclick = event => {
+          event.preventDefault()
+          location.reload()
+        }
+        window.addEventListener('load', () => {
+          if (!status.isConnected) return
+          setTimeout(() => {
+            if (!status.isConnected) return
+            status.querySelector('span').textContent = '邮箱未能启动，请重新加载。'
+            if (document.hidden || navigator.onLine === false || location.href !== url) return
+            try {
+              // Share the route recovery budget even if we cannot import it.
+              const key = 'yuond:route-recovery'
+              const now = Date.now()
+              if (now - Number(sessionStorage.getItem(key)) < 60000) return
+              sessionStorage.setItem(key, String(now))
+              if (sessionStorage.getItem(key) === String(now)) location.reload()
+            } catch {
+              // Manual recovery remains available if session storage is blocked.
+            }
+          }, 650)
+        }, { once: true })
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

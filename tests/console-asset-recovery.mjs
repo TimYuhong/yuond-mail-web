@@ -10,7 +10,8 @@ const html = readFileSync(join(source, 'index.html'), 'utf8');
 const charset = '<meta charset="UTF-8" />';
 const assets = join(source, 'assets');
 const page = readdirSync(assets).find(name => /^InboxPage-[\w-]+\.js$/.test(name));
-if (!page || !html.includes(charset) || !html.includes('src="./assets/index-')) {
+const runtime = readdirSync(assets).find(name => /^ui-runtime-[\w-]+\.js$/.test(name));
+if (!page || !runtime || !html.includes(charset) || !html.includes('src="./assets/index-')) {
   throw Error('Expected a Vite production build with a lazy inbox route');
 }
 const out = mkdtempSync(join(tmpdir(), 'yuond-recovery-'));
@@ -18,7 +19,7 @@ cpSync(assets, join(out, 'assets'), { recursive: true });
 const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'">`;
 writeFileSync(join(out, 'case.html'), html.replace(charset, `${charset}
   ${policy}
-  <script>(${bootstrap.toString()})(${JSON.stringify('./assets/' + page)});</script>`));
+  <script>(${bootstrap.toString()})(${JSON.stringify('./assets/' + page)}, ${JSON.stringify('./assets/' + runtime)});</script>`));
 writeFileSync(join(out, 'business.js'), `export function InboxPage() {
   parent.probe.rendered = true;
   throw new Error('Synthetic rendering error');
@@ -27,7 +28,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>${charset}${policy}
   <body><pre></pre><script>(${run.toString()})();</script></body>`);
 console.log(out);
 
-function bootstrap(chunk) {
+function bootstrap(chunk, runtime) {
   const probe = parent.probe;
   if (!probe || !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
     throw Error('Open the runner on loopback');
@@ -42,6 +43,13 @@ function bootstrap(chunk) {
 
   // Do not fake import() rejection or the preload event. The browser must
   // actually fetch a missing module, or a valid module whose render throws.
+  if ((scenario === 'entry' && first) || scenario === 'entry-persistent') {
+    // Break a static import before React or the route boundary can start.
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: { [runtime]: './assets/runtime-missing.js' } });
+    document.head.appendChild(map);
+  }
   if ((scenario === 'js' && first) || scenario === 'persistent' || scenario === 'business') {
     const map = document.createElement('script');
     map.type = 'importmap';
@@ -90,7 +98,7 @@ function bootstrap(chunk) {
 }
 
 function run() {
-  const scenarios = ['js', 'css', 'persistent', 'business', 'api'];
+  const scenarios = ['entry', 'entry-persistent', 'js', 'css', 'persistent', 'business', 'api'];
   const single = new URLSearchParams(location.search).get('case');
   const key = 'yuond:route-recovery';
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -117,7 +125,9 @@ function run() {
           if (scenario === 'api' && probe.queries && list && retry) break;
           if (scenario === 'business' && probe.rendered && retry) break;
           if (scenario === 'persistent' && retry && probe.failures.length >= 2) break;
-          if (['js', 'css'].includes(scenario) && probe.queries && list?.textContent.includes('暂无邮件')) {
+          if (scenario === 'entry-persistent' && doc?.querySelector('#console-boot a') &&
+              doc.querySelector('#console-boot').textContent.includes('未能启动')) break;
+          if (['entry', 'js', 'css'].includes(scenario) && probe.queries && list?.textContent.includes('暂无邮件')) {
             assert(frame.contentWindow.getComputedStyle(doc.querySelector('.history-workspace')).display === 'grid',
               'Reader stylesheet missing');
             break;
@@ -133,7 +143,7 @@ function run() {
       if (expected === 2) {
         assert(+probe.boots[1].guard >= started, 'Missing reload guard');
         // Vite reports the original CSS URL even when the link is redirected.
-        const failed = scenario === 'css'
+        const failed = scenario.startsWith('entry') ? !probe.failures.length : scenario === 'css'
           ? probe.cssFailed && probe.failures.some(message => /preload CSS/i.test(message))
           : probe.failures.some(message => message.includes('InboxPage-missing.js'));
         assert(failed, 'Missing injected asset failure');
