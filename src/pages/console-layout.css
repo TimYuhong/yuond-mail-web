@@ -52,10 +52,10 @@
   flex: 1 1 auto;
   min-height: 100%;
   min-width: 0;
-  background-color: var(--op-sheet);
 }
 
-.console-flush-page :is(.op-toolbar-strip, .op-table-footer) {
+.console-flush-page:where(:not(.console-list-page)),
+.console-flush-page:where(:not(.console-list-page)) :is(.op-toolbar-strip, .op-table-footer) {
   background-color: var(--op-sheet);
   border-color: var(--op-border);
 }
@@ -919,94 +919,6 @@
   }
 }
 
-/* Preserve both unread destinations and keep the scope filter next to its search. */
-.inbox-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.inbox-filter-row .mail-stat-row { gap: 8px; }
-.inbox-filter-row .mail-stat-tile {
-  --art-width: 21px;
-  padding: 0 10px;
-  gap: 6px;
-  min-height: var(--console-control-height);
-  border-radius: var(--console-control-radius);
-  white-space: nowrap;
-}
-.inbox-filter-row .mail-art { order: -1; filter: none; }
-.inbox-filter-row .mail-stat-tile > span { display: flex; align-items: center; gap: 6px; }
-.inbox-filter-row .mail-stat-tile strong { font-size: 13px; }
-@container (width < 920px) {
-  .inbox-filter-row .mail-stat-row { width: 100%; }
-  .inbox-filter-row .mail-stat-tile { justify-content: center; }
-}
-@container (width < 380px) {
-  .inbox-filter-row .mail-stat-tile { padding-inline: 4px; gap: 3px; }
-  .inbox-filter-row .mail-stat-tile svg { display: none; }
-}
-.inbox-history .op-notices-list {
-  padding: 0 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  overflow: visible;
-}
-.inbox-history .op-notice { border-radius: 0; }
-.inbox-history .op-notice-open {
-  min-height: 44px;
-  row-gap: 0;
-  padding-block: 6px;
-  line-height: 1.4;
-}
-.inbox-history .op-notice-detail { font-weight: 500; }
-.inbox-history .op-notice-address { overflow: hidden; }
-.inbox-history .op-notice[data-read="true"] .op-notice-detail { color: var(--op-text-3); font-weight: 400; }
-@container (min-width: 42rem) {
-  .inbox-history .op-notice-open {
-    grid-template-columns: auto minmax(0, .8fr) minmax(0, 1.4fr) auto;
-    grid-template-areas:
-      "mark sender subject time"
-      "mark sender address time";
-    column-gap: 12px;
-    padding-inline-start: 10px;
-  }
-}
-
-/* Let the reading area, not the viewport, decide how many lines fit. */
-@container (min-width: 59rem) {
-  .inbox-history .op-notice-open {
-    grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.65fr) minmax(0, 1.15fr) auto;
-    grid-template-areas: "mark sender subject address time";
-    column-gap: 16px;
-  }
-}
-
-/* Use the same cells for both layouts. In particular, only one live
-   progress indicator is mounted for a running task. */
-@container (width < 42rem) {
-  .console-tasks-table :is([data-slot="table"], [data-slot="table-body"]) { display: block; }
-  .console-tasks-table [data-slot="table-header"] { display: none; }
-  .console-tasks-table .console-task-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "subject status" "result result" "time details";
-    align-items: center;
-    gap: 3px 12px;
-    padding: 10px 12px 6px;
-  }
-  .console-tasks-table .console-task-row [data-slot="table-cell"] { display: block; min-width: 0; padding: 0; }
-  .console-task-row .task-subject { grid-area: subject; }
-  .console-task-row .task-subject > :first-child { font-weight: 600; }
-  .console-task-row .task-time { grid-area: time; }
-  .console-task-row .task-status { grid-area: status; justify-self: end; align-self: start; }
-  .console-task-row .task-details { grid-area: details; justify-self: end; }
-  .console-tasks-table .console-task-row [data-slot="table-cell"].task-result {
-    grid-area: result;
-    color: var(--op-text-2);
-    font-size: 12px;
-  }
-}
 @media (hover: hover) and (pointer: fine) {
   .console-flush-table :is(.console-data-row, .console-task-row):is(:hover, :focus-within)
     :is(.logs-col-action, .task-details) button:enabled {

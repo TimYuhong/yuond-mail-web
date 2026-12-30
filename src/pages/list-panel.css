@@ -1,0 +1,35 @@
+/* Shared workspace for filterable console lists. Scrolling stays with each page. */
+.console-list-page {
+  --list-gutter: clamp(12px, 1.45vw, 24px);
+  background: var(--op-workspace);
+}
+.console-list-page > .op-toolbar-strip {
+  margin: 12px var(--list-gutter);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.console-list-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 var(--list-gutter) var(--list-gutter);
+  overflow: clip;
+  border: 1px solid var(--op-border);
+  border-radius: 14px;
+  background: var(--op-sheet);
+  box-shadow: var(--op-shadow-card);
+}
+.console-list-page .console-list-panel > .op-table-footer {
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--op-sheet) 84%, var(--op-recessed));
+  border-top: 1px solid var(--op-border);
+  color: var(--op-text-2);
+}
+@media (max-width: 767px) {
+  .console-list-page { --list-gutter: 9px; }
+  .console-list-page > .op-toolbar-strip { margin-block: 10px; }
+  .console-list-page .console-list-panel > .op-table-footer {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  }
+}

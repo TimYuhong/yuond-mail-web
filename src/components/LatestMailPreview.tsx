@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Copy } from 'lucide';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { useMatch } from 'react-router-dom';
 import MorphIcon from '@/components/MorphIcon';
 import { TableCell, TableRow } from '@/components/ui/table';
@@ -15,7 +15,7 @@ interface PreviewProps {
   rowId?: number;
   openingHeight: number;
   inboxOpen: boolean;
-  colSpan?: number;
+  colSpan: number;
   inert?: boolean;
   reducedMotion: boolean;
   onOpen: (messageId: number) => void;
@@ -26,9 +26,48 @@ const overlaySelector =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]';
 
 // Use the same curve for both rows so their combined height stays steady on a switch.
-export const previewFold = { duration: 0.265, ease: [0.24, 0.8, 0.25, 1] } as const;
+const previewFold = { duration: 0.265, ease: [0.24, 0.8, 0.25, 1] } as const;
 
-export const previewExit = { height: previewFold, opacity: { duration: 0.18 } } as const;
+const previewTransition = { height: previewFold, opacity: { duration: 0.18 } } as const;
+
+// Measure the un-clipped contents, including their bottom gap. A late OTP,
+// wrapped excerpt or retry can then retarget the current animation in place.
+// The animated wrapper never feeds its own height back into this observer.
+export function MailPreviewFold({
+  openingHeight = 0, reducedMotion, children, ...props
+}: Omit<HTMLMotionProps<'div'>, 'children'> & {
+  openingHeight?: number;
+  reducedMotion: boolean;
+  children: ReactNode;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState(openingHeight);
+  const present = useIsPresent();
+
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element || reducedMotion || !present) return;
+    setTarget(element.offsetHeight);
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.height);
+      if (next > 0) setTarget(next);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [present, reducedMotion]);
+
+  return (
+    <motion.div
+      {...props}
+      initial={reducedMotion ? false : { height: openingHeight }}
+      animate={{ height: reducedMotion ? 'auto' : target, opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={reducedMotion ? { duration: 0 } : previewTransition}
+    >
+      <div ref={content} className="flow-root">{children}</div>
+    </motion.div>
+  );
+}
 
 function PreviewCode({ code, messageId }: { code: string; messageId: number }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -224,7 +263,7 @@ export function MailPreviewPanel({
 }
 
 export function LatestMailPreview({
-  address, aliasId, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan = 8,
+  address, aliasId, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan,
 }: PreviewProps) {
   const vaulted = Boolean(useMatch('/vault'));
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
@@ -239,11 +278,10 @@ export function LatestMailPreview({
       inert={inert}
     >
       <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
-        <motion.div
+        <MailPreviewFold
           className="latest-preview-motion overflow-hidden"
-          initial={reducedMotion ? false : { height: openingHeight }}
-          animate={{ height: 'auto' }}
-          transition={reducedMotion ? { duration: 0 } : previewFold}
+          openingHeight={openingHeight}
+          reducedMotion={reducedMotion}
         >
           <MailPreviewPanel
             mail={mail}
@@ -277,7 +315,7 @@ export function LatestMailPreview({
               </>
             )}
           </MailPreviewPanel>
-        </motion.div>
+        </MailPreviewFold>
       </TableCell>
     </TableRow>
   );
@@ -285,8 +323,8 @@ export function LatestMailPreview({
 
 // The departing row retains only its measured height, never mail data or controls.
 export function ClosingPreviewRow({
-  rowId, height, reducedMotion, onFinish, colSpan = 8,
-}: { rowId: number; height: number; reducedMotion: boolean; onFinish: () => void; colSpan?: number }) {
+  rowId, height, reducedMotion, onFinish, colSpan,
+}: { rowId: number; height: number; reducedMotion: boolean; onFinish: (rowId: number) => void; colSpan: number }) {
   return (
     <TableRow className="aliases-r51-preview-row" inert aria-hidden="true">
       <TableCell colSpan={colSpan} className="aliases-r51-preview-cell">
@@ -295,8 +333,8 @@ export function ClosingPreviewRow({
           className="latest-preview-motion overflow-hidden"
           initial={{ height, opacity: 1 }}
           animate={{ height: 0, opacity: 0 }}
-          transition={reducedMotion ? { duration: 0 } : previewExit}
-          onAnimationComplete={onFinish}
+          transition={reducedMotion ? { duration: 0 } : previewTransition}
+          onAnimationComplete={() => onFinish(rowId)}
         >
           <div className="latest-mail-preview latest-mail-fold" />
         </motion.div>

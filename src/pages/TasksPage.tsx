@@ -21,6 +21,8 @@ import { TaskFlight } from '../components/TaskFlight';
 import { formatShortTime, isCustomAccount } from '../lib/format';
 import { needsAttention, useTasks, type Task } from '../lib/tasks';
 import './console-layout.css';
+import './list-panel.css';
+import './task-list.css';
 
 const TABLE_ID = 'tasks-table-panel';
 const STATUS = {
@@ -37,12 +39,11 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]['value'];
 
-
 function TaskResult({ task }: { task: Task }) {
   const { progress } = task;
   return (
     <>
-      {task.summary}
+      <span>{task.summary}</span>
       {progress && task.state === 'running' && (
         <Progress className="mt-1.5 h-[5px]" value={progress.completed} max={progress.total} aria-label={task.title} />
       )}
@@ -90,15 +91,17 @@ function TaskDetails({ task }: { task: Task }) {
 const TaskRow = memo(function TaskRow({ task, select }: {
   task: Task; select: (id: number) => void;
 }) {
-  const time = formatShortTime(new Date(task.started).toISOString());
+  const started = new Date(task.started).toISOString();
   return (
     <TableRow className="console-task-row cursor-pointer" onClick={() => select(task.id)}>
-      <TableCell className="task-time console-mono hidden pl-5 @2xl:table-cell">
-        <span className="text-xs text-[var(--op-text-3)]">{time}</span>
+      <TableCell className="task-name">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-medium" title={task.title}>{task.title}</span>
+          <span className="console-mono shrink-0 text-xs text-[var(--op-text-3)]">T-{task.id}</span>
+        </div>
       </TableCell>
-      <TableCell className="task-subject py-2.5 pl-3 whitespace-normal [overflow-wrap:anywhere] @2xl:pl-2">
-        <span className="font-medium">{task.title}</span> <span className="console-mono text-xs text-[var(--op-text-3)]">T-{task.id}</span>
-        <p className="text-xs text-[var(--op-text-3)]">{task.subject}</p>
+      <TableCell className="task-subject">
+        <bdi className="block truncate" title={task.subject}>{task.subject}</bdi>
       </TableCell>
       <TableCell className="task-status">
         <StatusPill tone={task.state === 'done' ? 'success' : task.state === 'failed' ? 'danger' :
@@ -106,10 +109,13 @@ const TaskRow = memo(function TaskRow({ task, select }: {
           <StatusDot {...STATUS[task.state]} />
         </StatusPill>
       </TableCell>
-      <TableCell className="task-result hidden whitespace-normal [overflow-wrap:anywhere] @2xl:table-cell">
-        <TaskResult task={task} />
+      <TableCell className="task-result">
+        <div className="task-result-line" title={task.summary}><TaskResult task={task} /></div>
       </TableCell>
-      <TableCell className="task-details pr-3 text-right @2xl:pr-5">
+      <TableCell className="task-time">
+        <time dateTime={started} className="console-mono text-xs text-[var(--op-text-3)]">{formatShortTime(started)}</time>
+      </TableCell>
+      <TableCell className="task-details text-right">
         <Button variant="outline" size="xs" aria-label={`查看${task.title}详情，${task.subject}`}
           onClick={(event) => { event.stopPropagation(); select(task.id); }}>
           详情
@@ -173,7 +179,7 @@ export function TasksPage() {
   const close = () => select(undefined);
 
   return (
-    <div className="console-flush-page @container">
+    <div className="console-flush-page console-list-page @container">
       <PageTopbar title="任务中心" flush badge={<span className="console-topbar-count">{tasks.length} 项</span>}
         actions={
           <Button size="sm" {...modals.preload('alias')} onClick={startBatch} aria-busy={loading} disabled={loading} className="text-xs">
@@ -181,52 +187,55 @@ export function TasksPage() {
           </Button>
         }
       />
-      <section className="op-toolbar-strip flex flex-wrap items-center justify-between gap-2" aria-label="本次会话">
+      <section className="op-toolbar-strip task-list-tools flex flex-wrap items-center gap-2.5" aria-label="本次会话">
         <ConsoleStats<Filter> label="任务状态" controls={TABLE_ID}
           options={FILTERS.map(option => ({ ...option, count: groups[option.value].length }))}
           value={filter} onChange={setFilter} />
-        <ConsoleSearch className="flex-auto @3xl:max-w-[360px]" label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
+        <ConsoleSearch className="flex-1 @3xl:max-w-[340px]" label="搜索任务" placeholder="搜索任务、编号、域名或邮箱…" value={query}
           onChange={setQuery} onClear={() => setQuery('')} />
       </section>
       {modals.loaded.alias && (
         <modals.loaded.alias open={modals.openKey === 'alias'} accounts={accounts} initialMode="random"
           onOpenChange={(open) => modals.onOpenChange('alias', open)} onSuccess={reset} />
       )}
-      <div ref={panel} id={TABLE_ID} className="console-flush-table console-tasks-table @container">
-        {visible.length === 0 ? (
-          <ConsoleEmptyState
-            icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <TaskFlight />}
-            title={filtered ? '暂无符合条件的任务' : '暂无任务'}
-            description={filtered ? '试试其他关键词，或清空筛选查看本次会话的所有任务。' : '批量生成邮箱、修改标签、检测 MX 和切换转发的结果会显示在这里。'}
-            actions={filtered ? (
-              <Button variant="outline" size="xs" onClick={reset}>
-                <RotateCcw className="size-3.5" />清空筛选
-              </Button>
-            ) : (
-              <Button asChild variant="outline" size="sm"><Link to="/accounts">前往主号管理</Link></Button>
-            )}
-          />
-        ) : (
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="hidden w-36 pl-5 @2xl:table-cell">开始时间</TableHead>
-                <TableHead className="pl-3 @2xl:w-1/3 @2xl:pl-2">任务 / 对象</TableHead>
-                <TableHead className="w-20">状态</TableHead>
-                <TableHead className="hidden @2xl:table-cell">执行结果</TableHead>
-                <TableHead className="w-16 pr-3 text-right @2xl:w-20 @2xl:pr-5">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map(task => <TaskRow key={task.id} task={task} select={select} />)}
-            </TableBody>
-          </Table>
-        )}
+      <div className="console-list-panel task-list-panel">
+        <div ref={panel} id={TABLE_ID} className="console-flush-table console-tasks-table @container">
+          {visible.length === 0 ? (
+            <ConsoleEmptyState
+              icon={filtered ? <ListFilter className="size-5" strokeWidth={1.7} /> : <TaskFlight />}
+              title={filtered ? '暂无符合条件的任务' : '暂无任务'}
+              description={filtered ? '试试其他关键词，或清空筛选查看本次会话的所有任务。' : '批量生成邮箱、修改标签、检测 MX 和切换转发的结果会显示在这里。'}
+              actions={filtered ? (
+                <Button variant="outline" size="xs" onClick={reset}>
+                  <RotateCcw className="size-3.5" />清空筛选
+                </Button>
+              ) : (
+                <Button asChild variant="outline" size="sm"><Link to="/accounts">前往主号管理</Link></Button>
+              )}
+            />
+          ) : (
+            <Table className="table-fixed">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="task-name">任务名称 / 编号</TableHead>
+                  <TableHead className="task-subject">对象</TableHead>
+                  <TableHead className="task-status">状态</TableHead>
+                  <TableHead>执行结果</TableHead>
+                  <TableHead className="task-time">开始时间</TableHead>
+                  <TableHead className="task-details text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map(task => <TaskRow key={task.id} task={task} select={select} />)}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+        <footer className="op-table-footer flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[var(--op-text-3)] tabular-nums" role="status">
+          {filtered ? `匹配 ${visible.length} 项，共 ${tasks.length} 项` : `共 ${tasks.length} 项任务`}
+          <span>保留最近 30 项，刷新或退出后清空</span>
+        </footer>
       </div>
-      <footer className="op-table-footer flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[var(--op-text-3)] tabular-nums" role="status">
-        {filtered ? `匹配 ${visible.length} 项，共 ${tasks.length} 项` : `共 ${tasks.length} 项任务`}
-        <span>保留最近 30 项，刷新或退出后清空</span>
-      </footer>
       <ConsoleDetailDialog
         open={Boolean(current)}
         onClose={close}

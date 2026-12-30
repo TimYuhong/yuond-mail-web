@@ -1,18 +1,7 @@
-/* Keep toolbar, table and bulk actions aligned within the existing workspace. */
-.aliases-page {
-  --alias-gutter: clamp(12px, 1.45vw, 24px);
-  background: var(--op-workspace);
-}
-.aliases-page .op-toolbar-strip {
-  margin: 12px var(--alias-gutter);
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
 .aliases-page .aliases-search-row { gap: 10px; }
 .aliases-page .console-search { min-width: 160px; }
 .aliases-page .mail-batch-bar {
-  margin: 0 var(--alias-gutter) 12px;
+  margin: 0 var(--list-gutter) 12px;
   padding: 9px 12px;
   border: 1px solid var(--op-border);
   border-radius: 12px;
@@ -21,27 +10,15 @@
 .aliases-page #aliases-table-panel {
   container: alias-panel / inline-size;
   min-height: 0;
-  margin: 0 var(--alias-gutter) var(--alias-gutter);
-  overflow: clip;
-  border: 1px solid var(--op-border);
-  border-radius: 14px;
-  background: var(--op-sheet);
-  box-shadow: var(--op-shadow-card);
 }
 .aliases-page .mail-mobile-select,
-.aliases-page .mail-table thead tr {
+#aliases-table-panel .mail-table thead tr {
   background: var(--op-workspace);
 }
-.aliases-page .mail-table thead tr {
+#aliases-table-panel .mail-table thead tr {
   border-bottom: 1px solid var(--op-border);
 }
-.aliases-page .op-table-footer {
-  padding: 10px 16px;
-  background: color-mix(in srgb, var(--op-sheet) 84%, var(--op-recessed));
-  border-top: 1px solid var(--op-border);
-  color: var(--op-text-2);
-}
-.aliases-page .mail-table [data-slot="table-head"] {
+#aliases-table-panel .mail-table [data-slot="table-head"] {
   height: 40px;
   color: var(--op-text-2);
   font-size: 12px;
@@ -67,38 +44,45 @@
   color: var(--op-status-warn-text);
 }
 .aliases-page .mail-actions button svg { width: 15px; height: 15px; }
-/* Explicit widths prevent hidden columns from taking space when a preview spans the table. */
+/* Keep the address flexible and reserve a stable footprint for row actions. */
 @media (min-width: 768px) {
-  .aliases-page .mail-table { table-layout: fixed; }
-  .aliases-page .mail-table .mail-col-check { width: 45px; padding: 0 4px 0 17px; }
-  .aliases-page .mail-table .mail-col-address { width: 33%; }
-  .aliases-page .mail-table .mail-col-account { display: table-cell; width: 23%; }
-  .aliases-page .mail-table .mail-col-latest { width: 15%; }
-  .aliases-page .mail-table .mail-col-status { display: table-cell; width: 13%; }
-  .aliases-page .mail-table .mail-col-actions { width: 220px; min-width: 0; padding-right: 18px; }
-}
-@media (min-width: 1241px) {
-  .aliases-page .mail-actions { gap: 9px; }
-}
-@media (min-width: 768px) and (max-width: 1240px) {
-  .aliases-page .mail-table .mail-col-address { width: 39%; }
-  .aliases-page .mail-table .mail-col-account { width: 21%; }
-  .aliases-page .mail-table .mail-col-latest { width: 103px; }
-  .aliases-page .mail-table .mail-col-status { width: 108px; padding-inline: 5px; }
-  .aliases-page .mail-table .mail-col-actions { width: 176px; padding-right: 10px; }
-  .aliases-page .mail-actions { gap: 2px; }
+  #aliases-table-panel .mail-table { table-layout: fixed; }
+  #aliases-table-panel .mail-table .mail-col-check { width: 45px; padding: 0 4px 0 17px; }
+  #aliases-table-panel .mail-table .mail-col-account { display: table-cell; width: 18%; padding-right: 14px; }
+  #aliases-table-panel .mail-table .mail-col-latest { width: max(112px, 12cqi); }
+  #aliases-table-panel .mail-table .mail-col-status { display: table-cell; width: max(98px, 10cqi); }
+  #aliases-table-panel .mail-table .mail-col-actions { width: 194px; padding-right: 12px; }
+  #aliases-table-panel .mail-table[data-imap] .mail-col-actions { width: 257px; }
+  /* The label shares its line with the count before the address is truncated. */
+  @container alias-panel (width < 1060px) {
+    .aliases-page .mail-address-cell:has(.op-unread-pill) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      column-gap: 6px;
+    }
+    .aliases-page .mail-address-cell:has(.op-unread-pill) .mail-address-line { display: contents; }
+    .aliases-page .mail-address-line > button { grid-column: 1 / -1; justify-self: start; }
+    .aliases-page .op-unread-pill { height: 17px; padding-inline: 4px; }
+    .aliases-page .mail-address-label { margin-top: 0; }
+  }
+  @container alias-panel (width < 890px) {
+    #aliases-table-panel .mail-table .mail-col-actions { width: 179px; padding-inline: 4px 9px; }
+    #aliases-table-panel .mail-table[data-imap] .mail-col-actions { width: 244px; }
+    #aliases-table-panel .mail-table .mail-col-status { width: 76px; padding-inline: 5px; }
+    #aliases-table-panel .mail-table .mail-col-latest { display: none; }
+    #aliases-table-panel .mail-actions { gap: 3px; }
+    #aliases-table-panel .mail-table .alias-inline-time { display: block; line-height: 1.35; }
+  }
 }
 @media (min-width: 1620px) {
-  .aliases-page .mail-actions:has(.inline-copy) { gap: 7px; }
-  .aliases-page .mail-table .mail-col-address { width: 25%; }
-  .aliases-page .mail-table .mail-col-account { width: 15%; }
-  .aliases-page .mail-table .mail-col-status { width: 108px; }
-  .aliases-page .mail-table .mail-col-actions { width: 282px; }
-  .aliases-page .mail-table .mail-col-time { width: 9.5%; }
+  #aliases-table-panel .mail-table .mail-col-account { width: 15%; }
+  #aliases-table-panel .mail-table .mail-col-status { width: 108px; }
+  #aliases-table-panel .mail-table :is(.mail-col-created, .mail-col-accessed, .mail-col-latest) {
+    width: clamp(110px, 8.5cqi, 168px);
+  }
 }
 @media (max-width: 767px) {
-  .aliases-page { --alias-gutter: 9px; }
-  .aliases-page .op-toolbar-strip { margin-block: 10px; }
   .aliases-page .aliases-search-row {
     display: grid;
     grid-template-columns: minmax(0,1fr) minmax(105px,32%);
@@ -161,7 +145,6 @@
   .aliases-page .mail-table .mail-empty-row,
   .aliases-page .mail-table .mail-empty-row td { display: block; white-space: normal; }
   .aliases-page .mail-address-cell button { font-size: 12.5px; }
-  .aliases-page .op-table-footer { padding: 8px 10px; }
 }
 /* Long local parts must shrink before they push the action menu off screen. */
 #alias-date-directories { container: alias-directory / inline-size; }
@@ -332,27 +315,7 @@
   .aliases-page .aliases-toolbar-meta > span { display: none; }
 }
 
-/* The sidebar can take as much space as the action column. Size the row
-   from the table panel and keep the mailbox address legible. */
 .aliases-page .mail-actions .mail-imap-action { height: 30px; }
-@media (min-width: 768px) and (max-width: 1619px) {
-  .aliases-page .mail-table[data-imap] .mail-col-address { width: auto; }
-  .aliases-page .mail-table[data-imap] .mail-col-actions { width: 257px; padding-right: 12px; }
-  .aliases-page .mail-table[data-imap] .mail-col-account { width: 18%; }
-  .aliases-page .mail-table[data-imap] .mail-col-status { width: 102px; }
-  .aliases-page .mail-table[data-imap] .mail-col-latest { width: 112px; }
-  .aliases-page .mail-table[data-imap] .mail-actions { gap: 4px; }
-
-  @container alias-panel (width < 890px) {
-    /* Put the timestamp below the account before wrapping the entire action bar. */
-    .aliases-page .mail-table[data-imap] .mail-col-actions { width: 244px; padding-inline: 4px 9px; }
-    .aliases-page .mail-table[data-imap] .mail-col-status { width: 76px; }
-    .aliases-page .mail-table[data-imap] .mail-col-latest { display: none; }
-    .aliases-page .mail-table[data-imap] .mail-actions { gap: 3px; }
-    .aliases-page .mail-table[data-imap] .alias-inline-time { display: block; line-height: 1.35; }
-  }
-}
-
 @media (max-width: 767px) {
   .aliases-page .mail-actions .mail-imap-action { height: 40px; }
 }

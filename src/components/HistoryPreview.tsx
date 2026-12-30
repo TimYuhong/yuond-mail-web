@@ -1,11 +1,11 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { motion, useIsPresent } from 'motion/react';
+import { useIsPresent } from 'motion/react';
 import { useAuthCore } from '@/context/AuthContext';
 import type { InboxItem } from '@/lib/inboxHistory';
 import { mailCache } from '@/lib/mailCache';
 import { checkDetailTarget, fetchPreviewContent } from '@/lib/mailPreview';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { MailPreviewPanel, previewExit } from './LatestMailPreview';
+import { MailPreviewPanel, MailPreviewFold } from './LatestMailPreview';
 import { EmailAddressCell } from './MailboxActions';
 import { usePreviewScroll } from './useMailPreviewRows';
 import './latest-mail-preview.css';
@@ -35,7 +35,7 @@ export function HistoryPreview({ item, onOpen, onClose, inboxOpen }: HistoryPrev
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  usePreviewScroll(active ? panelId : null);
+  usePreviewScroll(active || !present ? panelId : null, present ? 0 : 'exit');
 
   useLayoutEffect(() => {
     // Rejoin the cache on drawer close. Deleting a message there invalidates its entry.
@@ -77,20 +77,17 @@ export function HistoryPreview({ item, onOpen, onClose, inboxOpen }: HistoryPrev
   }, [triggerId, onClose]);
 
   return (
-    <motion.div
+    <MailPreviewFold
       id={panelId}
       className="history-preview latest-preview-motion min-w-0 basis-full overflow-hidden"
       role="region"
       aria-label="邮件预览"
       inert={!active}
       aria-hidden={!active || undefined}
-      initial={reducedMotion ? false : { height: 0 }}
-      animate={{ height: 'auto', opacity: 1 }}
-      exit={{ height: 0, opacity: 0 }}
-      transition={reducedMotion ? { duration: 0 } : previewExit}
+      reducedMotion={reducedMotion}
     >
       {!active ? (
-        <div className="latest-mail-preview" aria-hidden="true"><div className="latest-mail-status" /></div>
+        <div className="latest-mail-preview latest-mail-fold" aria-hidden="true" />
       ) : (
         <MailPreviewPanel
           mail={mail}
@@ -119,6 +116,6 @@ export function HistoryPreview({ item, onOpen, onClose, inboxOpen }: HistoryPrev
           )}
         </MailPreviewPanel>
       )}
-    </motion.div>
+    </MailPreviewFold>
   );
 }

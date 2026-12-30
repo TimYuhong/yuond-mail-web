@@ -1,7 +1,11 @@
 /* Shared inline latest-mail preview for Aliases and Vault tables.
    Imported at the top of mail-layout.css so both routes load it independently.
    Height/opacity motion is owned by the React motion wrapper, not CSS. */
-.mail-page .latest-preview-motion { min-width: 0; }
+.mail-page .latest-preview-motion {
+  min-width: 0;
+  overflow-anchor: none;
+}
+.mail-page .latest-preview-motion:has(.latest-mail-fold) > .flow-root { height: 100%; }
 
 /* Row-click latest-mail preview affordance shared by Aliases and Vault. */
 .mail-page .mail-table tbody tr[data-alias-row]:not([inert]):not([aria-disabled="true"]):not([data-preview-disabled="true"]) {

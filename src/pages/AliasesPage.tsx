@@ -58,7 +58,9 @@ import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { accountDotStyle } from './accountDotStyle';
+import { useTableSpan } from '@/hooks/useTableSpan';
 import './mail-layout.css';
+import './list-panel.css';
 import './aliases-r51.css';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SyncStatusBadge } from '../components/MailBadges';
@@ -363,6 +365,7 @@ export function AliasesPage() {
   // preview warmup must still operate strictly on the committed request.
   const paintedItems = loading && scoped && 'data' in scoped ? scoped.data.items : visibleItems;
   const retaining = Boolean(loading && scoped && 'data' in scoped);
+  const { colSpan, headerRef } = useTableSpan();
   const tablePanel = useRef<HTMLDivElement>(null);
   useListTransition(tablePanel, loading ? null : JSON.stringify([quickFilter, acctIdNum, page, activeQuery]), 'tbody');
   const total = data?.pagination.total ?? 0;
@@ -657,7 +660,7 @@ export function AliasesPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
-    expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
   useLayoutEffect(() => {
@@ -1215,8 +1218,7 @@ export function AliasesPage() {
         }
       />
 
-      <div className="mail-page aliases-page aliases-flush-page">
-        {/* Seamless Full-Bleed Toolbar Strip */}
+      <div className="mail-page aliases-page aliases-flush-page console-list-page">
         <div className="op-toolbar-strip">
           <div className="aliases-search-row flex flex-wrap items-center gap-2">
             <ConsoleStats<QuickFilter>
@@ -1247,7 +1249,7 @@ export function AliasesPage() {
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
               <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
-                仅外部邮箱 · 未读数实时更新
+                未读数实时更新
               </span>
               <Popover>
                 <PopoverTrigger asChild>
@@ -1366,7 +1368,7 @@ export function AliasesPage() {
         ) : null}
 
         {/* Full-Bleed Table Panel */}
-        <div id={ALIASES_TABLE_ID} ref={tablePanel} aria-busy={loading} className="flex flex-1 flex-col">
+        <div id={ALIASES_TABLE_ID} ref={tablePanel} aria-busy={loading} className="console-list-panel flex-1">
           <div className="mail-mobile-select">
             <Checkbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -1379,7 +1381,7 @@ export function AliasesPage() {
           </div>
 
           <Table className="mail-table aliases-table" data-imap={paintedItems.some(hasImapCredentials) || undefined}>
-            <TableHeader>
+            <TableHeader ref={headerRef}>
               <TableRow>
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                   <Checkbox
@@ -1402,14 +1404,14 @@ export function AliasesPage() {
               {loading && !retaining ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <TableRow key={i} className="mail-empty-row">
-                    <TableCell colSpan={8} className="px-5 py-3.5">
+                    <TableCell colSpan={colSpan} className="px-5 py-3.5">
                       <Skeleton className="h-5 w-full" />
                     </TableCell>
                   </TableRow>
                 ))
               ) : loadError ? (
                 <TableRow className="mail-empty-row">
-                  <TableCell colSpan={8} className="py-16 text-center text-[13px]">
+                  <TableCell colSpan={colSpan} className="py-16 text-center text-[13px]">
                     <div className="flex flex-col items-center gap-2">
                       <span role="alert" className="max-w-full break-all whitespace-normal">{loadError}</span>
                       <Button type="button" variant="outline" size="xs" onClick={refresh}>重试</Button>
@@ -1418,7 +1420,7 @@ export function AliasesPage() {
                 </TableRow>
               ) : paintedItems.length === 0 ? (
                 <TableRow className="mail-empty-row">
-                  <TableCell colSpan={8} className="aliases-empty-cell">
+                  <TableCell colSpan={colSpan} className="aliases-empty-cell">
                     <div className="aliases-empty">
                       <span className="aliases-empty-icon" aria-hidden="true">
                         {hasFilters ? (
@@ -1465,6 +1467,7 @@ export function AliasesPage() {
                   const unread = warmupUnread(item);
                   const acct = accountMap.get(item.account_id);
                   const acctLabel = formatAccountDisplay(acct, item.account_email);
+                  const closingPreview = exits.find(row => row.id === item.id);
                   const expanded = !retaining && expandedAliasId === item.id;
                   return (
                     <Fragment key={item.id}>
@@ -1472,6 +1475,7 @@ export function AliasesPage() {
                         deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
                       {expanded ? (
                         <LatestMailPreview
+                          colSpan={colSpan}
                           openingHeight={openingHeight}
                           key={item.address}
                           address={item.address}
@@ -1485,8 +1489,9 @@ export function AliasesPage() {
                           onOpen={(messageId) => openInbox(item.address, false, messageId)}
                           onClose={dismissPreview}
                         />
-                      ) : closingPreview?.id === item.id ? (
+                      ) : closingPreview ? (
                         <ClosingPreviewRow
+                          colSpan={colSpan}
                           rowId={item.id}
                           height={closingPreview.height}
                           reducedMotion={reducedMotion}

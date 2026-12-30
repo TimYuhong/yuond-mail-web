@@ -23,6 +23,7 @@ import { allMail, messageKey, type InboxFilter, type InboxItem } from '@/lib/inb
 import { parseSender } from '@/lib/mailSender';
 import type { Account } from '@/lib/types';
 import './console-layout.css';
+import './list-panel.css';
 import './inbox-history.css';
 
 export function InboxPage() {
@@ -114,15 +115,11 @@ function History() {
   }, [hideDetails, switching, error, rows, expanded]);
 
   return (
-    <div className="console-flush-page history-page @container">
+    <div className="console-flush-page console-list-page history-page @container">
       <PageTopbar title="收件箱" flush actions={
         <ConsoleRefresh label="刷新收件箱" busy={switching} onClick={update} />
       } />
       <section className="op-toolbar-strip inbox-filter-row" aria-label="筛选邮件">
-        <div className="mail-stat-row">
-          <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />
-          <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
-        </div>
         <div className="history-segments">
           <ConsoleFilter<InboxFilter['scope']> label="来信范围" controls="inbox-history" options={[
             { value: 'all', label: '全部' }, { value: 'external', label: '外部' }, { value: 'vault', label: '自用' },
@@ -132,62 +129,68 @@ function History() {
           ]} value={filter.state} onChange={state => modify({ state })} />
         </div>
         <div className="history-search">
-          <SearchableSelect className="console-account-select op-searchable-select" options={options}
-            label="按主号筛选邮件" value={String(filter.accountId ?? 'all')} placeholder="筛选主号…"
-            onValueChange={(v: string) => modify({ accountId: v === 'all' ? null : Number(v) })} />
           {hideDetails ? <small>已隐藏来信详情</small> :
             <ConsoleSearch className="flex-1" label="搜索历史邮件" placeholder="发件人、主题或收件地址…" maxLength={200}
               value={filter.q} onChange={q => modify({ q }, !!q.trim())} onClear={() => modify({ q: '' })} onSubmit={reload} />}
+          <SearchableSelect className="console-account-select op-searchable-select" options={options}
+            label="按主号筛选邮件" value={String(filter.accountId ?? 'all')} placeholder="筛选主号…"
+            onValueChange={(v: string) => modify({ accountId: v === 'all' ? null : Number(v) })} />
+        </div>
+        <div className="mail-stat-row">
+          <MailStatLink label="外部未读" value={external.mails} to="/aliases?filter=unread" art="unread" />
+          <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
         </div>
       </section>
-      <div className="history-status flex min-h-10 items-center gap-2 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-5">
-        <h2 className="font-medium">历史邮件</h2>
-        {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
-        <div role="status" className="ml-auto text-[var(--op-text-3)]">
-          {news.available && !switching ? (
-            <Button size="xs" onClick={reload} disabled={busy.size > 0}>
-              <ArrowUp aria-hidden="true" />有新邮件，查看最新
-            </Button>
-          ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
+      <div className="console-list-panel history-panel">
+        <div className="history-status flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-4">
+          <h2 className="font-semibold">历史邮件</h2>
+          {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
+          <div role="status" className="ml-auto text-[var(--op-text-3)]">
+            {news.available && !switching ? (
+              <Button size="xs" onClick={reload} disabled={busy.size > 0}>
+                <ArrowUp aria-hidden="true" />有新邮件，查看最新
+              </Button>
+            ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
+          </div>
         </div>
+        {directoryError && <div role="alert" className="history-warning">
+          主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>
+        </div>}
+        {error && <div role="alert" className="history-warning">
+          {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
+          <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
+        </div>}
+        <section id="inbox-history" ref={list} className="console-flush-table mail-page inbox-history"
+          aria-label="来信列表" aria-busy={pending}>
+          <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
+            {rows.length ? (
+              <ul className="op-notices-list">
+                {rows.map(item => <HistoryRow key={messageKey(item)} item={item}
+                  expanded={!hideDetails && expanded === messageKey(item)} hideDetails={hideDetails}
+                  inboxOpen={expanded === messageKey(item) && !!inboxTarget} busy={busy.has(messageKey(item))}
+                  onPreview={setExpanded} onOpen={open} onToggle={toggle} />)}
+              </ul>
+            ) : !result ? !error && (
+              <div aria-hidden="true" className="space-y-4 p-4">
+                {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-8 w-full" />)}
+              </div>
+            ) : (
+              <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
+                actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
+            )}
+          </div>
+        </section>
+        <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
+          <span role="status" className="tabular-nums">
+            {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
+          </span>
+          <div className="flex items-center gap-1">
+            {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
+            <Button variant="outline" size="xs" disabled={locked || page === 1} onClick={() => turn(-1)}>上一页</Button>
+            <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
+          </div>
+        </footer>
       </div>
-      {directoryError && <div role="alert" className="history-warning">
-        主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>
-      </div>}
-      {error && <div role="alert" className="history-warning">
-        {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
-        <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
-      </div>}
-      <section id="inbox-history" ref={list} className="console-flush-table mail-page inbox-history"
-        aria-label="来信列表" aria-busy={pending}>
-        <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
-          {rows.length ? (
-            <ul className="op-notices-list">
-              {rows.map(item => <HistoryRow key={messageKey(item)} item={item}
-                expanded={!hideDetails && expanded === messageKey(item)} hideDetails={hideDetails}
-                inboxOpen={expanded === messageKey(item) && !!inboxTarget} busy={busy.has(messageKey(item))}
-                onPreview={setExpanded} onOpen={open} onToggle={toggle} />)}
-            </ul>
-          ) : !result ? !error && (
-            <div aria-hidden="true" className="space-y-4 p-4">
-              {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-8 w-full" />)}
-            </div>
-          ) : (
-            <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
-              actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
-          )}
-        </div>
-      </section>
-      <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
-        <span role="status" className="tabular-nums">
-          {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
-        </span>
-        <div className="flex items-center gap-1">
-          {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
-          <Button variant="outline" size="xs" disabled={locked || page === 1} onClick={() => turn(-1)}>上一页</Button>
-          <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
-        </div>
-      </footer>
     </div>
   );
 }

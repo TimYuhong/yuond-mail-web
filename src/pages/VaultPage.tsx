@@ -37,6 +37,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { MailRowMenu } from '@/components/MailRowOverlays';
+import { useTableSpan } from '@/hooks/useTableSpan';
 import './mail-layout.css';
 import './vault-unread.css';
 import { accountDotStyle } from './accountDotStyle';
@@ -540,6 +541,7 @@ export function VaultPage() {
       count + Number((!unreadOnly || vaultItemUnread(item, byAlias) > 0) && matchesVaultQuery(item, query)), 0);
   }, [items, query, unreadOnly, byAlias, selectedCategory.mode, visibleItems.length]);
 
+  const { colSpan, headerRef } = useTableSpan();
   const tablePanel = useRef<HTMLElement>(null);
   const warmupUnread = useCallback(
     (item: VaultItem) => vaultItemUnread(item, byAlias),
@@ -548,7 +550,7 @@ export function VaultPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
-    expandedAliasId, closingPreview, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
   const setUnreadFilter = useCallback((next: boolean) => {
@@ -1015,7 +1017,7 @@ export function VaultPage() {
             </div>
 
             <Table className="mail-table vault-table">
-              <TableHeader>
+              <TableHeader ref={headerRef}>
                 <TableRow>
                   <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                     <Checkbox
@@ -1041,7 +1043,7 @@ export function VaultPage() {
                 {loading && items.length === 0 ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i} className="mail-empty-row">
-                      <TableCell colSpan={7} className="px-5 py-3.5">
+                      <TableCell colSpan={colSpan} className="px-5 py-3.5">
                         <Skeleton className="h-5 w-full" />
                       </TableCell>
                     </TableRow>
@@ -1049,7 +1051,7 @@ export function VaultPage() {
                 ) : visibleItems.length === 0 ? (
                   <TableRow className="mail-empty-row">
                     <TableCell
-                      colSpan={7}
+                      colSpan={colSpan}
                       className="py-14 text-center text-[13px] text-[var(--op-text-3)]"
                     >
                       <div className="flex flex-col items-center justify-center gap-2">
@@ -1103,6 +1105,7 @@ export function VaultPage() {
                   visibleItems.map((item) => {
                     const checked = selectedIds.has(item.id);
                     const deleting = deletingIds?.has(item.id);
+                    const closingPreview = exits.find(row => row.id === item.id);
                     const expanded = expandedAliasId === item.id;
                     const unread = vaultItemUnread(item, byAlias);
                     return (
@@ -1118,7 +1121,7 @@ export function VaultPage() {
                           <LatestMailPreview
                             openingHeight={openingHeight}
                             key={item.address}
-                            colSpan={7}
+                            colSpan={colSpan}
                             address={item.address}
                             aliasId={item.alias_id}
                             rowId={item.id}
@@ -1131,10 +1134,10 @@ export function VaultPage() {
                             onOpen={(messageId) => openInbox(item.address, true, messageId)}
                             onClose={dismissPreview}
                           />
-                        ) : closingPreview?.id === item.id ? (
+                        ) : closingPreview ? (
                           <ClosingPreviewRow
                             rowId={item.id}
-                            colSpan={7}
+                            colSpan={colSpan}
                             height={closingPreview.height}
                             reducedMotion={reducedMotion}
                             onFinish={finishClosing}

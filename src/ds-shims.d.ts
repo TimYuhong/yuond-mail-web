@@ -246,7 +246,7 @@ declare module '@/components/ui/sheet' {
 declare module '@/components/ui/table' {
   import type * as React from 'react';
   export const Table: React.ComponentType<React.TableHTMLAttributes<HTMLTableElement>>;
-  export const TableHeader: React.ComponentType<React.HTMLAttributes<HTMLTableSectionElement>>;
+  export const TableHeader: React.ComponentType<React.ComponentPropsWithRef<'thead'>>;
   export const TableBody: React.ComponentType<React.HTMLAttributes<HTMLTableSectionElement>>;
   export const TableFooter: React.ComponentType<React.HTMLAttributes<HTMLTableSectionElement>>;
   export const TableHead: React.ComponentType<React.ThHTMLAttributes<HTMLTableCellElement>>;

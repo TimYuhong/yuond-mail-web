@@ -1,0 +1,73 @@
+/* The workspace owns scrolling. Keep short lists and their footer together. */
+.console-list-panel.task-list-panel,
+.task-list-panel .console-tasks-table { flex: none; }
+.task-list-tools .console-search { flex-basis: 160px; }
+
+.console-tasks-table .task-name { padding-inline-start: 16px; }
+.console-tasks-table .task-details { padding-inline-end: 16px; }
+.console-tasks-table .console-task-row [data-slot="table-cell"] {
+  height: 46px;
+  padding-block: 5px;
+}
+.console-tasks-table .console-task-row :is(.task-subject, .task-result) {
+  color: var(--op-text-2);
+}
+.task-result-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-result-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-result-line > [data-slot="progress"] {
+  flex: 0 0 clamp(44px, 7cqi, 104px);
+  margin-top: 0;
+}
+
+@container (width >= 48rem) {
+  .console-tasks-table th.task-name { width: clamp(164px, 18cqi, 220px); }
+  .console-tasks-table th.task-subject { width: min(21cqi, 264px); }
+  .console-tasks-table th.task-status { width: 96px; }
+  .console-tasks-table th.task-time { width: 120px; }
+  .console-tasks-table th.task-details { width: 80px; }
+}
+
+/* Reflow the same six cells. A running task keeps a single progress indicator. */
+@container (width < 48rem) {
+  .console-tasks-table :is([data-slot="table"], [data-slot="table-body"]) { display: block; }
+  .console-tasks-table [data-slot="table-header"] { display: none; }
+  .console-tasks-table .console-task-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+    grid-template-areas: "name subject status details" "result result time details";
+    align-items: center;
+    gap: 3px 12px;
+    padding: 9px 12px;
+  }
+  .console-tasks-table .console-task-row [data-slot="table-cell"] {
+    display: block;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+  }
+  .console-task-row .task-name { grid-area: name; }
+  .console-task-row .task-subject { grid-area: subject; }
+  .console-task-row .task-status { grid-area: status; justify-self: end; }
+  .console-task-row .task-result { grid-area: result; }
+  .console-task-row .task-time { grid-area: time; justify-self: end; }
+  .console-task-row .task-details { grid-area: details; justify-self: end; }
+  .console-tasks-table .console-task-row :is(.task-subject, .task-result) { font-size: 12px; }
+}
+
+@container (width < 34rem) {
+  .console-tasks-table .console-task-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name status" "subject time" "result details";
+    gap: 2px 8px;
+    padding: 9px 10px 6px;
+  }
+}
