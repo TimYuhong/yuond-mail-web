@@ -71,18 +71,34 @@ func (h *latency81) quantile(p uint64) int {
 }
 
 // Read the API's process counters, not the Go load generator's memory.
-func resources81(b *browser, box string) string {
+func snapshot81(b *browser, box string) map[string]float64 {
 	var data struct{ Resources map[string]float64 }
 	must(json.Unmarshal(b.call(box+"/performance?window=300", nil, 200), &data))
+	return data.Resources
+}
+
+func resources81(b *browser, box string) string {
+	r := snapshot81(b, box)
 	var line strings.Builder
 	for _, k := range []string{"uptime_s", "rss_mb", "heap_live_bytes", "gc_cycles", "open_fds", "goroutines", "pg_pool_size", "pg_pool_wait_count", "pg_pool_wait_ms", "pg_pool_closed_idle", "pg_pool_closed_lifetime", "readiness_failures", "state_wal_bytes", "process_cpu_s", "disk_free_mb"} {
-		v, ok := data.Resources[k]
+		v, ok := r[k]
 		if !ok || v < 0 {
 			panic("missing sample: " + k)
 		}
 		fmt.Fprintf(&line, " %s=%g", k, v)
 	}
 	return line.String()
+}
+
+func validate81(group []*browser, u *url.URL) {
+	cookies, csrf := map[string]bool{}, map[string]bool{}
+	for _, b := range group {
+		id := session81(b, u)
+		if cookies[id] || b.csrf == "" || csrf[b.csrf] {
+			panic("session collision")
+		}
+		cookies[id], csrf[b.csrf] = true, true
+	}
 }
 
 func load81(arg string) {
@@ -104,17 +120,7 @@ func load81(arg string) {
 		}
 		wg.Wait()
 	}
-	validate := func() {
-		cookies, csrf := map[string]bool{}, map[string]bool{}
-		for _, b := range group {
-			id := session81(b, u)
-			if cookies[id] || b.csrf == "" || csrf[b.csrf] {
-				panic("session collision")
-			}
-			cookies[id], csrf[b.csrf] = true, true
-		}
-	}
-	validate()
+	validate81(group, u)
 	other := *group[0]
 	other.csrf = group[1].csrf
 	other.call(api+"/auth/logout", struct{}{}, 403)
@@ -126,7 +132,7 @@ func load81(arg string) {
 		}
 		leave81(prev, api, u)
 		group[i] = next
-		validate()
+		validate81(group, u)
 	}
 	rotate(0)
 	fmt.Println("sessions=128 unique_cookies=128 unique_csrf=128 csrf_isolation=403 replay=401")

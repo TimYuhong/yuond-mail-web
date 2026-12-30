@@ -3,7 +3,6 @@ name: V8 isolated release checks
 on:
   push:
     branches: [migration/yuond-v7-inbox]
-    paths-ignore: ['docs/**', '**/*.md', '.github/workflows/archive-v82.yml']
   pull_request:
     branches: [migration/yuond-v7-inbox]
 
@@ -19,16 +18,59 @@ defaults:
     shell: bash
 
 jobs:
-  checks:
-    name: Application and database checks
+  plan:
+    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 5
+    outputs:
+      modes: ${{ steps.select.outputs.modes }}
     steps:
       - &checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: select
+        name: Select one light run and optional isolated recovery
+        env:
+          BEFORE: ${{ github.event.before }}
+          STABILITY: ${{ contains(github.event.head_commit.message, '[stability-30m]') }}
+          RECOVERY: ${{ contains(github.event.head_commit.message, '[recovery]') }}
+        run: |
+          # Diff the entire push, including removed paths. Never run text from a commit.
+          mode=ci
+          code=false
+          if [[ $STABILITY == true ]]; then mode=stability; fi
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff -z --no-renames --name-only "$BEFORE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changes"
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|*.md|.github/workflows/archive-v82.yml) continue ;;
+                .github/workflows/v8-isolated.yml|scripts/docker-qualification.sh|scripts/console-release.mjs) RECOVERY=true ;;
+                mail-stack/maddy/*|mail-stack/ops/*|mail-stack/nginx/*) RECOVERY=true ;;
+                mail-stack/icloud-api/Dockerfile|mail-stack/icloud-api/.dockerignore|mail-stack/icloud-api/.env.example|mail-stack/icloud-api/compose*.yaml) RECOVERY=true ;;
+                mail-stack/icloud-api/cmd/*|mail-stack/icloud-api/docker/*|mail-stack/icloud-api/migrations/*) RECOVERY=true ;;
+                mail-stack/icloud-api/internal/ops*/*|mail-stack/icloud-api/internal/config/*|mail-stack/icloud-api/internal/store/*) RECOVERY=true ;;
+              esac
+              code=true
+            done < "$RUNNER_TEMP/changes"
+          else
+            RECOVERY=true
+          fi
+          if [[ $RECOVERY == true ]]; then
+            printf 'modes=["%s","recovery"]\n' "$mode" >> "$GITHUB_OUTPUT"
+          elif [[ $code == true || $STABILITY == true ]]; then
+            printf 'modes=["%s"]\n' "$mode" >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.plan.outputs.modes != '') }}
+    name: Application and database checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *checkout
       - &go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -67,11 +109,16 @@ jobs:
           grep -q '^--- PASS: TestMigration82 ' "$RUNNER_TEMP/migration82.log"
 
   docker:
-    name: Docker integration and rollback
+    name: Docker / ${{ matrix.mode }}
+    needs: plan
     # Only a push to a trusted branch can run the host release wrapper.
-    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox'
+    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox' && needs.plan.outputs.modes != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 36
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(needs.plan.outputs.modes) }}
+    timeout-minutes: ${{ matrix.mode == 'stability' && 68 || 36 }}
     steps:
       - *checkout
       - *go
@@ -80,15 +127,18 @@ jobs:
         run: |
           npm ci
           npm run build:reader
-      - name: Run full Docker, SMTP, IMAPS, fault recovery and host CLI drill
+      - name: Run the selected isolated mail test
         id: drill
-        run: bash scripts/docker-qualification.sh ci "$RUNNER_TEMP/qualification"
+        env:
+          MODE: ${{ matrix.mode }}
+        run: bash scripts/docker-qualification.sh "$MODE" "$RUNNER_TEMP/qualification"
       - name: Retain only the non-secret metrics and run identity
         if: ${{ !cancelled() && (steps.drill.outcome == 'success' || steps.drill.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: docker-qualification-${{ github.sha }}
+          name: docker-${{ matrix.mode }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/qualification/mode
             ${{ runner.temp }}/qualification/commit
             ${{ runner.temp }}/qualification/engine
             ${{ runner.temp }}/qualification/start

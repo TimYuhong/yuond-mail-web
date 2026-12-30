@@ -157,6 +157,12 @@ func (l lab80) plan(t *testing.T, step string) string {
 		} else {
 			env := s["environment"].(fields)
 			env["ICLOUD_API_IDLE_ENABLED"] = "false"
+			if seconds := os.Getenv("YUOND_DOCKER_LIGHT_SECONDS"); seconds != "" && step == "current" {
+				env["ICLOUD_API_IDLE_ENABLED"] = "true"
+				if seconds == "45" {
+					env["IDLE_DISCOVER_INTERVAL_S"] = "5"
+				}
+			}
 			env["ICLOUD_API_COOKIE_SECURE"] = "false" // authenticated in-container loopback only
 			env["SSL_CERT_FILE"] = "/lab/maddy-ca.pem"
 			if step != "current" {

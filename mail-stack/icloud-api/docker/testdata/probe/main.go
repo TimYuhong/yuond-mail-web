@@ -149,7 +149,26 @@ func (b *browser) login(api string) {
 	}
 }
 
+func (b *browser) inbox(box string) []message {
+	var page struct{ Items []message }
+	must(json.Unmarshal(b.call(box+"/inbox", nil, 200), &page))
+	return page.Items
+}
+func (b *browser) detail(box string, m message, code string) {
+	base := fmt.Sprintf("%s/messages/%d", box, m.ID)
+	query := "?address=" + recipient
+	var d struct{ OTP string }
+	must(json.Unmarshal(b.call(base+query, nil, 200), &d))
+	if d.OTP != code || !bytes.Contains(b.call(base+"/html"+query, nil, 200), []byte(code)) {
+		panic("wrong body or code")
+	}
+}
+
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "light" {
+		light83(os.Args[2])
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "load" {
 		load81(os.Args[2])
 		return
@@ -187,24 +206,10 @@ func main() {
 	user.login(api)
 	csrf := user.csrf
 	sync := func() { call(api+"/accounts/1/sync", struct{}{}, 200, 202) }
-	inbox := func() []message {
-		var page struct{ Items []message }
-		must(json.Unmarshal(call(box+"/inbox", nil, 200), &page))
-		return page.Items
-	}
-	detail := func(m message, code string) {
-		base := fmt.Sprintf("%s/messages/%d", box, m.ID)
-		query := "?address=" + recipient
-		var d struct{ OTP string }
-		must(json.Unmarshal(call(base+query, nil, 200), &d))
-		if d.OTP != code || !bytes.Contains(call(base+"/html"+query, nil, 200), []byte(code)) {
-			panic("wrong body or code")
-		}
-	}
 	collect := func(subject, code string, n int) {
 		sync()
 		wait(func() bool {
-			items := inbox()
+			items := user.inbox(box)
 			if len(items) > n {
 				panic("duplicate delivery")
 			}
@@ -213,7 +218,7 @@ func main() {
 			}
 			for _, m := range items {
 				if m.Subject == subject && m.Unread {
-					detail(m, code)
+					user.detail(box, m, code)
 					return true
 				}
 			}
@@ -245,7 +250,7 @@ func main() {
 		collect("Container A", "571832", 1)
 		call(box+"/vault", map[string]any{"alias_id": 1, "note": "恢复检查"}, 200)
 	}
-	items := inbox()
+	items := user.inbox(box)
 	want := 1
 	if step == "upgraded" {
 		want = 2
@@ -267,7 +272,7 @@ func main() {
 		if idx < 0 || items[idx].Unread || !items[idx].Vault {
 			panic("mail, read receipt or vault changed")
 		}
-		detail(items[idx], codes[i])
+		user.detail(box, items[idx], codes[i])
 	}
 	switch step {
 	case "fault":
@@ -298,7 +303,7 @@ func main() {
 		}
 		fmt.Println("session recovered")
 		collect("During outage", "731649", 2)
-		resumed := inbox()
+		resumed := user.inbox(box)
 		if len(resumed) != 2 || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
 			panic("duplicate delivery or lost vault")
 		}
@@ -310,7 +315,7 @@ func main() {
 		if !slices.Contains(resumed, items[0]) {
 			panic("original delivery changed")
 		}
-		detail(items[0], "571832")
+		user.detail(box, items[0], "571832")
 	case "rollback":
 		send("Container B", "942531")
 		collect("Container B", "942531", len(names)+1)

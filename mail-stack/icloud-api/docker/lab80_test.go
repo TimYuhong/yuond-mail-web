@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"icloud-api/docker/internal/light"
 	"icloud-api/internal/publicimap"
 )
 
@@ -118,7 +119,12 @@ func TestDockerLab80(t *testing.T) {
 	}
 	l := newLab80(t, "")
 	loadArg := os.Getenv("YUOND_DOCKER_LOAD_SECONDS")
-	var duration time.Duration
+	lightArg := os.Getenv("YUOND_DOCKER_LIGHT_SECONDS")
+	plan, ok := light.Schedule(lightArg)
+	if lightArg != "" && (!ok || loadArg != "" || os.Getenv("YUOND_DOCKER_FAULT") != "" || os.Getenv("YUOND_RELEASE_CLI") != "") {
+		t.Fatal("use a dedicated light project with 45 or 1800 seconds")
+	}
+	duration := plan.Duration
 	var progress *os.File
 	if loadArg != "" {
 		seconds, err := strconv.Atoi(loadArg)
@@ -126,13 +132,16 @@ func TestDockerLab80(t *testing.T) {
 			t.Fatal("invalid YUOND_DOCKER_LOAD_SECONDS")
 		}
 		duration = time.Duration(seconds) * time.Second
+	}
+	if duration > 0 {
+		var err error
 		progress, err = progress82(os.Getenv("YUOND_DOCKER_PROGRESS"))
 		check80(t, err)
 		if progress != nil {
 			t.Cleanup(func() { check80(t, progress.Close()) })
 		}
 	} else if os.Getenv("YUOND_DOCKER_PROGRESS") != "" {
-		t.Fatal("YUOND_DOCKER_PROGRESS requires YUOND_DOCKER_LOAD_SECONDS")
+		t.Fatal("YUOND_DOCKER_PROGRESS requires a timed test")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute+duration)
 	defer cancel()
@@ -196,7 +205,9 @@ func TestDockerLab80(t *testing.T) {
 		return out
 	}
 	run(current, nil, "build", "postgres", api80)
-	run(rollback, nil, "build", api80)
+	if lightArg == "" {
+		run(rollback, nil, "build", api80)
+	}
 	run(current, maddyFiles, "run", "--rm", "--no-deps", "-T", "--user", "0:0", "--entrypoint", "sh", "maddy", "-ec", "cd /data && tar -xf - && chown -R 10001:10001 /data")
 	for _, args := range [][]string{{"verify-config"}, {"creds", "create", "inbox@yuond.test"}, {"imap-acct", "create", "inbox@yuond.test"}} {
 		var input []byte
@@ -247,6 +258,19 @@ func TestDockerLab80(t *testing.T) {
 	}
 	up(current)
 	inspect(current, "current")
+	if lightArg != "" {
+		runLight83(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "light", lightArg), progress, plan)
+		n := plan.Count + 1 // include the single setup message
+		checkDelivery(current, "automatic delivery", n)
+		checks := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",
+			"SELECT count(*) FILTER(WHERE kind='insert'),count(DISTINCT message_id) FILTER(WHERE kind='insert'),count(*) FILTER(WHERE NOT processed),sum(attempts),(SELECT count(*) FROM admin_sessions),(SELECT last_sync_status FROM accounts WHERE id=1) FROM mail_events")
+		if strings.TrimSpace(string(checks)) != fmt.Sprintf("%d|%d|0|0|0|ok", n, n) {
+			t.Fatalf("unexpected events, retries, session count or sync status: %q", checks)
+		}
+		t.Logf("verified messages=%d archives=%d last_uid=%d insert_events=%d pending=0 retries=0 sync=ok (including setup)", n, n, n, n)
+		t.Log("light delivery passed, remaining_sessions=0")
+		return
+	}
 	if duration > 0 {
 		runLoad82(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "load", loadArg), progress, duration)
 		left := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc", "SELECT count(*) FROM admin_sessions")

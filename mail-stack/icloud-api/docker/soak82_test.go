@@ -108,6 +108,15 @@ func (r *trace82) accept(line string) bool {
 
 func runLoad82(t *testing.T, cmd *exec.Cmd, file *os.File, duration time.Duration) {
 	t.Helper()
+	r := trace82{target: duration.Milliseconds()}
+	scanProbe(t, cmd, file, r.accept)
+	if !r.revoked {
+		t.Fatal("incomplete session test")
+	}
+}
+
+func scanProbe(t *testing.T, cmd *exec.Cmd, file *os.File, accept func(string) bool) {
+	t.Helper()
 	stdout, err := cmd.StdoutPipe()
 	check80(t, err)
 	cmd.Stderr = os.Stderr
@@ -118,12 +127,11 @@ func runLoad82(t *testing.T, cmd *exec.Cmd, file *os.File, duration time.Duratio
 			_ = cmd.Wait()
 		}
 	}()
-	r := trace82{target: duration.Milliseconds()}
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if !r.accept(line) {
-			t.Fatalf("invalid or interrupted load stream after %d ms", r.elapsed)
+		if !accept(line) {
+			t.Fatal("invalid or interrupted probe stream")
 		}
 		if file != nil {
 			_, err := fmt.Fprintln(file, line)
@@ -134,9 +142,6 @@ func runLoad82(t *testing.T, cmd *exec.Cmd, file *os.File, duration time.Duratio
 	}
 	check80(t, scanner.Err())
 	check80(t, cmd.Wait())
-	if !r.revoked {
-		t.Fatal("incomplete session test")
-	}
 }
 
 func TestProgress82(t *testing.T) {
