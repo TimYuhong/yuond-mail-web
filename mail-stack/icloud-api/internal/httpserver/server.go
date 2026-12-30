@@ -277,7 +277,10 @@ func (s *Server) Router() (*gin.Engine, error) {
 			}
 			c.Header("Cache-Control", "private, max-age=86400")
 			c.Writer.Header().Del("Pragma")
-			c.Data(http.StatusOK, "image/png", data)
+			c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+			c.Header("X-Content-Type-Options", "nosniff")
+			c.Header("Referrer-Policy", "no-referrer")
+			c.Data(http.StatusOK, sendericon.ContentType(data), data)
 		})
 		if s.viewer != nil {
 			s.registerViewer(adminAPI.Group("/mail-box"))

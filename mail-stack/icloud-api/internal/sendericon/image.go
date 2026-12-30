@@ -10,7 +10,7 @@ import (
 	"image/png"
 )
 
-// Only serve our own rasterized PNG. Drop metadata, extra frames and any
+// Re-encode raster formats as PNG. Drop metadata, extra frames and any
 // trailing content, and bound both the input size and pixel allocation.
 func normalizeImage(raw []byte) []byte {
 	if len(raw) < 6 || len(raw) > 512<<10 {

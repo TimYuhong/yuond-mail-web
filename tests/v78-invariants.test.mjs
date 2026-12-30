@@ -200,8 +200,8 @@ test('local sender marks respect full domain labels and keep sender addresses ou
     ['noreply_at_tm_openai_com_abc@icloud.com', 'openai'],
     ['GitHub <test_at_github_com_demo1234567890_q7k8s9w0@icloud.com>', 'github'],
     ['ChatGPT <test_at_tm_openai_com_demo1234567890_k76y9y1a@icloud.com>', 'openai'],
-    ['OpenCode Console <test_at_console_opencode_ai_demo1234567890_az8pq10z@icloud.com>', 'opencode'],
-    ['notice@console.opencode.ai', 'opencode'],
+    ['OpenCode Console', 'other'],
+    ['OpenCode', 'other'],
     ['GitHub <user_at_github_com_invalid_org_demo1234567890_q7k8s9w0@icloud.com>', 'other'],
     ['OpenCode Console <test_at_console_opencode_ai_demo1234567890_az8pq10z@evil.test>', 'other'],
     ['ChatGPT <relay@privaterelay.appleid.com>', 'openai'],
@@ -258,10 +258,27 @@ test('sender icons use only the normalized sender domain, never local parts or r
     'private_at_unknown_domain_token@icloud.com', 'local@foo.com/path', 'one@a.com,two@b.com',
     'private@127.0.0.1', 'private@demo.test', 'private@host.internal', 'private@-bad.com',
     'private_at_gmail_com_abc01234@icloud.com', 'private@qq.com', 'private@hotmail.com',
-    'private_at_console_opencode_ai_demo1234567890_az8pq10z@icloud.com',
+    'private_at_console_opencode_ai_demo1234567890_az8pq10@icloud.com',
     'private_at_github_com_demo1234567890_q7k8s9w0@icloud.com',
     'private@news.openai.com', 'private_at_mail_anthropic_com_alias_01234567@icloud.com',
   ]) assert.equal(senderIconDomain(email), undefined, email);
+});
+
+test('direct and iCloud-forwarded console mail use the same dynamic icon without a local brand', () => {
+  for (const email of [
+    'private@console.opencode.ai',
+    'private_at_console_opencode_ai_demo1234567890_az8pq10z@icloud.com',
+    'private_at_console.opencode.ai_demo1234567890_az8pq10z@privaterelay.appleid.com',
+  ]) {
+    assert.equal(senderIconDomain(email), 'console.opencode.ai');
+    const item = { alias_id: 1, account_id: 1, message_id: 2, is_vaulted: false, address: 'inbox@box.test',
+      received_ms: server, archived_ms: server, note: '', subject: '', otp: '', sender: 'OpenCode Console <' + email + '>' };
+    const [row] = parseArrivals({ items: [item], more: false, server_ms: server }, server).rows;
+    assert.equal(row.brand, 'other');
+    assert.equal(row.senderDomain, 'console.opencode.ai');
+    assert.doesNotMatch(JSON.stringify(row), /private|demo1234567890|az8pq10z/);
+    assert.ok(!Object.hasOwn(codeOnly(row), 'senderDomain'));
+  }
 });
 
 test('P23 · notification redactions always replace stale fields even on partial snapshots', () => {

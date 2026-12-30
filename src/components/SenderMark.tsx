@@ -25,7 +25,6 @@ export const SenderMark = memo(function SenderMark({ sender, email, brand, domai
     case 'openai':
       mark = openAI;
       break;
-    case 'opencode':
     case 'github':
     case 'cloudflare':
     case 'claude':

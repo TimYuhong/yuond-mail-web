@@ -3,6 +3,7 @@
 package sendericon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -69,7 +70,7 @@ var errBlocked = errors.New("icon destination rejected")
 
 func dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || port != "443" || rootDomain(host) == "" {
+	if err != nil || port != "443" || !publicHost(host) {
 		return nil, errBlocked
 	}
 	// Absolute DNS names avoid resolver search domains. Dial a checked literal
@@ -101,40 +102,106 @@ const maxDownload = 256 << 10
 
 func fetch(ctx context.Context, domain string) []byte {
 	transport := &http.Transport{
-		DialContext: dialPublic, DisableCompression: true, MaxResponseHeaderBytes: 16 << 10,
+		DialContext: dialPublic, MaxResponseHeaderBytes: 16 << 10,
 		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 2 * time.Second,
 	}
 	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 2 || !validRedirect(req.URL, domain) {
+	return discover(ctx, domain, transport)
+}
+
+// The page is always the sender site's own HTTPS homepage. CDN discovery
+// happens only for images. Never pass along cookies, mail headers or referrers.
+func readResource(ctx context.Context, transport http.RoundTripper, target *url.URL, home string) ([]byte, *url.URL) {
+	if !assetURL(target) {
+		return nil, nil
+	}
+	client := http.Client{Transport: transport, Timeout: 2 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) > 2 || !assetURL(r.URL) || (home != "" && !validRedirect(r.URL, home)) {
 			return errBlocked
 		}
-		req.Header.Del("Referer")
+		r.Header.Del("Referer")
 		return nil
 	}}
-	for _, path := range []string{"/favicon.ico", "/apple-touch-icon.png", "/favicon.png"} {
-		if ctx.Err() != nil {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, nil
+	}
+	req.Header.Set("Accept", "image/png,image/svg+xml,image/x-icon,image/jpeg,image/gif")
+	limit := int64(maxDownload)
+	if home != "" {
+		req.Header.Set("Accept", "text/html,application/xhtml+xml")
+		limit = 128 << 10
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, nil
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+	ct := strings.ToLower(strings.TrimSpace(strings.SplitN(res.Header.Get("Content-Type"), ";", 2)[0]))
+	if home != "" {
+		if ct != "" && ct != "text/html" && ct != "application/xhtml+xml" {
+			return nil, nil
+		}
+	} else if res.ContentLength > limit || ct == "text/html" {
+		return nil, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || len(data) == 0 || (home == "" && int64(len(data)) > limit) {
+		return nil, nil
+	}
+	return data, res.Request.URL
+}
+
+func discover(ctx context.Context, domain string, transport http.RoundTripper) []byte {
+	if domain == "" || domain != rootDomain(domain) {
+		return nil
+	}
+	root := &url.URL{Scheme: "https", Host: domain, Path: "/"}
+	var targets []*url.URL
+	// Reserve part of the cache worker's time budget for the icon itself.
+	pages, stopPages := context.WithTimeout(ctx, 2500*time.Millisecond)
+	for _, host := range []string{domain, "www." + domain} {
+		page := *root
+		page.Host = host
+		if raw, base := readResource(pages, transport, &page, domain); base != nil {
+			targets = iconLinks(raw, base)
 			break
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+domain+path, nil)
-		if err != nil {
-			return nil
+	}
+	stopPages()
+	for _, path := range []string{"/favicon.ico", "/apple-touch-icon.png", "/favicon.png", "/favicon.svg"} {
+		targets = append(targets, &url.URL{Scheme: "https", Host: domain, Path: path})
+	}
+	seen := map[string]bool{}
+	for _, target := range targets {
+		if ctx.Err() != nil || len(seen) >= 7 {
+			break
 		}
-		req.Header.Set("Accept", "image/png,image/x-icon,image/jpeg,image/gif")
-		res, err := client.Do(req)
-		if err != nil {
-			return nil
+		if seen[target.String()] {
+			continue
 		}
-		var buf []byte
-		if res.StatusCode == http.StatusOK && res.ContentLength <= maxDownload {
-			buf, err = io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
+		seen[target.String()] = true
+		raw, _ := readResource(ctx, transport, target, "")
+		if len(raw) == 0 {
+			continue
 		}
-		res.Body.Close()
-		if err == nil && len(buf) > 0 && len(buf) <= maxDownload {
-			if icon := normalizeImage(buf); len(icon) > 0 {
-				return icon
-			}
+		if icon := normalizeImage(raw); len(icon) > 0 {
+			return icon
+		}
+		if icon := normalizeSVG(raw); len(icon) > 0 {
+			return icon
 		}
 	}
 	return nil
+}
+
+// Only canonical output from the two normalizers is ever cached.
+func ContentType(data []byte) string {
+	if bytes.HasPrefix(data, []byte("<svg ")) {
+		return "image/svg+xml"
+	}
+	return "image/png"
 }

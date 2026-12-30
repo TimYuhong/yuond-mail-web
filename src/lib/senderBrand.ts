@@ -1,7 +1,7 @@
 // Presentation hints only. Never use a mark as proof of identity.
 export type SenderBrand = 'openai' | 'google' | 'microsoft' | 'apple' | 'telegram' | 'github'
   | 'anthropic' | 'claude' | 'meta' | 'facebook' | 'instagram'
-  | 'opencode' | 'figma' | 'cloudflare' | 'notion' | 'calendar' | 'yuond' | 'other';
+  | 'figma' | 'cloudflare' | 'notion' | 'calendar' | 'yuond' | 'other';
 
 const domains = new Map<string, SenderBrand>([
   ['openai.com', 'openai'], ['chatgpt.com', 'openai'],
@@ -10,7 +10,7 @@ const domains = new Map<string, SenderBrand>([
   ['instagram.com', 'instagram'],
   ['google.com', 'google'], ['microsoft.com', 'microsoft'],
   ['apple.com', 'apple'], ['telegram.org', 'telegram'],
-  ['github.com', 'github'], ['opencode.ai', 'opencode'], ['figma.com', 'figma'],
+  ['github.com', 'github'], ['figma.com', 'figma'],
   ['cloudflare.com', 'cloudflare'], ['notion.so', 'notion'], ['notion.com', 'notion'],
 ]);
 
@@ -18,7 +18,7 @@ const labels = new Map<string, SenderBrand>([
   ['chatgpt', 'openai'], ['chatgpt team', 'openai'], ['openai platform', 'openai'],
   ['claude team', 'claude'], ['the claude team', 'claude'], ['claude by anthropic', 'claude'],
   ['anthropic team', 'anthropic'], ['meta accounts center', 'meta'],
-  ['opencode console', 'opencode'], ['yuond', 'yuond'], ['yuond mail', 'yuond'],
+  ['yuond', 'yuond'], ['yuond mail', 'yuond'],
   ['calendar', 'calendar'], ['google calendar', 'calendar'],
   ['microsoft account team', 'microsoft'], ['apple id', 'apple'], ['apple account', 'apple'],
 ]);
