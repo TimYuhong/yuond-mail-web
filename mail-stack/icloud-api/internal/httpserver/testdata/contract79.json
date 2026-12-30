@@ -1,0 +1,142 @@
+{
+  "routes": [
+    ["GET","/console-test/admin/api/v1/mail-box/performance/clock",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/performance",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/performance",["require_admin_write"]],
+    ["GET","/healthz",[]],
+    ["GET","/console-test/admin/api/v1/mail-box/openapi.json",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/docs-assets/{filename}",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/docs",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/events",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/arrival-trend",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/unread",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/recent-arrivals",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/mail-box/inbox",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/mail-box/messages",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/messages/{msg_id}",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/messages/{msg_id}/read",["require_admin_write"]],
+    ["POST","/console-test/admin/api/v1/mail-box/messages/{msg_id}/unread",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/mail-box/messages/{msg_id}/html",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/mark-all-read",["require_admin_write"]],
+    ["DELETE","/console-test/admin/api/v1/mail-box/messages",["require_admin_write"]],
+    ["DELETE","/console-test/admin/api/v1/mail-box/messages/{msg_id}",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/mail-box/domains",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/domains/check-mx",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/domains",["require_admin_write"]],
+    ["GET","/api/v1/view",[]],
+    ["GET","/api/v1/view/messages",["require_alias_token"]],
+    ["GET","/api/v1/view/messages/{msg_id}",["require_alias_token"]],
+    ["GET","/api/v1/view/messages/{msg_id}/html",["require_alias_token"]],
+    ["GET","/api/v1/view/events",["require_alias_token"]],
+    ["GET","/html",[]],
+    ["GET","/",[]],
+    ["GET","/html/{code}",["require_short_code"]],
+    ["GET","/html/{code}/messages",["require_short_code"]],
+    ["GET","/html/{code}/messages/{msg_id}",["require_short_code"]],
+    ["GET","/html/{code}/messages/{msg_id}/html",["require_short_code"]],
+    ["GET","/html/{code}/events",["require_short_code"]],
+    ["GET","/json/{code}",["require_short_code"]],
+    ["POST","/console-test/admin/api/v1/mail-box/short-links/batch",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/mail-box/view-link",["require_admin"]],
+    ["GET","/console-test/admin/api/v1/mail-box/vault",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/vault",["require_admin_write"]],
+    ["PATCH","/console-test/admin/api/v1/mail-box/vault/{alias_id}",["require_admin_write"]],
+    ["DELETE","/console-test/admin/api/v1/mail-box/vault/{alias_id}",["require_admin_write"]],
+    ["DELETE","/console-test/admin/api/v1/mail-box/vault/{alias_id}/alias",["require_admin_write"]],
+    ["POST","/console-test/admin/api/v1/mail-box/vault/batch-delete",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/aliases",["require_admin"]],
+    ["DELETE","/console-test/admin/api/v1/aliases/{alias_id}",["require_admin_write"]],
+    ["PATCH","/console-test/admin/api/v1/aliases/{alias_id}",["require_admin_write"]],
+    ["POST","/console-test/admin/api/v1/aliases/{alias_id}/{action}",["require_admin_write"]],
+    ["GET","/console-test/admin/api/v1/accounts/{account_id}",["require_admin"]],
+    ["PUT","/console-test/admin/api/v1/accounts/{account_id}",["require_admin_write"]],
+    ["DELETE","/console-test/admin/api/v1/accounts/{account_id}",["require_admin_write"]],
+    ["POST","/console-test/admin/api/v1/mail-box/accounts/{account_id}/maddy-relay/provision",["require_admin_write_csrf"]],
+    ["GET","/console-test/admin/api/v1/mail-box/accounts/{account_id}/maddy-relay/verification-code",["require_admin"]],
+    ["POST","/console-test/admin/api/v1/mail-box/accounts/{account_id}/maddy-relay/bind",["require_admin_write_csrf"]]
+  ],
+  "anonymous": [401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,200,401,401,401,401,200,200,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401,401],
+  "pages": [
+    {
+      "items": [
+        {
+          "id": 7,
+          "alias_id": 2,
+          "account_id": 11,
+          "address": "personal",
+          "is_vaulted": true,
+          "from": "Sender",
+          "subject": "中文 100%_!",
+          "received_at": "2027-01-15T08:00:00.123+00:00",
+          "archived_ms": 1800000000123,
+          "archived_ns": "1800000000123456789",
+          "unread": true
+        },
+        {
+          "id": 7,
+          "alias_id": 1,
+          "account_id": 11,
+          "address": "external",
+          "is_vaulted": false,
+          "from": "Sender",
+          "subject": "中文 100%_!",
+          "received_at": "2027-01-15T08:00:00.123+00:00",
+          "archived_ms": 1800000000123,
+          "archived_ns": "1800000000123456789",
+          "unread": false
+        }
+      ],
+      "first_cursor": "iMTgwMDAwMDAwMDEyMzQ1Njc4OTo3OjI=",
+      "next_cursor": "nMTgwMDAwMDAwMDEyMzQ1Njc4OTo3OjE="
+    },
+    {
+      "items": [
+        {
+          "id": 7,
+          "alias_id": 2,
+          "account_id": 11,
+          "address": "personal",
+          "is_vaulted": true,
+          "from": "Sender",
+          "subject": "中文 100%_!",
+          "received_at": "2027-01-15T08:00:00.123+00:00",
+          "archived_ms": 1800000000123,
+          "archived_ns": "1800000000123456789",
+          "unread": true
+        }
+      ],
+      "first_cursor": "iMTgwMDAwMDAwMDEyMzQ1Njc4OTo3OjI=",
+      "next_cursor": null
+    },
+    {
+      "items": [
+        {
+          "id": 7,
+          "alias_id": 1,
+          "account_id": 11,
+          "address": "external",
+          "is_vaulted": false,
+          "from": "Sender",
+          "subject": "中文 100%_!",
+          "received_at": "2027-01-15T08:00:00.123+00:00",
+          "archived_ms": 1800000000123,
+          "archived_ns": "1800000000123456789",
+          "unread": false
+        }
+      ],
+      "first_cursor": "iMTgwMDAwMDAwMDEyMzQ1Njc4OTo3OjE=",
+      "next_cursor": null
+    },
+    {
+      "items": [],
+      "first_cursor": null,
+      "next_cursor": null
+    }
+  ],
+  "queries": [
+    "limit=2&scope=all&state=all",
+    "limit=2&scope=vault&state=unread&account_id=11&q=%E4%B8%AD%E6%96%87+100%25_%21",
+    "limit=2&scope=external&state=read&account_id=11",
+    "limit=2&scope=all&state=all&account_id=12"
+  ]
+}

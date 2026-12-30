@@ -4,20 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"slices"
 	"testing"
 )
 
-// Both writers are confined to separate :memory: stores. The Go callback
-// exists only in this test and receives the reader's resolved delivery.
+// Replay every V7.6 transition (seed 72) against a private in-memory
+// database. Each second is distinct so overwrites of read_at are visible.
 func TestShadowReadMarks(t *testing.T) {
-	if os.Getenv("YUOND_VIEWER_ORACLE") != "1" {
-		t.Skip("opt-in comparison with Python ReadStateStore")
-	}
-	cmd := exec.CommandContext(t.Context(), "python3", "-B", "../../../../tests/console-v72-shadow.py")
-	cmd.Stderr = os.Stderr
-	raw, err := cmd.Output()
+	raw, err := os.ReadFile("testdata/viewer79_shadow.json")
 	if err != nil {
 		t.Fatal(err)
 	}

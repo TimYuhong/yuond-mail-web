@@ -1,4 +1,4 @@
-// Independent HTTP driver for console-pg.py. Only the private pipe carries
+// Independent HTTP driver for the Go PostgreSQL and reader tests. Only the private pipe carries
 // synthetic session cookies. Do not log, follow redirects or use a proxy.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

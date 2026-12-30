@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"icloud-api/internal/testedge"
 	"icloud-api/internal/testpg"
 )
 
@@ -30,6 +30,17 @@ func TestCutover(t *testing.T) {
 	if os.Getenv("ICLOUD_API_CUTOVER_TEST") != "true" {
 		t.Skip("build the public reader, set ICLOUD_API_CUTOVER_TEST=true and NGINX_BIN")
 	}
+	runCutover(t, false)
+}
+
+func TestMaddyDelivery(t *testing.T) {
+	if os.Getenv("MADDY_BIN") == "" {
+		t.Skip("set MADDY_BIN to the absolute path to Maddy for the isolated delivery and rollback drill")
+	}
+	runCutover(t, true)
+}
+
+func runCutover(t *testing.T, deliver bool) {
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -38,24 +49,35 @@ func TestCutover(t *testing.T) {
 	}
 	root, err := filepath.Abs("../../../..")
 	must(err)
-	tmp := t.TempDir()
+	tmp, err := filepath.Abs(t.TempDir())
+	must(err)
 	bin := filepath.Join(tmp, "icloud-api")
 	build := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-o", bin, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %s", out)
 	}
-	dsn := testpg.Start(t) + "postgres?sslmode=disable"
+	if deliver {
+		// Preserve offline build caches before testpg isolates HOME.
+		for _, key := range []string{"GOCACHE", "GOMODCACHE"} {
+			out, e := exec.CommandContext(t.Context(), "go", "env", key).Output()
+			must(e)
+			t.Setenv(key, strings.TrimSpace(string(out)))
+		}
+	}
+	pg := testpg.Start(t)
+	dsn := pg + "postgres?sslmode=disable"
+	home := tmp
+	var maddy *maddy79
+	if deliver {
+		maddy = startMaddy79(t, root, tmp)
+	}
+
 	db, err := sql.Open("pgx", dsn)
 	must(err)
 	defer db.Close()
-	port := func() string {
-		l, e := net.Listen("tcp4", "127.0.0.1:0")
-		must(e)
-		defer l.Close()
-		return l.Addr().String()
-	}
-	backend, imap, console, links := port(), port(), port(), port()
+	ports := testedge.Addrs(t, 4)
+	backend, imap, console, links := ports[0], ports[1], ports[2], ports[3]
 	prefix := fmt.Sprintf("%x", []byte(rand.Text()[:16]))
 	api := "/" + prefix + "/admin/api/v1"
 	mail := api + "/mail-box"
@@ -63,39 +85,17 @@ func TestCutover(t *testing.T) {
 	state := tmp + "/state/reads.db"
 	must(os.Mkdir(tmp+"/state", 0700))
 	must(os.Mkdir(tmp+"/keys", 0700))
-	nginx := os.Getenv("NGINX_BIN")
-	if nginx == "" {
-		nginx = "nginx"
-	}
 	locations := func(file, start, end string) string {
-		raw, e := os.ReadFile(root + "/mail-stack/nginx/" + file + ".conf.example")
-		must(e)
-		_, s, ok := strings.Cut(string(raw), start)
-		if !ok {
-			t.Fatal(start)
-		}
-		s, _, ok = strings.Cut(s, end)
-		if !ok {
-			t.Fatal(end)
-		}
-		return strings.ReplaceAll(s, "__ADMIN_PATH__", prefix)
+		return strings.ReplaceAll(testedge.Block(t, root, file, start, end), "__ADMIN_PATH__", prefix)
 	}
-	conf := fmt.Sprintf(`daemon off;master_process off;error_log stderr crit;pid test.pid;
- events { worker_connections 1024; }
- http { access_log off;client_body_temp_path client_temp;proxy_temp_path proxy_temp;
- fastcgi_temp_path fastcgi_temp;uwsgi_temp_path uwsgi_temp;scgi_temp_path scgi_temp;
- upstream backend_icloud_api {server %s;keepalive 32;}
- server {listen %s; # %s
+	conf := fmt.Sprintf(`upstream backend_icloud_api {server %s;keepalive 32;}
+ server {listen %s;
+ %s
  location / {return 404;} }
- server {listen %s; # %s
- }
+ server {listen %s;
+ %s
  }`, backend, console, locations("console", "# Public client SSE", "# React TimYu"), links, locations("links", "# Root paste/code entry page", "    add_header Strict-Transport"))
-	must(os.WriteFile(tmp+"/test.conf", []byte(conf), 0600))
-	edge := exec.Command(nginx, "-e", "stderr", "-p", tmp+"/", "-c", "test.conf")
-	edge.Stderr = os.Stderr
-	must(edge.Start())
-	defer func() { edge.Process.Signal(os.Interrupt); edge.Wait() }()
-
+	testedge.Start(t, tmp, console, conf)
 	jar, err := cookiejar.New(nil)
 	must(err)
 	client := &http.Client{Jar: jar, Timeout: 5 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -103,7 +103,14 @@ func TestCutover(t *testing.T) {
 	run := func(path string, reject string) *exec.Cmd {
 		cmd := exec.Command(bin)
 		cmd.Dir = tmp
-		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + tmp + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + tmp + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + tmp + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADMIN_PASSWORD=" + pass, "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=false", "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
+		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=false", "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
+		if maddy != nil {
+			cmd.Path = "/bin/sh"
+			cmd.Args = []string{"/bin/sh", root + "/mail-stack/icloud-api/docker/icloud-api-entrypoint.sh"}
+			cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin", "ICLOUD_API_BINARY="+bin, "ICLOUD_API_KEYS_DIR="+home+"/keys", "SSL_CERT_FILE="+maddy.cert, "ICLOUD_API_POLL_INTERVAL=10s")
+		} else {
+			cmd.Env = append(cmd.Env, "ICLOUD_API_ADMIN_PASSWORD="+pass)
+		}
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		must(cmd.Start())
@@ -137,6 +144,11 @@ func TestCutover(t *testing.T) {
 		return nil
 	}
 	app := run(state, "")
+	if deliver {
+		secret, e := os.ReadFile(home + "/keys/admin-password")
+		must(e)
+		pass = strings.TrimSpace(string(secret))
+	}
 	var csrf string
 	request := func(host, path, body string) *http.Request {
 		method := "GET"
@@ -201,6 +213,24 @@ func TestCutover(t *testing.T) {
 		call(host, "/viewer-assets/reader-00000000.js", "", 404)
 	}
 	call(links, "/", "", 200)
+	if deliver {
+		maddy.exercise(t, root, tmp, db, pg, api, app, func(path, body string, want int) []byte { return call(console, path, body, want) }, func() int {
+			resp, e := client.Do(request(console, api+"/accounts/1/sync", "{}"))
+			must(e)
+			defer resp.Body.Close()
+			_, e = io.Copy(io.Discard, resp.Body)
+			must(e)
+			return resp.StatusCode
+		}, func(restored, dbName, binary string) *exec.Cmd {
+			home = restored
+			dsn = pg + dbName + "?sslmode=disable"
+			if binary != "" {
+				bin = binary
+			}
+			return run(restored+"/mail-viewer-reads.db", "")
+		})
+		return
+	}
 	_, err = db.Exec(`INSERT INTO accounts(id,name,email,imap_host,imap_port,imap_username,password_ciphertext,created_at,updated_at,enabled)
  VALUES(1,'Test','test@example.test','127.0.0.1',1,'test','unused',1,1,true);
  INSERT INTO aliases(id,account_id,address,api_key_hash,api_key_prefix,mailbox_uid_next,created_at,updated_at)

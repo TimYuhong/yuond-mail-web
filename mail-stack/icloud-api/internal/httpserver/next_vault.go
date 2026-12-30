@@ -152,6 +152,9 @@ func (n *nextService) ownerLabels(ctx context.Context) (map[int64]ownerLabel, er
 			return nil, e
 		}
 		name = strings.TrimSpace(name)
+		// Imported accounts can predate normalization of these three fields.
+		email, user = strings.TrimSpace(email), strings.TrimSpace(user)
+		kind = strings.TrimSpace(kind)
 		custom := strings.HasPrefix(email, "custom@")
 		inbox := strings.HasPrefix(user, "inbox@")
 		switch {
@@ -162,7 +165,7 @@ func (n *nextService) ownerLabels(ctx context.Context) (map[int64]ownerLabel, er
 		case name == "":
 			name = email
 		}
-		out[id] = ownerLabel{name, custom || inbox || kind == "custom"}
+		out[id] = ownerLabel{name, custom || inbox || strings.EqualFold(kind, "custom")}
 	}
 	return out, rows.Err()
 }

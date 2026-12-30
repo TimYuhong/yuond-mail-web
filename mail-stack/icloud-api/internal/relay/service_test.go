@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
+
 	"os"
 	"path/filepath"
-	"strconv"
+
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +19,7 @@ import (
 	"icloud-api/internal/domain"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
+	"icloud-api/internal/testpg"
 )
 
 func testService(t *testing.T, dsn string) *Service {
@@ -89,15 +90,10 @@ func TestRelayBinding(t *testing.T) {
 }
 
 func TestRelayPostgres(t *testing.T) {
-	// Opt-in isolated cluster from tests/console-pg.py only. Never inherit
-	// PGHOST, database name or DATABASE_URL as a test target.
-	port, err := strconv.Atoi(os.Getenv("YUOND_RELAY_TEST_PORT"))
-	password := os.Getenv("YUOND_RELAY_TEST_PASSWORD")
-	if err != nil || port < 1024 || port > 65535 || len(password) < 32 {
-		t.Skip("isolated synthetic PostgreSQL not started")
+	if os.Getenv("YUOND_LAB") != "true" {
+		t.Skip("set YUOND_LAB=true for a private PostgreSQL cluster")
 	}
-	u := url.URL{Scheme: "postgres", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), User: url.UserPassword("synthetic", password), Path: "/yuond_console_test", RawQuery: "sslmode=disable"}
-	exerciseBinding(t, testService(t, u.String()))
+	exerciseBinding(t, testService(t, testpg.Start(t)+"postgres?sslmode=disable"))
 }
 
 func exerciseBinding(t *testing.T, s *Service) {

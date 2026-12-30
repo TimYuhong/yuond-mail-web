@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node tests/console-assets.mjs && node scripts/console-release.mjs seal dist",
     "typecheck": "tsc --noEmit",
-    "reference:v76": "node tests/reference-v76.mjs",
     "build:reader": "tsc -p mail-reader/tsconfig.json && vite build --config mail-reader/vite.config.ts",
     "preview": "vite preview"
   },

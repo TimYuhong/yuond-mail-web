@@ -1,5 +1,5 @@
 // Offline migration gate. The Markdown table is the reviewed contract, not
-// output generated from the same FastAPI instance that we are testing.
+// output generated from the same implementation that we are testing.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -36,7 +36,7 @@ const filters = [
   { ...allMail, accountId: 12 },
 ];
 
-test('54 routes, FastAPI dependencies, anonymous responses and side-effect classifications', () => {
+test('54 routes, frozen dependency scopes, anonymous expectations and side effects', () => {
   assert.equal(rows.length, 54);
   assert.equal(new Set(rows.map(r => r.method + ' ' + r.path)).size, 54);
   for (const r of rows) {
@@ -49,20 +49,16 @@ test('54 routes, FastAPI dependencies, anonymous responses and side-effect class
   assert.deepEqual(rows.filter(r => r.method === 'GET' && r.effect.includes('写入')).map(r => r.path).sort(),
     ['/messages/{msg_id}', '/messages/{msg_id}/html', '/vault', '/view-link'].map(p => box + p));
 
-  const result = JSON.parse(execFileSync(process.env.PYTHON || 'python3', ['-B', 'console-v7-contract.py'], {
-    cwd: import.meta.dirname, timeout: 20_000, encoding: 'utf8',
-    env: { PATH: process.env.PATH, PYTHONPATH: process.env.PYTHONPATH, ADMIN_PREFIX: admin, PYTHONUTF8: '1' },
-    input: JSON.stringify({
-      paths: anonymous.map(r => [r.method, r.sample + (r.auth === 'token' ? '?token=invalid' : '')]),
-      queries: filters.map(f => historyQuery(f, null, 2)),
-    }),
-  }));
+  // The Go contract test independently exercises the current router and
+  // restored WAL against these frozen responses. Do not regenerate from Go.
+  const result = JSON.parse(read('mail-stack/icloud-api/internal/httpserver/testdata/contract79.json'));
+  assert.deepEqual(result.queries, filters.map(f => historyQuery(f, null, 2)));
   assert.deepEqual(result.routes.sort(), rows.map(r => [r.method, r.path, deps[r.auth]]).sort());
   for (const [i, r] of anonymous.entries()) {
     assert.equal(result.anonymous[i], r.auth === 'entry' ? 200 : 401, r.method + ' ' + r.path);
   }
 
-  // Feed FastAPI responses from the SQLite restore into the actual React parser.
+  // Feed the historical SQLite restore results into the actual React parser.
   const pages = filters.map((f, i) => parseHistory(result.pages[i], f, 2));
   assert.deepEqual(pages.map(p => p.items.map(m => [m.id, m.alias_id, m.unread])),
     [[[7, 2, true], [7, 1, false]], [[7, 2, true]], [[7, 1, false]], []]);
@@ -73,7 +69,9 @@ test('54 routes, FastAPI dependencies, anonymous responses and side-effect class
 });
 
 function locations(file, start, end) {
-  const template = file.startsWith('owner-') ? read('mail-stack/nginx/' + file.slice(6) + '.conf.example') : read('tests/.v76-reference/mail-stack/nginx/' + file);
+  const template = file.startsWith('owner-') ? read('mail-stack/nginx/' + file.slice(6) + '.conf.example') : execFileSync(
+    'git', ['show', '81f8040a85e8633a63f3ceac5bcffec0416c5393:mail-stack/nginx/' + file],
+    { cwd: import.meta.dirname, encoding: 'utf8' });
   const from = start ? template.indexOf(start) : 0;
   const to = end ? template.indexOf(end, from) : template.length;
   assert.ok(from >= 0 && to > from, file);

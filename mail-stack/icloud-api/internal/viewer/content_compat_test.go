@@ -4,22 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"reflect"
 	"testing"
 
 	"icloud-api/internal/mail"
 )
 
-// Reuse the Python suite's expected values instead of maintaining a parallel
-// copy of its messages in the Go source. The production binary needs no Python.
+// Captured from the isolated V7.6 synthetic fixtures before retiring the
+// legacy interpreter. Inputs and outputs now run in the default Go suite.
 func TestLegacyViewerSamples(t *testing.T) {
-	if os.Getenv("YUOND_VIEWER_ORACLE") != "1" {
-		t.Skip("opt-in comparison with the Python viewer")
-	}
-	cmd := exec.CommandContext(t.Context(), "python3", "-B", "../../../../tests/console-v72-content.py")
-	cmd.Stderr = os.Stderr
-	result, err := cmd.Output()
+	result, err := os.ReadFile("testdata/viewer79_content.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +29,7 @@ func TestLegacyViewerSamples(t *testing.T) {
 	if err := json.Unmarshal(result, &samples); err != nil {
 		t.Fatal(err)
 	}
-	if len(samples.OTP) < 121 || len(samples.Docs) < 2 || len(samples.MIME) < 8 {
+	if len(samples.OTP) != 121 || len(samples.Docs) != 2 || len(samples.MIME) != 8 {
 		t.Fatal("missing captured parser samples")
 	}
 	for i, a := range samples.OTP {

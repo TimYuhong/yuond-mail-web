@@ -1,196 +1,298 @@
 package httpserver
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
-
 	"icloud-api/internal/config"
 	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
+	"icloud-api/internal/testedge"
+	"icloud-api/internal/testpg"
 	"icloud-api/internal/viewer"
+	"icloud-api/migrations"
 )
 
-// TestConsoleAuthLoopback is an opt-in bridge for tests/console-auth.py.
-// Reuse the service's temporary store and production router, without starting
-// mail workers. Credentials arrive over stdin, never argv or the test log.
-func TestConsoleAuthLoopback(t *testing.T) {
-	if os.Getenv("YUOND_CONSOLE_AUTH_TEST") != "1" {
-		t.Skip("started only by the isolated console benchmark")
-	}
-	input := bufio.NewReader(os.Stdin)
-	line, err := input.ReadBytes('\n')
-	var credentials struct {
-		Username, Password string
-		OwnerKey           string
-		PGPort             int
-		PGPassword         string
-		Inbox              bool
-		ViewerPort         int
-		Owner              bool
-	}
-	if err != nil || json.Unmarshal(line, &credentials) != nil ||
-		len(credentials.Username) < 16 || len(credentials.Password) < 32 {
-		t.Fatal("temporary account not configured")
-	}
-	var app *Server
-	var checks, pages atomic.Int64
-	if credentials.PGPort == 0 && credentials.PGPassword == "" {
-		if credentials.Inbox {
-			t.Fatal("inbox comparison requires PostgreSQL")
-		}
-		app = newAdminAPITestEnv(t).server
-	} else {
-		if credentials.PGPort < 1024 || credentials.PGPort > 65535 || len(credentials.PGPassword) < 32 {
-			t.Fatal("invalid temporary database configuration")
-		}
-		// Never accept a DSN or host. console-pg.py provisions a fresh database.
-		dsn := url.URL{
-			Scheme: "postgres", Host: fmt.Sprintf("127.0.0.1:%d", credentials.PGPort),
-			User: url.UserPassword("synthetic", credentials.PGPassword),
-			Path: "/yuond_console_test", RawQuery: "sslmode=disable&connect_timeout=3",
-		}
-		db, err := store.Open(dsn.String())
-		if err != nil {
-			t.Fatal("temporary database migration failed")
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		key := make([]byte, 32)
-		rand.Read(key)
-		if credentials.Owner {
-			if len(credentials.OwnerKey) != 32 {
-				t.Fatal("missing isolated viewer key")
-			}
-			copy(key, credentials.OwnerKey)
-		}
-		cipher, err := secure.NewCipher(key)
-		if err != nil {
-			t.Fatal("temporary cipher setup failed")
-		}
-		app, err = New(db, cipher, config.Config{
-			GinMode: gin.TestMode, SessionTTL: time.Hour, PollInterval: time.Minute,
-		}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-		if err != nil {
-			t.Fatal("temporary router setup failed")
-		}
-		app.cfg.AdminPath = "/admin"
-		if credentials.Inbox {
-			var owner *inbox.Owner
-			if credentials.Owner {
-				owner, err = inbox.OpenOwner(filepath.Join(os.TempDir(), "reads.db"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = owner.Close() })
-			}
-			reader, err := inbox.Open(db.DB(), filepath.Join(os.TempDir(), "reads.db"))
-			if err != nil {
-				t.Fatal("open temporary inbox state")
-			}
-			t.Cleanup(func() { _ = reader.Close() })
-			app.SetInboxReader(reader)
-			if port := credentials.ViewerPort; owner != nil {
-				root := filepath.Join(os.TempDir(), "archive")
-				if err := db.ConfigureMailArchive(root, 1<<30); err != nil {
-					t.Fatal(err)
-				}
-				messages := viewer.New(db.DB(), reader.StateDB(), root)
-				t.Cleanup(func() { _ = messages.Close() })
-				if err := app.SetNext(messages, owner.DB); err != nil {
-					t.Fatal(err)
-				}
-			} else if port != 0 {
-				if port < 1024 || port > 65535 {
-					t.Fatal("expected temporary local writer")
-				}
-				messages := viewer.New(db.DB(), reader.StateDB(), filepath.Join(os.TempDir(), "archive"))
-				t.Cleanup(func() { _ = messages.Close() })
-				if err := app.SetViewer(messages, fmt.Sprintf("http://127.0.0.1:%d", port)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			app.inbox.afterAuth = func() { checks.Add(1) }
-			app.inbox.onRead = func() { pages.Add(1) }
-		}
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(credentials.Password), 12)
-	if err != nil {
-		t.Fatal("temporary account setup failed")
-	}
-	if _, err := app.store.CreateAdmin(context.Background(), credentials.Username, string(hash)); err != nil {
-		t.Fatal("temporary account setup failed")
-	}
-	router, err := app.Router()
-	if err != nil {
-		t.Fatal("build admin router")
-	}
+// All scenarios own a private cluster. No caller-supplied endpoint, DSN,
+// cookies or user data are accepted. The IDLE worker stays off for fixtures.
+type lab79 struct {
+	pgPrefix                                  string
+	db, state                                 *sql.DB
+	store                                     *store.Store
+	srv                                       *Server
+	base, api, mail, statePath, archive, csrf string
+	client                                    *http.Client
+	handler                                   http.Handler
+	cipher                                    *secure.Cipher
+	checks, pages                             *atomic.Int64
+	close                                     func()
+	username, password                        string
+}
 
-	// Expose only the auth handlers and, when requested, the inbox GET.
-	auth := http.NewServeMux()
-	if credentials.Owner {
-		auth.Handle("/", router)
-		if eventEnabled("ICLOUD_API_EVENTS_ENABLED") {
-			// The fixture installs the real trigger after importing historical mail.
-			fmt.Println("pre-events")
-			if line, err := input.ReadString('\n'); err != nil || line != "ready\n" {
-				t.Fatal("missing event fixtures")
+func labMust79(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
+func seed79(t *testing.T, db, state *sql.DB, n int) {
+	t.Helper()
+	if n < 0 || n > 240000 {
+		t.Fatal("invalid fixture size")
+	}
+	if n == 0 {
+		return
+	}
+	_, e := db.Exec(fmt.Sprintf(`INSERT INTO accounts (id, name, email, imap_host, imap_port, imap_username,
+ password_ciphertext, created_at, updated_at)
+ SELECT i,'Synthetic '||i,'test'||i||'@example.invalid','mail.invalid',993,'disabled','unused',1,1 FROM generate_series(1,6) i;
+ INSERT INTO aliases (id,account_id,address,api_key_hash,api_key_prefix,mailbox_uid_next,created_at,updated_at)
+ SELECT i,1+(i-1)%%6,'box'||i||'@example.test',int8send(i::bigint),'unused',%d,1,1 FROM generate_series(1,240) i;
+ INSERT INTO archived_messages (id,account_id,uid_validity,upstream_uid,created_at,internal_date,subject,from_json,synced_at)
+ SELECT i,1+(i-1)%%6,1,i,1800000000000000000+i/3,1800000000000000000+i,
+ '通知 '||i,'[{"name":"Studio","email":"team@example.test"}]',1800000000000000000+i/3 FROM generate_series(1,%d) i;
+ INSERT INTO alias_messages (alias_id,message_id,mailbox_uid,created_at)
+ SELECT 1+(id-1)%%240,id,1+(id-1)/240,created_at FROM archived_messages;`, (n+239)/240+1, n))
+	labMust79(t, e)
+	ddl, e := os.ReadFile("../../migrations/002_inbox_indexes.sql")
+	labMust79(t, e)
+	for q := range strings.SplitSeq(string(ddl), ";") {
+		if strings.TrimSpace(q) != "" {
+			_, e = db.Exec(q)
+			labMust79(t, e)
+		}
+	}
+	_, e = db.Exec("ANALYZE")
+	labMust79(t, e)
+	if state == nil {
+		return
+	}
+	tx, e := state.Begin()
+	labMust79(t, e)
+	defer tx.Rollback()
+	for i := 5; i <= 240; i += 5 {
+		_, e = tx.Exec("INSERT INTO vault_aliases(alias_id,address,account_id,note,created_at) VALUES(?,?,?,'private',?)", i, fmt.Sprintf("box%d@example.test", i), 1+(i-1)%6, i)
+		labMust79(t, e)
+	}
+	for i := 17; i <= min(n, 60000); i += 397 {
+		_, e = tx.Exec("INSERT INTO read_messages VALUES(?,?,1)", 1+(i-1)%240, i)
+		labMust79(t, e)
+	}
+	labMust79(t, tx.Commit())
+}
+
+func newLab79(t *testing.T, count int) *lab79 {
+	t.Helper()
+	if os.Getenv("YUOND_LAB") != "true" {
+		t.Skip("set YUOND_LAB=true for isolated PostgreSQL integration")
+	}
+	dir := t.TempDir()
+	root, e := filepath.Abs("../../../..")
+	labMust79(t, e)
+	for k, v := range map[string]string{
+		"ICLOUD_API_PUBLIC_DIR": filepath.Join(root, "dist-reader"), publicLegacyDir: "",
+		"ICLOUD_API_SWAGGER_DIR":    filepath.Join(root, "mail-stack/icloud-api/swagger-ui"),
+		"ICLOUD_API_EVENTS_ENABLED": "true", "ICLOUD_API_IDLE_ENABLED": "false",
+		"SSE_AUTH_RECHECK_S": "0.25", "SSE_HEARTBEAT_S": "0.1", "PUBLIC_SHORT_ORIGIN": "",
+		"MADDY_ADMIN_SOCKET": filepath.Join(dir, "disabled.sock"),
+	} {
+		t.Setenv(k, v)
+	}
+	l := &lab79{archive: filepath.Join(dir, "archive"), statePath: filepath.Join(dir, "reads.db"), api: "/admin/api/v1", username: "lab-" + strings.ToLower(rand.Text()), password: rand.Text() + rand.Text(), checks: new(atomic.Int64), pages: new(atomic.Int64)}
+	l.mail = l.api + "/mail-box"
+	l.pgPrefix = testpg.Start(t)
+	l.store, e = store.Open(l.pgPrefix + "postgres?sslmode=disable")
+	labMust79(t, e)
+	l.db = l.store.DB()
+	var cleanup []func()
+	l.close = sync.OnceFunc(func() {
+		for i := len(cleanup) - 1; i >= 0; i-- {
+			cleanup[i]()
+		}
+	})
+	t.Cleanup(l.close)
+	cleanup = append(cleanup, func() { l.store.Close() })
+	l.cipher, e = secure.NewCipher(bytes.Repeat([]byte("x"), 32))
+	labMust79(t, e)
+	labMust79(t, os.Mkdir(l.archive, 0700))
+	labMust79(t, l.store.ConfigureMailArchive(l.archive, 1<<30))
+	labMust79(t, inbox.PrepareEmpty(t.Context(), l.db, l.statePath))
+	owner, e := inbox.OpenOwner(l.statePath)
+	labMust79(t, e)
+	cleanup = append(cleanup, func() { owner.Close() })
+	l.state = owner.DB
+	seed79(t, l.db, l.state, count)
+	labMust79(t, migrations.InstallEvents(t.Context(), l.db))
+	l.srv, e = New(l.store, l.cipher, config.Config{GinMode: gin.TestMode, SessionTTL: time.Hour, PollInterval: time.Minute}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	labMust79(t, e)
+	l.srv.cfg.AdminPath = "/admin"
+	reader, e := inbox.Open(l.db, l.statePath)
+	labMust79(t, e)
+	cleanup = append(cleanup, func() { reader.Close() })
+	l.srv.SetInboxReader(reader)
+	messages := viewer.New(l.db, reader.StateDB(), l.archive)
+	cleanup = append(cleanup, func() { messages.Close() })
+	labMust79(t, l.srv.SetNext(messages, l.state))
+	l.srv.inbox.afterAuth = func() { l.checks.Add(1) }
+	l.srv.inbox.onRead = func() { l.pages.Add(1) }
+	hash, e := bcrypt.GenerateFromPassword([]byte(l.password), 12)
+	labMust79(t, e)
+	_, e = l.store.CreateAdmin(t.Context(), l.username, string(hash))
+	labMust79(t, e)
+	l.handler, e = l.srv.Router()
+	labMust79(t, e)
+	stop, e := l.srv.StartEvents(context.Background())
+	labMust79(t, e)
+	srv := httptest.NewServer(l.handler)
+	cleanup = append(cleanup, srv.Close, stop)
+	l.base = srv.URL
+	l.client, l.csrf = l.login(t)
+	return l
+}
+
+func (l *lab79) login(t *testing.T) (*http.Client, string) {
+	t.Helper()
+	jar, e := cookiejar.New(nil)
+	labMust79(t, e)
+	c := &http.Client{Jar: jar, Transport: &http.Transport{MaxIdleConns: 512, MaxIdleConnsPerHost: 512, IdleConnTimeout: time.Minute}, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t.Cleanup(c.CloseIdleConnections)
+	tmp := *l
+	tmp.client = c
+	tmp.csrf = ""
+	tmp.request(t, "GET", l.api+"/auth/session", nil, 401)
+	token := func(b []byte, session bool) string {
+		var r struct {
+			Data struct {
+				CSRF  string `json:"csrf_token"`
+				Admin struct{ Username string }
 			}
 		}
-		stop, e := app.StartEvents(context.Background())
-		if e != nil {
-			t.Fatal(e)
+		labMust79(t, json.Unmarshal(b, &r))
+		if r.Data.CSRF == "" || (session || r.Data.Admin.Username != "") && r.Data.Admin.Username != l.username {
+			t.Fatal("session identity or CSRF mismatch")
 		}
-		t.Cleanup(stop)
+		return r.Data.CSRF
 	}
-	if credentials.Inbox {
-		auth.Handle("/admin/api/v1/mail-box/inbox", router)
-		if credentials.ViewerPort != 0 {
-			for _, endpoint := range []string{"messages", "messages/{id}", "messages/{id}/html", "unread", "arrival-trend", "recent-arrivals"} {
-				auth.Handle("GET /admin/api/v1/mail-box/"+endpoint, router)
-			}
+	tmp.csrf = token(tmp.request(t, "GET", l.api+"/auth/csrf", nil, 200), false)
+	tmp.csrf = token(tmp.request(t, "POST", l.api+"/auth/login", map[string]string{"username": l.username, "password": l.password}, 200), false)
+	if tmp.csrf != token(tmp.request(t, "GET", l.api+"/auth/session", nil, 200), true) {
+		t.Fatal("session CSRF mismatch")
+	}
+	return c, tmp.csrf
+}
+
+func (l *lab79) request(t *testing.T, method, path string, body any, status int) []byte {
+	t.Helper()
+	var data []byte
+	var err error
+	switch v := body.(type) {
+	case nil:
+	case []byte:
+		data = v
+	case string:
+		data = []byte(v)
+	default:
+		data, err = json.Marshal(body)
+		labMust79(t, err)
+	}
+	req, e := http.NewRequest(method, l.base+path, bytes.NewReader(data))
+	labMust79(t, e)
+	req.Header.Set("Origin", l.base)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if method != "GET" && method != "HEAD" {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", l.csrf)
+	}
+	resp, e := l.client.Do(req)
+	labMust79(t, e)
+	defer resp.Body.Close()
+	b, e := io.ReadAll(resp.Body)
+	labMust79(t, e)
+	if resp.StatusCode != status {
+		t.Fatalf("%s %s: status %d, want %d", method, req.URL.Path, resp.StatusCode, status)
+	}
+	return b
+}
+
+// Replay the original cookie on a fresh client after logout. Testing with
+// the emptied cookie jar alone cannot detect stale session-cache acceptance.
+func TestLab79Auth(t *testing.T) {
+	l := newLab79(t, 0)
+	anon := *l
+	anon.client = &http.Client{Transport: l.client.Transport, Timeout: 4 * time.Second}
+	endpoint := l.mail + "/inbox"
+	anon.request(t, "GET", endpoint, nil, 401)
+	l.request(t, "GET", endpoint, nil, 200)
+	other := *l
+	other.client, other.csrf = l.login(t)
+	old, inboxReplay := l.replay(t), l.replay(t)
+	old.request(t, "GET", l.api+"/auth/session", nil, 200)
+	inboxReplay.request(t, "GET", endpoint, nil, 200)
+	l.request(t, "POST", l.api+"/auth/logout", nil, 204)
+	old.request(t, "GET", l.api+"/auth/session", nil, 401)
+	inboxReplay.request(t, "GET", endpoint, nil, 401)
+	other.request(t, "GET", endpoint, nil, 200)
+}
+
+// Retain the captured cookie even when an earlier 401 tries to clear it.
+type replayJar79 struct{ http.CookieJar }
+
+func (replayJar79) SetCookies(*url.URL, []*http.Cookie) {}
+
+func (l *lab79) replay(t *testing.T) *lab79 {
+	t.Helper()
+	old := *l
+	u, _ := url.Parse(l.base + l.mail + "/inbox")
+	jar, _ := cookiejar.New(nil)
+	// CookieJar.Cookies omits Path. Letting the fresh jar infer a path from
+	// /mail-box/inbox would turn the /auth/session replay into an anonymous GET.
+	var found bool
+	for _, c := range l.client.Jar.Cookies(u) {
+		if c.Name == sessionCookie && c.Value != "" {
+			c.Path = l.srv.cfg.AdminPath
+			jar.SetCookies(u, []*http.Cookie{c})
+			found = true
 		}
 	}
-	for _, path := range []string{"csrf", "login", "session", "logout"} {
-		auth.Handle("/admin/api/v1/auth/"+path, router)
+	if !found {
+		t.Fatal("no session to replay")
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("bind ephemeral loopback port")
-	}
-	server := &http.Server{Handler: auth, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
-	fmt.Println(listener.Addr().(*net.TCPAddr).Port)
-	// The parent keeps stdin open for the lifetime of the benchmark.
-	scanner := bufio.NewScanner(input)
-	for scanner.Scan() {
-		if credentials.Inbox && scanner.Text() == "counts" {
-			fmt.Println(checks.Load(), pages.Load())
-		}
-	}
-	if scanner.Err() != nil {
-		t.Fatal("read console benchmark pipe")
-	}
-	if err := server.Close(); err != nil {
-		t.Fatal("close auth server")
-	}
-	if err := <-done; err != http.ErrServerClosed {
-		t.Fatal("auth server exited early")
-	}
+	old.client = &http.Client{Transport: l.client.Transport, Jar: replayJar79{jar}, Timeout: 4 * time.Second}
+	return &old
+}
+
+func (l *lab79) edge(t *testing.T) string {
+	t.Helper()
+	addr := testedge.Addr(t)
+	block := testedge.Block(t, "../../../..", "console", "# Public client SSE", "# React TimYu")
+	block = strings.ReplaceAll(block, "/__ADMIN_PATH__/admin", "/admin")
+	// Keep the test-only non-default loopback port for origin checks.
+	block = strings.ReplaceAll(block, "$host;", "$http_host;")
+	testedge.Start(t, t.TempDir(), addr, fmt.Sprintf(`upstream backend_icloud_api {server %s;keepalive 64;}
+ server {listen %s;
+ %s
+ location / {return 404;}
+ }`, strings.TrimPrefix(l.base, "http://"), addr, block))
+	return "http://" + addr
 }

@@ -44,7 +44,7 @@ NGINX_BIN="$(command -v nginx)" ICLOUD_API_CUTOVER_TEST=true YUOND_SOAK_SECONDS=
   go test -timeout 10m -count=1 -v -run '^TestCutover$' ./cmd/icloud-api
 ```
 
-历史差分测试另需 `npm run reference:v76`。它从本地 Git 历史提取固定提交到忽略目录，缺少该提交会停止。旧测试依赖只装在隔离环境中，不复制进运行镜像。
+V7.9 的独立历史样本、并发、收件与回滚演练见[验收与复现](../docs/console-v7.9.md)。工具不再执行 Python。回滚测试从本地 Git 对象构建 V7.8 二进制。
 
 ## 管理端发布与回滚
 
@@ -70,4 +70,4 @@ node scripts/console-release.mjs publish ./dist ./test-webroot --verify-base htt
 - **缓存**。两个 HTML 入口都需要 `no-store`。带哈希的 JS 和 CSS 应返回正确类型及长期缓存头。缺失文件应返回 404 和 `no-store`。反向代理和 CDN 也要遵循这些规则，关闭静态目录的错误缓存和 HTML 回退。迁移时清除已有的过期入口和缓存的 404。
 - **按需加载**。浏览器只准备当前页面及其依赖，校验成功后才执行模块。共享样式会等待同一次加载。若脚本请求返回 `200 text/html`，先检查对应分块在各节点是否存在，再检查访问前缀、代理重写和静态目录的 HTML 回退。请勿在 CDN 上二次压缩改写源码、注入脚本或更改字符编码，正常的 gzip 和 Brotli 传输压缩不受影响。代理应透传资源查询参数。定向恢复网络故障涉及的 JS 依赖需要支持动态导入映射的浏览器。若额外设置 CSP，需允许构建入口脚本及导入映射。
 - **旧标签与回滚**。旧标签页可能在数天后首次打开某个按需加载的页面。不要清空站点目录、直接覆盖构建或使用 `rsync --delete`。回滚时在旧版本目录执行同一条 `publish` 命令。脚本保留所有旧分块，定期检查磁盘容量，只在旧会话和回滚窗口结束后清理不再引用的文件。
-- **隔离验证**。构建后在仓库根目录运行 `node --test tests/console-release.test.mjs` 和 `NGINX_BIN=/path/to/nginx python3 tests/console-nginx.py dist`。后者仅启动临时回环服务。浏览器故障注入见 [console-asset-recovery.mjs](../tests/console-asset-recovery.mjs)。
+- **隔离验证**。构建后在仓库根目录运行 `node --test tests/console-release.test.mjs` 和 `(cd mail-stack/icloud-api && NGINX_BIN=/path/to/nginx go test -count=1 ./internal/testedge)`。后者仅启动临时回环服务。浏览器故障注入见 [console-asset-recovery.mjs](../tests/console-asset-recovery.mjs)。
