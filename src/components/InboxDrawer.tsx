@@ -1838,18 +1838,6 @@ export function InboxDrawer() {
       ? { id: selectedListItem.id, subject: selectedListItem.subject }
       : null);
 
-  // Keep the server's original flags in the cache. Expose only renderable modes to the reader.
-  const readerDetail = useMemo(() => detail && !htmlPending && !html
-    ? {
-        ...detail,
-        has_html: false,
-        text: detail.text?.trim()
-          ? detail.text
-          : detail.has_html
-            ? '此邮件未提供可预览的网页内容，也没有纯文本正文。'
-            : '此邮件没有可显示的正文。',
-      }
-    : detail, [detail, htmlPending, html]);
   // A detail render, view switch or toolbar copy does not touch the message rail.
   const listCopy = copiedKey?.startsWith('list:') ? copiedKey : null;
   const messageRows = useMemo(() => messages.map((msg, index) => {
@@ -2104,11 +2092,11 @@ export function InboxDrawer() {
                     {legacyOpenFailed ? '重新打开并标为已读' : '重试'}
                   </Button>
                 </div>
-              ) : readerDetail ? (
+              ) : detail ? (
                 <InboxReader
-                  key={readerDetail.id}
+                  key={detail.id}
                   address={address}
-                  detail={readerDetail}
+                  detail={detail}
                   html={html}
                   htmlPending={htmlPending}
                   viewMode={viewMode}
@@ -2119,7 +2107,7 @@ export function InboxDrawer() {
                   onDelete={() => deleteDetailTarget && setDeleteTarget(deleteDetailTarget)}
                   canDelete={Boolean(deleteDetailTarget)}
                   previewOnly={supportsPreviewRef.current && (selectedListItem?.unread ?? selectedUnread)}
-                  onMarkRead={() => handleSelectMessage(readerDetail.id)}
+                  onMarkRead={() => handleSelectMessage(detail.id)}
                 />
               ) : null}
             </div>

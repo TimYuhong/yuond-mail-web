@@ -28,36 +28,6 @@
   .inbox-filter-row .mail-stat-tile { padding-inline: 4px; gap: 3px; }
   .inbox-filter-row .mail-stat-tile svg { display: none; }
 }
-.inbox-history .op-notices-list {
-  padding: 0 8px;
-  font-size: 13px;
-  line-height: 1.55;
-  overflow: visible;
-}
-.inbox-history .op-notice { border-radius: 0; }
-.inbox-history .op-notice-open {
-  min-height: 44px;
-  row-gap: 0;
-  padding-block: 6px;
-  line-height: 1.4;
-}
-.inbox-history .op-notice-detail { font-weight: 500; }
-.inbox-history .op-notice-address { overflow: hidden; }
-.inbox-history .op-notice[data-read="true"] .op-notice-detail { color: var(--op-text-3); font-weight: 400; }
-.inbox-history .op-notice-time { font-size: 12px; }
-.inbox-history .op-notice + .op-notice::before { inset-inline: 8px; }
-@container (min-width: 42rem) {
-  .inbox-history .op-notice-open {
-    grid-template-columns: auto clamp(126px, 14cqi, 184px) minmax(0, 1fr) auto;
-    grid-template-areas:
-      "mark sender subject time"
-      "mark sender address time";
-    column-gap: 12px;
-    padding-inline-start: 8px;
-  }
-  .inbox-history .history-preview { padding-inline: 54px 6px; }
-}
-
 .history-segments, .history-search, .history-warning {
   display: flex;
   min-width: 0;
@@ -72,44 +42,6 @@
   font-size: 12px;
   flex-wrap: wrap;
 }
-.inbox-history.mail-page { gap: 0; }
-.inbox-history .op-notice { flex-wrap: wrap; }
-.inbox-history .op-notice[data-expanded] {
-  background: var(--op-workspace);
-  box-shadow: inset 2px 0 var(--op-action);
-}
-.inbox-history .op-notice .history-preview-trigger {
-  color: var(--op-text-3);
-  width: 34px;
-  height: 34px;
-}
-.inbox-history .op-notice .history-preview-trigger[aria-expanded="true"] {
-  color: var(--op-action);
-  background: var(--op-recessed);
-}
-.inbox-history .op-notice button:disabled { cursor: wait; }
-.inbox-history .op-notice-toggle[aria-busy] { opacity: .55; }
-.history-page .op-table-footer button { padding-inline: 10px; height: var(--console-action-height); }
-
-@media (min-width: 1024px) and (min-height: 540px) {
-  .console-flush-page.history-page { flex: 1 1 0; min-height: 0; }
-  .history-page .history-panel { min-height: 0; flex: 1 1 0; }
-  .history-page .inbox-history {
-    min-height: 120px;
-    flex: 1 1 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-  }
-}
-@media (max-width: 1023px) {
-  .history-page .history-status {
-    position: sticky;
-    z-index: 9;
-    top: var(--op-topbar-height, 52px);
-  }
-  html:has(.history-page) { scroll-padding-top: calc(var(--op-topbar-height, 52px) + 40px); }
-}
 @container (width < 1100px) {
   .history-search { flex-basis: 100%; max-width: none; order: 1; }
 }
@@ -122,27 +54,201 @@
   .history-segments .console-segments, .history-segments .op-seg-tab { flex: 1 1 0; }
   .history-segments .op-seg-tab { padding-inline: 4px; }
   .history-search .console-account-select { flex-basis: max(102px, 37%); }
-  .inbox-history .op-notices-list { padding-inline: 6px; }
-  .inbox-history .history-preview { padding-inline: 2px; }
-  /* Reserve two excerpt lines before the first response, including when
-     switching directly between rows. Larger actions still resize the fold. */
-  .inbox-history .history-preview :is(.latest-mail-status, .latest-mail-info) { min-height: 54px; }
-  .inbox-history .history-preview .latest-mail-subject {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .history-page .history-status [role="status"] button { min-height: 34px; }
-  .inbox-history .op-notice .history-preview-trigger,
-  .inbox-history .op-notice .op-notice-toggle { width: 40px; height: 44px; }
-  .history-page .op-table-footer button { padding-inline: 8px; min-height: 36px; }
 }
-@container (width < 365px) {
-  .history-page .op-table-footer button { padding-inline: 5px; }
-  .inbox-history .op-notice .history-preview-trigger,
-  .inbox-history .op-notice .op-notice-toggle { width: 36px; }
-  .inbox-history .op-notice { padding-inline-end: 0; }
-  .inbox-history .op-notice-open { column-gap: 4px; padding-inline: 1px; }
+/* The viewport owns the shell. The message list and the letter scroll independently. */
+.console-flush-page.history-page {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: clip;
+}
+.history-workspace {
+  display: grid;
+  grid-template-columns: clamp(304px, 36%, 508px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(8px, 1vw, 16px);
+  margin: 0 var(--list-gutter) var(--list-gutter);
+  min-height: 0;
+  flex: 1 1 0;
+}
+.history-workspace > .console-list-panel { min-height: 0; margin: 0; gap: 0; }
+.history-status, .history-reader-bar {
+  flex: none;
+  min-height: 44px;
+  background: var(--op-workspace);
+  border-bottom: 1px solid var(--op-border-subtle);
+  font-size: 12px;
+}
+.history-panel { container: history-list / inline-size; }
+.history-panel .op-table-footer { flex: none; position: static; }
+.history-panel .op-table-footer button { padding-inline: 8px; height: var(--console-action-height); }
+.history-page .inbox-history {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.inbox-history .op-notices-list {
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: visible;
+}
+.inbox-history .op-notice { border-radius: 0; }
+.inbox-history .op-notice-open {
+  min-height: 60px;
+  gap: 1px 10px;
+  padding: 7px 3px 7px 14px;
+  line-height: 1.4;
+}
+.inbox-history .op-notice-detail { font-size: 12.5px; }
+.inbox-history .op-notice-address { overflow: hidden; }
+.inbox-history .op-notice[data-read="true"] .op-notice-detail { color: var(--op-text-2); font-weight: 400; }
+.inbox-history .op-notice-time { font-size: 11.5px; }
+.inbox-history .op-notice + .op-notice::before { inset-inline: 13px; }
+.inbox-history .op-notice-toggle { border-radius: 9px; }
+.inbox-history .op-notice-toggle[aria-busy] { opacity: .55; cursor: wait; }
+@media (hover: hover) {
+  .inbox-history .op-notice:hover { background: var(--op-hover); }
+}
+.history-panel .op-notice[data-selected] {
+  background: var(--op-tint);
+  box-shadow: inset 3px 0 var(--op-accent);
+}
+.history-panel .op-notice[data-selected] .op-notice-title { color: var(--op-accent); font-weight: 600; }
+.history-panel .op-notice[data-selected] .sender-mark { border-color: var(--op-tint-border); }
+@container history-list (width < 365px) {
+  .history-panel .op-notice-open { column-gap: 7px; padding-inline-start: 9px; }
+  .history-panel .op-notice .sender-mark { width: 29px; height: 29px; border-radius: 9px; }
+  .history-panel .op-notice-toggle { width: 32px; }
+  .history-page .history-panel > .op-table-footer { padding-inline: 9px; }
+  .history-panel .op-table-footer button { padding-inline: 5px; }
+}
+.history-reader-state {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 10px;
+  overflow: auto;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.history-reader-state kbd {
+  display: inline-block;
+  min-width: 20px;
+  border-radius: 5px;
+  background: var(--op-recessed);
+  color: var(--op-text-2);
+  border: 1px solid var(--op-border);
+  text-align: center;
+}
+.history-reader-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px 3px 16px;
+}
+.history-reader-bar > button { width: 32px; height: 32px; }
+.history-recipient {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  margin-inline-end: auto;
+  color: var(--op-text-2);
+}
+.history-recipient > svg { flex: none; }
+.history-reader .history-reader-back { order: 1; }
+.history-reader-bar .history-back-arrow { display: none; }
+.history-reader .inbox-reader-header { padding-block: clamp(14px, 2vw, 24px) 16px; }
+.history-reader .inbox-reader-header h3 { margin-bottom: 12px; }
+.history-reader .inbox-reader-meta {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "mark sender stamp";
+  gap: 4px 10px;
+}
+.history-reader .inbox-reader-sender { grid-area: sender; }
+.history-reader .inbox-reader-stamp { grid-area: stamp; color: var(--op-text-3); }
+.history-reader .latest-mail-otp { margin-top: 14px; }
+.history-reader .inbox-reader-content { scrollbar-width: thin; }
+.history-reader .inbox-reader-body { min-height: min(28dvh, 180px); }
+.history-reader .inbox-reader-body > div { scrollbar-width: thin; }
+.history-reader .inbox-reader-body pre { padding-inline-end: 8px; }
+@container (width < 460px) {
+  .history-reader .inbox-reader-meta {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "mark sender" "mark stamp";
+    row-gap: 2px;
+  }
+  .history-reader .inbox-reader-stamp { min-height: 0; }
+}
+@media (max-width: 1023px) {
+  #root:has(.history-page), .op-sheet:has(.history-page) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: clip;
+  }
+  .yuond-workspace-scroll:has(.history-page) { min-height: 0; }
+}
+@media (max-width: 767px) {
+  .history-workspace { grid-template-columns: minmax(0, 1fr); }
+  .history-workspace .history-reader {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    visibility: hidden;
+    pointer-events: none;
+    border: 0;
+    border-radius: 0;
+    transform: translateX(100%);
+  }
+  .history-workspace .history-reader[data-active] {
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(0);
+  }
+  /* Keep the desktop placeholder out of the phone's closing slide. */
+  .history-reader:not([data-active]) > * { visibility: hidden; }
+  .history-reader-bar { padding-inline: 6px; gap: 2px; }
+  .history-reader .history-reader-back { order: -1; }
+  .history-reader-bar .history-back-close { display: none; }
+  .history-reader-bar .history-back-arrow { display: block; }
+  .history-reader-bar > button { width: 38px; height: 38px; }
+  .history-reader .history-recipient > svg { display: none; }
+  .history-panel .op-table-footer button { min-height: 36px; }
+  .inbox-history .op-notice .op-notice-toggle { width: 40px; height: 44px; }
+}
+@media (max-height: 500px) {
+  .history-page > .inbox-filter-row { margin-block: 5px; }
+  .history-page .inbox-filter-row .mail-stat-row { display: none; }
+  .history-page .history-search { order: 0; flex-basis: 275px; max-width: none; }
+  .history-page .history-status { min-height: 34px; }
+  .history-page .history-panel > .op-table-footer { padding-block: 4px; }
+  .history-reader .inbox-reader-header { padding-block: 8px; }
+  .history-reader .inbox-reader-header h3 { margin-bottom: 4px; }
+  .history-reader .latest-mail-otp { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-history .op-notice { transition: background-color 130ms ease, box-shadow 130ms ease; }
+  .history-reader .inbox-reader-header,
+  .history-reader-state { animation: inbox-reader-enter 140ms ease-out; }
+  .history-reader-loading { animation: history-loading 115ms 95ms both; }
+  @keyframes history-loading { from { opacity: 0; } }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .history-reader .inbox-reader-body { animation: inbox-reader-enter 140ms ease-out; }
+  .history-workspace .history-reader {
+    opacity: 0;
+    transition: transform 180ms cubic-bezier(.24,.8,.25,1), opacity 130ms ease-out, visibility 0s 180ms;
+  }
+  .history-workspace .history-reader[data-active] {
+    opacity: 1;
+    transition: transform 220ms cubic-bezier(.24,.8,.25,1), opacity 110ms ease-out;
+  }
 }

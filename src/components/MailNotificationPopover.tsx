@@ -101,13 +101,13 @@ const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mar
   );
 });
 
-export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, preview, busy, mail }: {
+export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, selected, busy, mail }: {
   item: Pick<MailNotification, 'sender' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
   read: boolean;
   hideDetails: boolean;
   onOpen: () => void;
   onToggle: () => void;
-  preview?: ReactNode;
+  selected?: boolean;
   busy?: boolean;
   mail?: boolean;
 }) {
@@ -124,8 +124,10 @@ export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, prev
     <>
       <button
         type="button"
-        disabled={!address || busy}
+        disabled={!address}
         className="op-notice-open"
+        aria-current={selected || undefined}
+        aria-controls={mail ? 'inbox-reader' : undefined}
         title={tooltip}
         onClick={onOpen}
       >
@@ -142,7 +144,6 @@ export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, prev
           <bdi className="truncate">{hideDetails ? '内容已隐藏' : address || '未提供收件地址'}</bdi>
         </span>
       </button>
-      {preview}
       <button
         type="button"
         className="op-notice-toggle"

@@ -8,8 +8,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding-inline: var(--reader-gutter);
-  background: var(--in-paper);
-  color: var(--in-text);
+  background: var(--op-sheet);
+  color: var(--op-text-1);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -32,11 +32,11 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 12px;
-  color: var(--in-sub);
+  color: var(--op-text-2);
 }
 
 .inbox-reader-content :is(button, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--in-text);
+  outline: 2px solid var(--op-text-1);
   outline-offset: 2px;
 }
 
@@ -69,20 +69,20 @@
 }
 
 .inbox-reader-preview button {
-  border: 1px solid var(--in-line-strong);
-  color: var(--in-text);
+  border: 1px solid var(--op-border-strong);
+  color: var(--op-text-1);
   font-weight: 500;
 }
 
 .inbox-reader-header button.inbox-drawer-back:hover,
 .inbox-reader-content summary:hover {
   color: var(--op-accent);
-  background: var(--in-hover);
+  background: var(--op-hover);
 }
 
 .inbox-reader-preview button:hover {
-  background: var(--in-hover);
-  color: var(--in-text);
+  background: var(--op-hover);
+  color: var(--op-text-1);
 }
 
 .inbox-reader-actions > button:enabled:hover {
@@ -107,7 +107,7 @@
   grid-template-columns: minmax(0, 1fr) 20em;
   align-items: center;
   gap: 2px 12px;
-  color: var(--in-sub);
+  color: var(--op-text-2);
 }
 
 .inbox-reader-stamp {
@@ -160,7 +160,7 @@
 }
 
 .inbox-reader-sender strong {
-  color: var(--in-text);
+  color: var(--op-text-1);
   font-weight: 600;
 }
 
@@ -174,10 +174,10 @@
   gap: 12px;
   min-height: var(--console-control-height);
   padding: 3px 10px;
-  border: 1px solid var(--in-line);
+  border: 1px solid var(--op-border);
   border-radius: var(--console-control-radius);
-  background: var(--in-bg);
-  color: var(--in-sub);
+  background: var(--op-recessed);
+  color: var(--op-text-2);
   cursor: pointer;
   vertical-align: top;
   white-space: nowrap;
@@ -194,26 +194,26 @@
   white-space: normal;
   font: 600 19px/1.35 ui-monospace, monospace;
   letter-spacing: 0.09em;
-  color: var(--in-live);
+  color: var(--op-status-ok-text);
 }
 
 .inbox-reader-code > span {
   gap: 5px;
   padding-left: 12px;
-  border-left: 1px solid var(--in-line-strong);
+  border-left: 1px solid var(--op-border-strong);
   min-width: 68px;
   justify-content: flex-end;
 }
 
 .inbox-reader-code:hover {
-  border-color: var(--in-line-strong);
-  color: var(--in-text);
-  background: var(--in-hover);
+  border-color: var(--op-border-strong);
+  color: var(--op-text-1);
+  background: var(--op-hover);
 }
 
 .inbox-reader-files {
   margin-top: 9px;
-  color: var(--in-sub);
+  color: var(--op-text-2);
 }
 
 .inbox-reader-files summary {
@@ -239,14 +239,14 @@
 }
 
 .inbox-reader-files bdi {
-  color: var(--in-text);
+  color: var(--op-text-1);
 }
 
 .inbox-reader-body {
   flex: 1 0 0;
   min-height: max(180px, 32dvh);
   position: relative;
-  border-block: 1px solid var(--in-line);
+  border-block: 1px solid var(--op-border);
 }
 
 .inbox-reader-body > div {

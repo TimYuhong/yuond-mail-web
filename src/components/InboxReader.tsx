@@ -1,10 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, Copy } from 'lucide';
 import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 import { formatBytes, formatShortTime } from '../lib/format';
 import { parseSender } from '../lib/mailSender';
 import type { MailDetail } from '../lib/types';
+import { MailCode } from './MailCode';
+import { SenderMark } from './SenderMark';
+import { Skeleton } from '@/components/ui/skeleton';
 import { InlineCopyButton } from './InlineCopyButton';
 import { Button } from '@/components/ui/button';
 import JellyRadio from '@/components/JellyRadio';
@@ -18,21 +21,27 @@ type InboxReaderProps = {
   htmlPending: boolean;
   viewMode: 'html' | 'text';
   onViewMode: (mode: 'html' | 'text') => void;
+  onDelete: () => void;
+  canDelete: boolean;
+} & ({
+  embedded: true;
+  loading: boolean;
+} | {
+  embedded?: false;
   copiedKey: string | null;
   onCopy: (key: string, text: string) => Promise<void>;
   onBack: () => void;
-  onDelete: () => void;
-  canDelete: boolean;
   previewOnly: boolean;
   onMarkRead: () => void;
-};
+});
 
-export function InboxReader({
-  address, detail, html, htmlPending, viewMode, onViewMode, copiedKey, onCopy,
-  onBack, onDelete, canDelete, previewOnly, onMarkRead,
-}: InboxReaderProps) {
+export function InboxReader(props: InboxReaderProps) {
+  const { address, detail, html, htmlPending, viewMode, onViewMode, onDelete, canDelete } = props;
+  const panel = useId();
+  const loading = props.embedded && props.loading;
   const copyKey = `detail:${address}:${detail.id}`;
-  const copied = copiedKey === copyKey;
+  const copied = !props.embedded && props.copiedKey === copyKey;
+  const otp = props.embedded ? detail.otp?.trim() : detail.otp;
   const htmlAvailable = useMemo(() => detail.has_html && Boolean(html.trim()), [detail.has_html, html]);
   // Defer potentially large alternate text. Keep its scroll position once opened.
   const [textVisited, setTextVisited] = useState(false);
@@ -64,11 +73,14 @@ export function InboxReader({
   return (
     <div className="inbox-reader-content">
       <header className="inbox-reader-header">
-        <Button type="button" size="xs" variant="link" className="inbox-drawer-back" onClick={onBack}>
-          <ArrowLeft size={15} aria-hidden="true" />返回列表
-        </Button>
+        {!props.embedded && (
+          <Button type="button" size="xs" variant="link" className="inbox-drawer-back" onClick={props.onBack}>
+            <ArrowLeft size={15} aria-hidden="true" />返回列表
+          </Button>
+        )}
         <h3 dir="auto">{detail.subject || '（无主题）'}</h3>
         <div className="inbox-reader-meta">
+          {props.embedded && <SenderMark sender={senderName || senderAddress} />}
           <div className="inbox-reader-sender">
             {senderName && senderName !== senderAddress && (
               <strong><bdi>{senderName}</bdi></strong>
@@ -82,23 +94,25 @@ export function InboxReader({
             <time dateTime={detail.received_at} title={detail.received_at}>
               {formatShortTime(detail.received_at)}
             </time>
-            {previewOnly && (
+            {!props.embedded && props.previewOnly && (
               <div className="inbox-reader-preview">
                 预览中
-                <Button type="button" size="xs" variant="outline" onClick={onMarkRead}>标为已读</Button>
+                <Button type="button" size="xs" variant="outline" onClick={props.onMarkRead}>标为已读</Button>
               </div>
             )}
           </div>
         </div>
-        {detail.otp && (
+        {otp && (props.embedded ? (
+          <MailCode code={otp} messageId={detail.id} />
+        ) : (
           <button
             type="button"
             className="inbox-reader-code"
-            aria-label={`复制验证码 ${detail.otp}`}
-            onClick={() => void onCopy(copyKey, detail.otp)}
+            aria-label={`复制验证码 ${otp}`}
+            onClick={() => void props.onCopy(copyKey, otp)}
           >
             验证码
-            <bdi>{detail.otp}</bdi>
+            <bdi>{otp}</bdi>
             <span role="status">
               {copied ? '已复制' : '复制'}
               <span aria-hidden="true">
@@ -106,7 +120,7 @@ export function InboxReader({
               </span>
             </span>
           </button>
-        )}
+        ))}
         {attachments.length > 0 && (
           <details className="inbox-reader-files" open={attachments.length <= 2}>
             <summary>
@@ -125,19 +139,27 @@ export function InboxReader({
         )}
       </header>
       <div className="inbox-reader-body" ref={bodyRef}>
-        <div id="mail-panel-html" hidden={!showingHtml}>
+        <div id={panel + "-html"} hidden={!showingHtml}>
           {htmlAvailable && (
             <iframe
-              title="邮件 HTML 预览"
+              title="邮件网页正文"
               srcDoc={html}
               sandbox="allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="no-referrer"
             />
           )}
         </div>
-        <div id="mail-panel-text" hidden={showingHtml} tabIndex={0} aria-label="纯文本正文" role="region">
-          {(!showingHtml || textVisited) && (
-            <pre>{detail.text || (loadingHtml ? '正在加载网页…' : '(无纯文本正文)')}</pre>
+        <div id={panel + "-text"} hidden={showingHtml} tabIndex={0} aria-label="纯文本正文" role="region">
+          {loading ? (
+            <div className="history-reader-loading grid gap-3 py-5" role="status" aria-label="正在读取邮件">
+              <Skeleton className="h-3 w-1/4" />
+              <Skeleton className="h-3 w-5/6" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          ) : (!showingHtml || textVisited) && (
+            <pre>{detail.text?.trim() ? detail.text : loadingHtml ? '正在加载网页…' :
+              detail.has_html && !htmlAvailable ? '此邮件未提供可显示的网页内容，也没有纯文本正文。' :
+              htmlAvailable ? '(无纯文本正文)' : '此邮件没有可显示的正文。'}</pre>
           )}
         </div>
       </div>
@@ -149,12 +171,12 @@ export function InboxReader({
             value={viewMode}
             onChange={switchMode}
             items={[
-              { value: 'html', label: '网页', ariaControls: 'mail-panel-html' },
-              { value: 'text', label: '纯文本', ariaControls: 'mail-panel-text' },
+              { value: 'html', label: '网页', ariaControls: panel + '-html' },
+              { value: 'text', label: '纯文本', ariaControls: panel + '-text' },
             ]}
           />
         ) : (
-          <span>{loadingHtml && !detail.text ? '网页加载中' : '纯文本'}</span>
+          <span>{loading ? null : loadingHtml && !detail.text ? '网页加载中' : '纯文本'}</span>
         )}
         <Button type="button" size="xs" variant="ghost" disabled={!canDelete} onClick={onDelete}>
           <Trash2 size={14} strokeWidth={1.7} aria-hidden="true" />删除邮件

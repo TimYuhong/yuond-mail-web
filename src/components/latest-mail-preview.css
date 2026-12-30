@@ -1,5 +1,5 @@
-/* Shared inline preview for mailboxes, account directories and inbox history.
-   Imported by mail-layout.css and HistoryPreview.
+/* Mailbox previews and the verification-code control shared with the inbox reader.
+   Imported by mail-layout.css and MailCode.
    Height/opacity motion is owned by the React motion wrapper, not CSS. */
 .mail-page .latest-preview-motion {
   min-width: 0;

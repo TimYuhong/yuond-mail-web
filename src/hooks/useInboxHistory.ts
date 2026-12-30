@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { toast } from 'sonner';
 import { useAuthCore, useMailRefresh } from '@/context/AuthContext';
 import { isSameAliasItem } from '@/lib/aliasReconcile';
+import { invalidateLatest } from '@/lib/latestPreview';
+import { mailCache } from '@/lib/mailCache';
 import { api, ApiError } from '@/lib/api';
 import {
   allMail, historyQuery, messageKey, newerThan, pinFirst,
@@ -88,6 +90,7 @@ export function useInboxHistory() {
   const [request, setRequest] = useState<Request>(() => first(allMail));
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
+  const [selected, select] = useState<InboxItem | null>(null);
   const [busy, setBusy] = useState(new Set<string>());
   const [scopeVersion, setScopeVersion] = useState(0);
   const writes = useRef(new Map<string, AbortController>());
@@ -99,11 +102,13 @@ export function useInboxHistory() {
   const listing = useRef<AbortController | null>(null);
   const modify = (change: Partial<InboxFilter>, debounce = false) => {
     setError('');
+    select(null);
     setRequest(prev => first({ ...prev.filter, ...change }, debounce));
   };
   const reload = () => modify({});
 
   useLayoutEffect(() => {
+    if (hideDetails) select(null);
     if (hideDetails && filter.q) {
       setError('');
       setRequest(first({ ...filter, q: '' }));
@@ -124,7 +129,7 @@ export function useInboxHistory() {
         const data = await api.listInbox(filter, cursor, signal);
         if (signal.aborted) return;
         if (!data.items.length && request.cursors.length > 1) {
-          setRequest(prev => prev === request ? { filter, cursors: request.cursors.slice(0, -1) } : prev);
+          setRequest(prev => prev === request ? { filter, cursors: request.cursors.slice(0, -1), quiet: request.quiet } : prev);
           return;
         }
         if (!cursor) baseline.current = data.items[0];
@@ -145,6 +150,7 @@ export function useInboxHistory() {
         if (signal.aborted) return;
         const status = err instanceof ApiError ? err.status : 0;
         if (status === 401 || status === 403 || status === 404 || status === 409) setResult(null);
+        select(null);
         setError(status === 404 ? '邮件服务尚未启用历史收件箱' : status === 403 ? '无权查看收件箱' :
           status === 400 || status === 422 ? '筛选或分页已失效，请回到最新邮件' : '暂时无法加载邮件，请重试');
       }
@@ -161,10 +167,16 @@ export function useInboxHistory() {
   // No stale list response can overwrite a subsequent filter request.
   const [revision, setRevision] = useState(0);
   const synced = useRef(0);
-  const drawerWasOpen = useRef(false);
+  const drawerAddress = useRef<string | undefined>(undefined);
   useEffect(() => {
     const active = writes.current;
     const invalidate = () => setRevision(n => n + 1);
+    const onMutation = () => {
+      // The drawer may delete or clear a message already absent from the unread list.
+      const address = drawerAddress.current;
+      if (address) select(prev => prev?.address === address ? null : prev);
+      invalidate();
+    };
     const resetScope = () => {
       // A vault move changes which rows and actions are legal. Fence old
       // reads and writes synchronously, before React commits the new scope.
@@ -175,24 +187,25 @@ export function useInboxHistory() {
       setBusy(new Set());
       baseline.current = undefined;
       setResult(null);
+      select(null);
       setError('');
       setScopeVersion(n => n + 1);
       setRequest(prev => first(prev.filter, true));
     };
     window.addEventListener('yuond:mail-scope', resetScope);
-    window.addEventListener('yuond:mail-updated', invalidate);
+    window.addEventListener('yuond:mail-updated', onMutation);
     window.addEventListener('yuond:mail-flags', invalidate);
     return () => {
       window.removeEventListener('yuond:mail-scope', resetScope);
-      window.removeEventListener('yuond:mail-updated', invalidate);
+      window.removeEventListener('yuond:mail-updated', onMutation);
       window.removeEventListener('yuond:mail-flags', invalidate);
       active.forEach(controller => controller.abort());
       active.clear();
     };
   }, [resetNews]);
   useEffect(() => {
-    if (drawerWasOpen.current && !inboxTarget) setRevision(n => n + 1);
-    drawerWasOpen.current = Boolean(inboxTarget);
+    if (drawerAddress.current && !inboxTarget) setRevision(n => n + 1);
+    drawerAddress.current = inboxTarget?.address;
   }, [inboxTarget]);
   useEffect(() => {
     if (!result || inboxTarget || pending || error || busy.size || synced.current === revision) return;
@@ -203,26 +216,50 @@ export function useInboxHistory() {
     return () => window.clearTimeout(timer);
   }, [result, inboxTarget, pending, error, busy, revision, filter]);
 
-  const toggle = useCallback(async (item: InboxItem) => {
+  // A clicked message may leave the unread filter during quiet reconciliation.
+  // Keep the validated letter open, without pinning an out-of-scope row in the list.
+  const current = selected && result && !hideDetails && !error
+    ? result.items.find(item => messageKey(item) === messageKey(selected) &&
+        item.address === selected.address && item.is_vaulted === selected.is_vaulted)
+      ?? (filter.state !== 'all' && selected.unread !== (filter.state === 'unread') ? selected : null)
+    : null;
+
+  const write = useCallback(async (item: InboxItem, action: 'read' | 'unread' | 'delete') => {
     const key = messageKey(item);
     if (writes.current.has(key)) return;
     const controller = new AbortController();
     writes.current.set(key, controller);
     setBusy(new Set(writes.current.keys()));
     try {
-      if (item.unread) await api.markMessageRead(item.id, item.address, controller.signal);
-      else await api.markMessageUnread(item.id, item.address, controller.signal);
+      if (action === 'delete') {
+        await api.deleteMessage(item.id, item.address);
+        mailCache.invalidateMessage(item.address, item.id);
+        invalidateLatest(item.address);
+      } else if (action === 'read') {
+        await api.markMessageRead(item.id, item.address, controller.signal);
+      } else {
+        await api.markMessageUnread(item.id, item.address, controller.signal);
+      }
       if (controller.signal.aborted) return;
+      const unread = action === 'unread';
+      select(prev => !prev || messageKey(prev) !== key ? prev :
+        action === 'delete' ? null : { ...prev, unread });
       setResult(prev => {
-        // A filtered page is replaced as a unit so the next delivery fills
-        // the gap without briefly showing an item with the wrong flag.
-        if (!prev || prev.request.filter.state !== 'all') return prev;
-        const items = prev.items.map(row => messageKey(row) === key ? { ...row, unread: !item.unread } : row);
+        if (prev && action === 'delete') {
+          return { ...prev, items: prev.items.filter(row => messageKey(row) !== key) };
+        }
+        // Commit the flag immediately even on a filtered page. A quick A → B → A
+        // must not send another read while the pinned refresh is still queued.
+        if (!prev) return prev;
+        const items = prev.items.map(row => messageKey(row) === key ? { ...row, unread } : row);
         return { ...prev, items };
       });
       void (item.is_vaulted ? refreshVaultUnread() : refreshUnread());
-    } catch {
-      if (!controller.signal.aborted) toast.error('更新已读状态失败，请重试');
+      if (action === 'delete') toast.success('已删除邮件');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (action === 'delete') throw err;
+      toast.error('更新已读状态失败，请重试');
     } finally {
       if (!controller.signal.aborted) {
         writes.current.delete(key);
@@ -231,8 +268,11 @@ export function useInboxHistory() {
     }
   }, [refreshUnread, refreshVaultUnread]);
 
+  const toggle = useCallback((item: InboxItem) => write(item, item.unread ? 'read' : 'unread'), [write]);
+
   function turn(direction: -1 | 1) {
     if (!result || pending || error || busy.size) return;
+    select(null);
     if (direction === 1 && result.next_cursor) {
       setRequest({ filter, cursors: [...result.cursors, result.next_cursor] });
     } else if (direction === -1 && result.cursors.length > 1) {
@@ -242,7 +282,7 @@ export function useInboxHistory() {
 
   return {
     result, pending, switching: pending && !request.quiet, error, news, busy, filter, toggle,
-    scopeVersion, modify, reload, turn,
+    scopeVersion, modify, reload, turn, current, select, write,
     retry: () => { setError(''); setRequest({ ...request, debounce: false }); },
     transitionKey: result && historyQuery(result.request.filter, result.cursors.at(-1) ?? null),
   };

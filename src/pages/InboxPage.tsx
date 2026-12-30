@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Inbox } from 'lucide-react';
-import { AnimatePresence } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConsoleRefresh, ConsoleReset } from '@/components/ConsoleRefresh';
@@ -9,17 +8,17 @@ import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { MailStatLink } from '@/components/MailArtwork';
 import { MailRowContent, useNoticeHistory } from '@/components/MailNotificationPopover';
-import { MailboxPreviewButton } from '@/components/MailboxActions';
-import { HistoryPreview } from '@/components/HistoryPreview';
+import { HistoryReader } from '@/components/HistoryReader';
 import { SearchableSelect } from '@/design-system/patterns';
 import { useAuthCore, useRecentCodes, useVaultUnread } from '@/context/AuthContext';
 import { PageTopbar } from '@/context/TopbarContext';
 import { useInboxHistory } from '@/hooks/useInboxHistory';
 import { useListTransition } from '@/hooks/useListTransition';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useUnreadSummary } from '@/hooks/useUnreadSummary';
 import { api } from '@/lib/api';
 import { formatAccountDisplay, formatShortTime } from '@/lib/format';
-import { allMail, messageKey, type InboxFilter, type InboxItem } from '@/lib/inboxHistory';
+import { allMail, messageKey, newerThan, type InboxFilter, type InboxItem } from '@/lib/inboxHistory';
 import { parseSender } from '@/lib/mailSender';
 import type { Account } from '@/lib/types';
 import './console-layout.css';
@@ -31,46 +30,45 @@ export function InboxPage() {
   return <History key={sessionGen} />;
 }
 
-const HistoryRow = memo(function HistoryRow({ item, expanded, hideDetails, busy, inboxOpen, onPreview, onOpen, onToggle }: {
+const HistoryRow = memo(function HistoryRow({ item, selected, hideDetails, busy, onOpen, onToggle }: {
   item: InboxItem;
-  expanded: boolean;
+  selected: boolean;
   hideDetails: boolean;
   busy: boolean;
-  inboxOpen: boolean;
-  onPreview: (id: string | null) => void;
   onOpen: (item: InboxItem) => void;
   onToggle: (item: InboxItem) => void;
 }) {
   const sender = parseSender(item.from);
-  const open = () => onOpen(item);
   const date = new Date(item.received_at);
   const short = formatShortTime(item.received_at);
   const time = date.getFullYear() < new Date().getFullYear() ? date.getFullYear() + '-' + short.slice(0, 5) : short;
   return (
-    <li className="op-notice" data-read={!item.unread} data-expanded={expanded || undefined}>
+    <li className="op-notice" data-read={!item.unread} data-selected={selected || undefined}>
       <MailRowContent mail read={!item.unread} hideDetails={hideDetails} busy={busy}
         item={{ title: '邮件', subject: item.subject || '（无主题）', time, address: item.address,
           sender: sender.name || sender.email || sender.full || '未知发件人', isVaulted: item.is_vaulted }}
-        onOpen={open} onToggle={() => onToggle(item)}
-        preview={!hideDetails && <MailboxPreviewButton layout="history" rowId={item.id} aliasId={item.alias_id}
-          expanded={expanded} onToggle={() => onPreview(expanded ? null : messageKey(item))} />} />
-      {!hideDetails && <AnimatePresence initial={false}>
-        {expanded && <HistoryPreview key={messageKey(item)} item={item} inboxOpen={inboxOpen}
-          onOpen={open} onClose={() => onPreview(null)} />}
-      </AnimatePresence>}
+        selected={selected} onOpen={() => onOpen(item)} onToggle={() => onToggle(item)} />
     </li>
   );
 });
 
 function History() {
-  const { hideDetails, refreshUnread, refreshVaultUnread, openInbox, inboxTarget, sseConnected } = useAuthCore();
+  const { hideDetails, refreshUnread, refreshVaultUnread, openInbox, sseConnected } = useAuthCore();
   const { refresh } = useRecentCodes();
   const { items: notices, mark } = useNoticeHistory();
   const external = useUnreadSummary();
   const vault = useVaultUnread();
   const { result, pending, switching, error, news, busy, filter, toggle, scopeVersion,
-    modify, reload, turn, retry, transitionKey } = useInboxHistory();
-  const [expanded, setExpanded] = useState<string | null>(null);
+    modify, reload, turn, retry, transitionKey, current, select, write } = useInboxHistory();
+  const [mobile, setMobile] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const sync = () => setMobile(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  const reading = !!current && mobile;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [directoryError, setDirectoryError] = useState(false);
   const [directoryVersion, loadAccounts] = useState(0);
@@ -93,11 +91,24 @@ function History() {
   // Bell updates should not recreate the open action for every historical row.
   const latestNotices = useRef(notices);
   useLayoutEffect(() => { latestNotices.current = notices; }, [notices]);
-  const open = useCallback((mail: InboxItem) => {
+  const seen = useCallback((mail: InboxItem) => {
     const notice = latestNotices.current.find(n => n.messageId === mail.id && n.address?.toLowerCase() === mail.address.toLowerCase());
     if (notice) mark(notice.id, true);
-    openInbox(mail.address, mail.is_vaulted, mail.id);
-  }, [mark, openInbox]);
+  }, [mark]);
+  const open = useCallback((mail: InboxItem) => {
+    if (hideDetails) {
+      // Explicit reads in privacy mode stay in the existing transient drawer.
+      seen(mail);
+      openInbox(mail.address, mail.is_vaulted, mail.id);
+    } else {
+      select(mail);
+    }
+  }, [hideDetails, seen, openInbox, select]);
+  const onRead = useCallback((mail: InboxItem) => {
+    seen(mail);
+    if (mail.unread) void write(mail, 'read');
+  }, [seen, write]);
+  const remove = useCallback((mail: InboxItem) => write(mail, 'delete'), [write]);
   const page = result?.cursors.length ?? 1;
   const rows = result?.items ?? [];
   const filtered = filter.scope !== 'all' || filter.state !== 'all' || filter.accountId !== null || !!filter.q;
@@ -110,16 +121,92 @@ function History() {
     void refreshVaultUnread();
     reload();
   };
-  useEffect(() => {
-    if (hideDetails || switching || error || !rows.some(row => messageKey(row) === expanded)) setExpanded(null);
-  }, [hideDetails, switching, error, rows, expanded]);
+  const index = current ? rows.findIndex(row => messageKey(row) === messageKey(current)) : -1;
+  // A read may already have left an unread-only list. Navigate its surviving neighbours.
+  const insertion = current && index < 0 ? rows.findIndex(row => !newerThan(row, current)) : index;
+  const previous = current ? rows[(insertion < 0 ? rows.length : insertion) - 1] : undefined;
+  const next = current ? rows[index < 0 ? insertion : index + 1] : undefined;
+  const restoreFocus = useRef<number | null>(null);
+  const close = () => {
+    restoreFocus.current = index < 0 ? Math.max(0, insertion) : index;
+    select(null);
+  };
+  useLayoutEffect(() => {
+    // If the focused row just left the unread list, keep ↑/↓ and Escape
+    // working without stealing focus from a search, a dialog or the letter.
+    if (current && index < 0 && !mobile && document.activeElement === document.body) {
+      list.current?.focus({ preventScroll: true });
+    }
+    if (current || restoreFocus.current === null) return;
+    const buttons = list.current?.querySelectorAll<HTMLButtonElement>('.op-notice-open');
+    (buttons?.[restoreFocus.current] ?? list.current)?.focus({ preventScroll: true });
+    restoreFocus.current = null;
+  }, [current, index, mobile]);
+  const reduced = usePrefersReducedMotion();
+  const follow = useRef<string | null>(null);
+  const selection = current && messageKey(current);
+  useLayoutEffect(() => {
+    const panel = list.current;
+    const requested = follow.current;
+    follow.current = null;
+    if (!panel || !selection || mobile || requested !== selection) return;
+    // Coalesce rapid toolbar navigation over the reader's entrance animation.
+    // Manual scrolling wins. Never move a phone list under the full-screen letter.
+    const timer = window.setTimeout(() => {
+      const button = panel.querySelector<HTMLElement>('[data-selected] .op-notice-open');
+      if (!button) return;
+      const row = button.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      if (row.bottom <= bounds.top || row.top >= bounds.bottom) {
+        button.scrollIntoView({ block: 'nearest', behavior: reduced ? 'instant' : 'smooth' });
+      }
+    }, 140);
+    const cancel = () => window.clearTimeout(timer);
+    panel.addEventListener('scroll', cancel, { once: true, passive: true });
+    return () => {
+      cancel();
+      panel.removeEventListener('scroll', cancel);
+    };
+  }, [selection, mobile, reduced]);
+  const step = (mail: InboxItem, focus = false) => {
+    follow.current = focus || mobile ? null : messageKey(mail);
+    open(mail);
+    if (focus && !mobile) {
+      const button = list.current?.querySelectorAll<HTMLButtonElement>('.op-notice-open')[rows.indexOf(mail)];
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+  };
+  const handleKey = (event: React.KeyboardEvent) => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ||
+        event.nativeEvent.isComposing || !(event.target instanceof HTMLElement) ||
+        !event.currentTarget.contains(event.target)) return;
+    if (event.key === 'Escape' && current) {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (hideDetails || switching || error || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    if (current && (event.target === list.current || event.target.closest('.history-reader-bar'))) {
+      event.preventDefault();
+      const target = event.key === 'ArrowUp' ? previous : next;
+      if (target) step(target, event.target === list.current);
+      return;
+    }
+    if (!event.target.matches('.op-notice-open')) return;
+    event.preventDefault();
+    const buttons = list.current?.querySelectorAll('.op-notice-open');
+    const origin = buttons ? Array.from(buttons).indexOf(event.target) : -1;
+    const target = rows[origin + (event.key === 'ArrowUp' ? -1 : 1)];
+    if (target) step(target, true);
+  };
 
   return (
     <div className="console-flush-page console-list-page history-page @container">
       <PageTopbar title="收件箱" flush actions={
         <ConsoleRefresh label="刷新收件箱" busy={switching} onClick={update} />
       } />
-      <section className="op-toolbar-strip inbox-filter-row" aria-label="筛选邮件">
+      <section inert={reading} className="op-toolbar-strip inbox-filter-row" aria-label="筛选邮件">
         <div className="history-segments">
           <ConsoleFilter<InboxFilter['scope']> label="来信范围" controls="inbox-history" options={[
             { value: 'all', label: '全部' }, { value: 'external', label: '外部' }, { value: 'vault', label: '自用' },
@@ -141,55 +228,59 @@ function History() {
           <MailStatLink label="自用未读" value={vault?.mails ?? '—'} to="/vault?unread=1" art="star" />
         </div>
       </section>
-      <div className="console-list-panel history-panel">
-        <div className="history-status flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-4">
-          <h2 className="font-semibold">历史邮件</h2>
-          {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
-          <div role="status" className="ml-auto text-[var(--op-text-3)]">
-            {news.available && !switching ? (
-              <Button size="xs" onClick={reload} disabled={busy.size > 0}>
-                <ArrowUp aria-hidden="true" />有新邮件，查看最新
-              </Button>
-            ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
+      <div className="history-workspace" onKeyDown={handleKey}>
+        <div className="console-list-panel history-panel" inert={reading}>
+          <div className="history-status flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--op-border-subtle)] bg-[var(--op-workspace)] px-3 text-xs sm:px-4">
+            <h2 className="font-semibold">历史邮件</h2>
+            {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
+            <div role="status" className="ml-auto text-[var(--op-text-3)]">
+              {news.available && !switching ? (
+                <Button size="xs" onClick={reload} disabled={busy.size > 0}>
+                  <ArrowUp aria-hidden="true" />有新邮件，查看最新
+                </Button>
+              ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
+            </div>
           </div>
+          {directoryError && <div role="alert" className="history-warning">
+            主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>
+          </div>}
+          {error && <div role="alert" className="history-warning">
+            {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
+            <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
+          </div>}
+          <section id="inbox-history" tabIndex={-1} ref={list} className="console-flush-table mail-page inbox-history"
+            aria-label="来信列表" aria-busy={pending}>
+            <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
+              {rows.length ? (
+                <ul className="op-notices-list">
+                  {rows.map(item => <HistoryRow key={messageKey(item)} item={item}
+                    selected={current === item} hideDetails={hideDetails} busy={busy.has(messageKey(item))}
+                    onOpen={open} onToggle={toggle} />)}
+                </ul>
+              ) : !result ? !error && (
+                <div aria-hidden="true" className="space-y-4 p-4">
+                  {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-8 w-full" />)}
+                </div>
+              ) : (
+                <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
+                  actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
+              )}
+            </div>
+          </section>
+          <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
+            <span role="status" className="tabular-nums">
+              {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
+            </span>
+            <div className="flex items-center gap-1">
+              {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
+              <Button variant="outline" size="xs" disabled={locked || page === 1} onClick={() => turn(-1)}>上一页</Button>
+              <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
+            </div>
+          </footer>
         </div>
-        {directoryError && <div role="alert" className="history-warning">
-          主号列表加载失败<Button size="xs" variant="outline" onClick={() => loadAccounts(n => n + 1)}>重试</Button>
-        </div>}
-        {error && <div role="alert" className="history-warning">
-          {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
-          <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
-        </div>}
-        <section id="inbox-history" ref={list} className="console-flush-table mail-page inbox-history"
-          aria-label="来信列表" aria-busy={pending}>
-          <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
-            {rows.length ? (
-              <ul className="op-notices-list">
-                {rows.map(item => <HistoryRow key={messageKey(item)} item={item}
-                  expanded={!hideDetails && expanded === messageKey(item)} hideDetails={hideDetails}
-                  inboxOpen={expanded === messageKey(item) && !!inboxTarget} busy={busy.has(messageKey(item))}
-                  onPreview={setExpanded} onOpen={open} onToggle={toggle} />)}
-              </ul>
-            ) : !result ? !error && (
-              <div aria-hidden="true" className="space-y-4 p-4">
-                {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
-            ) : (
-              <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
-                actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
-            )}
-          </div>
-        </section>
-        <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
-          <span role="status" className="tabular-nums">
-            {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
-          </span>
-          <div className="flex items-center gap-1">
-            {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
-            <Button variant="outline" size="xs" disabled={locked || page === 1} onClick={() => turn(-1)}>上一页</Button>
-            <Button variant="outline" size="xs" disabled={locked || !result?.next_cursor} onClick={() => turn(1)}>下一页</Button>
-          </div>
-        </footer>
+        <HistoryReader item={current} mobile={mobile} previous={previous} next={next} hidden={hideDetails}
+          busy={!!current && busy.has(messageKey(current))}
+          onRead={onRead} onDelete={remove} onClose={close} onSelect={step} />
       </div>
     </div>
   );

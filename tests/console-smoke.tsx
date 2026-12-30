@@ -256,9 +256,8 @@ assert.match(mailboxToolbar, /aria-controls="vault-mailboxes"/);
 const accountPreview = render(<MailboxPreviewButton layout="account" rowId={8} aliasId={8} expanded onToggle={() => {}} />);
 assert.match(accountPreview, /id="alias-preview-trigger-8"/);
 assert.match(accountPreview, /aria-controls="latest-preview-8"/);
-const preview = render(<MailboxPreviewButton layout="history" rowId={7} aliasId={23} expanded onToggle={() => {}} />);
-assert.match(preview, /id="history-preview-trigger-23-7"/);
-assert.match(preview, /aria-controls="history-preview-23-7"/);
+assert.match(history, /id="inbox-reader"/);
+assert.doesNotMatch(history, /history-preview-trigger|预览邮件/);
 console.log('PASS component rendering');
 
 const originalFetch = globalThis.fetch;

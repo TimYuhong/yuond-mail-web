@@ -39,7 +39,7 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
 
 // Keep a single origin through A → B → A and reversals. A manual scroll
 // cancels follow/restore on every ancestor, including the mobile document.
-export function usePreviewScroll(panelId: string | null, closing: number | 'exit' = 0, instant = false) {
+function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = false) {
   const origins = useRef(new Map<HTMLElement, number>());
   useLayoutEffect(() => {
     const saved = origins.current;
@@ -50,20 +50,16 @@ export function usePreviewScroll(panelId: string | null, closing: number | 'exit
     }
     const panel = document.getElementById(panelId);
     const fold = panel?.matches('.latest-preview-motion') ? panel : panel?.querySelector<HTMLElement>('.latest-preview-motion');
-    const table = fold?.closest<HTMLElement>('[data-slot="table-container"], .inbox-history');
+    const table = fold?.closest<HTMLElement>('[data-slot="table-container"]');
     const workspace = table?.closest<HTMLElement>('.yuond-workspace-scroll');
     if (!fold || !table || !workspace) return;
-    // History exits in place. Only the incoming row should follow on a switch.
-    if (closing === 'exit' && table.querySelector('[data-expanded]')) return;
-    if (closing && !saved.size) return;
-    const closingHeight = closing === 'exit' ? fold.offsetHeight : closing;
+    if (closingHeight && !saved.size) return;
     const vault = table.closest<HTMLElement>('.vault-table-panel');
     const header = vault && table.querySelector('thead');
     const topbar = workspace.parentElement?.querySelector('[data-r51-shell-topbar]');
     const footer = table.parentElement?.querySelector('.op-table-footer');
     const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
-    const viewports = vault ? [table, vault, outer] :
-      table.matches('.inbox-history') && getComputedStyle(table).overflowY === 'auto' ? [table, outer] : [outer];
+    const viewports = vault ? [table, vault, outer] : [outer];
     const ports = viewports.map(el => ({
       el, start: el.scrollTop, last: el.scrollTop, origin: saved.get(el),
       events: el === document.documentElement ? document : el,
@@ -116,7 +112,7 @@ export function usePreviewScroll(panelId: string | null, closing: number | 'exit
     }
     observer.observe(fold);
     return detach;
-  }, [panelId, closing, instant]);
+  }, [panelId, closingHeight, instant]);
 }
 
 export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {

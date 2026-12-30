@@ -85,21 +85,20 @@ export function MailboxReadButton({ layout, unread, onClick }: {
 }
 
 export function MailboxPreviewButton({ layout, rowId, aliasId, expanded, disabled, onToggle }: {
-  layout: keyof typeof readStyles | 'history';
+  layout: keyof typeof readStyles;
   rowId: number;
   aliasId: number;
   expanded: boolean;
   disabled?: boolean;
   onToggle: (button: HTMLButtonElement) => void;
 }) {
-  const history = layout === 'history';
-  const label = (expanded ? '收起' : '预览') + (history ? '邮件' : '最新来信');
+  const label = expanded ? '收起最新来信' : '预览最新来信';
   return (
     <MailRowTooltip>
-      <Button type="button" variant={history ? 'ghost' : 'outline'} size="icon-xs" disabled={disabled}
-        className={history ? 'history-preview-trigger' : layout === 'alias' ? 'aliases-r51-action size-8' : 'vault-preview-action'}
-        id={history ? `history-preview-trigger-${aliasId}-${rowId}` : `alias-preview-trigger-${rowId}`} aria-label={label} aria-expanded={expanded}
-        aria-controls={expanded ? (history ? `history-preview-${aliasId}-${rowId}` : `latest-preview-${aliasId}`) : undefined}
+      <Button type="button" variant="outline" size="icon-xs" disabled={disabled}
+        className={layout === 'alias' ? 'aliases-r51-action size-8' : 'vault-preview-action'}
+        id={`alias-preview-trigger-${rowId}`} aria-label={label} aria-expanded={expanded}
+        aria-controls={expanded ? `latest-preview-${aliasId}` : undefined}
         onClick={(event) => onToggle(event.currentTarget)}>
         <MorphIcon icon={expanded ? EyeOff : Eye} size={14} className="size-3.5" strokeWidth={1.7} />
       </Button>

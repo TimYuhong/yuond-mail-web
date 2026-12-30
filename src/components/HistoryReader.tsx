@@ -1,0 +1,133 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, ChevronUp, Inbox, MailWarning, X } from 'lucide-react';
+import { mailCache, type CachedMailContent } from '@/lib/mailCache';
+import { checkDetailTarget, fetchPreviewContent } from '@/lib/mailPreview';
+import { messageKey, type InboxItem } from '@/lib/inboxHistory';
+import { Button } from '@/components/ui/button';
+import { MailArtwork } from './MailArtwork';
+import { InboxReader } from './InboxReader';
+import { InlineCopyButton } from './InlineCopyButton';
+import { ConsoleEmptyState } from './ConsoleEmptyState';
+import { ConfirmDialog } from './ConfirmDialog';
+
+type LetterProps = {
+  item: InboxItem;
+  busy: boolean;
+  onRead: (item: InboxItem) => void;
+  onDelete: (item: InboxItem) => Promise<void>;
+};
+
+// Keyed by delivery, not message ID alone. Dispose of the body, iframe, copy
+// feedback and pending request together before displaying a new recipient.
+const Letter = memo(function Letter({ item, busy, onRead, onDelete }: LetterProps) {
+  const { address, id, alias_id: aliasId } = item;
+  const [content, setContent] = useState<CachedMailContent | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [confirm, setConfirm] = useState(false);
+  const [mode, setMode] = useState<'html' | 'text'>('html');
+  const opened = useRef(false);
+
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      const next = mailCache.get(address, id) ?? (await mailCache.load(
+        address, id, shared => fetchPreviewContent(address, id, shared, aliasId), { signal }
+      )).content;
+      if (signal.aborted) return;
+      // Other consumers share the address cache. Check alias membership on hits too.
+      checkDetailTarget(next.detail, address, id, aliasId);
+      setContent(next);
+    };
+    void load().catch(err => {
+      if (signal.aborted) return;
+      mailCache.invalidateMessage(address, id);
+      setError(err instanceof Error && err.message ? err.message : '读取邮件失败');
+    });
+    return () => controller.abort();
+  }, [address, id, aliasId, attempt]);
+
+  useEffect(() => {
+    if (!content || opened.current) return;
+    opened.current = true;
+    onRead(item);
+  }, [content, item, onRead]);
+
+  if (error) return (
+    <div className="history-reader-state" role="alert">
+      <ConsoleEmptyState icon={<MailWarning />} title="无法读取邮件" description={error}
+        actions={<Button type="button" variant="outline" size="xs"
+          onClick={() => { setError(''); setAttempt(n => n + 1); }}>重试</Button>} />
+    </div>
+  );
+
+  // The selected header is available immediately. Never keep the previous
+  // message or its code on screen while the next request is outstanding.
+  const detail = content?.detail ?? {
+    ...item, to: address, otp: '', text: '', has_html: false, html_url: '', attachments: [],
+  };
+  return (
+    <>
+      <InboxReader embedded address={address} detail={detail} loading={!content}
+        html={content?.html ?? ''} htmlPending={false} viewMode={mode} onViewMode={setMode}
+        canDelete={!!content && !busy} onDelete={() => setConfirm(true)} />
+      <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="删除邮件"
+        description={`确定删除这封邮件吗？\n${detail.subject || '（无主题）'}`}
+        destructive confirmLabel="删除" onConfirm={() => onDelete(item)} />
+    </>
+  );
+});
+
+type ReaderProps = Omit<LetterProps, 'item'> & {
+  item: InboxItem | null;
+  previous?: InboxItem;
+  next?: InboxItem;
+  onSelect: (item: InboxItem) => void;
+  onClose: () => void;
+  hidden: boolean;
+  mobile: boolean;
+};
+
+export function HistoryReader({ item, previous, next, onSelect, onClose, hidden, mobile, ...actions }: ReaderProps) {
+  const back = useRef<HTMLButtonElement>(null);
+  const active = !!item;
+  useLayoutEffect(() => {
+    if (active && mobile) {
+      back.current?.focus({ preventScroll: true });
+    }
+  }, [active, mobile]);
+  return (
+    <section id="inbox-reader" className="console-list-panel history-reader mail-page"
+      aria-label="阅读邮件" data-active={active || undefined}>
+      <div className="history-reader-bar">
+        {item ? (
+          <>
+            <Button type="button" ref={back} size="icon-xs" variant="ghost"
+              aria-label="返回列表" title="返回列表" className="history-reader-back" onClick={onClose}>
+              <ArrowLeft className="history-back-arrow" /><X className="history-back-close" />
+            </Button>
+            <div className="history-recipient">
+              <Inbox aria-hidden="true" size={14} />
+              <bdi className="truncate" title={item.address} dir="ltr">{item.address}</bdi>
+              <InlineCopyButton key={item.address} variant="ghost" label="复制收件地址" value={item.address} />
+            </div>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="上一封" title="上一封"
+              disabled={!previous} onClick={() => previous && onSelect(previous)}><ChevronUp /></Button>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="下一封" title="下一封"
+              disabled={!next} onClick={() => next && onSelect(next)}><ChevronDown /></Button>
+          </>
+        ) : <h2 className="font-semibold">邮件详情</h2>}
+      </div>
+      {item ? (
+        <Letter key={JSON.stringify([messageKey(item), item.address, item.is_vaulted])} item={item} {...actions} />
+      ) : (
+        <div className="history-reader-state">
+          <MailArtwork kind="tray" />
+          <h3 className="text-sm font-semibold">{hidden ? '已隐藏来信详情' : '选择一封邮件阅读'}</h3>
+          {!hidden && <p className="text-xs text-[var(--op-text-3)]">列表中按 <kbd>↑</kbd> <kbd>↓</kbd> 切换邮件</p>}
+        </div>
+      )}
+    </section>
+  );
+}
