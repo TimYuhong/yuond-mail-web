@@ -51,6 +51,7 @@ func TestIdleRenewal(t *testing.T) {
 			func(id int64) bool { ids <- id; return true }, nil,
 		)
 		idle.interval = time.Hour
+		idle.adaptive = false
 		idle.debounce = 0
 		idle.slots = make(chan struct{}, 1)
 		var attempts atomic.Int32
@@ -72,6 +73,13 @@ func TestIdleRenewal(t *testing.T) {
 				t.Fatalf("dials=%d want=%d, status=%v", attempts.Load(), n, idle.Stats())
 			}
 		}
+		counters := func(renewals, reconnects uint64) {
+			t.Helper()
+			stats := idle.Stats()
+			if stats["renewals"] != renewals || stats["reconnects"] != reconnects {
+				t.Fatalf("want renewals=%d reconnects=%d, got %v", renewals, reconnects, stats)
+			}
+		}
 		catchUp := func() {
 			t.Helper()
 			if len(ids) != 2 || <-ids != 1 || <-ids != 2 || idle.Stats()["connected_mailboxes"] != 1 || len(idle.slots) != 0 {
@@ -83,6 +91,7 @@ func TestIdleRenewal(t *testing.T) {
 		defer first.Close()
 		r := acceptIdle(t, first)
 		catchUp()
+		counters(0, 0)
 		start := time.Now()
 		time.Sleep(27*time.Minute - time.Nanosecond)
 		check(1)
@@ -91,12 +100,18 @@ func TestIdleRenewal(t *testing.T) {
 			t.Fatalf("missing DONE, got %q (%v)", line, err)
 		}
 		check(2)
+		counters(1, 0)
 		if gap := time.Since(start) - 27*time.Minute; gap != 0 {
 			t.Fatalf("delayed scheduled renewal by %v", gap)
 		}
 		second := <-peers
 		acceptIdle(t, second)
 		catchUp()
+		counters(1, 1)
+		fmt.Fprint(second, "* 1 EXISTS\r\n")
+		synctest.Wait()
+		catchUp()
+		counters(1, 1)
 
 		// A real server drop must still incur jittered backoff, with later
 		// handshake failures increasing that delay. Cancellation stops retries.
@@ -116,6 +131,7 @@ func TestIdleRenewal(t *testing.T) {
 		stop()
 		time.Sleep(time.Minute)
 		check(4)
+		counters(1, 1)
 	})
 }
 
@@ -127,6 +143,7 @@ func TestIdleRenewalStalledPeer(t *testing.T) {
 		defer peer.Close()
 		idle := NewIdle(nil, func(string) (string, error) { return "test", nil }, func(int64) bool { return true }, nil)
 		idle.dial = func(context.Context, endpoint) (net.Conn, error) { return client, nil }
+		idle.adaptive = false
 		idle.debounce = 0
 		result := make(chan idleExit, 1)
 		go func() {
@@ -141,6 +158,64 @@ func TestIdleRenewalStalledPeer(t *testing.T) {
 			}
 		case <-time.After(28 * time.Minute):
 			t.Fatal("teardown timed out")
+		}
+	})
+}
+
+func TestIdleRenewalReconnectRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := domain.Account{ID: 1, IMAPUsername: "test@example.invalid", IMAPHost: "imap.example.invalid", IMAPPort: 993, Enabled: true, PasswordCiphertext: "synthetic"}
+		var calls, dials atomic.Int32
+		idle := NewIdle(
+			func(context.Context) ([]domain.Account, error) { return []domain.Account{a}, nil },
+			func(string) (string, error) { return "test", nil },
+			func(int64) bool { return calls.Add(1) != 2 }, nil,
+		)
+		idle.adaptive = false
+		idle.debounce = 0
+		idle.interval = time.Hour
+		peers := make(chan net.Conn, 1)
+		idle.dial = func(context.Context, endpoint) (net.Conn, error) {
+			if dials.Add(1) == 2 {
+				return nil, net.ErrClosed
+			}
+			client, peer := net.Pipe()
+			peers <- peer
+			return client, nil
+		}
+		stop := idle.Start(t.Context())
+		defer stop()
+		accept := func() *bufio.Reader {
+			t.Helper()
+			select {
+			case peer := <-peers:
+				t.Cleanup(func() { peer.Close() })
+				return acceptIdle(t, peer)
+			case <-time.After(3 * time.Second):
+				t.Fatal("no dial after retry")
+				return nil
+			}
+		}
+		done := func(r *bufio.Reader) {
+			t.Helper()
+			if line, err := r.ReadString('\n'); err != nil || line != "DONE\r\n" {
+				t.Fatalf("missing DONE, got %q (%v)", line, err)
+			}
+			synctest.Wait()
+		}
+		r := accept()
+		time.Sleep(27 * time.Minute)
+		done(r)
+		if dials.Load() != 2 || idle.Stats()["renewals"] != uint64(1) || idle.Stats()["reconnects"] != uint64(0) {
+			t.Fatal("counted a failed handshake", idle.Stats())
+		}
+		done(accept())
+		if idle.Stats()["sync_failures"] != uint64(1) || idle.Stats()["reconnects"] != uint64(0) {
+			t.Fatal("counted a rejected catch-up", idle.Stats())
+		}
+		accept()
+		if dials.Load() != 4 || calls.Load() != 3 || idle.Stats()["renewals"] != uint64(1) || idle.Stats()["reconnects"] != uint64(1) {
+			t.Fatal("missing successful retry", idle.Stats())
 		}
 	})
 }

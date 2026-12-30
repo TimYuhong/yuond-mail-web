@@ -41,7 +41,7 @@ finish() {
   (
     cd "$out"
     files=(mode commit start end exit-code)
-    for f in engine windows.log; do
+    for f in engine windows.log stack.csv; do
       if [[ -f $f ]]; then files+=("$f"); fi
     done
     sha256sum "${files[@]}" > SHA256SUMS
@@ -78,8 +78,9 @@ SCRIPT
 else
   export YUOND_DOCKER_LIGHT_SECONDS=$seconds YUOND_DOCKER_PROGRESS="$out/windows.log"
 fi
-go test -mod=readonly -count=1 -timeout="$timeout" -v -run '^TestDocker(Plan|Lab)80$' ./docker | tee "$out/lab.log"
+go test -mod=readonly -count=1 -timeout="$timeout" -v -run '^Test(Docker(Plan|Lab)80|ComposeLogging85)$' ./docker | tee "$out/lab.log"
 grep -q '^--- PASS: TestDockerPlan80 ' "$out/lab.log"
+grep -q '^--- PASS: TestComposeLogging85 ' "$out/lab.log"
 grep -q '^--- PASS: TestDockerLab80 ' "$out/lab.log"
 if [[ $mode = recovery ]]; then
   grep -q 'postgres crash recovery passed' "$out/lab.log"
@@ -88,7 +89,8 @@ if [[ $mode = recovery ]]; then
   done
 else
   grep -q 'light delivery passed, remaining_sessions=0' "$out/lab.log"
-  [[ -s $out/windows.log ]]
+  grep -q 'full stack verified services=4 samples=.* edge=nginx' "$out/lab.log"
+  [[ -s $out/windows.log && -s $out/stack.csv ]]
 fi
 cd ../..
 check_source

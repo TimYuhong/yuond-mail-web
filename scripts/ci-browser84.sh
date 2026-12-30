@@ -29,20 +29,16 @@ RUN
   export MADDY_BIN="$dir/launch-maddy"
 fi
 "$MADDY_BIN" version
-if ! command -v nginx >/dev/null; then
-  # Extract only; apt install would start a system-wide web server.
-  (cd "$dir" && (apt-get download nginx || { sudo apt-get update -qq && apt-get download nginx; }) &&
-    dpkg-deb -x nginx_*.deb nginx)
-  export PATH="$dir/nginx/usr/sbin:$PATH"
-fi
-export NGINX_BIN="$(command -v nginx)"
-"$NGINX_BIN" -v
+"${NGINX_BIN:?prepare Nginx in the checks job}" -v
 npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
 export NODE_PATH="$dir/node_modules"
 export CHROMIUM="$(command -v google-chrome)"
 "$CHROMIUM" --version
 export PATH="$(pg_config --bindir):$PATH" YUOND_BROWSER_84=true YUOND_HEADFUL=true
 cd mail-stack/icloud-api
-xvfb-run -a -s '-screen 0 1920x1080x24' go test -mod=readonly -count=1 -v -timeout=5m \
-  -run '^TestBrowserDelivery84$' ./cmd/icloud-api | tee "$dir/browser.log"
+xvfb-run -a -s '-screen 0 1920x1080x24' go test -mod=readonly -count=1 -v -timeout=8m \
+  -run '^Test(BrowserDelivery84|PublicDelivery85)$' ./cmd/icloud-api | tee "$dir/browser.log"
 grep -q '^--- PASS: TestBrowserDelivery84 ' "$dir/browser.log"
+grep -q 'metric background_recovered=1 native_visibility=1 headed=1' "$dir/browser.log"
+grep -q '^--- PASS: TestPublicDelivery85 ' "$dir/browser.log"
+grep -q 'metric public_live=2/2 native_background=1 idle_reads=0 revoked=2/2' "$dir/browser.log"

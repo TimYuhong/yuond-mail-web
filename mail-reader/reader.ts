@@ -1,4 +1,5 @@
-import { MailContentCache } from '@/lib/mailCache';
+import { MailContentCache } from '../src/lib/mailCache.ts';
+import { readSnapshot } from '../src/lib/mailRefresh.ts';
 import type { MailDetail, MailListResponse } from '@/lib/types';
 
 const tokenBase = '/api/v1/view';
@@ -42,15 +43,18 @@ export function createReader(link: NonNullable<ReturnType<typeof currentLink>>, 
     return link.base + suffix + (query.size ? '?' + query.toString() : '');
   }
 
-  async function read(path: string, signal: AbortSignal, html = false) {
-    const res = await fetch(path, {
-      signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
-      mode: 'same-origin', referrerPolicy: 'no-referrer',
+  function read(path: string, owner: AbortSignal, html = false) {
+    return readSnapshot(owner, async signal => {
+      const res = await fetch(path, {
+        signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
+        mode: 'same-origin', referrerPolicy: 'no-referrer',
+      });
+      if (signal.aborted || lifetime.signal.aborted) throw new DOMException('已退出', 'AbortError');
+      if (res.status === 401 || res.status === 403) revoke();
+      const mime = res.headers.get('Content-Type')?.split(';')[0].trim();
+      if (!res.ok || mime !== (html ? 'text/html' : 'application/json')) throw Error('邮件暂不可用');
+      return html ? res.text() : res.json();
     });
-    if (res.status === 401 || res.status === 403) revoke();
-    const mime = res.headers.get('Content-Type')?.split(';')[0].trim();
-    if (!res.ok || mime !== (html ? 'text/html' : 'application/json')) throw Error('邮件暂不可用');
-    return html ? res.text() : res.json();
   }
 
   function detail(address: string, id: number, signal: AbortSignal) {
@@ -67,13 +71,14 @@ export function createReader(link: NonNullable<ReturnType<typeof currentLink>>, 
     }, { signal });
   }
 
-  async function page(cursor = ''): Promise<Page> {
-    const params: Record<string, string> = { limit: '20' };
+  async function page(cursor = '', signal = lifetime.signal, limit = 20): Promise<Page> {
+    if (lifetime.signal.aborted) throw new DOMException('已退出', 'AbortError');
+    const params: Record<string, string> = { limit: String(limit) };
     if (cursor) params.cursor = cursor;
-    const data: Page = await read(endpoint('/messages', params), lifetime.signal);
+    const data: Page = await read(endpoint('/messages', params), signal);
     if (!data?.address || !Array.isArray(data.messages)) throw Error('收件箱暂不可用');
     return data;
   }
 
-  return { page, detail, dispose, revoke, invalidate: () => cache.clearAll(), events: endpoint('/events') };
+  return { page, detail, dispose, revoke, signal: lifetime.signal, invalidate: () => cache.clearAll(), events: endpoint('/events') };
 }

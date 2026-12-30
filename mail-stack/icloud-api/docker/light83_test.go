@@ -17,15 +17,16 @@ import (
 // Reject partial, reordered or spliced traces. The host computes percentiles
 // from each delivery, rather than trusting a claimed summary from the client.
 type trace83 struct {
-	plan                light.Plan
-	next                string
-	at                  int64
-	firstUptime, cpu    float64
-	initialCalls, calls float64
-	idleStart           int64
-	idleCPU             float64
-	quiet               [2]float64
-	latencies           []int64
+	plan                                                     light.Plan
+	next                                                     string
+	at                                                       int64
+	firstUptime, cpu                                         float64
+	initialRenewals, initialReconnects, renewals, reconnects float64
+	initialCalls, calls                                      float64
+	idleStart                                                int64
+	idleCPU                                                  float64
+	quiet                                                    [2]float64
+	latencies                                                []int64
 }
 
 func (r *trace83) accept(line string) bool {
@@ -75,6 +76,9 @@ func (r *trace83) accept(line string) bool {
 	if float64(at) != v["elapsed_ms"] || v["idle_sync_calls"] < r.calls {
 		return false
 	}
+	if v["idle_renewals"] < r.renewals || v["idle_reconnects"] < r.reconnects || v["idle_reconnects"] > v["idle_renewals"] || v["pg_pool_in_use"] > v["pg_pool_size"] || v["sqlite_size_bytes"] == 0 {
+		return false
+	}
 	cpu := v["process_cpu_s"]
 	if at < r.at || v["uptime_s"] <= 0 || v["rss_mb"] <= 0 || v["open_fds"] <= 0 || cpu < r.cpu || v["idle_sync_failures"] != 0 || v["readiness_failures"] != 0 {
 		return false
@@ -89,6 +93,7 @@ func (r *trace83) accept(line string) bool {
 		}
 		r.firstUptime = v["uptime_s"]
 		r.initialCalls = v["idle_sync_calls"]
+		r.initialRenewals, r.initialReconnects = v["idle_renewals"], v["idle_reconnects"]
 		r.idleStart, r.idleCPU = at, cpu
 		r.next = "before"
 	case "before":
@@ -104,6 +109,9 @@ func (r *trace83) accept(line string) bool {
 		r.idleStart, r.idleCPU = at, cpu
 		r.next = "finish"
 	case "finish":
+		if r.plan.Duration >= 30*time.Minute && (v["idle_renewals"] <= r.initialRenewals || v["idle_reconnects"] <= r.initialReconnects || v["idle_renewals"] != v["idle_reconnects"]) {
+			return false
+		}
 		target := r.plan.Duration.Milliseconds()
 		if at < target || at > target+2000 || at-r.idleStart < 3000 || v["idle_connected_mailboxes"] != 1 ||
 			v["pending_events"] != 0 || v["idle_sync_calls"]-r.initialCalls < float64(r.plan.Count) {
@@ -114,18 +122,30 @@ func (r *trace83) accept(line string) bool {
 	default:
 		return false
 	}
+	r.renewals, r.reconnects = v["idle_renewals"], v["idle_reconnects"]
 	r.at, r.cpu, r.calls = at, cpu, v["idle_sync_calls"]
 	return true
 }
 
-func runLight83(t *testing.T, cmd *exec.Cmd, file *os.File, plan light.Plan) {
+func runLight83(t *testing.T, cmd *exec.Cmd, file *os.File, plan light.Plan, stack *stack85) {
 	t.Helper()
 	r := trace83{plan: plan}
 	start := time.Now()
-	scanProbe(t, cmd, file, r.accept)
-	if time.Since(start) < plan.Duration || r.next != "done" || len(r.latencies) != plan.Count {
+	scanProbe(t, cmd, file, func(line string) bool {
+		if !r.accept(line) {
+			return false
+		}
+		phase, _, _ := strings.Cut(line, " ")
+		switch phase {
+		case "start", "before", "settle", "finish":
+			stack.sample(t, t.Context(), phase)
+		}
+		return true
+	})
+	if time.Since(start) < plan.Duration || r.next != "done" || len(r.latencies) != plan.Count || stack.samples != plan.Count+3 {
 		t.Fatal("short or incomplete light test")
 	}
+	t.Logf("full stack verified services=4 samples=%d edge=nginx renewals=%.0f reconnects=%.0f", stack.samples, r.renewals-r.initialRenewals, r.reconnects-r.initialReconnects)
 	slices.Sort(r.latencies)
 	q := func(p int) float64 { return float64(r.latencies[(p*plan.Count+99)/100-1]) / 1000 }
 	slow := 0
@@ -166,7 +186,11 @@ func TestLightContinuity83(t *testing.T) {
 				}
 			}
 			sample := func(phase string, at time.Duration, n int) string {
-				return fmt.Sprintf("%s elapsed_ms=%d uptime_s=%g process_cpu_s=%g rss_mb=24 heap_live_bytes=1234567 open_fds=30 goroutines=25 idle_push_count=%d idle_sync_calls=%d idle_sync_failures=0 idle_connected_mailboxes=1 idle_retrying_accounts=0 pg_pool_wait_count=0 readiness_failures=0 pending_events=0", phase, at.Milliseconds(), at.Seconds()+5, at.Seconds()/1000, n+1, n+1)
+				rotation := 0
+				if at > 27*time.Minute {
+					rotation = 1
+				}
+				return fmt.Sprintf("%s elapsed_ms=%d uptime_s=%g process_cpu_s=%g rss_mb=24 heap_live_bytes=1234567 open_fds=30 goroutines=25 idle_push_count=%d idle_sync_calls=%d idle_sync_failures=0 idle_connected_mailboxes=1 idle_retrying_accounts=0 pg_pool_wait_count=0 readiness_failures=0 pending_events=0 sqlite_size_bytes=4096 state_wal_bytes=8192 pg_pool_size=2 pg_pool_in_use=1 pg_pool_max=10 state_pool_wait_count=0 state_read_pool_wait_count=0 idle_renewals=%d idle_reconnects=%d archive_bytes=500 archive_files=1", phase, at.Milliseconds(), at.Seconds()+5, at.Seconds()/1000, n+1, n+1, rotation, rotation)
 			}
 			check(light.Ready)
 			reject(light.Done)
@@ -192,6 +216,10 @@ func TestLightContinuity83(t *testing.T) {
 			}
 			check(sample("settle", p.Due(p.Count)+time.Second, p.Count-1))
 			end := sample("finish", p.Duration, p.Count)
+			if arg == "1800" {
+				reject(strings.Replace(end, "idle_reconnects=1", "idle_reconnects=0", 1))
+				reject(strings.Replace(end, "idle_renewals=1", "idle_renewals=0", 1))
+			}
 			reject(sample("finish", p.Duration-time.Millisecond, p.Count))
 			reject(sample("finish", p.Duration, p.Count-1))
 			reject(strings.Replace(end, "pending_events=0", "pending_events=1", 1))

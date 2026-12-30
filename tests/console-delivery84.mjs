@@ -1,4 +1,4 @@
-// Driven only by TestBrowserDelivery84. No saved login, public host, mock
+// Driven only by the isolated browser tests. No saved login, public host, mock
 // mailbox, custom EventSource or mocked clipboard is used.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,9 +14,10 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const pipe = createInterface({ input: process.stdin });
 const input = pipe[Symbol.asyncIterator]();
 const receive = async () => JSON.parse((await input.next()).value);
-const { base, password } = await receive();
-assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/admin\/$/);
-const origin = new URL(base).origin;
+const { base, password, guest, short, token } = await receive();
+if (guest) assert.match(guest, /^http:\/\/127\.0\.0\.1:\d+$/);
+else assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/admin\/$/);
+const origin = new URL(guest ?? base).origin;
 const headful = process.env.YUOND_HEADFUL === 'true';
 // Attach without Playwright forcing every tab to be focused. Only use a
 // fresh temporary profile and the local debugging port allocated to it.
@@ -67,7 +68,7 @@ async function login(mobile) {
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const session = await context.newCDPSession(page);
-  const events = [], clocks = new Map(), records = new Map();
+  const events = [], clocks = new Map(), snapshots = new Map(), records = new Map();
   if (!mobile) {
     await page.setViewportSize({width:1440,height:900});
     await session.send('Emulation.setFocusEmulationEnabled', {enabled:true});
@@ -77,6 +78,27 @@ async function login(mobile) {
     if (msg.request.url === base + 'api/v1/mail-box/events') {
       clocks.set(msg.requestId, msg.wallTime - msg.timestamp);
     }
+    if (msg.request.url === base + 'api/v1/mail-box/recent-arrivals') {
+      snapshots.set(msg.requestId, msg.wallTime - msg.timestamp);
+    }
+  });
+  // Use Chromium's monotonic network clock for both SSE and list completion.
+  // Routing can delay Playwright's timing event beyond the first visible frame.
+  session.on('Network.loadingFailed', msg => snapshots.delete(msg.requestId));
+  session.on('Network.loadingFinished', async msg => {
+    const clock = snapshots.get(msg.requestId);
+    if (clock == null) return;
+    snapshots.delete(msg.requestId);
+    const snapshot = (clock + msg.timestamp) * 1000;
+    try {
+      const {body, base64Encoded} = await session.send('Network.getResponseBody', {requestId: msg.requestId});
+      const {items} = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString() : body);
+      for (const item of items) {
+        if ((records.get(item.subject)?.snapshot ?? Infinity) > snapshot) {
+          records.set(item.subject, {archive:item.archived_ms, snapshot});
+        }
+      }
+    } catch { /* An interrupted request cannot serve as timing evidence. */ }
   });
   session.on('Network.eventSourceMessageReceived', msg => {
     const clock = clocks.get(msg.requestId);
@@ -84,20 +106,8 @@ async function login(mobile) {
     if (clock != null) events.push({ name: msg.eventName, at: (clock + msg.timestamp) * 1000 });
   });
   page.on('pageerror', () => failures.push('page error'));
-  page.on('response', async response => {
+  page.on('response', response => {
     if (response.status() >= 500) failures.push('HTTP ' + response.status());
-    if (response.ok() && response.url() === base + 'api/v1/mail-box/recent-arrivals') {
-      try {
-        const {items} = await response.json();
-        const {startTime, responseEnd} = response.request().timing();
-        if (responseEnd < 0) return;
-        for (const item of items) {
-          if (!records.has(item.subject)) records.set(item.subject, {
-            archive:item.archived_ms, snapshot:startTime + responseEnd,
-          });
-        }
-      } catch { /* The offline test intentionally interrupts requests. */ }
-    }
   });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -268,9 +278,7 @@ async function vaultDelivery(a, b) {
   metric('vault=10 redacted=1 pinned=9 replayed=0');
 }
 
-try {
-  browser = await connect();
-  metric('chromium=' + browser.version());
+async function adminDelivery() {
   const a = await login(false), b = await login(true);
   const both = n => Promise.all([overview(a.page,n), overview(b.page,n)]);
   await regular(a,1);
@@ -338,10 +346,19 @@ try {
   await crossSession(a,b);
   await vaultDelivery(a,b);
   assert.deepEqual(failures,[]);
+}
+try {
+  browser = await connect();
+  metric('chromium=' + browser.version());
+  if (guest) {
+    const { publicDelivery } = await import('./public-delivery85.mjs');
+    await publicDelivery({browser, headful, guest, short, token, send, receive, until, subject, metric,
+      stage: value => { stage = value; }});
+  } else await adminDelivery();
   console.log('verified');
 } catch (e) {
   // Only emit the stage and a redacted first line; never log form values.
-  const reason = String(e.message).split('\n')[0].replaceAll(password, '[redacted]').replaceAll(new URL(base).pathname,'/local/');
+  const reason = guest ? 'public check failed at ' + (String(e.stack).match(/public-delivery85.mjs:\d+/)?.[0] ?? 'browser') : String(e.message).split('\n')[0].replaceAll(password, '[redacted]').replaceAll(new URL(base).pathname,'/local/');
   console.error('browser check failed at ' + stage + ': ' + reason);
   for (const {page,events,records} of clients) {
     const state = await page.evaluate(() => ({

@@ -40,9 +40,35 @@ SELECT p.id,p.kind,p.alias_id,p.message_id,p.attempts,
  ORDER BY p.id`
 
 const cleanProcessed = `
-DELETE FROM public.mail_events WHERE id IN (
-   SELECT id FROM public.mail_events WHERE processed ORDER BY id DESC OFFSET 100000 LIMIT 4096
+DELETE FROM public.mail_events WHERE processed AND id IN (
+   SELECT id FROM public.mail_events WHERE processed ORDER BY id DESC OFFSET 100000 LIMIT $1
 )`
+
+const cleanupBatch = 4096
+
+// One lease owns acknowledgements. Check inherited history on the first tick,
+// then only scan the newest 100k processed IDs again if this lease saw work
+// or the previous deletion reached its batch limit.
+type retention struct {
+	next    time.Time
+	pending bool
+}
+
+func (r *retention) maintain(ctx context.Context, conn *pgx.Conn, now time.Time, work bool) error {
+	r.pending = r.pending || work
+	if now.Before(r.next) {
+		return nil
+	}
+	r.next = now.Add(time.Minute)
+	if !r.pending {
+		return nil
+	}
+	result, err := conn.Exec(ctx, cleanProcessed, cleanupBatch)
+	if err == nil {
+		r.pending = result.RowsAffected() == cleanupBatch
+	}
+	return err
+}
 
 type delivery struct {
 	Signal
@@ -97,31 +123,31 @@ func (c *Consumer) deliver(d delivery) bool {
 
 // Scan committed, currently due rows every time. Late commits can have smaller
 // IDs. A failed insert waits in the durable table without blocking newer mail.
-func (c *Consumer) drain(ctx context.Context, conn *pgx.Conn) (bool, error) {
+func (c *Consumer) drain(ctx context.Context, conn *pgx.Conn) (int, error) {
 	rows, err := conn.Query(ctx, selectPending, time.Now().UnixMilli())
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	defer rows.Close()
 	var batch []delivery
 	for rows.Next() {
 		var d delivery
 		if err := rows.Scan(&d.Event, &d.Kind, &d.Alias, &d.Message, &d.attempts, &d.state, &d.path, &d.created, &d.received, &d.account); err != nil {
-			return false, err
+			return 0, err
 		}
 		batch = append(batch, d)
 	}
 	if err := rows.Err(); err != nil {
-		return false, err
+		return 0, err
 	}
 	if len(batch) == 0 {
-		return false, nil
+		return 0, nil
 	}
 	var ids, retries, next []int64
 	retried := 0
 	for _, d := range batch {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return 0, err
 		}
 		if d.attempts > 0 {
 			retried++
@@ -135,17 +161,17 @@ func (c *Consumer) drain(ctx context.Context, conn *pgx.Conn) (bool, error) {
 	}
 	if len(ids) > 0 {
 		if _, err := conn.Exec(ctx, "UPDATE public.mail_events SET processed=true WHERE id=ANY($1::bigint[]) AND NOT processed", ids); err != nil {
-			return false, err
+			return 0, err
 		}
 	}
 	if len(retries) > 0 {
 		if _, err := conn.Exec(ctx, `UPDATE public.mail_events e SET attempts=e.attempts+1,next_attempt_at=t.next_at
             FROM unnest($1::bigint[],$2::bigint[]) t(id,next_at) WHERE e.id=t.id AND NOT e.processed`, retries, next); err != nil {
-			return false, err
+			return 0, err
 		}
 	}
 	c.Metrics.Count(len(ids), len(retries), retried)
-	return len(batch) == 256, nil
+	return len(batch), nil
 }
 
 var errConsumerOwned = errors.New("mail event consumer is already active")
@@ -209,19 +235,18 @@ func (c *Consumer) listen(ctx context.Context, conn *pgx.Conn, started func()) e
 	c.online.Store(true)
 	defer c.online.Store(false)
 	started()
-	expire := time.Now().Add(time.Minute)
+	cleanup := retention{next: time.Now().Add(time.Minute), pending: true}
 	for ctx.Err() == nil {
 		step, finish := context.WithTimeout(ctx, 15*time.Second)
-		more, err := c.drain(step, conn)
-		if err == nil && time.Now().After(expire) {
-			_, err = conn.Exec(step, cleanProcessed)
-			expire = time.Now().Add(time.Minute)
+		drained, err := c.drain(step, conn)
+		if err == nil {
+			err = cleanup.maintain(step, conn, time.Now(), drained != 0)
 		}
 		finish()
 		if err != nil {
 			return err
 		}
-		if more {
+		if drained == 256 {
 			continue
 		}
 		wait, done := context.WithTimeout(ctx, time.Second)

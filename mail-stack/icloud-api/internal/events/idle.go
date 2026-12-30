@@ -25,11 +25,12 @@ type endpoint struct {
 }
 type mailbox struct {
 	endpoint
-	ids       []int64
-	secret    string
-	cancel    context.CancelFunc
-	connected bool
-	status    string
+	ids             []int64
+	secret          string
+	cancel          context.CancelFunc
+	connected       bool
+	status          string
+	awaitingCatchUp bool
 }
 type Idle struct {
 	adaptive                                    bool
@@ -45,6 +46,7 @@ type Idle struct {
 	sessions                                    map[endpoint]*mailbox
 	channels                                    map[int64]string
 	pushes, coalesced, batches, calls, failures uint64
+	renewals, reconnects                        uint64
 	lastMS                                      float64
 }
 
@@ -112,6 +114,7 @@ func (i *Idle) Stats() map[string]any {
 		}
 	}
 	return map[string]any{"connected": count > 0, "connected_mailboxes": count, "total_mailboxes": len(i.sessions), "retrying_accounts": retrying,
+		"renewals": i.renewals, "reconnects": i.reconnects,
 		"push_count": i.pushes, "sync_failures": i.failures, "coalesced_events": i.coalesced, "sync_batches": i.batches, "sync_calls": i.calls, "last_sync_ms": i.lastMS}
 }
 func (i *Idle) Start(parent context.Context) func() {
@@ -211,7 +214,12 @@ func (i *Idle) watch(ctx context.Context, m *mailbox) {
 		}
 		i.mu.Lock()
 		m.connected = false
-		if ctx.Err() == nil && exit != idleRenew {
+		if ctx.Err() == nil && exit == idleRenew {
+			// cmd.Close successfully wrote DONE. It does not wait for a
+			// tagged response. Keep this pending across failed handshakes.
+			i.renewals++
+			m.awaitingCatchUp = true
+		} else if ctx.Err() == nil {
 			m.status = "IDLE 连接中断，等待重连"
 		}
 		i.mu.Unlock()
@@ -367,6 +375,12 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 			i.mu.Lock()
 			i.pushes++
 			i.batches++
+			// Count once per renewed mailbox, after all of its accounts
+			// accepted the gap check, regardless of later sync completion.
+			if m.awaitingCatchUp {
+				i.reconnects++
+				m.awaitingCatchUp = false
+			}
 			i.mu.Unlock()
 		}
 	}

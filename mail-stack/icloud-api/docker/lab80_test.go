@@ -259,7 +259,11 @@ func TestDockerLab80(t *testing.T) {
 	up(current)
 	inspect(current, "current")
 	if lightArg != "" {
-		runLight83(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "light", lightArg), progress, plan)
+		stack := l.stack(t, ctx, current, progress)
+		stack.storage(t, ctx, l, "start")
+		runLight83(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "light", lightArg), progress, plan, stack)
+		stack.identity(t, ctx, l)
+		stack.storage(t, ctx, l, "finish")
 		n := plan.Count + 1 // include the single setup message
 		checkDelivery(current, "automatic delivery", n)
 		checks := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",

@@ -23,6 +23,7 @@ import (
 )
 
 type options struct {
+	storageLimits
 	rows, maxPending                        int
 	events, requireIndexes, requireComplete bool
 	timeout                                 time.Duration
@@ -36,6 +37,7 @@ type report struct {
 	MissingIndexes    []string `json:"missing_or_invalid_indexes,omitempty"`
 	OptionalIndexes   []string `json:"optional_indexes_unavailable,omitempty"`
 	Queue             *queue   `json:"events,omitempty"`
+	Storage           *storage `json:"storage,omitempty"`
 	Rows              int      `json:"sample_limit"`
 	SampledAliases    int      `json:"sampled_aliases"`
 	UIDConflicts      int      `json:"uid_conflicts"`
@@ -62,6 +64,10 @@ func (r *report) inspect(ctx context.Context, o options) string {
 	defer db.Close()
 	if e = inbox.VerifyStateSchema(ctx, db); e != nil {
 		return "state_schema"
+	}
+	r.Storage = sampleStorage(path)
+	if failure := r.Storage.check(o.storageLimits); failure != "" {
+		return failure
 	}
 	// Keep the WAL snapshot short. Do not pin the SQLite writer's checkpoint
 	// while waiting for PostgreSQL, and never acquire the owner lease.
@@ -116,6 +122,9 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 	fs.SetOutput(io.Discard)
 	fs.IntVar(&o.rows, "rows", 4096, "maximum rows sampled per relation (1..65536)")
 	fs.IntVar(&o.maxPending, "max-pending", 4096, "maximum pending event count (0..100000)")
+	fs.Uint64Var(&o.minStateFree, "min-state-free-mib", 0, "minimum free MiB on the SQLite state volume (0 disables)")
+	fs.Uint64Var(&o.minArchiveFree, "min-archive-free-mib", 0, "minimum free MiB on the mail archive volume (0 disables)")
+	fs.Uint64Var(&o.maxWAL, "max-wal-mib", 0, "maximum SQLite WAL file size in MiB, including reusable space (0 disables)")
 	fs.DurationVar(&o.timeout, "timeout", 10*time.Second, "total deadline (1s..2m)")
 	fs.BoolVar(&o.requireComplete, "require-complete", false, "fail if any sampled relation has more rows than --rows")
 	fs.BoolVar(&o.requireIndexes, "require-inbox-indexes", false, "require migration 002 inbox indexes")
@@ -123,7 +132,7 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 		fs.SetOutput(output)
 		fs.PrintDefaults()
 		return 0
-	} else if err != nil || fs.NArg() != 0 || o.rows < 1 || o.rows > 65536 || o.maxPending < 0 || o.maxPending > 100000 || o.timeout < time.Second || o.timeout > 2*time.Minute {
+	} else if err != nil || fs.NArg() != 0 || !o.storageLimits.valid() || o.rows < 1 || o.rows > 65536 || o.maxPending < 0 || o.maxPending > 100000 || o.timeout < time.Second || o.timeout > 2*time.Minute {
 		return 2
 	}
 	o.events = true

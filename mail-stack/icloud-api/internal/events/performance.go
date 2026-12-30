@@ -36,7 +36,7 @@ type bucket struct {
 }
 type ring struct {
 	step  int
-	slots []bucket
+	slots []*bucket
 }
 type series [3]ring
 type latency struct {
@@ -82,13 +82,20 @@ func (p *Performance) Record(name string, value float64) {
 		}
 		for i, n := range []int{300, 3600, 86400} {
 			step := spans[n]
-			s[i] = ring{step, make([]bucket, n/step+2)}
+			s[i] = ring{step, make([]*bucket, n/step+2)}
 		}
 		p.series[name] = s
 	}
 	for _, r := range s {
 		id := now.Unix() / int64(r.step)
-		b := &r.slots[id%int64(len(r.slots))]
+		// Keep a small ring of references. A quiet route normally needs only
+		// one reservoir per window, not all 174 at the first observation.
+		pos := id % int64(len(r.slots))
+		b := r.slots[pos]
+		if b == nil {
+			b = &bucket{}
+			r.slots[pos] = b
+		}
 		if b.ID != id {
 			b.ID = id
 			b.Count = 0
@@ -258,10 +265,16 @@ func (p *Performance) Snapshot(window int) map[string]any {
 			if r.step != step {
 				continue
 			}
-			for _, b := range r.slots {
-				if b.Count > 0 && !b.Last.Before(cutoff) {
-					active[name] = append(active[name], b)
+			for idx, b := range r.slots {
+				if b == nil {
+					continue
 				}
+				if b.Last.Before(cutoff) {
+					r.slots[idx] = nil
+					continue
+				}
+				// Summaries sort values after unlocking. Keep this copy deep.
+				active[name] = append(active[name], *b)
 			}
 		}
 	}

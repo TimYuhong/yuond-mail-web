@@ -46,10 +46,12 @@ const (
 	cutoverOnly cutoverMode = iota
 	deliveryAndRollback
 	browserDelivery
+	publicDelivery
 )
 
 func runCutover(t *testing.T, mode cutoverMode) {
 	deliver := mode != cutoverOnly
+	browser := mode == browserDelivery || mode == publicDelivery
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -98,7 +100,7 @@ func runCutover(t *testing.T, mode cutoverMode) {
 		return strings.ReplaceAll(testedge.Block(t, root, file, start, end), "__ADMIN_PATH__", prefix)
 	}
 	adminRoutes := locations("console", "# Public client SSE", "# React TimYu")
-	if mode == browserDelivery {
+	if browser {
 		// A random loopback port is part of the browser Origin. Keep the
 		// complete authority so the normal same-origin checks still run.
 		adminRoutes = strings.ReplaceAll(adminRoutes, "Host $host;", "Host $http_host;")
@@ -121,7 +123,7 @@ func runCutover(t *testing.T, mode cutoverMode) {
 	run := func(path string, reject string) *exec.Cmd {
 		cmd := exec.Command(bin)
 		cmd.Dir = tmp
-		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=" + strconv.FormatBool(mode == browserDelivery), "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
+		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=" + strconv.FormatBool(browser), "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
 		if maddy != nil {
 			cmd.Path = "/bin/sh"
 			cmd.Args = []string{"/bin/sh", root + "/mail-stack/icloud-api/docker/icloud-api-entrypoint.sh"}
@@ -129,7 +131,7 @@ func runCutover(t *testing.T, mode cutoverMode) {
 		} else {
 			cmd.Env = append(cmd.Env, "ICLOUD_API_ADMIN_PASSWORD="+pass)
 		}
-		if mode == browserDelivery {
+		if browser {
 			cmd.Env = append(cmd.Env, "IDLE_DISCOVER_INTERVAL_S=2", "IDLE_ADAPTIVE_SYNC=1")
 		}
 		var stderr bytes.Buffer
@@ -234,8 +236,8 @@ func runCutover(t *testing.T, mode cutoverMode) {
 		call(host, "/viewer-assets/reader-00000000.js", "", 404)
 	}
 	call(links, "/", "", 200)
-	if mode == browserDelivery {
-		maddy.browser84(t, root, console, api, pass, db, func(path, body string, status int) []byte {
+	if browser {
+		maddy.browser84(t, root, console, links, api, pass, mode == publicDelivery, db, func(path, body string, status int) []byte {
 			return call(console, path, body, status)
 		})
 		stop79(t, app)

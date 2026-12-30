@@ -24,6 +24,7 @@ import type { CachedMailContent } from '@/lib/mailCache';
 import { parseSender } from '@/lib/mailSender';
 import type { MailListItem } from '@/lib/types';
 import { createReader, currentLink, openPath, type Page } from './reader';
+import { startPublicSync } from './publicSync';
 import './reader.css';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -90,10 +91,7 @@ function PublicMail({ reader }: { reader: ReturnType<typeof createReader> }) {
   const [retry, setRetry] = useState(0);
   const [live, setLive] = useState(false);
   const list = useRef<Page | undefined>(undefined);
-  const running = useRef(false);
-  const pending = useRef(false);
-  const changed = useRef(0);
-  const loaded = useRef(0);
+  const sync = useRef<ReturnType<typeof startPublicSync> | null>(null);
   const visited = useRef(new Set<number>());
   const prefetch = useRef<AbortController | null>(null);
   const initial = useRef(true);
@@ -117,113 +115,63 @@ function PublicMail({ reader }: { reader: ReturnType<typeof createReader> }) {
     controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
   }, [reader]);
 
-  const refresh = useCallback(async (cursor = '') => {
-    if (running.current) {
-      if (!cursor) pending.current = true;
-      return;
-    }
-    const version = changed.current;
-    if (version !== loaded.current) cursor = '';
-    running.current = true;
-    setBusy(true);
-    try {
-      const data = await reader.page(cursor);
-      if (version !== changed.current) return;
-      // A deletion can invalidate any loaded tail or cached letter. Only a
-      // regular first-page refresh may preserve the previous page boundary.
-      const reset = loaded.current !== version;
-      if (reset) {
-        loaded.current = version;
-        reader.invalidate();
-        setRetry(x => x + 1);
-      }
-      const previous = reset ? undefined : list.current;
-      if (list.current && data.address !== list.current.address) return reader.revoke();
-      if (cursor && previous) {
-        data.messages = appendMailPage(previous.messages, data.messages);
-      } else if (previous && data.next_cursor && previous.messages.length > data.messages.length) {
-        // Retain the already loaded tail only if there is a continuous boundary.
-        const boundary = previous.messages.findIndex(m => m.id === data.messages.at(-1)?.id);
-        if (boundary >= 0) {
-          data.messages.push(...previous.messages.slice(boundary + 1));
-          data.next_cursor = previous.next_cursor;
-        }
-      }
-      const first = initial.current;
-      if (data.messages.length) initial.current = false;
-      list.current = data;
-      setPage(data);
-      setActive(current => {
-        if (current && data.messages.some(m => m.id === current)) return current;
-        return (first || current) && !compact.matches ? data.messages[0]?.id ?? null : null;
-      });
-      setError(false);
-    } catch {
-      setError(true);
-    } finally {
-      running.current = false;
-      setBusy(false);
-      if (pending.current) {
-        pending.current = false;
-        void refresh();
-      }
-    }
-  }, [reader]);
-
+  const refresh = useCallback((cursor = '') => sync.current?.(cursor), []);
   useEffect(() => {
-    void refresh();
-    const stream = typeof EventSource !== 'undefined' ? new EventSource(reader.events) : null;
-    let online = false;
-    let timer: number | undefined;
-    function schedule() {
-      if (timer != null) return;
-      timer = window.setTimeout(() => { timer = undefined; void refresh(); }, 150);
-    }
-    stream?.addEventListener('ready', () => {
-      online = true;
-      setLive(true);
-      if (list.current) schedule();
+    sync.current = startPublicSync(reader, {
+      live: setLive, error: setError, busy: setBusy, current: () => list.current,
+      publish(data, append, reset) {
+        if (reset) {
+          reader.invalidate();
+          setRetry(x => x + 1);
+        }
+        const previous = reset ? undefined : list.current;
+        if (append && previous) {
+          data.messages = appendMailPage(previous.messages, data.messages);
+        } else if (previous && data.next_cursor && previous.messages.length > data.messages.length) {
+          // Retain the already loaded tail only if there is a continuous boundary.
+          const boundary = previous.messages.findIndex(m => m.id === data.messages.at(-1)?.id);
+          if (boundary >= 0) {
+            data.messages.push(...previous.messages.slice(boundary + 1));
+            data.next_cursor = previous.next_cursor;
+          }
+        }
+        const first = initial.current;
+        if (data.messages.length) initial.current = false;
+        list.current = data;
+        setPage(data);
+        setActive(current => {
+          if (current && data.messages.some(m => m.id === current)) return current;
+          return (first || current) && !compact.matches ? data.messages[0]?.id ?? null : null;
+        });
+      },
     });
-    stream?.addEventListener('new_mail', schedule);
-    stream?.addEventListener('mailbox_changed', () => { changed.current++; schedule(); });
-    stream?.addEventListener('revoked', reader.revoke);
-    stream?.addEventListener('error', () => {
-      online = false;
-      setLive(false);
-      schedule();
-    });
-    const fallback = setInterval(() => { if (!online && !document.hidden) schedule(); }, 10000);
-    function visible() { if (!document.hidden) schedule(); }
     function back(e: KeyboardEvent) { if (e.key === 'Escape' && compact.matches) choose(null); }
     function resize() { setSinglePane(compact.matches); }
     compact.addEventListener('change', resize);
-    document.addEventListener('visibilitychange', visible);
     document.addEventListener('keydown', back);
     return () => {
-      stream?.close();
-      pending.current = false;
-      clearInterval(fallback);
-      clearTimeout(timer);
+      sync.current = null;
+      list.current = undefined;
+      visited.current.clear();
       warm(null);
       reader.dispose();
       compact.removeEventListener('change', resize);
-      document.removeEventListener('visibilitychange', visible);
       document.removeEventListener('keydown', back);
     };
-  }, [reader, refresh, choose, warm]);
+  }, [reader, choose, warm]);
 
   const address = page?.address || '';
+  useEffect(() => { setMode('html'); }, [address, active]);
   useEffect(() => {
     setFailure(false);
     setContent(undefined);
-    setMode('html');
     if (!active || !address) return;
     const controller = new AbortController();
     void reader.detail(address, active, controller.signal).then(({ content }) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || reader.signal.aborted) return;
       visited.current.add(active);
       setContent(content);
-    }).catch(() => { if (!controller.signal.aborted) setFailure(true); });
+    }).catch(() => { if (!controller.signal.aborted && !reader.signal.aborted) setFailure(true); });
     return () => controller.abort();
   }, [address, active, reader, retry]);
 

@@ -216,11 +216,6 @@ func (v *countView) unread(ctx context.Context) (map[string]MailCount, error) {
 }
 
 func subtractReads(ctx context.Context, pg, state *sql.Tx, counts map[int64]*aliasCount, arrays bool) error {
-	rows, err := state.QueryContext(ctx, "SELECT alias_id,message_id FROM read_messages")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
 	const batch = 4096
 	var aliases, messages []int64
 	flush := func() error {
@@ -259,23 +254,45 @@ func subtractReads(ctx context.Context, pg, state *sql.Tx, counts map[int64]*ali
 		aliases, messages = aliases[:0], messages[:0]
 		return result.Err()
 	}
-	for rows.Next() {
-		var a, m int64
-		if err := rows.Scan(&a, &m); err != nil {
+	// Seek the (alias_id,message_id) key only for recipients with live
+	// deliveries. Keep SQLite parameters bounded and the archive batch
+	// independent so many small mailboxes share one PostgreSQL round trip.
+	const recipients = 512
+	read := func(ids []any) error {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		rows, err := state.QueryContext(ctx, "SELECT alias_id,message_id FROM read_messages WHERE alias_id IN ("+marks+")", ids...)
+		if err != nil {
 			return err
 		}
-		if counts[a] == nil {
-			continue
-		}
-		aliases, messages = append(aliases, a), append(messages, m)
-		if len(aliases) == batch {
-			if err := flush(); err != nil {
+		defer rows.Close()
+		for rows.Next() {
+			var a, m int64
+			if err := rows.Scan(&a, &m); err != nil {
 				return err
 			}
+			aliases, messages = append(aliases, a), append(messages, m)
+			if len(aliases) == batch {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+		return rows.Err()
+	}
+	ids := make([]any, 0, min(len(counts), recipients))
+	for id := range counts {
+		ids = append(ids, id)
+		if len(ids) == recipients {
+			if err := read(ids); err != nil {
+				return err
+			}
+			ids = ids[:0]
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
+	if len(ids) > 0 {
+		if err := read(ids); err != nil {
+			return err
+		}
 	}
 	return flush()
 }

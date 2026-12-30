@@ -21,7 +21,9 @@ import (
 )
 
 const recipient = "lab@yuond.test"
-const origin = "http://127.0.0.1:8080"
+const edgeOrigin = "http://127.0.0.1:18085"
+
+var origin = "http://127.0.0.1:8080"
 
 func must(err error) {
 	if err != nil {
@@ -114,6 +116,9 @@ func (b *browser) call(path string, payload any, status ...int) []byte {
 	resp, e := b.client.Do(r)
 	must(e)
 	defer resp.Body.Close()
+	if origin == edgeOrigin && resp.Header.Get("X-Yuond-Lab-Edge") != "nginx" {
+		panic("missing lab edge")
+	}
 	if strings.HasSuffix(r.URL.Path, "/mail-box/inbox") && resp.Header.Get("Cache-Control") != "no-store" {
 		panic("missing inbox no-store")
 	}

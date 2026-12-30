@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,7 +21,8 @@ func TestCheckRejectsInvalidInput(t *testing.T) {
 	t.Setenv("ICLOUD_API_INBOX_STATE_PATH", filepath.Join(dir, "missing.db"))
 	t.Setenv("ICLOUD_API_DATABASE_URL", "postgres://not-used")
 	t.Setenv("ICLOUD_API_EVENTS_ENABLED", "true")
-	for _, flag := range []string{"--timeout=0", "--timeout=3m", "--rows=0", "--rows=65537", "--max-pending=-1", "--max-pending=100001", "--dsn=secret", "secret"} {
+	for _, flag := range []string{"--timeout=0", "--timeout=3m", "--rows=0", "--rows=65537", "--max-pending=-1", "--max-pending=100001",
+		"--min-state-free-mib=-1", "--min-archive-free-mib=17592186044416", "--max-wal-mib=17592186044416", "--dsn=secret", "secret"} {
 		var b bytes.Buffer
 		if status := run(t.Context(), []string{flag}, &b); status != 2 || b.Len() != 0 {
 			t.Fatal("invalid argument accepted or printed")
@@ -43,6 +45,8 @@ func TestCheckPostgres(t *testing.T) {
 	ctx := t.Context()
 	dsn := testpg.Start(t) + "postgres?sslmode=disable"
 	path := filepath.Join(t.TempDir(), "reads.db")
+	archive := t.TempDir()
+	t.Setenv("ICLOUD_API_MAIL_CONTENT_DIR", archive)
 	t.Setenv("ICLOUD_API_INBOX_STATE_PATH", path)
 	t.Setenv("ICLOUD_API_DATABASE_URL", dsn)
 	t.Setenv("ICLOUD_API_EVENTS_ENABLED", "true")
@@ -66,7 +70,7 @@ func TestCheckPostgres(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		code := run(ctx, args, &buf)
-		for _, secret := range []string{"@", path, "sensitive", "postgres://", "SELECT ", "INSERT "} {
+		for _, secret := range []string{"@", path, archive, "sensitive", "postgres://", "SELECT ", "INSERT "} {
 			if strings.Contains(buf.String(), secret) {
 				t.Fatal("sensitive value in report")
 			}
@@ -87,6 +91,23 @@ func TestCheckPostgres(t *testing.T) {
 	if len(empty.OptionalIndexes) != 3 || empty.SampledAliases != 0 {
 		t.Fatal("unexpected initial state")
 	}
+	s := empty.Storage
+	if s == nil || s.StateBytes == nil || *s.StateBytes == 0 || s.WALBytes == nil || s.SHMBytes == nil {
+		t.Fatal("missing live SQLite sizes")
+	}
+	if runtime.GOOS == "linux" {
+		if s.StateFreeBytes == nil || s.ArchiveFreeBytes == nil {
+			t.Fatal("missing free bytes")
+		}
+		check("state_space_low", "--min-state-free-mib=17592186044415")
+		check("archive_space_low", "--min-archive-free-mib=17592186044415")
+	}
+	t.Setenv("ICLOUD_API_MAIL_CONTENT_DIR", filepath.Join(archive, "missing"))
+	if check("").Storage.ArchiveFreeBytes != nil {
+		t.Fatal("missing archive reported as available")
+	}
+	check("archive_space_unavailable", "--min-archive-free-mib=1")
+	t.Setenv("ICLOUD_API_MAIL_CONTENT_DIR", archive)
 	check("indexes", "--require-inbox-indexes")
 	ddl, e := os.ReadFile("../../migrations/002_inbox_indexes.sql")
 	must(e)
@@ -192,6 +213,19 @@ func TestCheckPostgres(t *testing.T) {
 		t.Fatal("incorrect aggregate after increasing bounds")
 	}
 	t.Logf("live PostgreSQL + SQLite, 5002 aliases, 5002 read marks, 5002 vault entries; 4096-row sample %d ms, all aliases %d ms", limited.DurationMS, complete.DurationMS)
+	// Grow the live WAL on this temporary writer, then verify the diagnostic
+	// leaves the sidecar intact and imposes no default ceiling.
+	flags("UPDATE vault_aliases SET note=hex(zeroblob(1048576)) WHERE alias_id=1")
+	before, e := os.Stat(path + "-wal")
+	must(e)
+	high := check("wal_size_high", "--max-wal-mib=1")
+	check("", "--max-pending=5000")
+	after, e := os.Stat(path + "-wal")
+	must(e)
+	if before.Size() <= mib || before.Size() != after.Size() || *high.Storage.WALBytes != uint64(before.Size()) {
+		t.Fatal("incorrect WAL sample or unexpected WAL resize")
+	}
+	t.Logf("live WAL %d bytes before, %d bytes after opt-in limit and default checks", before.Size(), after.Size())
 	t.Setenv("ICLOUD_API_DATABASE_URL", "invalid://sensitive@host")
 	check("postgres_connect")
 }

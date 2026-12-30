@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ func light83(seconds string) {
 	if !ok {
 		panic("unknown light schedule")
 	}
+	origin = edgeOrigin
 	api := strings.TrimSuffix(read("admin-path"), "/") + "/api/v1"
 	box := api + "/mail-box"
 	u, err := url.Parse(origin + box + "/inbox")
@@ -51,6 +54,24 @@ func light83(seconds string) {
 		if r["mail_events_enabled"] != 1 || r["event_backlog_probe_ok"] != 1 || r["idle_total_mailboxes"] != 1 {
 			panic("consumer or mailbox missing")
 		}
+		// Only the isolated synthetic archive is walked, never a live volume.
+		var bytes, files int64
+		must(filepath.WalkDir("/app/mail-archive", func(_ string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("unexpected archive file type")
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			files++
+			bytes += info.Size()
+			return nil
+		}))
+		r["archive_bytes"], r["archive_files"] = float64(bytes), float64(files)
 		var out strings.Builder
 		fmt.Fprintf(&out, "%s elapsed_ms=%d", phase, time.Since(start).Milliseconds())
 		for k := range strings.FieldsSeq(light.Counters) {

@@ -25,4 +25,4 @@ func (p Plan) Due(n int) time.Duration { return p.First + time.Duration(n-1)*p.G
 const Sessions = 8
 const Ready = "sessions=8 unique_cookies=8 unique_csrf=8 csrf_isolation=403"
 const Done = "all 8 sessions revoked"
-const Counters = "uptime_s process_cpu_s rss_mb heap_live_bytes open_fds goroutines idle_push_count idle_sync_calls idle_sync_failures idle_connected_mailboxes idle_retrying_accounts pg_pool_wait_count readiness_failures pending_events"
+const Counters = "uptime_s process_cpu_s rss_mb heap_live_bytes open_fds goroutines idle_push_count idle_sync_calls idle_sync_failures idle_connected_mailboxes idle_retrying_accounts pg_pool_wait_count readiness_failures pending_events sqlite_size_bytes state_wal_bytes pg_pool_size pg_pool_in_use pg_pool_max state_pool_wait_count state_read_pool_wait_count idle_renewals idle_reconnects archive_bytes archive_files"

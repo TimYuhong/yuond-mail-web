@@ -168,11 +168,15 @@ func (l lab80) plan(t *testing.T, step string) string {
 			if step != "current" {
 				env["ICLOUD_API_INIT_EMPTY_STATE"] = "false"
 			}
+			interval := "2s"
+			if os.Getenv("YUOND_DOCKER_LIGHT_SECONDS") == "1800" && step == "current" {
+				interval = "30s"
+			}
 			path := "/readyz"
 			if step == "rollback" {
 				path = "/healthz"
 			}
-			s["healthcheck"] = fields{"test": []string{"CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080" + path}, "interval": "2s", "timeout": "3s", "retries": 20}
+			s["healthcheck"] = fields{"test": []string{"CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080" + path}, "interval": interval, "timeout": "3s", "retries": 20}
 		}
 	}
 	services["snapshot"] = fields{"image": services["postgres"].(fields)["image"], "entrypoint": []string{"sh", "-eu", "-c"}, "network_mode": "none", "volumes": snapshots}

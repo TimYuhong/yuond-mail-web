@@ -22,7 +22,14 @@ func TestBrowserDelivery84(t *testing.T) {
 	runCutover(t, browserDelivery)
 }
 
-func (m *maddy79) browser84(t *testing.T, root, console, api, password string, db *sql.DB, call func(string, string, int) []byte) {
+func TestPublicDelivery85(t *testing.T) {
+	if os.Getenv("YUOND_BROWSER_84") != "true" {
+		t.Skip("opt in with YUOND_BROWSER_84=true after building both UIs")
+	}
+	runCutover(t, publicDelivery)
+}
+
+func (m *maddy79) browser84(t *testing.T, root, console, links, api, password string, public bool, db *sql.DB, call func(string, string, int) []byte) {
 	m.createMailbox(t, api, call)
 	// Do not send before initial discovery pins the mailbox UID. During
 	// measurement only the service's own IDLE/polling paths can fetch mail.
@@ -69,7 +76,19 @@ func (m *maddy79) browser84(t *testing.T, root, console, api, password string, d
 		}
 	}()
 	send := json.NewEncoder(input)
-	must79(t, send.Encode(map[string]string{"base": "http://" + console + strings.TrimSuffix(api, "api/v1"), "password": password}))
+	maxMail, vaultAfter := 10, []int{9, 10}
+	if public {
+		var paths struct {
+			Short string `json:"short_view_path"`
+			Token string `json:"view_path"`
+		}
+		must79(t, json.Unmarshal(call(api+"/mail-box/view-link?address="+address79, "", 200), &paths))
+		// Never pass an admin cookie or password to the guest test.
+		must79(t, send.Encode(map[string]string{"guest": "http://" + links, "short": paths.Short, "token": paths.Token}))
+		maxMail, vaultAfter = 4, []int{4}
+	} else {
+		must79(t, send.Encode(map[string]string{"base": "http://" + console + strings.TrimSuffix(api, "api/v1"), "password": password}))
+	}
 	n, vaultWrites := 0, 0
 	done := false
 	scanner := bufio.NewScanner(output)
@@ -80,20 +99,35 @@ func (m *maddy79) browser84(t *testing.T, root, console, api, password string, d
 		}
 		switch line {
 		case "vault":
-			if n != 9+vaultWrites || vaultWrites >= 2 {
+			if vaultWrites >= len(vaultAfter) || n != vaultAfter[vaultWrites] {
 				t.Fatal("unexpected vault change")
 			}
 			call(api+"/mail-box/vault", `{"alias_id":1,"note":"browser"}`, 200)
 			vaultWrites++
 			must79(t, send.Encode(map[string]bool{"vault": true}))
 		case "send":
-			if n >= 10 || n == 9 && vaultWrites != 1 {
+			if n >= maxMail || !public && n == 9 && vaultWrites != 1 {
 				t.Fatal("unexpected delivery")
 			}
 			n++
 			start := time.Now()
 			m.deliver(t, fmt.Sprintf("Delivery %02d", n), fmt.Sprintf("%06d", 846000+n))
-			must79(t, send.Encode(map[string]int64{"n": int64(n), "sentUS": start.UnixMicro(), "smtpUS": time.Since(start).Microseconds()}))
+			smtp := time.Since(start)
+			if public {
+				// Let each real delivery commit before releasing a blocked
+				// subscription. No manual sync or injected SSE events.
+				for deadline := time.Now().Add(12 * time.Second); ; time.Sleep(40 * time.Millisecond) {
+					var count int
+					must79(t, db.QueryRow("SELECT count(*) FROM mail_events WHERE kind='insert' AND processed").Scan(&count))
+					if count == n {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("public delivery was not consumed")
+					}
+				}
+			}
+			must79(t, send.Encode(map[string]int64{"n": int64(n), "sentUS": start.UnixMicro(), "smtpUS": smtp.Microseconds()}))
 		case "verified":
 			done = true
 		default:
@@ -105,7 +139,7 @@ func (m *maddy79) browser84(t *testing.T, root, console, api, password string, d
 	}
 	must79(t, scanner.Err())
 	must79(t, cmd.Wait())
-	if !done || n != 10 || vaultWrites != 2 {
+	if !done || n != maxMail || vaultWrites != len(vaultAfter) {
 		t.Fatal("incomplete browser sequence")
 	}
 	var ok bool

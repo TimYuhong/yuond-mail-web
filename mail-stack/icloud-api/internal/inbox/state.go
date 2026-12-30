@@ -103,8 +103,17 @@ func (r *Reader) filters(ctx context.Context, q Query) (selection, bool, error) 
 		}
 	}
 	if q.State == "read" {
-		pairs, err := r.state.QueryContext(ctx, `SELECT alias_id,message_id FROM read_messages
-            WHERE (alias_id,message_id)>(0,0) ORDER BY alias_id,message_id LIMIT ?`, smallSet+1)
+		// Apply a complete vault selection before the lookahead. Otherwise
+		// unrelated flags can force a full archive walk for a sparse vault.
+		query := "SELECT alias_id,message_id FROM read_messages WHERE (alias_id,message_id)>(0,0)"
+		args := make([]any, 0, len(s.aliases)+1)
+		if len(s.aliases) > 0 {
+			query += " AND alias_id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(s.aliases)), ",") + ")"
+			for _, id := range s.aliases {
+				args = append(args, id)
+			}
+		}
+		pairs, err := r.state.QueryContext(ctx, query+" ORDER BY alias_id,message_id LIMIT ?", append(args, smallSet+1)...)
 		if err != nil {
 			return s, false, err
 		}
@@ -123,20 +132,7 @@ func (r *Reader) filters(ctx context.Context, q Query) (selection, bool, error) 
 			s.pairs = nil
 			return s, false, nil
 		}
-		if len(s.aliases) > 0 {
-			allowed := make(map[int64]bool, len(s.aliases))
-			for _, a := range s.aliases {
-				allowed[a] = true
-			}
-			kept := s.pairs[:0]
-			for _, p := range s.pairs {
-				if allowed[p.aliasID] {
-					kept = append(kept, p)
-				}
-			}
-			s.pairs = kept
-			s.aliases = nil
-		}
+		s.aliases = nil // The complete pairs already restrict the recipients.
 		if len(s.pairs) == 0 {
 			return s, true, nil
 		}
