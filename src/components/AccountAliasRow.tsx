@@ -1,4 +1,4 @@
-import { EmailAddressCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton, MailboxVaultButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxNoteCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton, MailboxVaultButton } from '@/components/MailboxActions';
 import { shouldToggleMailPreview, type useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { MailRowMenu } from './MailRowOverlays';
 import { memo, type KeyboardEvent } from 'react';
@@ -108,25 +108,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
         <EmailAddressCell address={item.address} label={item.label} unread={unread}
           onCopy={address => onCopy(address, '邮箱地址已复制')} />
       </TableCell>
-      <TableCell className="mail-col-note">
-        <button
-          type="button"
-          onClick={() => onSelectLabel(item)}
-          title={item.label || undefined}
-          aria-label={item.label ? '编辑标签 ' + item.label : '添加标签'}
-          className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
-        >
-          <span className="truncate">
-            {item.label || (
-              <span className="text-[var(--op-text-3)]">添加标签</span>
-            )}
-          </span>
-          <Pencil
-            className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
-            strokeWidth={1.7}
-          />
-        </button>
-      </TableCell>
+      <MailboxNoteCell label="标签" value={item.label} onEdit={() => onSelectLabel(item)} />
       <TableCell className="mail-col-latest mail-col-time">
         {latestTime}
       </TableCell>

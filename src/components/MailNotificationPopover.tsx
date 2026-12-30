@@ -81,7 +81,7 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
   );
 }
 
-const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mark, onOpen, openInbox }: {
+export const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetails, mark, onOpen, openInbox }: {
   item: MailNotification;
   read: boolean;
   rowRef?: Ref<HTMLLIElement>;
@@ -193,6 +193,8 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
   }, []);
   const newestId = items[0]?.id;
   const previousId = useRef(newestId);
+  const ringing = useRef<Animation | undefined>(undefined);
+  useEffect(() => () => ringing.current?.cancel(), [reducedMotion]);
   function refreshCodes() {
     setFrozenIds(codes.map(code => code.id));
   }
@@ -202,18 +204,18 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
     const changed = newestId !== previousId.current;
     previousId.current = newestId;
     if (!changed || !newestId || reducedMotion) return;
-    const ring = firstRow.current ? undefined : bell.current?.animate(
-      { rotate: ['0deg', '-16deg', '12deg', '-6deg', '3deg', '0deg'] },
-      { duration: 440, easing: 'ease-out' },
-    );
+    // A stream of batches must not keep resetting the bell to its first frame.
+    if (!firstRow.current && ringing.current?.playState !== 'running') {
+      ringing.current = bell.current?.animate(
+        { rotate: ['0deg', '-16deg', '12deg', '-6deg', '3deg', '0deg'] },
+        { duration: 440, easing: 'ease-out' },
+      );
+    }
     const enter = firstRow.current?.animate(
       { transform: ['translateY(-5px)', 'translateY(0)'], opacity: [0.65, 1] },
       { duration: 220, easing: 'ease-out' },
     );
-    return () => {
-      ring?.cancel();
-      enter?.cancel();
-    };
+    return () => enter?.cancel();
   }, [newestId, reducedMotion]);
 
   const hasNewCodes = codes.some(code => !frozenIds.includes(code.id));

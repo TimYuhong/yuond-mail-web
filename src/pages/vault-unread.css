@@ -112,11 +112,20 @@
 .vault-table-panel > [data-slot="table-container"] {
   container-type: inline-size;
   min-height: 128px;
-  max-height: var(--vault-fold-limit, none);
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
   scroll-padding-block: 42px 6px;
+}
+
+/* 24 rows at the smallest density are at least 1200px tall. In a
+   shorter viewport the actual space comes from the enclosing flex panel.
+   Isolate that panel from changes to individual preview heights. */
+@media (max-height: 1200px) {
+  .vault-table-panel[data-full-batch] > [data-slot="table-container"] {
+    contain: size;
+    contain-intrinsic-height: 100dvh;
+  }
 }
 
 .vault-table thead {

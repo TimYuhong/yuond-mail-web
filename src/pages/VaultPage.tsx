@@ -1,6 +1,6 @@
 import { MailActiveBackground } from '@/components/MailActiveBackground';
 import { useListTransition } from '@/hooks/useListTransition';
-import { EmailAddressCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxNoteCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton } from '@/components/MailboxActions';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -16,8 +16,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ClosingPreviewRow, LatestMailPreview } from '@/components/LatestMailPreview';
-import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { useMailboxPreview } from '@/components/LatestMailPreview';
+import { adjacentMailbox, shouldToggleMailPreview, useMailboxReveal, type useMailPreviewRows } from '@/components/useMailPreviewRows';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
@@ -111,11 +111,15 @@ function vaultNoteKey(note: string | undefined): string {
   return raw ? `${NOTE_KEY_PREFIX}${raw.toLowerCase()}` : EMPTY_NOTE_KEY;
 }
 
+const VAULT_BATCH = 24;
+
 // Keep rows whose data did not change mounted through push and selection updates.
 const VaultMailboxRow = memo(function VaultMailboxRow({
+  reveal,
   item, checked, deleting, expanded, unread, busyBatch, setSelectedIds, openInbox,
   copyWithFeedback, toggleLatestPreview, setNoteTarget, setUnvaultTarget, setPurgeTarget,
 }: {
+  reveal?: ReturnType<typeof useMailboxReveal>;
   item: VaultItem;
   checked: boolean;
   deleting: boolean;
@@ -151,15 +155,24 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
         if (event.target !== event.currentTarget) return;
         if (
           event.defaultPrevented ||
-          event.repeat ||
           event.nativeEvent.isComposing ||
           event.ctrlKey ||
           event.metaKey ||
           event.altKey ||
           event.shiftKey
         ) return;
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (busyBatch || deleting) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          adjacentMailbox(event.currentTarget, event.key)?.focus();
+          return;
+        }
+        if (event.repeat || busyBatch || deleting) return;
+        if (event.key.toLowerCase() === 'c') {
+          event.preventDefault();
+          void copyWithFeedback(item.address, '邮箱地址已复制');
+          return;
+        }
+        if (event.key !== 'Enter' && event.key !== ' ' && event.key.toLowerCase() !== 'o') return;
         event.preventDefault();
         toggleLatestPreview(item, event.currentTarget);
       }}
@@ -197,25 +210,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
           </div>
         </EmailAddressCell>
       </TableCell>
-      <TableCell className="mail-col-note">
-        <button
-          type="button"
-          disabled={deleting}
-          onClick={() => setNoteTarget(item)}
-          title={item.note || undefined}
-          className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
-        >
-          <span className="truncate">
-            {item.note || (
-              <span className="text-[var(--op-text-3)]">添加用途</span>
-            )}
-          </span>
-          <Pencil
-            className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
-            strokeWidth={1.7}
-          />
-        </button>
-      </TableCell>
+      <MailboxNoteCell label="用途" value={item.note} disabled={deleting} onEdit={() => setNoteTarget(item)} />
       <TableCell className="mail-col-account">
         <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
       </TableCell>
@@ -226,7 +221,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
         {formatShortTime(item.latest_received_at)}
       </TableCell>
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
-        <div className="mail-actions">
+        <div className="mail-actions" ref={reveal} data-alias-reveal={reveal ? 'vault' : undefined}>
           <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
           <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
             disabled={deleting || busyBatch} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
@@ -533,12 +528,27 @@ export function VaultPage() {
     (item: VaultItem) => vaultItemUnread(item, byAlias),
     [byAlias]
   );
-  useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
+  // Bound initial mounts and tooltip subscriptions. Selection and batch actions
+  // always use the entire filtered directory, not the progressively mounted slice.
+  const directoryKey = JSON.stringify([groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly]);
+  const scope = JSON.stringify([sessionGen, directoryKey, query]);
+  const [windowed, setWindowed] = useState({ scope, limit: VAULT_BATCH });
+  const limit = windowed.scope === scope ? windowed.limit : VAULT_BATCH;
+  // Discard old batches on a scope change before mapping the new rows.
+  // The common case (no extra rows revealed) needs no second render.
+  if (windowed.scope !== scope && windowed.limit !== VAULT_BATCH) {
+    setWindowed({ scope, limit: VAULT_BATCH });
+  }
+  const reveal = useMailboxReveal(() => setWindowed({ scope, limit: limit + VAULT_BATCH }));
+  const renderedItems = useMemo(() =>
+    typeof IntersectionObserver === 'undefined' || visibleItems.length <= limit
+      ? visibleItems : visibleItems.slice(0, limit),
+  [visibleItems, limit]);
+  useUnreadPreviewWarmup(renderedItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
-    colSpan, headerRef,
-    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
-  } = useMailPreviewRows(visibleItems, reducedMotion);
+    colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
+  } = useMailboxPreview(renderedItems, reducedMotion, true);
 
   const setUnreadFilter = useCallback((next: boolean) => {
     setSelectedIds(new Set());
@@ -555,9 +565,7 @@ export function VaultPage() {
     closeLatestPreview();
   }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
-  useListTransition(tablePanel, JSON.stringify([
-    groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly,
-  ]), 'tbody', query);
+  useListTransition(tablePanel, directoryKey, 'tbody', query);
 
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
@@ -884,7 +892,8 @@ export function VaultPage() {
 
         {/* Bottom Seamless .op-card Displaying Current Folder's Vault Table */}
         {items.length > 0 || loading ? (
-          <section ref={tablePanel} className="op-card overflow-hidden vault-table-panel">
+          <section ref={tablePanel} className="op-card overflow-hidden vault-table-panel"
+            data-full-batch={renderedItems.length >= VAULT_BATCH || undefined}>
             {loadError && items.length > 0 ? (
               <div className="vault-load-banner" role="alert">
                 <span>更新失败：{loadError}（当前显示的是上次结果）</span>
@@ -1061,47 +1070,22 @@ export function VaultPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  visibleItems.map((item) => {
+                  renderedItems.map((item, index) => {
                     const checked = selectedIds.has(item.id);
                     const deleting = deletingIds?.has(item.id);
-                    const closingPreview = exits.find(row => row.id === item.id);
                     const expanded = expandedAliasId === item.id;
                     const unread = vaultItemUnread(item, byAlias);
                     return (
                       <Fragment key={item.id}>
                         <VaultMailboxRow
+                          reveal={index === renderedItems.length - 1 && renderedItems.length < visibleItems.length ? reveal : undefined}
                           item={item} checked={checked} deleting={Boolean(deleting)}
                           expanded={expanded} unread={unread} busyBatch={busyBatch}
                           setSelectedIds={setSelectedIds} openInbox={openInbox} copyWithFeedback={copyWithFeedback}
                           toggleLatestPreview={toggleLatestPreview} setNoteTarget={setNoteTarget}
                           setUnvaultTarget={setUnvaultTarget} setPurgeTarget={setPurgeTarget}
                         />
-                        {expanded ? (
-                          <LatestMailPreview
-                            openingHeight={openingHeight}
-                            key={item.address}
-                            colSpan={colSpan}
-                            address={item.address}
-                            aliasId={item.alias_id}
-                            rowId={item.id}
-                            inboxOpen={Boolean(
-                              inboxTarget?.isVaulted &&
-                              inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
-                            )}
-                            inert={deleting}
-                            reducedMotion={reducedMotion}
-                            onOpen={(messageId) => openInbox(item.address, true, messageId)}
-                            onClose={dismissPreview}
-                          />
-                        ) : closingPreview ? (
-                          <ClosingPreviewRow
-                            rowId={item.id}
-                            colSpan={colSpan}
-                            height={closingPreview.height}
-                            reducedMotion={reducedMotion}
-                            onFinish={finishClosing}
-                          />
-                        ) : null}
+                        {renderPreview(item, deleting)}
                       </Fragment>
                     );
                   })

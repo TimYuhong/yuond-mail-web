@@ -6,15 +6,27 @@ import { invalidateLatest } from '@/lib/latestPreview';
 import { mailCache } from '@/lib/mailCache';
 import { api, ApiError } from '@/lib/api';
 import {
-  allMail, historyQuery, messageKey, newerThan, pinFirst,
-  type HistoryPage, type InboxFilter, type InboxItem,
+  adjacentCursors, allMail, boundaryMail, historyQuery, messageKey, newerThan, pinFirst, readHistoryPage, resumeMail,
+  type DeliveryIdentity, type HistoryPage, type InboxFilter, type InboxItem, type MailDirection,
 } from '@/lib/inboxHistory';
+
+interface Bookmark {
+  filter: InboxFilter;
+  cursors: (string | null)[];
+  top: number;
+  delivery?: DeliveryIdentity;
+}
+
+// Never persist searches, mail, credentials or paging cursors in browser storage.
+const bookmarks = new WeakMap<object, Bookmark>();
 
 interface Request {
   filter: InboxFilter;
   cursors: (string | null)[];
   debounce?: boolean;
   quiet?: boolean;
+  resume?: Bookmark;
+  step?: { direction: MailDirection; pivot: InboxItem; focus: boolean };
 }
 
 interface Result extends HistoryPage {
@@ -32,7 +44,8 @@ function first(filter: InboxFilter, debounce = false): Request {
 function useNewMail(result: Result | null, request: Request) {
   const [available, setAvailable] = useState(false);
   const [delayed, setDelayed] = useState(false);
-  const dirty = useRef(false);
+  // While off-route SSE did not reach this list. Recheck above its pin once.
+  const dirty = useRef(Boolean(request.resume && request.cursors[0]));
   const probe = useRef<AbortController | null>(null);
   const ready = result?.request === request;
   const anchor = result?.anchor;
@@ -45,7 +58,7 @@ function useNewMail(result: Result | null, request: Request) {
     const controller = new AbortController();
     probe.current = controller;
     try {
-      const page = await api.listInbox(filter, null, controller.signal, 1, after);
+      const page = await readHistoryPage(controller.signal, signal => api.listInbox(filter, null, signal, 1, after));
       if (controller.signal.aborted) return;
       setAvailable(newerThan(page.items[0], anchor));
       setDelayed(false);
@@ -86,8 +99,11 @@ function useNewMail(result: Result | null, request: Request) {
 }
 
 export function useInboxHistory() {
-  const { hideDetails, inboxTarget, refreshUnread, refreshVaultUnread } = useAuthCore();
-  const [request, setRequest] = useState<Request>(() => first(allMail));
+  const { hideDetails, inboxSessionKey, inboxTarget, refreshUnread, refreshVaultUnread } = useAuthCore();
+  const [request, setRequest] = useState<Request>(() => {
+    const resume = !hideDetails && bookmarks.get(inboxSessionKey);
+    return resume ? { filter: resume.filter, cursors: resume.cursors, resume } : first(allMail);
+  });
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
   const [selected, select] = useState<InboxItem | null>(null);
@@ -97,6 +113,7 @@ export function useInboxHistory() {
   const baseline = useRef<InboxItem | undefined>(undefined);
   const filter = request.filter;
   const pending = result?.request !== request && !error;
+  const crossing = pending ? request.step : undefined;
   const news = useNewMail(result, request);
   const resetNews = news.reset;
   const listing = useRef<AbortController | null>(null);
@@ -104,6 +121,16 @@ export function useInboxHistory() {
   const latestRevision = useRef(0);
   const synced = useRef(0);
   const invalidate = useCallback(() => setRevision(++latestRevision.current), []);
+  // The old page remains usable until both its replacement and the exact
+  // delivery are available. An explicit selection supersedes that navigation.
+  const rollback = crossing && result?.request;
+  const choose = useCallback((item: InboxItem | null) => {
+    if (rollback) {
+      listing.current?.abort();
+      setRequest(rollback);
+    }
+    select(item);
+  }, [rollback]);
   const modify = (change: Partial<InboxFilter>, debounce = false) => {
     setError('');
     select(null);
@@ -113,16 +140,21 @@ export function useInboxHistory() {
 
   useLayoutEffect(() => {
     if (hideDetails) select(null);
+    if (hideDetails && (crossing || request.resume) && pending) {
+      setRequest(first({ ...filter, q: '' }));
+      return;
+    }
     if (hideDetails && filter.q) {
       setError('');
       setRequest(first({ ...filter, q: '' }));
     }
-  }, [hideDetails, filter]);
+  }, [hideDetails, filter, request, crossing, pending]);
 
   // Cancel before paint during a filter change. The network work itself
   // remains deferred, so rapid navigation still collapses into one fetch.
   useLayoutEffect(() => {
-    if (hideDetails && filter.q) return;
+    // A rollback points at the already validated page. It needs no refetch.
+    if (request === result?.request || (hideDetails && (filter.q || request.step || request.resume))) return;
     const controller = new AbortController();
     listing.current = controller;
     const { signal } = controller;
@@ -130,7 +162,7 @@ export function useInboxHistory() {
       if (signal.aborted) return;
       const cursor = request.cursors.at(-1) ?? null;
       try {
-        const data = await api.listInbox(filter, cursor, signal);
+        const data = await readHistoryPage(signal, child => api.listInbox(filter, cursor, child));
         if (signal.aborted) return;
         // A flag change or deletion can finish while a background page is
         // in flight. Retain the newer rows and let the queued revision refresh
@@ -139,10 +171,25 @@ export function useInboxHistory() {
           setResult(previous => previous && { ...previous, request });
           return;
         }
+        if (request.step && result) {
+          const { direction, pivot } = request.step;
+          const neighbour = boundaryMail(data.items, pivot, direction);
+          if (!neighbour) {
+            // Concurrent deletion (or unread churn) removed the expected edge.
+            setRequest(result.request);
+            if (direction === 1 && !data.items.length) {
+              setResult(prev => prev && { ...prev, next_cursor: null });
+            }
+            toast.info(direction === 1 ? '已是最后一封' : '已是第一封');
+            return;
+          }
+          select(neighbour);
+        }
         if (!data.items.length && request.cursors.length > 1) {
           setRequest(prev => prev === request ? { filter, cursors: request.cursors.slice(0, -1), quiet: request.quiet } : prev);
           return;
         }
+        if (request.resume) select(resumeMail(data.items, request.resume.delivery));
         if (!cursor) baseline.current = data.items[0];
         const snapshot = { ...data, request, cursors: pinFirst(request.cursors, data), anchor: baseline.current };
         setResult(previous => {
@@ -160,7 +207,15 @@ export function useInboxHistory() {
       } catch (err) {
         if (signal.aborted) return;
         const status = err instanceof ApiError ? err.status : 0;
-        if (status === 401 || status === 403 || status === 404 || status === 409) setResult(null);
+        if (status === 401 || status === 403 || status === 404 || status === 409) {
+          setResult(null);
+        } else if ((request.step || request.quiet) && result) {
+          setRequest(result.request);
+          toast.error(status === 400 || status === 422 ? '分页已失效，请返回列表刷新' :
+            request.quiet ? '列表更新失败，请刷新' :
+            err instanceof DOMException && err.name === 'TimeoutError' ? '翻页超时，请重试' : '翻页失败，请重试');
+          return;
+        }
         select(null);
         setError(status === 404 ? '邮件服务尚未启用历史收件箱' : status === 403 ? '无权查看收件箱' :
           status === 400 || status === 422 ? '筛选或分页已失效，请回到最新邮件' : '暂时无法加载邮件，请重试');
@@ -278,19 +333,36 @@ export function useInboxHistory() {
 
   const toggle = useCallback((item: InboxItem) => write(item, item.unread ? 'read' : 'unread'), [write]);
 
-  function turn(direction: -1 | 1) {
-    if (!result || pending || error || busy.size) return;
-    select(null);
-    if (direction === 1 && result.next_cursor) {
-      setRequest({ filter, cursors: [...result.cursors, result.next_cursor] });
-    } else if (direction === -1 && result.cursors.length > 1) {
-      setRequest({ filter, cursors: result.cursors.slice(0, -1) });
-    }
+  function turn(direction: MailDirection, pivot?: InboxItem, focus = false) {
+    if (!result || error || (pending && !request.quiet) || (!pivot && busy.size)) return;
+    const cursors = adjacentCursors(result.cursors, result.next_cursor, direction);
+    if (!cursors) return;
+    if (!pivot) select(null);
+    // Do not lose an already scheduled flag reconciliation if a rapid
+    // boundary step interrupts its fetch and later rolls back.
+    if (pending && request.quiet) invalidate();
+    setRequest({ filter, cursors, step: pivot ? { direction, pivot, focus } : undefined });
   }
 
+  const remember = useCallback((top: number) => {
+    if (hideDetails || error) {
+      bookmarks.delete(inboxSessionKey);
+      return;
+    }
+    if (pending && request.resume) return;
+    const stable = result && (result.request === request || crossing || request.quiet);
+    const delivery = current && !current.unread ? {
+      id: current.id, alias_id: current.alias_id, account_id: current.account_id, is_vaulted: current.is_vaulted,
+    } : undefined;
+    bookmarks.set(inboxSessionKey, {
+      filter, cursors: stable ? result.cursors : request.cursors,
+      top: stable ? top : 0, delivery: stable ? delivery : undefined,
+    });
+  }, [inboxSessionKey, hideDetails, filter, result, current, request, error, pending, crossing]);
+
   return {
-    result, pending, switching: pending && !request.quiet, error, news, busy, filter, toggle,
-    scopeVersion, modify, reload, turn, current, select, write,
+    result, pending, crossing: crossing?.direction, switching: pending && !request.quiet && !crossing, error, news, busy, filter, toggle,
+    scopeVersion, modify, reload, turn, current, select: choose, write, remember,
     retry: () => { setError(''); setRequest({ ...request, debounce: false }); },
     transitionKey: result && historyQuery(result.request.filter, result.cursors.at(-1) ?? null),
   };

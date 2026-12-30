@@ -7,6 +7,12 @@
   contain: layout paint;
   border-radius: var(--ds-radius-inner);
   --preview-gap: 3px;
+  --preview-inset: 8px;
+}
+
+html[data-list-density="compact"] .mail-page .latest-preview-motion {
+  --preview-gap: 2px;
+  --preview-inset: 5px;
 }
 
 /* Only interactive mailbox rows signal a clickable preview. */
@@ -52,9 +58,9 @@
   align-items: center;
   gap: 10px 12px;
   min-width: 0;
-  min-height: 52px;
+  min-height: calc(36px + 2 * var(--preview-inset));
   margin-block: var(--preview-gap);
-  padding: 8px 6px 8px 10px;
+  padding: var(--preview-inset) 6px var(--preview-inset) 10px;
   border-inline-start: 2px solid var(--op-accent);
   border-radius: var(--ds-radius-inner);
   box-shadow: inset 0 0 0 1px var(--op-border);
@@ -306,8 +312,8 @@
     grid-template-areas: "info close" "actions actions";
     grid-template-rows: minmax(37px, auto) minmax(36px, auto);
     align-items: center;
-    gap: 8px;
-    padding: 8px 6px 8px 12px;
+    gap: var(--preview-inset);
+    padding: var(--preview-inset) 6px var(--preview-inset) 12px;
   }
 
   .mail-page .latest-mail-icon { display: none; }

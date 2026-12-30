@@ -7,6 +7,7 @@ import { useIntentPreloader } from '@/lib/routePreload';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { StatusDot, type StatusDotTone } from './MailBadges';
+import { InlineCopyButton } from './InlineCopyButton';
 import { AccountMark } from './AccountMark';
 import { useAccountTransition } from './accountTransition';
 import { useAccountLight } from './useAccountLight';
@@ -80,6 +81,9 @@ export function AccountCard({
   const showRemarkFirst = custom && name.startsWith('@') && !!secondary;
   const title = showRemarkFirst ? secondary : name;
   const subtitle = showRemarkFirst ? name : secondary;
+  const identity = custom ? name.replace(/^@/, '') : (secondary || name);
+  const canCopy = custom ? name.startsWith('@') : identity.includes('@');
+  const copyLabel = custom ? '复制域名' : '复制主号邮箱';
   const transition = useAccountTransition(id, 'list');
   const link = {
     to: `/accounts/${id}`,
@@ -116,7 +120,7 @@ export function AccountCard({
           <div className="account-list-card-title">
             <div className="account-list-heading">
               <StatusDot
-                pill
+                pill={status !== 'ok'}
                 className="account-list-status"
                 tone={tone}
                 label={status === 'ok' ? (
@@ -130,15 +134,21 @@ export function AccountCard({
                 id={nameId}
                 {...link}
                 className="account-list-name"
-                title={name}
+                title={title}
               >
                 <span className="account-list-caption" data-account-name={showRemarkFirst ? undefined : ''}>{title}</span>
-                {subtitle && (
-                  <span className="account-list-sub" data-account-name={showRemarkFirst ? '' : undefined}>
-                    <bdi>{subtitle}</bdi>
-                  </span>
-                )}
               </Link>
+              {(subtitle || canCopy) && (
+                <div className="account-list-sub">
+                  {subtitle && (
+                    <Link {...link} tabIndex={-1} title={subtitle} data-account-name={showRemarkFirst ? '' : undefined}>
+                      <bdi>{subtitle}</bdi>
+                    </Link>
+                  )}
+                  {canCopy && <InlineCopyButton value={identity} variant="ghost" className="account-identity-copy"
+                    label={copyLabel + ' ' + identity} title={copyLabel} text={subtitle ? undefined : copyLabel} />}
+                </div>
+              )}
             </div>
           </div>
         </div>

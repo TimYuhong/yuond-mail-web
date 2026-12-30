@@ -15,6 +15,67 @@ export type Task = {
 
 let nextId = 0;
 let tasks: Task[] = [];
+// Store only a bounded, allow-listed receipt in this tab. Never serialize Task:
+// subjects, free-form responses and generated addresses stay in memory.
+const titles = ['随机生成邮箱', '批量修改标签', '检测 MX', '切换 Maddy 转发'];
+const archiveKey = 'yuond:task-receipts:1';
+let scope = '';
+let generation = 0;
+let queued = false;
+function discardArchive() {
+  try { sessionStorage.removeItem(archiveKey); } catch { /* Storage may be disabled. */ }
+}
+
+function saveReceipts() {
+  if (!scope || queued) return;
+  queued = true;
+  queueMicrotask(() => {
+    queued = false;
+    if (!scope) return;
+    const rows = tasks.slice(0, 30).map(({ title, id, started, state }) =>
+      [titles.indexOf(title), id, started, state]);
+    try { sessionStorage.setItem(archiveKey, JSON.stringify({ scope, rows })); }
+    catch { discardArchive(); }
+  });
+}
+
+// Called after the server confirms a new session. A changed session, a denied
+// storage API or an invalid archive must not block the console or restore data.
+export async function restoreTaskSession(username: string, expiresAt: string) {
+  const current = ++generation;
+  scope = '';
+  if (!username || !(Date.parse(expiresAt) > Date.now())) return discardArchive();
+  try {
+    const key = JSON.stringify([location.pathname, username, expiresAt]);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    if (generation !== current) return;
+    scope = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    const raw = sessionStorage.getItem(archiveKey);
+    if (!raw || raw.length > 4096) return discardArchive();
+    const stored = JSON.parse(raw);
+    if (stored?.scope !== scope || !Array.isArray(stored.rows)) return discardArchive();
+    const seen = new Set(tasks.map(t => t.id));
+    const restored: Task[] = [];
+    for (const row of stored.rows.slice(0, 30)) {
+      if (!Array.isArray(row)) continue;
+      const [kind, id, started, state] = row;
+      if (!Number.isInteger(kind) || !titles[kind] || !Number.isSafeInteger(id) || id < 1 ||
+          id > 1e9 || seen.has(id) || !Number.isSafeInteger(started) || started <= 0 ||
+          started > Date.now() || !['running', 'done', 'failed', 'verify'].includes(state)) continue;
+      seen.add(id);
+      nextId = Math.max(nextId, id);
+      restored.push({
+        title: titles[kind], id, started, subject: '历史摘要',
+        state: state === 'running' ? 'verify' : state,
+        summary: state === 'done' ? '已完成' : state === 'failed' ? '执行失败' : '请核对执行结果，避免重复提交',
+      });
+    }
+    tasks = [...tasks, ...restored].filter((task, index) => index < 30 || task.state === 'running');
+    emit();
+  } catch { discardArchive(); }
+  finally { if (generation === current && tasks.length) saveReceipts(); }
+}
+
 const counts = new Map<string, string>();
 const pendingBatches = new Map<number, symbol>();
 
@@ -35,6 +96,9 @@ function subscribe(listener: () => void) {
 function emit() { listeners.forEach(listener => listener()); }
 
 export function clearTaskSession() {
+  generation++;
+  scope = '';
+  discardArchive();
   tasks = [];
   counts.clear();
   pendingBatches.clear();
@@ -62,12 +126,15 @@ export function startTask(title: string, subject: string) {
   const id = ++nextId;
   const task: Task = { id, title, subject, started: Date.now(), state: 'running', summary: '正在提交…' };
   tasks = [task, ...tasks.filter((item, index) => index < 29 || item.state === 'running')];
+  saveReceipts();
   emit();
   // Never insert a late response after sign-out.
   return (result: Pick<Task, 'state' | 'summary' | 'requestId' | 'addresses' | 'progress'>) => {
-    if (!tasks.some(item => item.id === id)) return;
+    const previous = tasks.find(item => item.id === id);
+    if (!previous || previous.state !== 'running') return;
     tasks = tasks.map(item => item.id === id ? { ...item, ...result } : item)
       .filter((item, index) => index < 30 || item.state === 'running');
+    if (result.state !== previous.state) saveReceipts();
     emit();
   };
 }

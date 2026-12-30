@@ -3,7 +3,7 @@ import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { memo, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleAlert, Clock3, ListChecks, ListFilter, Plus, RotateCcw } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ConsoleEmptyState } from '@/components/ConsoleEmptyState';
 import { ConsoleStats } from '@/components/ConsoleStats';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
@@ -73,7 +73,10 @@ function TaskDetails({ task }: { task: Task }) {
         {requestId && (
           <div className="console-detail-row">
             <dt className="console-detail-key">请求编号</dt>
-            <dd className="console-detail-val console-mono">{requestId}</dd>
+            <dd className="console-detail-val console-mono flex min-w-0 items-center gap-2">
+              <bdi className="min-w-0 break-all">{requestId}</bdi>
+              <InlineCopyButton value={requestId} label="复制请求编号" variant="ghost" />
+            </dd>
           </div>
         )}
       </dl>
@@ -129,7 +132,9 @@ const TaskRow = memo(function TaskRow({ task, select }: {
 
 export function TasksPage() {
   const tasks = useTasks();
-  const [filter, setFilter] = useState<Filter>('all');
+  const [params, setParams] = useSearchParams();
+  const filter = FILTERS.find(option => option.value === params.get('filter'))?.value ?? 'all';
+  const setFilter = (value: Filter) => setParams(value === 'all' ? {} : { filter: value }, { replace: true });
   const [selected, select] = useState<number>();
   const current = tasks.find((task) => task.id === selected);
   const [query, setQuery] = useState('');
@@ -165,17 +170,16 @@ export function TasksPage() {
   }
 
   const keyword = query.trim().toLowerCase();
-  const matches = tasks.filter((task) => !keyword ||
+  const groups = {
+    all: tasks,
+    running: tasks.filter((task) => task.state === 'running'),
+    attention: tasks.filter(needsAttention),
+    done: tasks.filter((task) => task.state === 'done'),
+  };
+  const visible = groups[filter].filter((task) => !keyword ||
     [task.title, task.subject, task.requestId, `T-${task.id}`, task.summary].some((entry) =>
       entry?.toLowerCase().includes(keyword)) ||
     task.addresses?.some((address) => address.toLowerCase().includes(keyword)));
-  const groups = {
-    all: matches,
-    running: matches.filter((task) => task.state === 'running'),
-    attention: matches.filter(needsAttention),
-    done: matches.filter((task) => task.state === 'done'),
-  };
-  const visible = groups[filter];
   const filtered = filter !== 'all' || Boolean(keyword);
   const reset = () => { setQuery(''); setFilter('all'); };
   const close = () => select(undefined);
@@ -235,7 +239,7 @@ export function TasksPage() {
         </div>
         <footer className="op-table-footer flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[var(--op-text-3)] tabular-nums" role="status">
           {filtered ? `匹配 ${visible.length} 项，共 ${tasks.length} 项` : `共 ${tasks.length} 项任务`}
-          <span>保留最近 30 项，刷新或退出后清空</span>
+          <span>本标签页保留最近 30 项摘要，退出后清空</span>
         </footer>
       </div>
       <ConsoleDetailDialog

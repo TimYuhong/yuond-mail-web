@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide';
-import { MailOpen, Star } from 'lucide-react';
+import { MailOpen, Pencil, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { TableCell } from '@/components/ui/table';
@@ -74,8 +74,8 @@ export function EmailAddressCell({
           >
             <MailboxAddress address={address} />
           </Button>
-          <TooltipContent className="max-w-[320px] break-all">
-            <span className="block">{address}</span>
+          <TooltipContent className="max-w-[min(320px,calc(100vw-24px))] break-all">
+            <bdi dir="ltr" className="block">{address}</bdi>
             <span className="block text-[length:var(--ds-font-xs)] opacity-70">点击复制完整地址</span>
           </TooltipContent>
         </MailRowTooltip>
@@ -88,6 +88,25 @@ export function EmailAddressCell({
       {label && <span className="mail-address-label truncate px-0.5 text-[var(--op-text-3)]" title={label}>{label}</span>}
       {children}
     </div>
+  );
+}
+
+export function MailboxNoteCell({ label, value, onEdit, disabled }: {
+  label: '用途' | '标签';
+  value?: string;
+  onEdit: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <TableCell className="mail-col-note">
+      <button type="button" disabled={disabled} onClick={onEdit}
+        title={value || undefined} aria-label={value ? `编辑${label} ${value}` : `添加${label}`}
+        className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]">
+        <span className="truncate">{value || <span className="text-[var(--op-text-3)]">添加{label}</span>}</span>
+        <Pencil className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
+          strokeWidth={1.7} />
+      </button>
+    </TableCell>
   );
 }
 
@@ -147,7 +166,7 @@ export function MailboxReadButton({ unread, onClick }: {
   );
 }
 
-export function MailboxPreviewButton({ layout, rowId, aliasId, expanded, disabled, onToggle }: {
+export function MailboxPreviewButton({ rowId, aliasId, expanded, disabled, onToggle }: {
   layout: MailboxLayout;
   rowId: number;
   aliasId: number;
@@ -165,7 +184,7 @@ export function MailboxPreviewButton({ layout, rowId, aliasId, expanded, disable
         onClick={(event) => onToggle(event.currentTarget)}>
         <MorphIcon icon={expanded ? EyeOff : Eye} size={14} className="size-3.5" strokeWidth={1.7} />
       </Button>
-      <TooltipContent>{label}{(layout === 'alias' || layout === 'account') && '（O）'}</TooltipContent>
+      <TooltipContent>{label}（O）</TooltipContent>
     </MailRowTooltip>
   );
 }

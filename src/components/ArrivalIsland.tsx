@@ -10,9 +10,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { motion } from 'motion/react';
-import { Mail, X } from 'lucide-react';
+import { ChevronDown, Mail, X } from 'lucide-react';
 import { useAuthCore, useRecentCodes, type MailArrival } from '../context/AuthContext';
-import type { RecentCode } from '../lib/recentCodes';
+import { arrivalGroups, type ArrivalGroup } from '../lib/notificationHistory';
+import { NoticeRow, useNoticeHistory } from './MailNotificationPopover';
 import {
   clearIslandDeliveryPending,
   discardIslandCandidate,
@@ -52,23 +53,26 @@ export function ArrivalIsland({
 }) {
   const { authenticated, sessionGen, hideDetails, openInbox, dismissArrival } = useAuthCore();
   const { codes, more, setPaused } = useRecentCodes();
+  const { items, readIds, mark } = useNoticeHistory();
   const panelTitleId = useId();
   const islandRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const headerCloseRef = useRef<HTMLButtonElement>(null);
   const compactCloseRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; startedAt: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [groups, setGroups] = useState<string[][]>([]);
+  const [groups, setGroups] = useState<ArrivalGroup[]>([]);
+  const [copying, setCopying] = useState(false);
+  const [openedAtCount, setOpenedAtCount] = useState(0);
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
 
   const [blocked, setBlocked] = useState(false);
-  const active = Boolean(arrival) || expanded;
-  const paused = active && !blocked && (hovered || focused || expanded);
+  const active = Boolean(arrival);
+  const paused = active && !blocked && (hovered || focused || expanded || copying);
 
   function collapse(restoreFocus: boolean) {
     if (restoreFocus) restoreFocusRef.current = true;
@@ -77,14 +81,8 @@ export function ArrivalIsland({
   }
 
   function expandPanel() {
-    const grouped = new Map<string, string[]>();
-    for (const item of codes) {
-      const key = item.platform === '新邮件' ? item.id : item.aliasId + ':' + item.platform;
-      const ids = grouped.get(key);
-      if (ids) ids.push(item.id);
-      else grouped.set(key, [item.id]);
-    }
-    setGroups([...grouped.values()]);
+    setGroups(arrivalGroups(items, codes));
+    setOpenedAtCount(arrival?.count ?? 0);
     setUnfolded(new Set());
     setExpanded(true);
   }
@@ -96,6 +94,7 @@ export function ArrivalIsland({
 
   function openArrivalInbox() {
     if (!arrival) return;
+    mark(arrival.id, true);
     openInbox(arrival.address, Boolean(arrival.isVaulted), arrival.messageId);
     setExpanded(false);
     dismissArrival();
@@ -185,7 +184,7 @@ export function ArrivalIsland({
     };
   }, [active]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setPaused(paused);
   }, [paused, setPaused]);
 
@@ -194,6 +193,7 @@ export function ArrivalIsland({
   useEffect(() => {
     if (active) return;
     restoreFocusRef.current = false;
+    setExpanded(false);
     setHovered(false);
     setFocused(false);
     setGroups([]);
@@ -242,18 +242,10 @@ export function ArrivalIsland({
     ? codes.find(code => code.id === arrival.codeId) ?? null
     : null;
   const hasCodeArrival = Boolean(arrival?.codeId);
-  const otherCount = arrival
-    ? hasCodeArrival
-      ? Math.max(0, codes.length - (matchedCode ? 1 : 0))
-      : codes.length
-    : 0;
-
-  const liveById = useMemo(
-    () => new Map<string, RecentCode>(codes.map(code => [code.id, code] as const)),
-    [codes]
-  );
-  const frozenSet = new Set(groups.flat());
-  const newCount = expanded ? codes.filter(code => !frozenSet.has(code.id)).length : 0;
+  const extra = Math.max(0, (arrival?.count ?? 1) - 1);
+  const frozenSet = useMemo(() => new Set(groups.flatMap(group => group.ids)), [groups]);
+  const newCount = expanded ? Math.max(0, (arrival?.count ?? 0) - openedAtCount,
+    codes.filter(code => !frozenSet.has(code.id)).length) : 0;
 
   useEffect(() => {
     if (!authenticated) {
@@ -361,7 +353,7 @@ export function ArrivalIsland({
         ref={islandRef}
         className="op-mail-island arrival-island"
         role="group"
-        aria-label={expanded ? '最近验证码' : hideDetails ? '新邮件通知' : '新邮件'}
+        aria-label={expanded ? '最近来信' : hideDetails ? '新邮件通知' : '新邮件'}
         data-expanded={expanded ? 'true' : undefined}
         data-reduced-motion={reducedMotion ? 'true' : undefined}
         onPointerEnter={(event) => {
@@ -388,7 +380,7 @@ export function ArrivalIsland({
           {expanded ? (
             <>
               <h2 id={panelTitleId} className="arrival-title">
-                最近验证码
+                最近来信
                 {more ? <span className="sr-only">，还有更多记录</span> : null}
               </h2>
               <button
@@ -403,10 +395,13 @@ export function ArrivalIsland({
             </>
           ) : arrival ? (
             <>
-              {hasCodeArrival ? (
+              {!items.some(item => item.id === arrival.id) ? (
+                <div className="arrival-code-missing" aria-disabled="true">此条已不在展示范围</div>
+              ) : hasCodeArrival ? (
                 matchedCode ? (
                   <div className="arrival-code-slot">
-                    <CodeRow key={matchedCode.id} item={matchedCode} compact />
+                    <CodeRow key={matchedCode.id} item={matchedCode} compact
+                      onCopyActive={setCopying} onOpen={() => mark(matchedCode.id, true)} />
                   </div>
                 ) : (
                   <div className="arrival-code-missing" aria-disabled="true">
@@ -435,18 +430,18 @@ export function ArrivalIsland({
                   </span>
                 </button>
               )}
-              {otherCount > 0 ? (
-                <button
-                  ref={moreRef}
-                  type="button"
-                  className="arrival-icon-btn arrival-more-btn"
-                  aria-expanded={false}
-                  aria-label={`展开查看其他 ${otherCount} 条验证码`}
-                  onClick={expandPanel}
-                >
-                  <span aria-hidden="true">{formatUnreadCount(otherCount, '+')}</span>
-                </button>
-              ) : null}
+              <button
+                ref={moreRef}
+                type="button"
+                className="arrival-icon-btn arrival-more-btn"
+                aria-expanded={false}
+                aria-label={extra ? `展开最近来信，另有 ${formatUnreadCount(extra)} 封新邮件` : '展开最近来信'}
+                title="展开最近来信及验证码"
+                onClick={expandPanel}
+              >
+                {extra ? <span aria-hidden="true">{formatUnreadCount(extra, '+')}</span>
+                  : <ChevronDown aria-hidden="true" size={16} />}
+              </button>
               <button
                 ref={compactCloseRef}
                 type="button"
@@ -478,17 +473,23 @@ export function ArrivalIsland({
                 onPointerUp={endSwipe}
                 onPointerCancel={cancelSwipe}
               >
-                <div ref={listRef} className="arrival-list" role="list" aria-label="最近验证码">
-                  {groups.length === 0 && <div className="arrival-empty">暂无可用验证码</div>}
-                  <ListHoverPill selector=".op-code-row" />
-                  {groups.map(([first, ...older]) => {
+                <ul ref={listRef} className="arrival-list" aria-label="最近来信及验证码">
+                  <ListHoverPill tag="li" selector=".op-code-row, .op-notice" />
+                  {groups.map(({ ids: [first, ...older], notice }) => {
+                    if (notice) {
+                      const item = items.find(row => row.id === first);
+                      return item ? (
+                        <NoticeRow key={first} item={item} read={readIds.includes(first)}
+                          hideDetails={hideDetails} mark={mark} onOpen={closeIsland} openInbox={openInbox} />
+                      ) : <li key={first} className="arrival-row-missing">此条已不在展示范围</li>;
+                    }
                     const shown = unfolded.has(first);
                     return (
-                      <div className="arrival-row" role="listitem" key={first}>
+                      <li className="arrival-row" key={first}>
                         {(shown ? [first, ...older] : [first]).map(id => {
-                          const item = liveById.get(id);
+                          const item = codes.find(code => code.id === id);
                           return item ? (
-                            <CodeRow key={id} item={item} onOpen={closeIsland} />
+                            <CodeRow key={id} item={item} onOpen={() => { mark(id, true); collapse(false); }} />
                           ) : (
                             <div key={id} className="arrival-row-missing" aria-disabled="true">
                               此条已不在展示范围
@@ -506,10 +507,10 @@ export function ArrivalIsland({
                             {shown ? '收起较早验证码' : `同邮箱较早的 ${formatUnreadCount(older.length)} 条 ›`}
                           </button>
                         )}
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
                 <div className="arrival-new-slot" aria-live="polite">
                   {newCount > 0 ? (
                     <button
@@ -524,7 +525,7 @@ export function ArrivalIsland({
                     </button>
                   ) : (
                     <button type="button" className="arrival-collapse" onClick={() => collapse(true)}>
-                      {more ? '更多来信请查看邮箱' : `最近 ${formatUnreadCount(frozenSet.size)} 条`} · 收起 ↑
+                      最近 {formatUnreadCount(frozenSet.size)} 条 · 收起 ↑
                     </button>
                   )}
                 </div>

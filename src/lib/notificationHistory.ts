@@ -1,3 +1,5 @@
+import type { ArrivalRecord, RecentCode } from './recentCodes';
+
 interface Entry {
   id: string;
   archivedMs: number;
@@ -31,4 +33,66 @@ export function mergeNotificationHistory<T extends Entry>(
   if (result.length > 50) result.length = 50;
   return result.length === previous.length && result.every((item, i) => item === previous[i])
     ? previous : result;
+}
+
+type ArrivalHead = Pick<ArrivalRecord, 'id' | 'address' | 'messageId' | 'sender' | 'subject' | 'isVaulted' | 'expiresAt'>
+  & { codeId?: string };
+
+export type MailArrival = ArrivalHead & { count: number; queued?: ArrivalHead };
+
+function head(row: ArrivalRecord): ArrivalHead {
+  // The queue may outlive the code. Never copy its plaintext into alert state.
+  return {
+    id: row.id, address: row.address, isVaulted: row.isVaulted, messageId: row.messageId,
+    sender: row.sender, subject: row.subject, codeId: row.otp ? row.id : undefined,
+    expiresAt: row.expiresAt,
+  };
+}
+
+// A burst occupies a single slot. Keep only the latest waiting target while
+// a user is reading, hovering, or verifying a code in the current one.
+export function advanceArrival(
+  current: MailArrival | null, rows: ArrivalRecord[], newest?: ArrivalRecord,
+  options?: { partial?: boolean; freezeArrival?: boolean; count?: number },
+): MailArrival | null {
+  if (!current && (!newest || options?.freezeArrival)) return null;
+  const count = (current?.count ?? 0) + (newest ? options?.count ?? 1 : 0);
+  const deferred = current?.queued && rows.find(row => row.id === current.queued?.id);
+  const waiting = newest ?? deferred;
+  const pinned = current && rows.find(row => row.id === current.id);
+  if (current && options?.freezeArrival && (pinned || waiting || options.partial)) {
+    const queued = waiting ? head(waiting) : options.partial ? current.queued : undefined;
+    if (!newest && !pinned && queued === current.queued) return current;
+    const next = { ...(pinned ? head(pinned) : current), count, queued };
+    if (queued && current.queued && sameRecord(queued, current.queued)) next.queued = current.queued;
+    return sameRecord(current, next) ? current : next;
+  }
+  const row = waiting ?? pinned;
+  if (!row) return options?.partial ? current : null;
+  const next = { ...head(row), count };
+  return current && sameRecord(current, next) ? current : next;
+}
+
+export function resumeArrival(current: MailArrival | null, now: number): MailArrival | null {
+  if (!current?.queued) return current;
+  const { queued, ...visible } = current;
+  return queued.expiresAt > now ? { ...queued, count: current.count } : visible;
+}
+
+export type ArrivalGroup = { ids: string[]; notice?: boolean };
+
+// Freeze only IDs on expand. Redactions, revocations and expired codes must
+// still take effect immediately, without moving the rest of the list.
+export function arrivalGroups(items: readonly { id: string }[], codes: readonly RecentCode[]): ArrivalGroup[] {
+  const grouped = new Map<string, ArrivalGroup>();
+  const byId = new Map(codes.map(code => [code.id, code]));
+  const ordered = new Set([...items.slice(0, 5).map(row => row.id), ...byId.keys()]);
+  for (const id of ordered) {
+    const code = byId.get(id);
+    const key = code && code.platform !== '新邮件' ? code.aliasId + ':' + code.platform : id;
+    const group = grouped.get(key);
+    if (group) group.ids.push(id);
+    else grouped.set(key, { ids: [id], notice: !code });
+  }
+  return [...grouped.values()];
 }

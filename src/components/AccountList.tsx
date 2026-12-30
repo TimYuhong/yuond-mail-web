@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Check, RefreshCw } from 'lucide';
 import {
+  ArrowUpRight,
   ChevronDown,
   CircleAlert,
   Clock,
@@ -251,9 +253,12 @@ const AccountListCard = memo(function AccountListCard({
       }
     >
       <div className="account-list-metrics">
-        <span title="邮箱数">
-          <Mail aria-hidden="true" />
-          <strong>{count ?? '—'}</strong> 个邮箱
+        <span>
+          <Link className="account-mailboxes-link" to={`/accounts/${account.id}?section=mailboxes`}
+            state={cards.listState} {...cards.detailPreload} title="查看邮箱列表">
+            <Mail aria-hidden="true" />
+            <strong>{count ?? '—'}</strong> 个邮箱
+          </Link>
         </span>
         <span title="收件方式">
           <span className="sr-only">收件方式</span>
@@ -300,6 +305,9 @@ const AccountListCard = memo(function AccountListCard({
               className="account-list-issue-panel"
             >
               <p className="account-list-issue-text">{issue}</p>
+              {expanded && <Link className="account-logs-link" to={`/logs?account=${account.id}`}>
+                查看运行日志 <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>}
             </div>
           </motion.div>
         </div>

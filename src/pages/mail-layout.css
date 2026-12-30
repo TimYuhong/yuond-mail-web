@@ -493,6 +493,21 @@ button.ov-list-row:focus-visible {
   width: 100%;
   --mail-icon-size: 32px;
   --mail-action-gap: 6px;
+  --mail-row-height: 58px;
+  --mail-row-inset: 8px;
+  --mail-heading-height: 42px;
+  --mail-card-gap: 5px;
+  --mail-card-estimate: 124px;
+}
+
+/* Density only changes whitespace. Preserve address type, action hit
+   targets and room for a code even on a narrow touch screen. */
+html[data-list-density="compact"] .mail-page .mail-table {
+  --mail-row-height: 50px;
+  --mail-row-inset: 4px;
+  --mail-heading-height: 36px;
+  --mail-card-gap: 3px;
+  --mail-card-estimate: 112px;
 }
 @media (pointer: coarse) {
   .mail-page .mail-table { --mail-icon-size: 38px; }
@@ -503,8 +518,8 @@ button.ov-list-row:focus-visible {
   border-bottom: 1px solid var(--op-border-subtle);
 }
 .mail-page .mail-table [data-slot="table-head"] {
-  height: 42px;
-  padding-block: 8px;
+  height: var(--mail-heading-height);
+  padding-block: calc(var(--mail-row-inset) * .85);
   font-size: 13px;
   font-weight: 550;
   color: var(--op-text-2);
@@ -517,7 +532,7 @@ button.ov-list-row:focus-visible {
 /* Keep long lists cheap to render; preview rows stay outside this selector. */
 .mail-page .mail-table tbody tr[data-alias-row] {
   content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
+  contain-intrinsic-size: auto var(--mail-row-height);
 }
 
 /* Only the active row drops paint containment so the shared spring can
@@ -535,9 +550,10 @@ button.ov-list-row:focus-visible {
 .mail-table tr[data-expanded] > .mail-col-check { position: static; overflow: visible; }
 .mail-table .mail-col-check .inbox-message-active-bg {
   background: var(--op-tint);
+  border-radius: var(--ds-radius-inner);
 }
 .mail-table tr[data-expanded][data-state="selected"] .inbox-message-active-bg {
-  box-shadow: inset 0 -2px var(--op-accent);
+  box-shadow: inset 2px 0 var(--op-accent);
 }
 
 .mail-page .mail-table tbody tr[data-state="selected"] {
@@ -644,6 +660,19 @@ button.ov-list-row:focus-visible {
   .mail-page { gap: 16px; }
 }
 
+/* Give the address the entire first line in tighter columns. The unread
+   badge shares the metadata line instead of squeezing the domain. */
+@container (width < 1150px) {
+  .mail-table .mail-address-cell:has(.op-unread-pill) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+  }
+  .mail-table .mail-address-line:has(.op-unread-pill) { display: contents; }
+  .mail-table .mail-address-line > button { grid-column: 1 / -1; justify-self: start; }
+}
+
 /* Explicitly reserve the remainder for the address. A partially painted
    row may still contribute cells for columns hidden in the current layout. */
 @media (min-width: 768px) {
@@ -670,8 +699,8 @@ button.ov-list-row:focus-visible {
   .account-mail-list .mail-table { --account-col: 0px; --count-col: 0px; }
   .mail-page .vault-table { --enabled-col: 0px; --status-col: 0px; --vault-col: 0px; }
   .mail-page .mail-table tr[data-alias-row] td {
-    height: 58px;
-    padding-block: 8px;
+    height: var(--mail-row-height);
+    padding-block: var(--mail-row-inset);
     vertical-align: middle;
   }
   .mail-table .mail-col-check { width: var(--check-col); padding-inline: 16px 4px; }
@@ -716,16 +745,6 @@ button.ov-list-row:focus-visible {
     .account-mail-list .mail-col-enabled { display: none; }
     .mail-page .mail-table { --mail-action-gap: 4px; }
   }
-  @container (width < 1150px) {
-    .mail-table .mail-address-cell:has(.op-unread-pill) {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      align-items: center;
-      column-gap: 6px;
-    }
-    .mail-table .mail-address-line:has(.op-unread-pill) { display: contents; }
-    .mail-table .mail-address-line > button { grid-column: 1 / -1; justify-self: start; }
-  }
 }
 
 @media (max-width: 767px) {
@@ -735,11 +754,11 @@ button.ov-list-row:focus-visible {
   .mail-page .mail-table { --mail-icon-size: 40px; }
   .mail-page .mail-table tbody tr[data-alias-row] {
     display: grid;
-    contain-intrinsic-size: auto 124px;
+    contain-intrinsic-size: auto var(--mail-card-estimate);
     grid-template-columns: 18px minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 5px 8px;
-    padding: 10px 12px;
+    gap: var(--mail-card-gap) 8px;
+    padding: calc(var(--mail-row-inset) + 2px) 12px;
   }
   .mail-table tr[data-alias-row] :is(.mail-col-check, .mail-col-address, .mail-col-account,
     .mail-col-latest, .mail-col-status, .mail-col-count, .mail-col-actions),
@@ -754,6 +773,8 @@ button.ov-list-row:focus-visible {
   .mail-table .mail-address-line { align-items: flex-start; }
   .mail-table .mail-address-line > button {
     display: block;
+    min-height: 22px;
+    padding-inline: 0;
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: start;
@@ -770,7 +791,7 @@ button.ov-list-row:focus-visible {
   .mail-table :is(.mail-col-account, .mail-col-note) { grid-column: 2; grid-row: 2; }
   .mail-table .mail-col-latest { grid-column: 3; grid-row: 2; }
   .mail-table :is(.mail-col-status, .mail-col-count) { grid-column: 4; grid-row: 2; max-width: 88px; }
-  .mail-table .mail-col-note button { padding: 0; }
+  .mail-table .mail-col-note button { padding: 0; min-height: 22px; }
   .mail-table .mail-col-note svg { display: none; }
   .mail-table .mail-col-actions { grid-column: 1 / -1; }
   .mail-table .mail-actions { flex-wrap: wrap; margin-top: 3px; }

@@ -1,7 +1,37 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTableSpan } from '@/hooks/useTableSpan';
 
 type PreviewItem = { id: number; alias_id?: number };
+
+// Reuse a single viewport observer across the visible date groups. Only
+// the sentinel at a batch boundary changes when more rows are appended.
+export function useMailboxReveal(onReveal: (keys: Set<string>) => void) {
+  const handler = useRef(onReveal);
+  useLayoutEffect(() => { handler.current = onReveal; }, [onReveal]);
+  const observer = useRef<IntersectionObserver | null>(null);
+  return useCallback((node: HTMLElement | null) => {
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    observer.current ??= new IntersectionObserver(entries => {
+      const keys = new Set<string>();
+      for (const entry of entries) {
+        const key = entry.target.getAttribute('data-alias-reveal');
+        if (key && entry.isIntersecting && entry.target.isConnected) keys.add(key);
+      }
+      if (keys.size) startTransition(() => handler.current(keys));
+    }, { rootMargin: '400px 0px' });
+    const active = observer.current;
+    active.observe(node);
+    return () => active.unobserve(node);
+  }, []);
+}
+
+// Skip the non-interactive preview and its closing placeholder on all lists.
+export function adjacentMailbox(row: HTMLTableRowElement, direction: 'ArrowUp' | 'ArrowDown') {
+  const step = direction === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
+  let adjacent = row[step];
+  while (adjacent && !adjacent.matches('[data-alias-row]:not([inert])')) adjacent = adjacent[step];
+  return adjacent instanceof HTMLElement ? adjacent : null;
+}
 
 // Controls used inside mailbox rows; portals are rejected by row.contains().
 const PREVIEW_IGNORE_SELECTOR = [
@@ -59,7 +89,10 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     const topbar = workspace.parentElement?.querySelector('[data-r51-shell-topbar]');
     const footer = table.parentElement?.querySelector('.op-table-footer');
     const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
-    const viewports = vault ? [table, vault, outer] : [outer];
+    // External mailboxes can scroll within the flex panel on desktops and
+    // within the page on phones. Only pass remaining distance to the page.
+    const viewports = vault ? [table, vault, outer] :
+      table.closest('#aliases-table-panel') ? [table, outer] : [outer];
     const ports = viewports.map(el => ({
       el, start: el.scrollTop, origin: saved.get(el),
       events: el === document.documentElement ? document : el,
@@ -174,7 +207,9 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   );
 
   const finishClosing = useCallback((id: number) => {
-    setPreview(state => ({ ...state, exits: state.exits.filter(row => row.id !== id) }));
+    setPreview(state => state.exits.some(row => row.id === id)
+      ? { ...state, exits: state.exits.filter(row => row.id !== id) }
+      : state);
   }, []);
 
   const closeLatestPreview = useCallback(() => setPreview(closed), []);

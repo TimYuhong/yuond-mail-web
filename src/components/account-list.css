@@ -128,7 +128,9 @@
 .account-list .account-list-caption { display: block; }
 
 .account-list .account-list-sub {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   clear: both;
   margin: 3px 0 0;
   color: var(--op-text-2);
@@ -137,6 +139,32 @@
   letter-spacing: normal;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.account-list-sub a { min-width: 0; color: inherit; }
+.account-list-sub .account-identity-copy { margin-block: -3px; color: var(--op-text-3); }
+.account-list .account-mailboxes-link, .account-list .account-logs-link {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 4px;
+  text-underline-offset: 3px;
+}
+.account-list .account-logs-link { color: var(--op-accent); margin-top: 6px; font-size: 13px; }
+.account-list .account-list-card:is([data-status='error'], [data-status='warning']) {
+  border-color: color-mix(in srgb, var(--op-status-warn-text) 30%, var(--op-border));
+}
+.account-list .account-list-card[data-status='error'] {
+  border-color: color-mix(in srgb, var(--op-status-err-text) 36%, var(--op-border));
+}
+@media (hover: hover) and (pointer: fine) {
+  .account-list-sub .account-identity-copy { transition: opacity 150ms ease, color 150ms ease; }
+  .account-list-card:not(:hover, :focus-within) .account-identity-copy:not([data-copied='true']) { opacity: 0; }
+  .account-list :is(.account-mailboxes-link, .account-logs-link, .account-list-sub a):hover {
+    color: var(--op-accent); text-decoration: underline;
+  }
 }
 
 .account-list .account-list-status {
@@ -156,8 +184,9 @@
   height: 6px;
 }
 
-.account-list .account-list-status .op-status-dot.is-ok + span {
-  color: var(--op-status-ok-text);
+@media (pointer: coarse), (max-width: 759px) {
+  .account-list-sub .account-identity-copy { min-height: 34px; min-width: 34px; margin-block: 0; }
+  .account-list .account-mailboxes-link, .account-list .account-logs-link { min-height: 34px; }
 }
 
 .account-list .account-list-metrics {

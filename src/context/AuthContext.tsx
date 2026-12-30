@@ -1,4 +1,5 @@
-import { mergeNotificationHistory, sameRecord } from '../lib/notificationHistory';
+import { restoreTaskSession } from '../lib/tasks';
+import { advanceArrival, mergeNotificationHistory, resumeArrival, type MailArrival } from '../lib/notificationHistory';
 import React, { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
@@ -50,16 +51,7 @@ export interface MailNotification {
   subject?: string;
 }
 
-// A short-lived preview only. Never put OTPs in notification history.
-export interface MailArrival {
-  id: string;
-  codeId?: string;
-  messageId?: number;
-  isVaulted?: boolean;
-  address: string;
-  sender?: string;
-  subject?: string;
-}
+export type { MailArrival };
 
 type MailListener = (addresses: string[], source?: 'poll') => void;
 
@@ -101,6 +93,7 @@ interface AuthContextValue {
   booting: boolean;
   authenticated: boolean;
   sessionGen: number;
+  inboxSessionKey: object;
   session: SessionInfo | null;
   sseConnected: boolean;
   unreadMap: Record<string, UnreadEntry>;
@@ -181,6 +174,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const unreadRequest = useRef<{ pending: boolean } | null>(null);
   const authGenRef = useRef(0);
   const [sessionGen, setSessionGen] = useState(0);
+  // A route can keep a weak bookmark while the user visits another page.
+  // Rotating the key invalidates it even when the inbox is unmounted.
+  const [mailScope, setMailScope] = useState(0);
+  const inboxSessionKey = useMemo(() => ({}), [sessionGen, hideDetails, mailScope]);
   const authenticatedRef = useRef(false);
   const sessionIdentityRef = useRef('');
 
@@ -258,6 +255,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         closeActiveNotifications();
         authGenRef.current += 1;
         setSessionGen(authGenRef.current);
+      }
+      if (!authenticatedRef.current || sessionIdentityRef.current !== nextIdentity) {
+        void restoreTaskSession(sess.admin?.username ?? '', sess.expires_at ?? '');
       }
       sessionIdentityRef.current = nextIdentity;
       authenticatedRef.current = true;
@@ -482,6 +482,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const onSnapshot = useCallback((rows: ArrivalRecord[], newest?: ArrivalRecord, options?: ArrivalSnapshotOptions) => {
     if (!isCurrent()) return;
+    if (options?.reset) {
+      setNotifications([]);
+      setArrival(null);
+      return;
+    }
     const incoming = rows.map(row => ({
       id: row.id, address: row.address, isVaulted: row.isVaulted,
       archivedMs: row.archivedMs, messageId: row.messageId, expiresAt: row.expiresAt,
@@ -490,17 +495,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }));
     const now = Date.now();
     setNotifications(previous => mergeNotificationHistory(previous, incoming, Boolean(options?.partial), now));
-    setArrival(current => {
-      if (options?.freezeArrival) return current;
-      const row = newest ?? rows.find(r => r.id === current?.id);
-      if (!row) return options?.partial ? current : null;
-      const next = {
-        id: row.id, address: row.address, isVaulted: row.isVaulted, messageId: row.messageId,
-        sender: row.sender, subject: row.subject, codeId: row.otp ? row.id : undefined,
-      };
-      return current && sameRecord(current, next) ? current : next;
-    });
-    if (!newest || !desktopNotifyEnabledRef.current || typeof Notification === 'undefined' ||
+    setArrival(current => advanceArrival(current, rows, newest, options));
+    if (!newest || options?.freezeArrival || !desktopNotifyEnabledRef.current || typeof Notification === 'undefined' ||
         Notification.permission !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
     // Desktop notifications can outlive the tab. Never embed the code in the OS history.
     const { id, address, isVaulted, messageId, sender, subject } = newest;
@@ -535,6 +531,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
   const syncArrivals = recent.refresh;
   const arrivalId = arrival?.id;
+  useEffect(() => {
+    if (!recent.paused && arrival?.queued) {
+      const now = Date.now();
+      setArrival(current => resumeArrival(current, now));
+    }
+  }, [recent.paused, arrival?.queued]);
   const remaining = useRef(6500);
   useEffect(() => { remaining.current = 6500; }, [arrivalId]);
   useEffect(() => {
@@ -674,6 +676,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!active()) return;
       setSseConnected(true);
       tracker.changed(++notifSeqRef.current);
+      api.resetInboxScope();
+      setMailScope(scope => scope + 1);
       window.dispatchEvent(new Event('yuond:mail-scope'));
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
@@ -858,12 +862,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authenticated, inboxTarget, scheduleUnreadRefresh]);
 
   const core = useMemo<AuthCore>(() => ({
-    booting, authenticated, sessionGen, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
+    booting, authenticated, sessionGen, inboxSessionKey, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
     desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
     sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
     copyWithFeedback, login, logout, refreshUnread, refreshVaultUnread, publishVaultUnread, refreshSession, handleSessionRevoked,
   }), [
-    booting, authenticated, sessionGen, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
+    booting, authenticated, sessionGen, inboxSessionKey, session, sseConnected, dismissArrival, hideDetails, setHideDetails,
     desktopNotifyEnabled, desktopNotifyPermission, setDesktopNotifyEnabled,
     sendTestDesktopNotification, subscribeMail, inboxTarget, openInbox, closeInbox,
     copyWithFeedback, login, logout, refreshUnread, refreshVaultUnread, publishVaultUnread, refreshSession, handleSessionRevoked,

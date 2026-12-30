@@ -49,3 +49,52 @@ test('only one outstanding batch per account, even across entry points', () => {
   releaseNew();
   reserveBatch(1)();
 });
+
+test('tab receipts survive refresh without exposing task details or reviving writes', async () => {
+  const { restoreTaskSession } = await import('../src/lib/tasks.ts');
+  const store = new Map<string, string>();
+  const previous = ['location', 'sessionStorage'].map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  Object.defineProperties(globalThis, {
+    location: { configurable: true, value: { pathname: '/demo/admin/' } },
+    sessionStorage: { configurable: true, value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    } },
+  });
+  try {
+    const until = new Date(Date.now() + 3600000).toISOString();
+    clearTaskSession();
+    await restoreTaskSession('demo-admin', until);
+    startTask('检测 MX', 'private.test')({ state: 'done', summary: 'do-not-store', addresses: ['alias@private.test'], requestId: 'secret' });
+    const late = startTask('随机生成邮箱', 'private.test');
+    await Promise.resolve();
+    assert.equal(store.size, 1);
+    const [[key, receipt]] = store;
+    assert.doesNotMatch(receipt, /secret|do-not-store|private|alias|demo-admin/);
+    clearTaskSession();
+    assert.equal(store.size, 0);
+    store.set(key, receipt);
+    await restoreTaskSession('demo-admin', until);
+    late({ state: 'done', summary: 'stale' });
+    assert.deepEqual(getTasks().map(task => task.state), ['verify', 'done']);
+    assert.ok(getTasks().every(task => !task.addresses && !task.requestId && task.subject === '历史摘要'));
+    clearTaskSession();
+    store.set(key, receipt);
+    await restoreTaskSession('another-admin', until);
+    assert.deepEqual(getTasks(), []);
+    assert.equal(store.size, 0);
+    store.set(key, receipt);
+    const pending = restoreTaskSession('demo-admin', until);
+    clearTaskSession();
+    await pending;
+    assert.deepEqual(getTasks(), []);
+    assert.equal(store.size, 0);
+  } finally {
+    clearTaskSession();
+    ['location', 'sessionStorage'].forEach((key, i) => {
+      if (previous[i]) Object.defineProperty(globalThis, key, previous[i]!);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+});

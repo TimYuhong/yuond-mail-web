@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <script>
       try {
+        if (localStorage.getItem('yuond:list-density') === 'compact') {
+          document.documentElement.dataset.listDensity = 'compact'
+        }
         const accent = localStorage.getItem('yuond_mail_accent')
         if (['teal', 'coral', 'amber', 'forest', 'iris', 'rose', 'carbon'].includes(accent)) {
           document.documentElement.dataset.accent = accent

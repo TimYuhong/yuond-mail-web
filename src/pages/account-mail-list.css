@@ -1,6 +1,7 @@
 /* All date groups share one set of column widths, even when a group has
    no IMAP credentials or its rows are outside the painted area. */
 #alias-date-directories { container: alias-directory / inline-size; }
+.account-mail-list { scroll-margin-top: 12px; }
 .account-mail-list .acct-group-head {
   padding: 5px 14px;
   min-height: 38px;

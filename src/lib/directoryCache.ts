@@ -60,7 +60,7 @@ export class DirectoryCache {
         if (controller.signal.aborted || this.sessionEpoch !== sessionEpoch) {
           throw createAbortError();
         }
-        if (this.epoch === epoch) {
+        if (ttlMs > 0 && this.epoch === epoch) {
           this.entries.set(key, { value, expiresAt: this.now() + ttlMs, epoch });
         }
         return value;

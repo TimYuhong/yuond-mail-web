@@ -982,7 +982,9 @@ export function OverviewPage() {
               {' · '}{activeTask.title}
             </span>
             <Button variant="outline" size="sm" asChild>
-              <Link to="/tasks">查看任务</Link>
+              <Link to={attention.length ? '/tasks?filter=attention' : '/tasks?filter=running'}>
+                {attention.length ? '查看需处理任务' : '查看进行中任务'}
+              </Link>
             </Button>
           </div>
         )}

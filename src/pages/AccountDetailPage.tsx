@@ -2,8 +2,9 @@ import { ListHoverPill } from '@/components/ListHoverPill';
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { MailboxListToolbar } from '@/components/MailboxListToolbar';
-import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
-import { useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { matchingDates, restoreDates, type DirectoryState } from '@/lib/mailboxDirectory';
+import { adjacentMailbox, useMailboxReveal } from '@/components/useMailPreviewRows';
+import { useMailboxPreview } from '@/components/LatestMailPreview';
 import { useUnreadPreviewWarmup } from '@/components/useUnreadPreviewWarmup';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { MailStatLink } from '../components/MailArtwork';
@@ -119,10 +120,6 @@ const INITIAL_VISIBLE_ALIAS_ROWS = 10;
 const VISIBLE_ALIAS_ROW_BATCH = 30;
 const warmupAliasId = (item: AliasItem) => item.id;
 
-function sameGroupKeys(current: Set<string>, nextKeys: string[]): boolean {
-  return current.size === nextKeys.length && nextKeys.every((key) => current.has(key));
-}
-
 function isAutoCreationActive(info: AutoCreationInfo | null): boolean {
   if (!info) return false;
   const state = (info.task_state || info.status || '').toLowerCase();
@@ -206,7 +203,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const { handlers, light } = useAccountLight();
   const navigate = useNavigate();
   const { accountsPath, listName } = useAccountsReturnPath();
-  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, sessionGen } = useAuthCore();
   const reducedMotion = usePrefersReducedMotion();
   const unreadMap = useUnreadMap();
   const vaultUnread = useVaultUnread();
@@ -246,7 +243,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const pendingFocusIdRef = useRef<number | null>(null);
   const groupsRef = useRef<AliasDateGroup[]>([]);
   const initialGroupRef = useRef(false);
-  const prevQueryRef = useRef('');
+  const savedDirectory = useRef<(DirectoryState & { session: number; workspaceY: number; windowY: number }) | null>(null);
+  const { search } = useLocation();
+  const jumpToMailboxes = useRef(new URLSearchParams(search).get('section') === 'mailboxes');
   const detailRequest = useRef<AbortController | null>(null);
   const vaultRequest = useRef<AbortController | null>(null);
   const mailHostRequest = useRef<AbortController | null>(null);
@@ -406,7 +405,11 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       (!q || a.address.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q)));
   }, [aliases, query, unreadFilter]);
 
-  const groups = useMemo(() => groupAliasesByDate(filtered), [filtered]);
+  const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
+  const allGroups = useMemo(() => groupAliasesByDate(aliases), [aliases]);
+  const hasQuery = unreadOnly || Boolean(query.trim());
+  const groups = useMemo(() => hasQuery ? matchingDates(allGroups, filteredIds) : allGroups,
+    [hasQuery, allGroups, filteredIds]);
   // Only mounted rows participate in preview, warmup and focus restoration.
   // A collapsed group must never retain an open message or a pending exit.
   const directories = useMemo(() => groups.map(group => {
@@ -434,15 +437,13 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
   useUnreadPreviewWarmup(visibleItems, sessionGen, getUnread, warmupAliasId, directoryPanel);
   const {
-    colSpan, headerRef,
-    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
-  } = useMailPreviewRows(visibleItems, reducedMotion);
+    headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
+  } = useMailboxPreview(visibleItems, reducedMotion);
 
   useLayoutEffect(() => {
     closeLatestPreview();
   }, [closeLatestPreview, query, unreadOnly, sessionGen]);
 
-  const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
   useLayoutEffect(() => {
     groupsRef.current = groups;
   }, [groups]);
@@ -466,17 +467,28 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   }, [groups]);
 
   useLayoutEffect(() => {
-    const q = unreadOnly ? 'unread:' + query.trim() : query.trim();
-    const prev = prevQueryRef.current;
-    if (q && q !== prev) {
-      const nextKeys = groups.map((g) => g.key);
-      setOpenGroupKeys((current) => (sameGroupKeys(current, nextKeys) ? current : new Set(nextKeys)));
-    } else if (!q && prev) {
-      const nextKeys = groups[0] ? [groups[0].key] : [];
-      setOpenGroupKeys((current) => (sameGroupKeys(current, nextKeys) ? current : new Set(nextKeys)));
-    }
-    prevQueryRef.current = q;
-  }, [query, unreadOnly, groups]);
+    if (!jumpToMailboxes.current || !account || loading) return;
+    const section = directoryPanel.current?.closest<HTMLElement>('.account-mail-list');
+    if (!section) return;
+    const frame = requestAnimationFrame(() => {
+      jumpToMailboxes.current = false;
+      section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      section.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [account, loading]);
+
+  // Capture before the shorter list clamps the scrollport. Apply the saved
+  // offsets only after the original dates and their loaded rows are back.
+  useLayoutEffect(() => {
+    const saved = savedDirectory.current;
+    if (!saved || hasQuery) return;
+    savedDirectory.current = null;
+    if (saved.session !== sessionGen) return;
+    const workspace = directoryPanel.current?.closest<HTMLElement>('.yuond-workspace-scroll');
+    if (workspace && saved.workspaceY) workspace.scrollTop = saved.workspaceY;
+    if (saved.windowY) window.scrollTo({ top: saved.windowY, behavior: 'instant' });
+  }, [hasQuery, sessionGen]);
 
   useEffect(() => {
     const pendingId = pendingFocusIdRef.current;
@@ -487,42 +499,22 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ?.focus();
   }, [groups, openGroupKeys, visibleCounts]);
 
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return;
-    const container = document.getElementById('alias-date-directories');
-    if (!container) return;
-    const sentinels = container.querySelectorAll<HTMLElement>('[data-alias-reveal]');
-    if (sentinels.length === 0) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const keys: string[] = [];
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const key = entry.target.getAttribute('data-alias-reveal');
-          if (key && !keys.includes(key)) keys.push(key);
-        }
-        if (keys.length === 0) return;
-        setVisibleCounts((prev) => {
-          let changed = false;
-          const next = { ...prev };
-          for (const key of keys) {
-            const group = groupsRef.current.find((entry) => entry.key === key);
-            if (!group) continue;
-            const current = prev[key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
-            const limit = Math.min(group.items.length, current + VISIBLE_ALIAS_ROW_BATCH);
-            if (limit > current) {
-              next[key] = limit;
-              changed = true;
-            }
-          }
-          return changed ? next : prev;
-        });
-      },
-      { rootMargin: '320px 0px' }
-    );
-    sentinels.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [groups, openGroupKeys, visibleCounts]);
+  const revealRows = useMailboxReveal(keys => {
+    setVisibleCounts(prev => {
+      let next = prev;
+      for (const key of keys) {
+        if (!openGroupKeys.has(key)) continue;
+        const group = groups.find(entry => entry.key === key);
+        if (!group) continue;
+        const current = prev[key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
+        const limit = Math.min(group.items.length, current + VISIBLE_ALIAS_ROW_BATCH);
+        if (limit <= current) continue;
+        if (next === prev) next = { ...prev };
+        next[key] = limit;
+      }
+      return next;
+    });
+  });
 
   const revealGroupCount = useCallback((key: string, minimum: number) => {
     setVisibleCounts((prev) => {
@@ -552,10 +544,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         event.preventDefault();
         // Normal movement stays inside the current date group. Only a group boundary
         // needs a document lookup or another batch of rows.
-        const step = event.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
-        let adjacent = event.currentTarget[step];
-        while (adjacent && !adjacent.hasAttribute('data-alias-id')) adjacent = adjacent[step];
-        if (adjacent instanceof HTMLElement) {
+        const adjacent = adjacentMailbox(event.currentTarget, event.key);
+        if (adjacent) {
           adjacent.focus();
           return;
         }
@@ -1164,11 +1154,34 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const allFilteredSelected = filtered.length > 0 && selectedItems.length === filtered.length;
   const someFilteredSelected = selectedIds.size > 0 && !allFilteredSelected;
   const allGroupsOpen = groups.length > 0 && groups.every((g) => openGroupKeys.has(g.key));
-  const hasQuery = unreadOnly || Boolean(query.trim());
-  const clearSearch = () => {
-    setQuery('');
-    setVisibleCounts({});
-    document.getElementById('account-alias-search')?.focus();
+  const updateDirectory = (text: string, onlyUnread: boolean) => {
+    const filtering = onlyUnread || Boolean(text.trim());
+    if (filtering && !hasQuery) {
+      const workspace = directoryPanel.current?.closest<HTMLElement>('.yuond-workspace-scroll');
+      savedDirectory.current = {
+        session: sessionGen, open: openGroupKeys, visible: visibleCounts,
+        workspaceY: workspace?.scrollTop ?? 0, windowY: window.scrollY,
+      };
+    }
+    if (filtering && (onlyUnread !== unreadOnly || text.trim() !== query.trim())) {
+      // Derive matches from the new query in this render, without committing
+      // a collapsed table and then expanding it in a second layout pass.
+      setOpenGroupKeys(new Set(allGroups.map(group => group.key)));
+      setVisibleCounts({});
+    } else if (!filtering && hasQuery) {
+      const saved = savedDirectory.current;
+      if (saved?.session === sessionGen) {
+        const restored = restoreDates(allGroups, saved);
+        setOpenGroupKeys(restored.open);
+        setVisibleCounts(restored.visible);
+      }
+    }
+    setUnreadOnly(onlyUnread);
+    setQuery(text);
+  };
+  const clearSearch = (onlyUnread = unreadOnly) => {
+    updateDirectory('', onlyUnread);
+    document.getElementById('account-alias-search')?.focus({ preventScroll: true });
   };
   const selectLabel = `${hasQuery ? '全选匹配的' : '全选'} ${filtered.length} 个${allGroupsOpen ? '' : '（含折叠组）'}`;
   const collapsedCount = groups.reduce((sum, group) => openGroupKeys.has(group.key)
@@ -1955,14 +1968,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           </section>
         </div>
 
-        <section className="op-card account-mail-list overflow-hidden">
+        <section className="op-card account-mail-list overflow-hidden" aria-label="外部邮箱" tabIndex={-1}>
           <div className="op-toolbar-strip space-y-2.5">
             <MailboxListToolbar
               title="外部邮箱"
               count={aliases.length}
               unread={unreadMailboxes}
               unreadOnly={unreadOnly}
-              onUnreadChange={next => { setVisibleCounts({}); setUnreadOnly(next); }}
+              onUnreadChange={next => updateDirectory(query, next)}
               controls="alias-date-directories"
               headingAction={groups.length > 1 ? (
                 <Button
@@ -1984,12 +1997,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 id="account-alias-search"
                 label="搜索本主号的外部邮箱地址或标签"
                 value={query}
-                onClear={clearSearch}
+                onClear={() => clearSearch()}
                 placeholder="搜索邮箱或标签"
-                onChange={nextQuery => {
-                  if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
-                  setQuery(nextQuery);
-                }}
+                onChange={text => updateDirectory(text, unreadOnly)}
               />
               {filtered.length > 0 && (
                 <label className="flex h-[var(--console-control-height)] shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 text-xs text-[var(--op-text-2)] select-none"
@@ -2111,7 +2121,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                   </p>
                 </div>
                 {hasQuery ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => { setUnreadOnly(false); clearSearch(); }}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => clearSearch(false)}>
                     清空筛选
                   </Button>
                 ) : (
@@ -2220,7 +2230,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                             <TableBody>
                               {rows.map((item, rowIndex) => {
                                 const expanded = expandedAliasId === item.id;
-                                const closing = exits.find(row => row.id === item.id);
                                 return (
                                   <Fragment key={item.id}>
                                     <AccountAliasRow
@@ -2245,30 +2254,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                                       onGetLinkCopyValue={getLinkCopyValue}
                                       onRowKeyDown={handleRowKeyDown}
                                     />
-                                    {expanded ? (
-                                      <LatestMailPreview
-                                        key={item.address}
-                                        address={item.address}
-                                        aliasId={item.id}
-                                        colSpan={colSpan}
-                                        openingHeight={openingHeight}
-                                        reducedMotion={reducedMotion}
-                                        inboxOpen={Boolean(
-                                          inboxTarget && !inboxTarget.isVaulted &&
-                                          inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
-                                        )}
-                                        onOpen={messageId => openInbox(item.address, false, messageId)}
-                                        onClose={dismissPreview}
-                                      />
-                                    ) : closing ? (
-                                      <ClosingPreviewRow
-                                        colSpan={colSpan}
-                                        rowId={item.id}
-                                        height={closing.height}
-                                        reducedMotion={reducedMotion}
-                                        onFinish={finishClosing}
-                                      />
-                                    ) : null}
+                                    {renderPreview(item)}
                                   </Fragment>
                                 );
                               })}
@@ -2276,6 +2262,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           </Table>
                           {rows.length < group.items.length ? (
                             <div
+                              key={rows.length}
+                              ref={revealRows}
                               data-alias-reveal={group.key}
                               aria-hidden="true"
                               style={{ height: 1, marginTop: -1, pointerEvents: 'none' }}

@@ -1,6 +1,6 @@
 import { historyQuery, parseHistory, HISTORY_SIZE, type InboxFilter } from './inboxHistory';
 import { clearTaskSession, batchReceipt, reserveBatch, startTask } from './tasks';
-import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, directoryCache } from './directoryCache';
+import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, DirectoryCache, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
 import type {
@@ -288,9 +288,15 @@ class MailWebApi {
   csrfToken = '';
   onUnauthorized?: () => void;
   private sessionSeq = 0;
+  private readonly inboxReads = new DirectoryCache();
+
+  resetInboxScope() {
+    this.inboxReads.clearAll();
+  }
 
   resetSession(): void {
     this.sessionSeq += 1;
+    this.resetInboxScope();
     clearTaskSession();
     this.csrfToken = '';
     mailCache.clearAll();
@@ -302,6 +308,7 @@ class MailWebApi {
   }
 
   resetDirectorySession(): void {
+    this.resetInboxScope();
     clearTaskSession();
     directoryCache.clearAll();
   }
@@ -351,6 +358,7 @@ class MailWebApi {
     });
     onRequestId?.(res.headers.get('X-Request-ID') ?? '');
     const current = this.sessionSeq === reqSeq;
+    if (res.ok && current && isWrite) this.inboxReads.invalidate();
     if (res.ok && current && invalidateDirectory) {
       directoryCache.invalidate();
     }
@@ -960,10 +968,13 @@ class MailWebApi {
 
   async listInbox(filter: InboxFilter, cursor: string | null, signal: AbortSignal, limit = HISTORY_SIZE, after?: string | null) {
     const query = historyQuery(filter, cursor, limit, after);
-    const result = await this.requestJson<unknown>(`${getMailBoxBase()}/inbox?${query}`, {
-      cache: 'no-store', signal,
-    });
-    return parseHistory(result, filter, limit);
+    const url = `${getMailBoxBase()}/inbox?${query}`;
+    const read = async (subscriber: AbortSignal) => parseHistory(
+      await this.requestJson<unknown>(url, { cache: 'no-store', signal: subscriber }), filter, limit
+    );
+    // Arrival probes must run against a fresh snapshot. For ordinary pages
+    // share only simultaneous reads, never retain headers after completion.
+    return limit === 1 ? read(signal) : this.inboxReads.load(url, 0, read, signal);
   }
 
   async recentArrivals(signal: AbortSignal, target?: { aliasId: number; messageId: number }) {

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
-import { useMatch } from 'react-router-dom';
+import { useAuthCore } from '@/context/AuthContext';
+import { useMailPreviewRows } from './useMailPreviewRows';
 import { MailCode } from './MailCode';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { formatShortTime } from '@/lib/format';
@@ -10,6 +11,7 @@ import { useLatestMail } from './useLatestMail';
 interface PreviewProps {
   address: string;
   aliasId: number;
+  vaulted: boolean;
   rowId?: number;
   openingHeight: number;
   inboxOpen: boolean;
@@ -35,15 +37,20 @@ const movingPorts = new WeakMap<HTMLElement, Animation>();
 function boundScrollport(element: HTMLElement, animation: Animation) {
   const port = element.closest<HTMLElement>('.vault-table-panel > [data-slot="table-container"]');
   if (!port) return;
+  // Full batches already have a definite scrollport on short screens.
+  // Avoid any synchronous height reads in this common path.
+  if (port.parentElement?.hasAttribute('data-full-batch') && window.innerHeight <= 1200) return;
   if (!movingPorts.has(port)) {
     if (port.scrollHeight <= port.clientHeight + 1) return;
-    port.style.setProperty('--vault-fold-limit', port.getBoundingClientRect().height + 'px');
+    // A custom property inherited by every row forced style recalculation
+    // throughout the table at both ends of each animation.
+    port.style.maxHeight = port.getBoundingClientRect().height + 'px';
   }
   movingPorts.set(port, animation);
   const release = () => {
     if (movingPorts.get(port) !== animation) return;
     movingPorts.delete(port);
-    port.style.removeProperty('--vault-fold-limit');
+    port.style.removeProperty('max-height');
   };
   animation.finished.then(release, release);
 }
@@ -243,10 +250,42 @@ export function MailPreviewPanel({
   );
 }
 
+type Mailbox = { id: number; alias_id?: number; address: string };
+
+// All three lists share the same drawer hand-off and exit animation. Never
+// confuse a vault row's own id (selection) with the alias id (mail access).
+export function useMailboxPreview(items: readonly Mailbox[], reducedMotion: boolean, vaulted = false) {
+  const { openInbox, inboxTarget } = useAuthCore();
+  const {
+    colSpan, headerRef, expandedAliasId, exits, openingHeight,
+    toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+  } = useMailPreviewRows(items, reducedMotion);
+
+  function renderPreview(item: Mailbox, inert?: boolean) {
+    if (expandedAliasId === item.id) {
+      const aliasId = vaulted ? item.alias_id : item.id;
+      if (aliasId === undefined) return null;
+      const inboxOpen = !!inboxTarget && Boolean(inboxTarget.isVaulted) === vaulted &&
+        inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase();
+      return (
+        <LatestMailPreview key={item.address} address={item.address} aliasId={aliasId}
+          rowId={item.id} vaulted={vaulted} inboxOpen={inboxOpen} inert={inert}
+          colSpan={colSpan} openingHeight={openingHeight} reducedMotion={reducedMotion}
+          onOpen={messageId => openInbox(item.address, vaulted, messageId)} onClose={dismissPreview} />
+      );
+    }
+    if (!exits.length) return null;
+    const closing = exits.find(row => row.id === item.id);
+    return closing && <ClosingPreviewRow colSpan={colSpan} rowId={item.id}
+      height={closing.height} reducedMotion={reducedMotion} onFinish={finishClosing} />;
+  }
+
+  return { colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview };
+}
+
 export function LatestMailPreview({
-  address, aliasId, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan,
+  address, aliasId, vaulted, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan,
 }: PreviewProps) {
-  const vaulted = Boolean(useMatch('/vault'));
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
   const mail = error ? null : message;
   const sender = parseSender(mail?.from ?? '');

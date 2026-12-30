@@ -11,6 +11,7 @@ import { MailRowContent, useNoticeHistory } from '@/components/MailNotificationP
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ListHoverPill } from '@/components/ListHoverPill';
 import { MailActiveBackground } from '@/components/MailActiveBackground';
+import { HistoryDivider } from '@/components/HistoryDivider';
 import { HistoryReader } from '@/components/HistoryReader';
 import { SearchableSelect } from '@/design-system/patterns';
 import { useAuthCore, useRecentCodes, useVaultUnread } from '@/context/AuthContext';
@@ -21,7 +22,7 @@ import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useUnreadSummary } from '@/hooks/useUnreadSummary';
 import { api } from '@/lib/api';
 import { formatAccountDisplay, formatShortTime } from '@/lib/format';
-import { allMail, messageKey, newerThan, type InboxFilter, type InboxItem } from '@/lib/inboxHistory';
+import { allMail, messageKey, newerThan, type InboxFilter, type InboxItem, type MailDirection } from '@/lib/inboxHistory';
 import { parseSender } from '@/lib/mailSender';
 import type { Account } from '@/lib/types';
 import './console-layout.css';
@@ -62,8 +63,8 @@ function History() {
   const { items: notices, mark } = useNoticeHistory();
   const external = useUnreadSummary();
   const vault = useVaultUnread();
-  const { result, pending, switching, error, news, busy, filter, toggle, scopeVersion,
-    modify, reload, turn, retry, transitionKey, current, select, write } = useInboxHistory();
+  const { result, pending, crossing, switching, error, news, busy, filter, toggle, scopeVersion,
+    modify, reload, turn, retry, transitionKey, current, select, write, remember } = useInboxHistory();
   const [mobile, setMobile] = useState(false);
   useLayoutEffect(() => {
     const media = window.matchMedia('(max-width: 767px), (max-width: 1023px) and (max-height: 500px)');
@@ -78,6 +79,28 @@ function History() {
   const [directoryVersion, loadAccounts] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   useListTransition(list, transitionKey, '[data-slot="table-body"]');
+  const save = useRef(remember);
+  useLayoutEffect(() => { save.current = remember; }, [remember]);
+  useLayoutEffect(() => {
+    const panel = list.current;
+    return () => save.current(panel?.scrollTop ?? 0);
+  }, []);
+  const committed = result?.request;
+  useLayoutEffect(() => {
+    const panel = list.current;
+    if (!panel || !committed) return;
+    if (committed.resume) panel.scrollTop = committed.resume.top;
+    if (!committed.step) return;
+    const button = panel.querySelector<HTMLElement>('[data-selected] .op-notice-open');
+    if (!button) return;
+    if (committed.step.focus && !mobile &&
+        (document.activeElement === document.body || panel.contains(document.activeElement))) {
+      button.focus({ preventScroll: true });
+    }
+    // Scroll only this viewport. The mobile reader covers the list while
+    // navigating, but Back must land on the correct page and delivery.
+    panel.scrollTop = committed.step.direction === 1 ? 0 : panel.scrollHeight;
+  }, [committed]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -182,7 +205,7 @@ function History() {
     follow.current = focus || mobile ? null : messageKey(mail);
     // At either edge the active toolbar button becomes disabled. Keep the
     // keyboard in the reader so Escape and the opposite direction still work.
-    if (!focus && (mail === rows[0] || mail === rows.at(-1))) {
+    if (!focus && ((mail === rows[0] && page === 1) || (mail === rows.at(-1) && !result?.next_cursor))) {
       document.activeElement?.closest('.history-reader-bar')
         ?.querySelector<HTMLButtonElement>('.history-reader-back')?.focus({ preventScroll: true });
     }
@@ -193,6 +216,12 @@ function History() {
       button?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     }
   };
+  function navigate(direction: MailDirection, focus = false) {
+    if (!current || crossing || switching || error) return;
+    const target = direction === 1 ? next : previous;
+    if (target) step(target, focus);
+    else turn(direction, current, focus);
+  }
   const handleKey = (event: React.KeyboardEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ||
         event.nativeEvent.isComposing || !(event.target instanceof HTMLElement) ||
@@ -203,18 +232,20 @@ function History() {
       return;
     }
     if (hideDetails || switching || error || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const direction = event.key === 'ArrowUp' ? -1 : 1;
     if (current && (event.target === list.current || event.target.closest('.history-reader-bar'))) {
       event.preventDefault();
-      const target = event.key === 'ArrowUp' ? previous : next;
-      if (target) step(target, event.target === list.current);
+      navigate(direction, event.target === list.current);
       return;
     }
     if (!event.target.matches('.op-notice-open')) return;
     event.preventDefault();
     const buttons = list.current?.querySelectorAll('.op-notice-open');
     const origin = buttons ? Array.from(buttons).indexOf(event.target) : -1;
-    const target = rows[origin + (event.key === 'ArrowUp' ? -1 : 1)];
+    if (origin < 0 || crossing) return;
+    const target = rows[origin + direction];
     if (target) step(target, true);
+    else turn(direction, rows[origin], true);
   };
 
   return (
@@ -287,7 +318,7 @@ function History() {
           </ScrollArea>
           <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
             <span role="status" className="tabular-nums">
-              {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
+              {error ? '加载失败' : !result ? '正在加载…' : crossing ? '正在翻页…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}
             </span>
             <div className="flex items-center gap-1">
               {page > 2 && <Button variant="ghost" size="xs" disabled={locked} onClick={reload}>最新</Button>}
@@ -296,9 +327,11 @@ function History() {
             </div>
           </footer>
         </div>
-        <HistoryReader item={current} mobile={mobile} previous={previous} next={next} hidden={hideDetails}
-          busy={!!current && busy.has(messageKey(current))}
-          onRead={onRead} onDelete={remove} onClose={close} onSelect={step} />
+        <HistoryDivider />
+        <HistoryReader item={current} mobile={mobile} hidden={hideDetails}
+          previous={!!previous || page > 1} next={!!next || !!result?.next_cursor} crossing={crossing}
+          busy={!!crossing || (!!current && busy.has(messageKey(current)))}
+          onRead={onRead} onDelete={remove} onClose={close} onNavigate={navigate} />
       </div>
     </div>
   );

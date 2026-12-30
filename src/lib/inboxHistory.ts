@@ -49,6 +49,55 @@ export function newerThan(head: InboxItem | undefined, anchor: InboxItem | undef
   return head.id > anchor.id || (head.id === anchor.id && head.alias_id > anchor.alias_id);
 }
 
+export type MailDirection = -1 | 1;
+
+export function adjacentCursors(cursors: (string | null)[], next: string | null, direction: MailDirection) {
+  if (direction === -1) return cursors.length > 1 ? cursors.slice(0, -1) : null;
+  return next && !cursors.includes(next) ? [...cursors, next] : null;
+}
+
+// Exclude overlapping rows after another tab deletes a letter or changes its
+// read state. The same archive may have multiple recipients on the boundary.
+export function boundaryMail(items: InboxItem[], pivot: InboxItem, direction: MailDirection) {
+  if (direction === 1) return items.find(row => newerThan(pivot, row));
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (newerThan(items[i], pivot)) return items[i];
+  }
+}
+
+export type DeliveryIdentity = Pick<InboxItem, 'id' | 'alias_id' | 'account_id' | 'is_vaulted'>;
+
+export function resumeMail(items: InboxItem[], saved?: DeliveryIdentity) {
+  // A return to the route must never mark a new or re-flagged letter as read.
+  if (!saved) return null;
+  return items.find(item => !item.unread && item.id === saved.id && item.alias_id === saved.alias_id &&
+    item.account_id === saved.account_id && item.is_vaulted === saved.is_vaulted) ?? null;
+}
+
+// Stop a stalled page read without cancelling the caller's navigation.
+// A raced response can no longer replace a successful retry, even if the
+// underlying fetch implementation ignores AbortSignal.
+export async function readHistoryPage(
+  signal: AbortSignal, load: (signal: AbortSignal) => Promise<HistoryPage>, timeoutMs = 12_000
+): Promise<HistoryPage> {
+  if (signal.aborted) throw signal.reason;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('收件箱请求超时', 'TimeoutError'));
+  }, timeoutMs);
+  try {
+    const stopped = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+    });
+    return await Promise.race([stopped, load(controller.signal)]);
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
 const validCursor = (cursor: unknown) => typeof cursor === 'string' && cursor.length > 0;
 

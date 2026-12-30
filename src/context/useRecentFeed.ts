@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, ApiError } from '../lib/api';
 import { codeOnly, parseArrivals, type ArrivalRecord, type RecentCode } from '../lib/recentCodes';
+import { sameRecord } from '../lib/notificationHistory';
 import { getMonoNowMs } from '../lib/sseTiming';
 import {
   computeMailAgeMs,
@@ -23,7 +24,9 @@ const RECOVERY_MAX_MS = 60_000;
 
 export interface ArrivalSnapshotOptions {
   partial?: boolean;
+  reset?: boolean;
   freezeArrival?: boolean;
+  count?: number;
 }
 
 function mergeSource(current: DeliverySource, next: DeliverySource): DeliverySource {
@@ -65,6 +68,8 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     setPaused(next);
   }, []);
   const replace = useCallback((next: readonly RecentCode[]) => {
+    const previous = current.current;
+    if (next.length === previous.length && next.every((row, index) => sameRecord(row, previous[index]))) return;
     current.current = next;
     setCodes(next);
   }, []);
@@ -231,10 +236,15 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         lastMoreRef.current = more;
         const arrivals = rows.filter(row => !seen.has(row.id));
         const newest = arrivals[0];
+        const now = Date.now();
         const canShow = Boolean(
-          (initialized || announce || notify) && newest && newest.expiresAt > Date.now() &&
+          (initialized || announce || notify) && newest && newest.expiresAt > now &&
           (newest.archivedMs > lastShown || (newest.archivedMs === lastShown && newest.messageId > lastMessage))
         );
+        // The first request may race the SSE handshake. Do not count the
+        // entire initial history as a fresh burst of mail.
+        const count = initialized && canShow ? arrivals.filter(row => row.expiresAt > now &&
+          (row.archivedMs > lastShown || (row.archivedMs === lastShown && row.messageId > lastMessage))).length : 1;
         for (const row of rows) seen.add(row.id);
         while (seen.size > 512) seen.delete(seen.values().next().value!);
         if (rows.length && rows[0].archivedMs >= lastShown) {
@@ -284,7 +294,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         } catch {
           if (source === 'live') dropBatch(batchToken);
         }
-        onSnapshot(rows, displayedNewest, { partial: retry, freezeArrival: frozen });
+        onSnapshot(rows, canShow ? newest : undefined, { partial: retry, freezeArrival: frozen, count });
         if (retry && retries < 2) {
           pending = true;
           retries++;
@@ -312,7 +322,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
           retries = 0;
           retrySource = null;
           clear();
-          onSnapshot([]);
+          onSnapshot([], undefined, { reset: true });
           return;
         }
         notify ||= announce;
@@ -346,8 +356,9 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       cancelRecovery();
       enqueueSnapshot(show, source);
     };
-    const mutation = () => {
+    const mutation = (event: Event) => {
       revision++;
+      if (event.type === 'yuond:mail-scope') onSnapshot([], undefined, { reset: true });
       copy.current?.abort();
       lastRowsRef.current = [];
       lastMoreRef.current = false;
@@ -405,14 +416,17 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       if (signal.aborted || !isCurrent()) return false;
       if (error instanceof ApiError && error.status === 401) onRevoked();
       else {
-        if (error instanceof ApiError && error.status === 403) clear();
+        if (error instanceof ApiError && error.status === 403) {
+          clear();
+          onSnapshot([], undefined, { reset: true });
+        }
         toast.error('暂时无法核对验证码，请重试');
       }
     } finally {
       if (copy.current === controller) copy.current = null;
     }
     return false;
-  }, [clear, isCurrent, onRevoked, refresh, replace]);
+  }, [clear, isCurrent, onRevoked, onSnapshot, refresh, replace]);
 
   const value = useMemo(() => ({ codes, more, unavailable, copyCode, setPaused: updatePaused, refresh }), [codes, more, unavailable, copyCode, refresh, updatePaused]);
   return { value, clear, refresh, paused };

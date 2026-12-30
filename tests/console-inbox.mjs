@@ -46,6 +46,8 @@ function checkInbox() {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { copied = text; } } });
   document.execCommand = () => false;
   window.EventSource = class extends EventTarget { close() {} };
+  let failNextPage = false;
+  let pausePage, resumePage;
   const reject = reason => {
     failures.push(reason);
     return new Response(null, { status: 400 });
@@ -77,7 +79,20 @@ function checkInbox() {
         html: i === 4 ? '<p>网页正文</p>' : '<pre>' + body(i) + '</pre>',
         otp: otp[i] ?? '', html_url: '', attachments: [] });
     }
-    if (method !== 'GET' || url.pathname.endsWith('/html')) return reject('Unexpected mutating request');
+    // A slow foreground run can reach the 10-second arrival poll. It reports
+    // fetch timing even for an empty inbox. Accept only that local metric.
+    if (method === 'POST' && url.pathname === '/admin/api/v1/mail-box/performance') {
+      const { samples } = JSON.parse(options.body);
+      if (!Array.isArray(samples) || !samples.length || !samples.every(sample =>
+        sample.name === 'island_fetch_ms' && Number.isFinite(sample.ms) && sample.ms >= 0)) {
+        return reject('Unexpected performance sample');
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (method !== 'GET' || url.pathname.endsWith('/html')) {
+      return reject('Unexpected request ' + method + ' ' + url.pathname +
+        ' · details ' + calls.join(',') + ' · reads ' + reads.join(','));
+    }
     switch (url.pathname.split('/').pop()) {
       case 'session': return Response.json({ data: { admin: { id: 1, username: '模拟' },
         csrf_token: 'fixture', expires_at: new Date(Date.now() + 3600000).toISOString() } });
@@ -86,9 +101,20 @@ function checkInbox() {
       case 'inbox': {
         const state = params.get('state');
         if (state === 'unread' && reads.includes(12)) await heldFlags;
-        const items = params.has('after') ? [] : mails.filter(row =>
-          state === 'all' || row.unread === (state === 'unread')).slice(0, Number(params.get('limit')));
-        return Response.json({ items, first_cursor: items.length ? 'pin' : null, next_cursor: null });
+        const start = Number(params.get('cursor')?.slice(1) || 0);
+        if (start && failNextPage) {
+          failNextPage = false;
+          return new Response(null, { status: 503 });
+        }
+        if (start && pausePage) {
+          pausePage = false;
+          await new Promise(resolve => { resumePage = resolve; });
+        }
+        const matches = params.has('after') ? [] : mails.filter(row =>
+          state === 'all' || row.unread === (state === 'unread'));
+        const end = start + Number(params.get('limit'));
+        return Response.json({ items: matches.slice(start, end), first_cursor: matches.length > start ? 'i' + start : null,
+          next_cursor: matches.length > end ? 'n' + end : null });
       }
       case 'unread': return Response.json({ summary: {} });
       case 'vault': return Response.json({ items: [], total_vault_count: 0, account_counts: {} });
@@ -105,9 +131,9 @@ function checkInbox() {
   const code = () => select('.history-reader .latest-mail-otp');
   const assert = (ok, message) => { if (!ok) throw Error(message); };
   async function wait(test, label) {
-    const end = performance.now() + 9000;
+    const end = performance.now() + 16000;
     while (!test()) {
-      assert(!failures.length, failures[0]);
+      assert(!failures.length, failures[0] + ' · waiting for ' + label);
       assert(performance.now() < end, 'Timeout ' + label);
       await delay(25);
     }
@@ -256,7 +282,68 @@ function checkInbox() {
     assert(scrolled > 0 && list.scrollTop === scrolled, 'Scroll changed on return ' + scrolled + ' → ' + list.scrollTop);
     assert(!failures.length, failures[0]);
     assert(reads.join() === '1,2,3,4,12', 'Unexpected reads after retry');
-    return 'PASS inbox ' + innerWidth + 'px · ' + (desktop ? 'split' : 'single') + ' · OTP / late response / read flags / geometry / retry / HTML / cancel / navigation / scroll';
+    // Grow only the already-read scope. A restored session should reopen a
+    // validated delivery without transitioning any new letter to read.
+    const earlierReads = reads.join();
+    for (let i = mails.length; i < 92; i++) {
+      const time = mails[0].archived_ms - i * 60000;
+      mails.push({ ...mails[0], id: 500 - i, alias_id: 100 + i, unread: false,
+        subject: '分页测试 ' + i, address: 'page.' + i + '@example.test',
+        archived_ms: time, received_at: new Date(time).toISOString() });
+    }
+    const read = mails.filter(row => !row.unread);
+    const letter = i => body(mails.indexOf(read[i]));
+    const readTab = () => all('[aria-controls="inbox-history"]').find(el => el.textContent.trim() === '已读');
+    readTab().click();
+    await wait(() => buttons().length === 30 && list.getAttribute('aria-busy') === 'false', 'multi-page list');
+    const divider = select('.history-divider');
+    assert((divider.offsetWidth > 0) === desktop, 'Unexpected split control');
+    if (desktop) {
+      const width = list.offsetWidth;
+      const resize = key => divider.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      resize('ArrowLeft');
+      await wait(() => list.offsetWidth < width, 'narrow split');
+      resize('Enter');
+      await wait(() => list.offsetWidth === width, 'reset split');
+    }
+
+    buttons()[29].click();
+    await wait(() => text() === letter(29), 'end of page');
+    failNextPage = true;
+    step('下一封');
+    await wait(() => !failNextPage && list.getAttribute('aria-busy') === 'false', 'failed next page');
+    assert(text() === letter(29), 'Lost the old letter on failed page');
+    pausePage = true;
+    step('下一封');
+    await wait(() => !!resumePage, 'pending next page');
+    await close();
+    resumePage();
+    await delay(120);
+    assert(!selected().length && !text(), 'Pending page reopened a closed reader');
+
+    buttons()[29].click();
+    await wait(() => text() === letter(29), 'reopen last letter');
+    if (desktop) {
+      buttons()[29].focus();
+      buttons()[29].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+    } else step('下一封');
+    await wait(() => text() === letter(30), 'forward boundary');
+    if (desktop) assert(document.activeElement === buttons()[0], 'Lost keyboard focus while paging');
+    step('上一封');
+    await wait(() => text() === letter(29), 'backward boundary');
+    step('下一封');
+    await wait(() => text() === letter(30), 'read second page');
+    list.scrollTop = 303;
+    const beforeExit = list.scrollTop;
+    location.hash = '#/tasks';
+    await wait(() => !select('#inbox-history'), 'leave route');
+    location.hash = '#/inbox';
+    await wait(() => text() === letter(30), 'resume reader');
+    assert(readTab().getAttribute('aria-checked') === 'true', 'Lost state filter');
+    assert(beforeExit > 0 && select('#inbox-history').scrollTop === beforeExit, 'Lost list position');
+    assert(reads.join() === earlierReads, 'Restoring a reader changed read flags');
+    assert(!failures.length, failures[0]);
+    return 'PASS inbox ' + innerWidth + 'px · ' + (desktop ? 'split' : 'single') + ' · OTP / flags / retry / HTML / cancel / paging / scroll / resume';
   }
   function report(result) {
     const output = document.createElement('output');

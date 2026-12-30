@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Check, Copy } from 'lucide';
 import { Copy as CopyOutline, Check as CheckOutline } from 'lucide-react';
 import { sharedImport } from '../lib/lazyStyles';
@@ -37,18 +37,27 @@ type CodeRowProps = {
   item: RecentCode;
   compact?: boolean;
   onOpen?: () => void;
+  onCopyActive?: (active: boolean) => void;
 };
 
 function isExpiredAt(expiresAt: number): boolean {
   return !Number.isFinite(expiresAt) || Date.now() >= expiresAt;
 }
 
-export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
+export function CodeRow({ item, compact = false, onOpen, onCopyActive }: CodeRowProps) {
   const { hideDetails, openInbox, dismissArrival } = useAuthCore();
   const { codes, copyCode } = useRecentCodes();
   const [revealed, setRevealed] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'pending' | 'copied'>('idle');
   const copied = copyState === 'copied';
+  const active = copyState !== 'idle';
+  // A tap need not set :focus-visible. Keep the compact target stable through
+  // server verification and the shared copy-to-check animation.
+  useLayoutEffect(() => {
+    if (!onCopyActive || !active) return;
+    onCopyActive(true);
+    return () => onCopyActive(false);
+  }, [active, onCopyActive]);
 
   const exists = codes.some(code => code.id === item.id && code.otp === item.otp);
   const rowInvalid = !exists || isExpiredAt(item.expiresAt);
@@ -140,7 +149,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
     const lock = copyLock.current;
     copyLock.current = null;
     if (event.detail !== 0 && (!lock || lock.id !== item.id || lock.otp !== item.otp)) return;
-    if (copyDisabled || isExpiredAt(item.expiresAt)) return;
+    if (copyDisabled || copyState === 'pending' || isExpiredAt(item.expiresAt)) return;
     const current = codesRef.current.find(code => code.id === item.id);
     if (!current || current.otp !== item.otp) return;
     const target = item;

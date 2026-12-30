@@ -148,6 +148,7 @@ export function AccountsPage() {
     <div className="console-flush-page console-list-page console-accounts-scope">
       <PageTopbar
         title="主号管理"
+        badge={keyword ? <span role="status" className="console-topbar-count">匹配 {visibleRows.length}</span> : undefined}
         flush
         actions={
           <>

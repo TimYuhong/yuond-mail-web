@@ -28,8 +28,8 @@ import { Eye, EyeOff } from 'lucide';
 import MorphIcon from '@/components/MorphIcon';
 import { ImapCopyButton } from '@/components/ImapCopyButton';
 import { InlineCopyButton } from '@/components/InlineCopyButton';
-import { shouldToggleMailPreview, useMailPreviewRows } from '@/components/useMailPreviewRows';
-import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
+import { adjacentMailbox, shouldToggleMailPreview, type useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { useMailboxPreview } from '@/components/LatestMailPreview';
 import { Button } from '@/components/ui/button';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -626,9 +626,8 @@ export function AliasesPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
-    colSpan, headerRef,
-    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
-  } = useMailPreviewRows(visibleItems, reducedMotion);
+    colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
+  } = useMailboxPreview(visibleItems, reducedMotion);
 
   useLayoutEffect(() => {
     otpCopySeq.current++;
@@ -662,15 +661,7 @@ export function AliasesPage() {
     const key = event.key.toLowerCase();
     if (key === 'arrowdown' || key === 'arrowup') {
       event.preventDefault();
-      const currentIndex = visibleItems.findIndex((entry) => entry.id === item.id);
-      const nextIndex = Math.max(
-        0,
-        Math.min(visibleItems.length - 1, currentIndex + (key === 'arrowdown' ? 1 : -1))
-      );
-      const nextId = visibleItems[nextIndex]?.id;
-      if (nextId !== undefined) {
-        document.querySelector<HTMLElement>(`[data-alias-row="${nextId}"]`)?.focus();
-      }
+      adjacentMailbox(event.currentTarget, key === 'arrowdown' ? 'ArrowDown' : 'ArrowUp')?.focus();
       return;
     }
     if (key === 'enter' && !event.repeat) {
@@ -1432,37 +1423,12 @@ export function AliasesPage() {
                   const unread = warmupUnread(item);
                   const acct = accountMap.get(item.account_id);
                   const acctLabel = formatAccountDisplay(acct, item.account_email);
-                  const closingPreview = exits.find(row => row.id === item.id);
                   const expanded = !retaining && expandedAliasId === item.id;
                   return (
                     <Fragment key={item.id}>
                       <AliasMailboxRow item={item} checked={checked} unread={unread} acctLabel={acctLabel}
                         deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
-                      {expanded ? (
-                        <LatestMailPreview
-                          colSpan={colSpan}
-                          openingHeight={openingHeight}
-                          key={item.address}
-                          address={item.address}
-                          aliasId={item.id}
-                          inboxOpen={Boolean(
-                            inboxTarget && !inboxTarget.isVaulted &&
-                            inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
-                          )}
-                          inert={deletingIds?.has(item.id)}
-                          reducedMotion={reducedMotion}
-                          onOpen={(messageId) => openInbox(item.address, false, messageId)}
-                          onClose={dismissPreview}
-                        />
-                      ) : closingPreview ? (
-                        <ClosingPreviewRow
-                          colSpan={colSpan}
-                          rowId={item.id}
-                          height={closingPreview.height}
-                          reducedMotion={reducedMotion}
-                          onFinish={finishClosing}
-                        />
-                      ) : null}
+                      {!retaining && renderPreview(item, deletingIds?.has(item.id))}
                     </Fragment>
                   );
                 })

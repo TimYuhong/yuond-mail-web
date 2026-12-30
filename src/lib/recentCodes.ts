@@ -79,8 +79,13 @@ export function parseArrivals(raw: unknown, now = Date.now()) {
     });
   }
   rows.sort((a,b) => b.archivedMs - a.archivedMs || b.messageId - a.messageId || b.aliasId - a.aliasId);
-  const duplicate = new Set(rows.filter((r,i) => rows.some((other,j) =>
-    j < i && r.address !== other.address && r.maskedAddress === other.maskedAddress)).map(r => r.maskedAddress));
+  const addresses = new Map<string, string>();
+  const duplicate = new Set<string>();
+  for (const { address, maskedAddress } of rows) {
+    const first = addresses.get(maskedAddress);
+    if (first && first !== address) duplicate.add(maskedAddress);
+    else addresses.set(maskedAddress, address);
+  }
   for (const row of rows) if (duplicate.has(row.maskedAddress)) row.maskedAddress = mask(row.address, 3);
   return { rows, more: data.more, retry: data.retry === true || data.pending === true };
 }

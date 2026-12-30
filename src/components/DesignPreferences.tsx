@@ -1,5 +1,7 @@
 import { ListHoverPill } from '@/components/ListHoverPill';
 import { useState } from 'react';
+import { ConsoleFilter } from './ConsoleFilter';
+import { writePreference } from '../lib/preferenceStorage.js';
 import { AppearancePicker } from './AppearancePicker';
 import { InlineCopyButton } from './InlineCopyButton';
 import { Button } from '@/components/ui/button';
@@ -37,6 +39,9 @@ export function DesignPreferences() {
   const [colors, setColors] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const quiet = useQuietMotion();
+  const [density, setDensity] = useState<'comfortable' | 'compact'>(() =>
+    typeof document !== 'undefined' && document.documentElement.dataset.listDensity === 'compact' ? 'compact' : 'comfortable'
+  );
   return (
     <div className="console-settings-panel console-kv-list pt-2">
       <ListHoverPill selector=".console-kv-row" />
@@ -46,6 +51,16 @@ export function DesignPreferences() {
           <AppearancePicker collapsed={false} showName />
           <Button variant="outline" size="xs" onClick={() => { setColors(readColors()); setOpen(true); }}>界面配色</Button>
         </div>
+      </div>
+      <div className="console-kv-row">
+        <span className="console-kv-key">列表密度</span>
+        <ConsoleFilter<'comfortable' | 'compact'> label="列表密度" value={density}
+          options={[{ value: 'comfortable', label: '舒适' }, { value: 'compact', label: '紧凑' }]}
+          onChange={value => {
+            document.documentElement.dataset.listDensity = value;
+            writePreference('yuond:list-density', value);
+            setDensity(value);
+          }} />
       </div>
       <label className="console-kv-row cursor-pointer">
         <span className="console-kv-key">减少动效</span>

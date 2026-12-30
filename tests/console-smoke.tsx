@@ -198,6 +198,8 @@ assert.match(incomplete, />—</);
 const accountGrid = render(<AccountList rows={healthRows} syncingIds={new Set([25])}
   onSync={async () => true} onRelay={() => {}} onEdit={() => {}} onDelete={() => {}} />);
 assert.match(accountGrid, /id="account-results"/);
+assert.match(accountGrid, /section=mailboxes/);
+assert.match(accountGrid, /aria-label="复制主号邮箱/);
 assert.ok(accountGrid.includes(`<bdi>${longAddress}</bdi>`));
 assert.match(accountGrid, /最近同步失败/);
 assert.match(accountGrid, />12345<\/strong> 个邮箱/);
@@ -321,6 +323,32 @@ try {
   assert.throws(() => checkDetailTarget(batch[0].content.detail, mailAddress, 7, 24));
   mailCache.clearAll();
   console.log('PASS inbox preview sharing, privacy and arrival query');
+  let inboxCalls = 0;
+  const responses: (() => void)[] = [];
+  globalThis.fetch = async (_url, options) => {
+    assert.equal(options?.cache, 'no-store');
+    ++inboxCalls;
+    await new Promise<void>(done => responses.push(done));
+    return Response.json({ items: [], first_cursor: null, next_cursor: null });
+  };
+  const stopOne = new AbortController();
+  const calls128 = Array.from({ length: 128 }, (_, i) =>
+    api.listInbox(allMail, null, i === 0 ? stopOne.signal : new AbortController().signal));
+  const different = api.listInbox({ ...allMail, accountId: 9 }, null, stop.signal);
+  stopOne.abort();
+  assert.equal(inboxCalls, 2);
+  responses.splice(0).forEach(resolve => resolve());
+  const delivered = await Promise.allSettled([...calls128, different]);
+  assert.equal(delivered[0].status, 'rejected');
+  assert.ok(delivered.slice(1).every(item => item.status === 'fulfilled'));
+  const revoked = api.listInbox(allMail, null, stop.signal);
+  api.resetInboxScope();
+  const fresh = api.listInbox(allMail, null, stop.signal);
+  assert.equal(inboxCalls, 4);
+  responses.splice(0).forEach(resolve => resolve());
+  await assert.rejects(revoked, { name: 'AbortError' });
+  await fresh;
+  console.log('PASS concurrent inbox reads, independent abort, isolation and fresh snapshots');
   let calls = 0;
   globalThis.fetch = async (url, options) => {
     calls++;

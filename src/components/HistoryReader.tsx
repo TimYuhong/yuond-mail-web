@@ -1,8 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Inbox, MailWarning, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Inbox, LoaderCircle, MailWarning, X } from 'lucide-react';
 import { mailCache, type CachedMailContent } from '@/lib/mailCache';
 import { checkDetailTarget, fetchPreviewContent } from '@/lib/mailPreview';
-import { messageKey, type InboxItem } from '@/lib/inboxHistory';
+import { messageKey, type InboxItem, type MailDirection } from '@/lib/inboxHistory';
 import { Button } from '@/components/ui/button';
 import { MailArtwork } from './MailArtwork';
 import { InboxReader } from './InboxReader';
@@ -101,15 +101,16 @@ const Letter = memo(function Letter({ item, busy, onRead, onDelete, clock }: Let
 
 type ReaderProps = Omit<LetterProps, 'item'> & {
   item: InboxItem | null;
-  previous?: InboxItem;
-  next?: InboxItem;
-  onSelect: (item: InboxItem) => void;
+  previous: boolean;
+  next: boolean;
+  crossing?: MailDirection;
+  onNavigate: (direction: MailDirection) => void;
   onClose: () => void;
   hidden: boolean;
   mobile: boolean;
 };
 
-export function HistoryReader({ item, previous, next, onSelect, onClose, hidden, mobile, ...actions }: ReaderProps) {
+export function HistoryReader({ item, previous, next, crossing, onNavigate, onClose, hidden, mobile, ...actions }: ReaderProps) {
   const clock = useRef<SwitchClock['current']>(null);
   const back = useRef<HTMLButtonElement>(null);
   const active = !!item;
@@ -134,10 +135,17 @@ export function HistoryReader({ item, previous, next, onSelect, onClose, hidden,
               <bdi className="truncate" title={item.address} dir="ltr">{item.address}</bdi>
               <InlineCopyButton key={item.address} variant="ghost" label="复制收件地址" value={item.address} />
             </div>
-            <Button type="button" size="icon-xs" variant="ghost" aria-label="上一封" title="上一封"
-              disabled={!previous} onClick={() => previous && onSelect(previous)}><ChevronUp /></Button>
-            <Button type="button" size="icon-xs" variant="ghost" aria-label="下一封" title="下一封"
-              disabled={!next} onClick={() => next && onSelect(next)}><ChevronDown /></Button>
+            {([-1, 1] as const).map(direction => {
+              const label = direction === -1 ? '上一封' : '下一封';
+              const Arrow = direction === -1 ? ChevronUp : ChevronDown;
+              return (
+                <Button key={direction} type="button" size="icon-xs" variant="ghost" aria-label={label} title={label}
+                  disabled={direction === -1 ? !previous : !next} aria-disabled={!!crossing || undefined}
+                  aria-busy={crossing === direction || undefined} onClick={() => !crossing && onNavigate(direction)}>
+                  {crossing === direction ? <LoaderCircle className="motion-safe:animate-spin" /> : <Arrow />}
+                </Button>
+              );
+            })}
           </>
         ) : <h2 className="font-semibold">邮件详情</h2>}
       </div>

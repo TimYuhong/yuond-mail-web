@@ -46,15 +46,15 @@ export function ForwardingPage() {
   const groups = useMemo(() => {
     const result: Record<Channel, Account[]> = { all: [], relay: [], direct: [] };
     for (const account of accountsInScope) {
-      if (keyword && ![formatAccountDisplay(account), account.email]
-        .some(field => field?.toLowerCase().includes(keyword))) continue;
       result.all.push(account);
       if (usesLocalRelay(account, mailHost)) result.relay.push(account);
       else if (account.imap_host?.trim()) result.direct.push(account);
     }
     return result;
-  }, [accountsInScope, keyword, mailHost]);
-  const visible = groups[channel];
+  }, [accountsInScope, mailHost]);
+  const visible = useMemo(() => !keyword ? groups[channel] : groups[channel].filter(account =>
+    [formatAccountDisplay(account), account.email].some(field => field?.toLowerCase().includes(keyword))
+  ), [groups, channel, keyword]);
   const gridRows = useAccountGridRows(visible, ready);
   const panel = useRef<HTMLElement>(null);
   useListTransition(panel, ready ? channel : null);
@@ -71,7 +71,7 @@ export function ForwardingPage() {
         <div className="acct-tb-forward">
           <ConsoleSearch className="acct-tb-search" type="search" label="搜索转发主号" placeholder="搜索主号或邮箱" value={query}
             onChange={q => updateFilters(q, channel)} onClear={() => updateFilters('', channel)} />
-          <Link className="inline-flex min-h-[var(--console-action-height)] shrink-0 items-center gap-1 text-[13px] text-[var(--op-accent)] hover:underline" to="/accounts">
+          <Link className="inline-flex min-h-[var(--console-action-height)] shrink-0 items-center gap-1 text-[13px] text-[var(--op-accent)] hover:underline" to="/accounts?filter=custom">
             管理自建域名<ArrowUpRight size={14} />
           </Link>
         </div>
@@ -93,8 +93,8 @@ export function ForwardingPage() {
       </section>
       {ready && visible.length > 0 && (
         <p className="text-[13px] leading-5 text-[var(--op-text-3)]" role="status">
-          <span className="sr-only">显示 {visible.length} / {accountsInScope.length} 个主号。</span>
-          按 IMAP 配置分类，收件情况以收件箱为准。
+          {filtered && <span>匹配 {visible.length} 个，共 {accountsInScope.length} 个主号 · </span>}
+          收件方式按 IMAP 配置判断。
         </p>
       )}
       {target && modals.loaded.relay && <modals.loaded.relay open={modals.openKey === 'relay'} accountId={target.id} accountEmail={target.email}

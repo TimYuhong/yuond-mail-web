@@ -2,6 +2,8 @@
 // Run at 320 / 390 / 1024 / 1512 / 1920 px, optionally with ?noimap,
 // ?page=vault, ?page=account or ?page=island. Append &lateheader to defer table measurement.
 // ?page=island&slowicon holds the icon module until the first successful copy.
+// ?page=vault&short exercises a directory smaller than one render batch.
+// ?page=island&burst tests delivery during clipboard verification and reading.
 // The list report includes wall-clock animation timings and rAF intervals.
 // Full measurements are in output.dataset.metrics. Only synthetic mail is used.
 import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -15,7 +17,13 @@ if (!html.includes('<meta charset="UTF-8" />') || !html.includes('src="./assets/
 cpSync(join(source, 'assets'), join(out, 'assets'), { recursive: true });
 // Only the slow-icon fixture maps a module. Do not rewrite any production JS
 // or its integrity metadata. The real exports stay behind a promise gate.
-const icon = readdirSync(join(out, 'assets')).find(file => /^MorphIcon-[\w-]+\.js$/.test(file));
+// Rollup can merge MorphIcon into a lazy shared dependency, whose filename
+// then reflects another export. Locate the wrapper, not just the chunk name.
+const scripts = readdirSync(join(out, 'assets')).filter(file => file.endsWith('.js'));
+const icon = scripts.find(file => file.startsWith('MorphIcon-')) ?? scripts.find(file => {
+  const js = readFileSync(join(out, 'assets', file), 'utf8');
+  return js.includes('spring:') && js.includes('"snappy"') && js.includes('reducedMotion:');
+});
 if (icon) writeFileSync(join(out, 'held-icon.js'), `
   export * from './assets/${icon}?real';
   window.iconRequested = true;
@@ -31,6 +39,7 @@ function checkPreview(icon) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) throw Error('Use a loopback origin');
   const params = new URLSearchParams(location.search);
   const page = params.get('page');
+  if (params.has('compact')) document.documentElement.dataset.listDensity = 'compact';
   const island = page === 'island';
   const slowIcon = island && params.has('slowicon');
   let releaseIcon;
@@ -43,7 +52,9 @@ function checkPreview(icon) {
   }
   const issues = [];
   window.addEventListener('error', e => { if (/ResizeObserver/.test(e.message)) issues.push(e.message); });
-  let arrival;
+  let arrival, stream;
+  const deliveries = [];
+  let snapshots = 0;
   let written, verification;
   let writes = 0;
   let denyWrite = false;
@@ -69,7 +80,8 @@ function checkPreview(icon) {
   }
   const imap = !location.search.includes('noimap');
   const account = { id: 1, name: '个人主号', email: 'work@icloud.example', mailbox_type: 'icloud', enabled: true };
-  const items = Array.from({ length: 30 }, (_, i) => ({
+  const last = vault && params.has('short') ? 9 : 30;
+  const items = Array.from({ length: last }, (_, i) => ({
     id: i + 1, account_id: 1, account_email: account.email, label: '设计稿评审', unread: [100, 99][i] ?? 0,
     address: 'atelier.' + i + '@relay.icloud.example', enabled: true, last_sync_status: 'ok',
     created_at: new Date(Date.UTC(2026, 11, 20, 6, 59 - i)).toISOString(),
@@ -79,7 +91,10 @@ function checkPreview(icon) {
   const bucket = rows => ({ items: rows, pagination: { limit: 30, offset: 0, total: rows.length, has_more: false } });
   const ok = data => Response.json({ data });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-  window.EventSource = class extends EventTarget { close() {} };
+  window.EventSource = class extends EventTarget {
+    constructor() { super(); stream = this; }
+    close() { if (stream === this) stream = null; }
+  };
   window.fetch = async (request, options) => {
     const url = new URL(request.url ?? request, location.href);
     if (url.origin !== location.origin || (options?.method ?? request.method ?? 'GET') !== 'GET') throw Error('Read only');
@@ -87,6 +102,7 @@ function checkPreview(icon) {
       case 'session': return ok({ admin: { id: 1, username: '模拟' }, csrf_token: 'demo', expires_at: new Date(Date.now() + 3600000).toISOString() });
       case '1': return ok({ account, aliases: items, account_vault_count: 0 });
       case 'accounts': return ok(bucket([account]));
+      case 'domains': return Response.json({ domains: [], mail_host: 'mail.example' });
       case 'aliases': return ok({ ...bucket(items), counts: { all: 30, icloud: 30, custom: 0, unread: 2 } });
       case 'unread': return Response.json({ summary: Object.fromEntries(
         items.slice(0, 2).map(item => [item.address, { total: item.unread, unread: item.unread }])
@@ -109,7 +125,9 @@ function checkPreview(icon) {
           await verification;
           await delay(100);
         }
-        return Response.json({ server_ms: Date.now(), items: arrival ? [arrival] : [], more: false });
+        const exact = url.searchParams.has('message_id');
+        if (!exact) snapshots++;
+        return Response.json({ server_ms: Date.now(), items: arrival ? [...(exact ? [] : deliveries), arrival] : [], more: false });
       case 'clock': return Response.json({ server_ms: Date.now() });
       case 'messages': {
         const { id, address } = items.find(item => item.address === url.searchParams.get('address'));
@@ -132,9 +150,53 @@ function checkPreview(icon) {
   }
   const select = selector => document.querySelector(selector);
   const button = n => select('#alias-preview-trigger-' + (vault ? n + 100 : n));
+  async function burstArrival() {
+    const getCopy = () => select('.arrival-code-slot .op-code-copy');
+    const more = () => select('.arrival-more-btn');
+    await wait(() => getCopy() && stream, 'arrival stream');
+    const copy = getCopy();
+    const before = snapshots;
+    function deliver(size, signals) {
+      for (let i = 0; i < size; i++) {
+        const id = 9 + deliveries.length;
+        deliveries.unshift({ ...arrival, message_id: id, sender: 'Studio ' + id, subject: '批次 ' + id,
+          archived_ms: Date.now(), received_ms: Date.now(), otp: '' });
+      }
+      const data = JSON.stringify({ addresses: [arrival.address] });
+      for (let i = 0; i < signals; i++) stream.dispatchEvent(new MessageEvent('new_mail', { data }));
+    }
+    let finish;
+    verification = new Promise(resolve => { finish = resolve; });
+    copy.click();
+    await wait(() => copy.getAttribute('aria-busy') === 'true', 'checking code');
+    deliver(3, 1000);
+    await wait(() => more()?.textContent === '+3', 'coalesced mail');
+    if (snapshots !== before + 1 || getCopy() !== copy || writes) throw Error('Burst displaced the clipboard target');
+    finish();
+    await wait(() => copy.dataset.copied, 'verified clipboard');
+    if (writes !== 1 || written !== otp || !copy.isConnected) throw Error('Copied a different code');
+    more().click();
+    await wait(() => select('.arrival-list .op-notice') && select('.arrival-list .op-code-copy'), 'mixed list');
+    const first = select('.arrival-list .op-notice');
+    const list = select('.arrival-list');
+    if (list.scrollWidth > list.clientWidth + 1 || list.getBoundingClientRect().right > innerWidth + 1) throw Error('Panel overflow');
+    deliver(1, 100);
+    await wait(() => select('.arrival-update-btn'), 'new mail in panel');
+    if (select('.arrival-list .op-notice') !== first) throw Error('Panel scrolled under pointer');
+    select('.arrival-update-btn').click();
+    await wait(() => select('.arrival-list .op-notice') !== first, 'frozen list refresh');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await wait(() => more() && document.activeElement === more(), 'keyboard return');
+    more().blur();
+    more().dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+    await wait(() => select('.arrival-normal') && more()?.textContent === '+4', 'resumed newest mail');
+    if (snapshots !== before + 2) throw Error('Duplicate summary request');
+    return 'PASS island burst ' + innerWidth + 'px · 1,100 signals / 2 snapshots · frozen copy, expand, resume';
+  }
+
   async function copyArrival() {
     const selector = '.arrival-code-slot .op-code-copy';
-    if (slowIcon && !icon) throw Error('Missing standalone MorphIcon chunk');
+    if (slowIcon && !icon) throw Error('Missing lazy MorphIcon module');
     const path = () => select(selector + ' svg:not(.lucide) path')?.getAttribute('d');
     await wait(() => slowIcon ? window.iconRequested && select(selector + ' .lucide-check') : path(), 'code ready');
     const copy = select(selector);
@@ -272,7 +334,7 @@ function checkPreview(icon) {
 
   let metrics, timeline;
   async function run() {
-    if (island) return copyArrival();
+    if (island) return params.has('burst') ? burstArrival() : copyArrival();
     await wait(() => button(3), 'list');
     await document.fonts.ready;
     await delay(400);
@@ -346,14 +408,14 @@ function checkPreview(icon) {
     if (hover.hidden) throw Error('Cannot hover a different row while expanded');
     enter(2, 'touch');
     if (!hover.hidden) throw Error('Mouse feedback persisted after touch');
-    if (parseFloat(getComputedStyle(select('.latest-mail-preview')).paddingBlockStart) < 8) {
+    if (parseFloat(getComputedStyle(select('.latest-mail-preview')).paddingBlockStart) < (document.documentElement.dataset.listDensity === 'compact' ? 5 : 8)) {
       throw Error('Preview has insufficient vertical spacing');
     }
     if (!highlight || Math.abs(highlight.offsetWidth - active.offsetWidth) > 2 ||
         Math.abs(highlight.offsetHeight - active.offsetHeight) > 2) throw Error('Active background clipped');
     const otp = select('.latest-mail-otp');
     if (select('.latest-preview-motion').clientHeight > button(1).closest('tr').offsetHeight + 1) {
-      throw Error('Code preview taller than mailbox');
+      throw Error('Code preview taller than mailbox ' + select('.latest-preview-motion').clientHeight + '/' + button(1).closest('tr').offsetHeight);
     }
     if (otp.querySelector('code')?.textContent !== '123456' ||
         otp.querySelector('.latest-mail-otp-action')?.textContent !== '复制') throw Error('Missing copy action');
@@ -383,7 +445,7 @@ function checkPreview(icon) {
     if (select('.latest-mail-otp')) throw Error('Stale OTP');
     await wait(() => select('.latest-preview-motion')?.clientHeight >= 39, 'open after switch');
     if (select('.latest-preview-motion').clientHeight > button(3).closest('tr').offsetHeight + 1) {
-      throw Error('Preview taller than mailbox');
+      throw Error('Preview taller than mailbox ' + select('.latest-preview-motion').clientHeight + '/' + button(3).closest('tr').offsetHeight);
     }
     checkSelection(3);
     timeline.click(3);
@@ -415,18 +477,18 @@ function checkPreview(icon) {
       if (partner && partner.timelineStart !== row.timelineStart) throw Error('Fold timelines differ');
     }
     check('closed after reversal');
-    if (table.parentElement.style.getPropertyValue('--vault-fold-limit')) throw Error('Scrollport remained locked');
+    if (table.parentElement.style.maxHeight) throw Error('Scrollport remained locked');
     // A preview opened at the bottom must scroll into view as it grows.
-    if (!button(30)) {
-      button(10).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
-      await wait(() => button(30), 'incremental rows');
+    if (!button(last)) {
+      button(vault ? 24 : 10).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+      await wait(() => button(last), 'incremental rows');
     }
-    button(30).closest('tr').scrollIntoView({ block: 'end', behavior: 'instant' });
+    button(last).closest('tr').scrollIntoView({ block: 'end', behavior: 'instant' });
     const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
     await paint();
     await paint();
-    button(30).click();
-    await wait(() => select('.latest-mail-subject')?.textContent === '预览 30', 'last row');
+    button(last).click();
+    await wait(() => select('.latest-mail-subject')?.textContent === '预览 ' + last, 'last row');
     await wait(() => {
       const fold = select('.latest-preview-motion');
       return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
@@ -437,7 +499,7 @@ function checkPreview(icon) {
     const bottom = Math.min(innerHeight, select('.op-table-footer')?.getBoundingClientRect().top ?? Infinity,
       table.parentElement.getBoundingClientRect().bottom);
     if (end > bottom + 1) throw Error('Preview below viewport by ' + Math.ceil(end - bottom));
-    button(30).click();
+    button(last).click();
     await wait(() => !select('.aliases-r51-preview-cell'), 'last collapse');
     if (issues.length) throw Error(issues.join(', '));
     const layout = headers.length ? headers.length + ' columns' : 'cards';
@@ -459,7 +521,8 @@ function checkPreview(icon) {
         ' · rAF p50/p95 ' + raf + ' (n=' + samples + ') · long tasks ' + (metrics.longTasks?.length ?? 'n/a');
     }
     output.textContent = result;
-    document.body.append(output);
+    if (document.body) document.body.append(output);
+    else document.addEventListener('DOMContentLoaded', () => document.body.append(output), { once: true });
   }
   run().then(report, error => report('FAIL ' + error.message));
 }
