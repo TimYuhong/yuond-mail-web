@@ -1,7 +1,7 @@
 name: V7.0.2 mail API
 on:
   push:
-    branches: [migration/yuond-v7-inbox]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -113,7 +113,7 @@ jobs:
           for flow in v702.yml v8-isolated.yml; do
             run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$source_sha" \
               | jq -er --arg sha "$source_sha" --arg path ".github/workflows/$flow" '
-                 [.workflow_runs[] | select(.head_sha==$sha and .path==$path and .conclusion=="success" and .head_branch=="migration/yuond-v7-inbox")][0].id')
+                 [.workflow_runs[] | select(.head_sha==$sha and .path==$path and .conclusion=="success" and .head_branch=="main")][0].id')
             [[ "$run_id" =~ ^[0-9]+$ ]]
           done
           gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n "web702-$source_sha" -D "$RUNNER_TEMP/web702"

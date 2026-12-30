@@ -35,4 +35,4 @@
 
 [隔离环境实测](https://github.com/TimYuhong/yuond-mail-web/blob/v7.0.0/docs/console-v8.5.md)通过真实 Chrome 收件、Docker 恢复与回退验证。四服务连续低负载运行 30 分钟，28 封计时邮件全部收齐，Nginx 后的收件列表可见延迟 P95 为 125.753 ms。数据来自合成邮箱，正式接流量前仍需验证目标服务器的域名、证书和公网投递。
 
-本次以 `v7.0.0` 为正式版本号。文档中的 V7.x、V8.x 是研发阶段编号。历史源码保留在 [archive/pre-ui](https://github.com/TimYuhong/yuond-mail-web/tree/archive/pre-ui) 和 [v6.6.0](https://github.com/TimYuhong/yuond-mail-web/tree/v6.6.0)，[独立开发分支](https://github.com/TimYuhong/yuond-mail-web/tree/migration/yuond-v7-inbox)继续保留。
+本次以 `v7.0.0` 为正式版本号。文档中的 V7.x、V8.x 是研发阶段编号。历史源码保留在 [archive/pre-ui](https://github.com/TimYuhong/yuond-mail-web/tree/archive/pre-ui) 和 [v6.6.0](https://github.com/TimYuhong/yuond-mail-web/tree/v6.6.0)，后续开发和发布使用 [main](https://github.com/TimYuhong/yuond-mail-web/tree/main)。

@@ -1,7 +1,7 @@
 name: Verify historical source archive
 on:
   push:
-    branches: [migration/yuond-v7-inbox]
+    branches: [main]
     paths: ['.github/workflows/archive-v82.yml', 'scripts/verify-history.sh']
 permissions:
   contents: read

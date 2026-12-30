@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $# == 0 || ( $# == 1 && $1 == v701 ) ]] || exit 2
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted &&
    $GITHUB_REPOSITORY == TimYuhong/yuond-mail-web && $GITHUB_EVENT_NAME == push &&
-   $GITHUB_REF == refs/heads/migration/yuond-v7-inbox && $RUNNER_OS == Linux && $ARCH == amd64 &&
+   $GITHUB_REF == refs/heads/main && $RUNNER_OS == Linux && $ARCH == amd64 &&
    $EUID != 0 && $RUNNER_TEMP == /home/runner/work/_temp && -S /var/run/docker.sock &&
    -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || exit 2
 test "$(docker context show)" = default

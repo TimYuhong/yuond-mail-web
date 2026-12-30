@@ -1,11 +1,11 @@
 name: Yuond Mail v7.0.0 release
 
 # This release is bound to one fast-forward from the archived main.
-# The migration branch only rehearses packaging. No server credentials,
-# deployment targets, image registry or arbitrary release inputs are used.
+# No server credentials, deployment targets, image registry or arbitrary
+# release inputs are used.
 on:
   push:
-    branches: [main, migration/yuond-v7-inbox]
+    branches: [main]
 
 permissions:
   contents: read
@@ -15,8 +15,8 @@ jobs:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
       startsWith(github.event.head_commit.message, 'Release Yuond Mail v7.0.0 ') &&
-      (github.ref == 'refs/heads/migration/yuond-v7-inbox' ||
-       (github.ref == 'refs/heads/main' && github.event.before == '7befaf45a44f58c0cd32a4c5c550284f8ac072a2'))
+      github.ref == 'refs/heads/main' &&
+      github.event.before == '7befaf45a44f58c0cd32a4c5c550284f8ac072a2'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -87,7 +87,6 @@ jobs:
           api="repos/$GITHUB_REPOSITORY"
           ref() { gh api "$api/git/ref/$1" --jq .object.sha; }
           test "$(ref heads/main)" = "$GITHUB_SHA"
-          test "$(ref heads/migration/yuond-v7-inbox)" = "$GITHUB_SHA"
           test "$(ref tags/archive/pre-ui)" = f445299ad1d0be26c522f4dd6d31debfabb51e79
           test "$(ref tags/v6.6.0)" = 7eacd280c9bc8403ba6d0d2054a4089c7317ce4f
           tag=v7.0.0

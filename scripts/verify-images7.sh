@@ -2,7 +2,7 @@
 # Run only on a fresh GitHub-hosted runner. No host deployment here.
 set -euo pipefail
 [[ $RUNNER_ENVIRONMENT == github-hosted && $GITHUB_EVENT_NAME == push &&
-   $GITHUB_REPOSITORY == TimYuhong/yuond-mail-web && $GITHUB_REF == refs/heads/migration/yuond-v7-inbox ]]
+   $GITHUB_REPOSITORY == TimYuhong/yuond-mail-web && $GITHUB_REF == refs/heads/main ]]
 kit="$RUNNER_TEMP/kit"
 src="$RUNNER_TEMP/source"
 assets="$RUNNER_TEMP/assets"

@@ -1,7 +1,7 @@
 name: V7 Docker distribution
 on:
   push:
-    branches: [migration/yuond-v7-inbox]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,7 @@ jobs:
   qualify:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
-      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      github.ref == 'refs/heads/main' &&
       (contains(github.event.head_commit.message, '[kit-v7]') ||
        contains(github.event.head_commit.message, '[rehearse-v7]'))
     strategy:
@@ -62,7 +62,7 @@ jobs:
   host:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
-      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      github.ref == 'refs/heads/main' &&
       (contains(github.event.head_commit.message, '[kit-v7]') ||
        contains(github.event.head_commit.message, '[host-v7]'))
     strategy:
@@ -112,7 +112,7 @@ jobs:
   publish:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
-      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      github.ref == 'refs/heads/main' &&
       contains(github.event.head_commit.message, '[kit-v7]')
     needs: [qualify, host]
     runs-on: ubuntu-24.04
@@ -130,7 +130,7 @@ jobs:
           cd "$RUNNER_TEMP"
           repo="repos/$GH_REPO"
           test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = 537f09883557c602fa8b080d72eaff3097723ee8
-          test "$(gh api "$repo/git/ref/heads/migration/yuond-v7-inbox" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "$repo/releases/tags/$TAG" --jq .id)" = 504011203
           files=()
           for arch in amd64 arm64; do
@@ -168,7 +168,7 @@ jobs:
   verify-downloads:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
-      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      github.ref == 'refs/heads/main' &&
       contains(github.event.head_commit.message, '[verify-kit-v7]')
     runs-on: ubuntu-24.04
     timeout-minutes: 8

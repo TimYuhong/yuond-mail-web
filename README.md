@@ -71,6 +71,8 @@
 
 ## 本地开发
 
+开发、持续集成和版本发布统一使用 `main` 分支。历史版本可通过 [Tags](https://github.com/TimYuhong/yuond-mail-web/tags) 查看。
+
 在仓库根目录使用 Node.js 24 和 npm。前端使用 React 19、TypeScript、Vite 和 Tailwind CSS 4。
 
 ```sh

@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
    ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web &&
-   ${GITHUB_REF:-} == refs/heads/migration/yuond-v7-inbox &&
+   ${GITHUB_REF:-} == refs/heads/main &&
    ${GITHUB_SHA:-} == "$(git rev-parse HEAD)" && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
    -S /var/run/docker.sock && -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || exit 2
 [[ -s dist/index.html && -s dist-reader/index.html ]]

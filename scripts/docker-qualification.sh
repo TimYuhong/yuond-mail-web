@@ -10,7 +10,7 @@ case "$mode" in
   *) echo 'expected ci, stability or recovery, and a new absolute evidence directory' >&2; exit 2 ;;
 esac
 [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
-   ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web && ${GITHUB_REF:-} == refs/heads/migration/yuond-v7-inbox ]] || exit 2
+   ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web && ${GITHUB_REF:-} == refs/heads/main ]] || exit 2
 out=${2:?missing evidence directory}
 [[ $# = 2 && $out = /* && $EUID != 0 && -S /var/run/docker.sock ]]
 [[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} && -z ${DOCKER_COMPOSE_BIN:-} ]]

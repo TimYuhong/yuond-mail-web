@@ -1,7 +1,7 @@
 name: V7.0.1 mail API
 on:
   push:
-    branches: [migration/yuond-v7-inbox]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -159,7 +159,7 @@ jobs:
             sha="$source_sha"
             if [[ "$flow" == v701.yml ]]; then sha="$host_sha"; fi
             gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$sha" \
-              | jq -e --arg sha "$sha" --arg path ".github/workflows/$flow" 'any(.workflow_runs[]; .head_sha==$sha and .path==$path and .conclusion=="success" and .head_branch=="migration/yuond-v7-inbox")'
+              | jq -e --arg sha "$sha" --arg path ".github/workflows/$flow" 'any(.workflow_runs[]; .head_sha==$sha and .path==$path and .conclusion=="success" and .head_branch=="main")'
           done
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           digest() {

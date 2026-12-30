@@ -6,7 +6,7 @@ umask 077
 [[ $# == 2 && $1 == /* && ${RUNNER_TEMP:-} == /* &&
    ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
    ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web &&
-   ( ${GITHUB_REF:-} == refs/heads/main || ${GITHUB_REF:-} == refs/heads/migration/yuond-v7-inbox ) &&
+   ${GITHUB_REF:-} == refs/heads/main &&
    ${RUNNER_ENVIRONMENT:-} == github-hosted && $EUID != 0 &&
    -S /var/run/docker.sock && -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || exit 2
 root=$(realpath -e -- "$1")
