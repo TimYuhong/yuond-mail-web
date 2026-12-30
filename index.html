@@ -3,6 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <script>
+      // The entry stylesheet can fail before the module starts. Mark only
+      // the failed link, leaving icons and optional styles independent.
+      window.addEventListener('error', event => {
+        const link = event.target
+        if (link instanceof HTMLLinkElement && link.rel === 'stylesheet' &&
+            link.getAttribute('href')?.startsWith('./assets/')) link.dataset.loadFailed = 'true'
+        // Never log the private admin prefix, query, hash or message URLs.
+        const file = link instanceof HTMLLinkElement ? link.href
+          : link instanceof HTMLScriptElement ? link.src : ''
+        const name = /\/assets\/([\w.-]+\.(?:css|js))$/.exec(file)?.[1]
+        if (name && file.startsWith(location.origin + '/')) {
+          const record = performance.getEntriesByName(file).at(-1)
+          console.warn('[console asset]', name, record?.responseStatus || 'unknown status')
+        }
+      }, true)
       try {
         const accent = localStorage.getItem('yuond_mail_accent')
         if (['teal', 'coral', 'amber', 'forest', 'iris', 'rose', 'carbon'].includes(accent)) {
@@ -40,7 +55,8 @@
           if (!status.isConnected) return
           setTimeout(() => {
             if (!status.isConnected) return
-            status.querySelector('span').textContent = '邮箱未能启动，请重新加载。'
+            status.querySelector('span').textContent = document.querySelector('link[data-load-failed]')
+              ? '样式加载失败，请重新加载。' : '邮箱未能启动，请重新加载。'
             if (document.hidden || navigator.onLine === false || location.href !== url) return
             try {
               // Share the route recovery budget even if we cannot import it.

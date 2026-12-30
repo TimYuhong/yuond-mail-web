@@ -1,6 +1,6 @@
 // node tests/console-preview.mjs [dist] → serve the printed directory on loopback.
 // Run at 320 / 390 / 1024 / 1512 / 1920 px, optionally with ?noimap,
-// ?page=vault or ?page=account. Append &lateheader to defer table measurement.
+// ?page=vault, ?page=account or ?page=island. Append &lateheader to defer table measurement.
 // Only synthetic mail is used.
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,15 @@ console.log(out);
 function checkPreview() {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) throw Error('Use a loopback origin');
   const page = new URLSearchParams(location.search).get('page');
+  const island = page === 'island';
+  const issues = [];
+  window.addEventListener('error', e => { if (/ResizeObserver/.test(e.message)) issues.push(e.message); });
+  let arrival;
+  let written;
+  const otp = innerWidth < 360 ? 'AB123456' : '582174';
+  if (island) Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { written = text; } },
+  });
   const accountPage = page === 'account';
   const vault = page === 'vault';
   history.replaceState(null, '', accountPage ? '#/accounts/1' : vault ? '#/vault' : '#/aliases?filter=icloud');
@@ -61,7 +70,16 @@ function checkPreview() {
         })) : [];
         return Response.json({ items: rows, total_vault_count: rows.length, account_vault_count: rows.length, account_counts: {} });
       }
-      case 'recent-arrivals': return Response.json({ server_ms: Date.now(), items: [], more: false });
+      case 'recent-arrivals':
+        if (island && !arrival) {
+          setTimeout(() => {
+            arrival = { alias_id: 1, account_id: 1, message_id: 8, address: items[0].address,
+              is_vaulted: false, sender: 'Studio', subject: '登录', note: '项目协作', otp,
+              archived_ms: Date.now(), received_ms: Date.now() };
+            window.dispatchEvent(new Event('yuond:mail-updated'));
+          }, 300);
+        } else if (island) await delay(100);
+        return Response.json({ server_ms: Date.now(), items: arrival ? [arrival] : [], more: false });
       case 'clock': return Response.json({ server_ms: Date.now() });
       case 'messages': {
         const { id, address } = items.find(item => item.address === url.searchParams.get('address'));
@@ -84,7 +102,37 @@ function checkPreview() {
   }
   const select = selector => document.querySelector(selector);
   const button = n => select('#alias-preview-trigger-' + (vault ? n + 100 : n));
+  async function copyArrival() {
+    const selector = '.arrival-code-slot .op-code-copy';
+    await wait(() => select(selector + ' svg path'), 'code ready');
+    const copy = select(selector);
+    copy.focus();
+    await delay(350);
+    const row = copy.closest('.op-code-row');
+    if (row.scrollWidth > row.clientWidth + 1 || copy.clientHeight < 44 ||
+        copy.getBoundingClientRect().right > innerWidth || copy.scrollWidth > copy.clientWidth + 1) {
+      throw Error('Island overflow or undersized target');
+    }
+    const initial = copy.querySelector('path').getAttribute('d');
+    const paths = new Set([initial]);
+    const observer = new MutationObserver(() => paths.add(copy.querySelector('path').getAttribute('d')));
+    observer.observe(copy, { attributes: true, subtree: true, attributeFilter: ['d'] });
+    copy.click();
+    await wait(() => copy.getAttribute('aria-busy') === 'true', 'copy verification');
+    if (copy.dataset.copied || written) throw Error('Acknowledged before verification');
+    await wait(() => copy.dataset.copied && written === otp, 'copy completion');
+    // The browser may throttle rAF to one frame per second in the background.
+    // Check the whole transition, including the reverse flight.
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.hasAttribute('data-quiet');
+    await wait(() => !copy.dataset.copied && copy.querySelector('path').getAttribute('d') === initial, 'reset');
+    observer.disconnect();
+    if (!reduced && paths.size < 3) throw Error('Static copy icon');
+    return 'PASS island ' + innerWidth + 'px · verified, morphed and reset';
+  }
+
   async function run() {
+    if (island) return copyArrival();
     await wait(() => button(3), 'list');
     await document.fonts.ready;
     await delay(400);
@@ -142,6 +190,10 @@ function checkPreview() {
       return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
     }, 'unclipped content');
     check('open');
+    const panelStyle = getComputedStyle(select('.latest-mail-preview'));
+    if (parseFloat(panelStyle.borderTopLeftRadius) < 8 || parseFloat(panelStyle.marginBlockStart) < 2) {
+      throw Error('Missing preview corners or inset');
+    }
     const active = button(1).closest('tr');
     const highlight = active.querySelector('.inbox-message-active-bg');
     enter(1, 'mouse');
@@ -177,6 +229,30 @@ function checkPreview() {
     check('closing');
     await wait(() => !select('.aliases-r51-preview-cell'), 'collapse');
     check('closed');
+    // A preview opened at the bottom must scroll into view as it grows.
+    if (!button(30)) {
+      button(10).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+      await wait(() => button(30), 'incremental rows');
+    }
+    button(30).closest('tr').scrollIntoView({ block: 'end', behavior: 'instant' });
+    const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await paint();
+    await paint();
+    button(30).click();
+    await wait(() => select('.latest-mail-subject')?.textContent === '预览 30', 'last row');
+    await wait(() => {
+      const fold = select('.latest-preview-motion');
+      return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
+    }, 'last row expansion');
+    await paint();
+    await paint();
+    const end = select('.latest-mail-preview').getBoundingClientRect().bottom;
+    const bottom = Math.min(innerHeight, select('.op-table-footer')?.getBoundingClientRect().top ?? Infinity,
+      table.parentElement.getBoundingClientRect().bottom);
+    if (end > bottom + 1) throw Error('Preview below viewport by ' + Math.ceil(end - bottom));
+    button(30).click();
+    await wait(() => !select('.aliases-r51-preview-cell'), 'last collapse');
+    if (issues.length) throw Error(issues.join(', '));
     const layout = headers.length ? headers.length + ' columns' : 'cards';
     return 'PASS ' + (page || 'aliases') + ' ' + innerWidth + 'px · ' + layout + ' · IMAP ' + imap;
   }

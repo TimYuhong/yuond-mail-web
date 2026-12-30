@@ -34,7 +34,7 @@ git apply --check --directory=mail-stack/icloud-api mail-stack/ops/server-source
 3. 在 Go 目录执行 `docker compose -f compose.yaml -f compose.production.yaml config -q`，确认后再使用同一组合构建并启动。生产覆盖文件只引入资源限制和主机映射，避免旧二进制覆盖新构建。按核心服务说明取得安装生成的管理入口，读信端的 `ADMIN_PREFIX` 使用无结尾斜杠的完整入口，Nginx 使用同一路径。禁止把实际入口提交到仓库。
 4. 在 Maddy 目录按实际域名维护 `data/maddy.conf`，可从 `maddy.conf` 复制。准备 TLS 文件、DNS 和初始 IMAP 邮箱。启动容器并安装 `maddy-admin-helper.service`，检查 Unix 套接字及组权限。容器内访问宿主机和宿主机访问本机的地址可能不同，运行宿主机维护脚本前请分别核实。维护脚本不会由克隆操作自动启用。
 5. 待 PostgreSQL 初始化完成后，按 `uapi-mail-viewer/migrations/001_mail_events.sql` 的说明应用事件迁移，再启用事件消费。反向迁移独立保存。准备读信端可写的 `data/` 和所需外部卷，检查容器用户 10001 的权限。进入读信目录执行 `docker compose config -q`，确认后构建并启动。检查两个服务的 `/healthz`。
-6. 仓库根目录运行 `npm ci`、`npm run build`。将 `dist/` 作为静态站点部署，按 Nginx 模板调整资源目录、证书、上游、WAF 引用和 QUIC 支持。短链站点复用管理站点定义的读信上游，按现有 Nginx 环境校验配置。验证匿名访问权限、登录、实时通知与自用邮箱隔离。
+6. 仓库根目录运行 `npm ci`、`npm run build`。按[管理端发布与回滚](#管理端发布与回滚)发布静态文件，按 Nginx 模板调整资源目录、证书、上游、WAF 引用和 QUIC 支持。短链站点复用管理站点定义的读信上游，按现有 Nginx 环境校验配置。验证匿名访问权限、登录、实时通知与自用邮箱隔离。
 
 ## 本地检查
 
@@ -49,3 +49,20 @@ node --experimental-strip-types --test tests/directoryCache.test.ts
 ```
 
 仓库保存源码和配置结构。恢复原有业务还需要独立保管的主密钥、数据库、安装状态、邮件归档、Maddy 数据、证书和运行凭据。已有数据环境不可通过生成新密钥代替原密钥。
+
+## 管理端发布与回滚
+
+在独立构建目录运行 `npm ci` 和 `npm run build`。构建会核对入口和分块引用，生成 `dist/console-release.json`。将完整的 `dist/` 和 [console-release.mjs](../scripts/console-release.mjs) 放入站点目录以外的独立版本目录。每次发布使用新目录，保留上一个版本供回滚。
+
+在静态服务器的版本目录中执行下列命令。示例使用 Node.js 22 或更高版本，发布端无需安装项目依赖。最后一个参数须与 [Nginx 模板](./nginx/console.conf.example) 中的静态目录一致。首次部署或迁移时同步更新入口、`assets/` 及 `@console_static_missing` 规则，保留实际前缀、证书和上游配置，校验 Nginx 配置后再生效。
+
+```sh
+node scripts/console-release.mjs publish ./dist /var/www/html/yuond-mail-web
+```
+
+脚本先核对构建清单中的 SHA-256，再将分块写入目标目录的临时文件，以硬链接安装并逐个校验，最后在同一目录原子替换 `index.html`。目标文件系统需支持硬链接和原子重命名，发布用户需有写权限，Nginx 需有读取权限。缺件、内容损坏或同名文件冲突会中止切换。重复执行同一版本是安全的。
+
+- **多节点**。先在所有节点运行同一命令，将 `publish` 换为 `stage`。确认每个节点都有新分块后，再逐节点运行 `publish`。同一站点的发布任务应串行执行。
+- **缓存**。两个 HTML 入口都需要 `no-store`。带哈希的 JS 和 CSS 应返回正确类型及长期缓存头。缺失文件应返回 404 和 `no-store`。反向代理和 CDN 也要遵循这些规则，关闭静态目录的错误缓存和 HTML 回退。迁移时清除已有的过期入口和缓存的 404。
+- **旧标签与回滚**。旧标签页可能在数天后首次打开某个按需加载的页面。不要清空站点目录、直接覆盖构建或使用 `rsync --delete`。回滚时在旧版本目录执行同一条 `publish` 命令。脚本保留所有旧分块，定期检查磁盘容量，只在旧会话和回滚窗口结束后清理不再引用的文件。
+- **隔离验证**。构建后在仓库根目录运行 `node --test tests/console-release.test.mjs` 和 `NGINX_BIN=/path/to/nginx python3 tests/console-nginx.py dist`。后者仅启动临时回环服务。浏览器故障注入见 [console-asset-recovery.mjs](../tests/console-asset-recovery.mjs)。

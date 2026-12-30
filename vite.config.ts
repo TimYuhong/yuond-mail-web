@@ -24,8 +24,12 @@ export default defineConfig(({ mode }) => {
           // Merge tiny shared helpers without moving entire lazy routes into the shell.
           experimentalMinChunkSize: 8000,
           manualChunks(id) {
+            // These shared icons otherwise produce separate 0.2–0.4 kB requests.
+            if (/\/lucide(?:-react)?\/dist\/esm\/icons\/(?:plus|arrow-left|clock|clock-3|arrow-up-right|globe|search-x|pencil|circle-exclamation-point|key-round)\.mjs$/.test(id)) {
+              return 'list-icons';
+            }
             // These co-loaded styles otherwise each block a separate route preload.
-            if (/\/src\/(?:components\/(?:JellyRadio|SlidingSegments|mail-artwork)|pages\/(?:console-layout|list-panel))\.css$/.test(id)) {
+            if (/\/src\/(?:components\/(?:JellyRadio|SlidingSegments|mail-artwork|account-toolbar|console-stats)|pages\/(?:console-layout|list-panel))\.css$/.test(id)) {
               return 'list-styles';
             }
             if (/\/src\/components\/(?:inbox-reader|latest-mail-preview|mail-active-background)\.css$/.test(id)) {

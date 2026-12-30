@@ -61,40 +61,69 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
     const viewports = vault ? [table, vault, outer] : [outer];
     const ports = viewports.map(el => ({
-      el, start: el.scrollTop, last: el.scrollTop, origin: saved.get(el),
+      el, start: el.scrollTop, origin: saved.get(el),
       events: el === document.documentElement ? document : el,
     }));
-    const observer = new ResizeObserver(([entry]) => {
+    const content = closingHeight ? null : fold.firstElementChild;
+    let followFrame = 0;
+    const observer = new ResizeObserver(entries => {
+      if (closingHeight) {
+        const progress = 1 - entries[0].contentRect.height / closingHeight;
+        for (const port of ports) {
+          if (port.origin === undefined) continue;
+          port.el.scrollTop = port.start + (port.origin - port.start) * progress;
+        }
+        return;
+      }
+
       // Read once before any writes. The innermost scrollport takes the
       // movement first, passing only the unreachable distance to its parent.
       const visual = window.visualViewport;
       let top = Math.max(visual?.offsetTop ?? 0, topbar?.getBoundingClientRect().bottom ?? 0);
       let bottom = Math.min((visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight),
         footer?.getBoundingClientRect().top ?? Infinity);
-      const boxes = ports.map(({ el }) => {
-        if (el !== document.documentElement) {
-          const bounds = el.getBoundingClientRect();
-          top = Math.max(top, bounds.top + (el === table ? header?.offsetHeight ?? 0 : 0));
-          bottom = Math.min(bottom, bounds.bottom);
-        }
-        return { current: el.scrollTop, limit: Math.max(0, el.scrollHeight - el.clientHeight) };
-      });
+      for (const { el } of ports) {
+        if (el === document.documentElement) continue;
+        const bounds = el.getBoundingClientRect();
+        top = Math.max(top, bounds.top + (el === table ? header?.offsetHeight ?? 0 : 0));
+        bottom = Math.min(bottom, bounds.bottom);
+      }
       const rect = fold.getBoundingClientRect();
+      const natural = entries.find(entry => entry.target === content);
+      if (natural) {
+        // An in-view fold needs no per-frame measurements. Recheck only if
+        // the content reflows, allowing for earlier rows still closing above.
+        let earliestTop = rect.top;
+        for (const exit of workspace.getElementsByClassName('latest-mail-fold')) {
+          const box = exit.parentElement!.getBoundingClientRect();
+          if (box.top < rect.top) earliestTop -= box.height;
+        }
+        cancelAnimationFrame(followFrame);
+        if (earliestTop >= top && rect.top + natural.contentRect.height <= bottom) {
+          observer.unobserve(fold);
+        } else {
+          // Starting an ancestor observation inside its child's delivery can
+          // trigger a ResizeObserver loop warning. Follow from the next frame.
+          followFrame = requestAnimationFrame(() => observer.observe(fold));
+        }
+      }
       let delta = Math.min(rect.top - top, Math.max(0, rect.bottom - bottom));
+      if (Math.abs(delta) < 0.5) return;
+      const boxes = ports.map(({ el }) => ({
+        current: el.scrollTop, limit: Math.max(0, el.scrollHeight - el.clientHeight),
+      }));
       ports.forEach((port, index) => {
         const { current, limit } = boxes[index];
-        const target = closingHeight
-          ? port.start + ((port.origin ?? port.start) - port.start) * (1 - entry.contentRect.height / closingHeight)
-          : current + delta;
-        port.last = Math.max(0, Math.min(limit, target));
-        if (Math.abs(port.last - current) < 0.5) return;
-        if (!closingHeight && !saved.has(port.el)) saved.set(port.el, current);
-        port.el.scrollTop = port.last;
-        delta -= port.last - current;
+        const next = Math.max(0, Math.min(limit, current + delta));
+        if (Math.abs(next - current) < 0.5) return;
+        if (!saved.has(port.el)) saved.set(port.el, current);
+        port.el.scrollTop = next;
+        delta -= next - current;
       });
     });
     const controller = new AbortController();
     const detach = () => {
+      cancelAnimationFrame(followFrame);
       observer.disconnect();
       controller.abort();
     };
@@ -106,11 +135,16 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     for (const port of ports) {
       port.events.addEventListener('wheel', stop, options);
       port.events.addEventListener('touchmove', stop, options);
-      port.events.addEventListener('scroll', () => {
-        if (Math.abs(port.el.scrollTop - port.last) > 1) stop();
+      // A native scroll event can also be caused by scroll anchoring when
+      // skipped rows become visible. Only user input cancels the follow.
+      port.events.addEventListener('pointerdown', event => {
+        if (event.target === port.el || event.target === document.documentElement) stop();
       }, options);
     }
-    observer.observe(fold);
+    document.addEventListener('keydown', event => {
+      if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) stop();
+    }, options);
+    observer.observe(content ?? fold);
     return detach;
   }, [panelId, closingHeight, instant]);
 }

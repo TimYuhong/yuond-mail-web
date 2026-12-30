@@ -10,16 +10,22 @@ const html = readFileSync(join(source, 'index.html'), 'utf8');
 const charset = '<meta charset="UTF-8" />';
 const assets = join(source, 'assets');
 const page = readdirSync(assets).find(name => /^InboxPage-[\w-]+\.js$/.test(name));
+const login = readdirSync(assets).find(name => /^LoginPage-[\w-]+\.js$/.test(name));
 const runtime = readdirSync(assets).find(name => /^ui-runtime-[\w-]+\.js$/.test(name));
-if (!page || !runtime || !html.includes(charset) || !html.includes('src="./assets/index-')) {
+if (!page || !login || !runtime || !html.includes(charset) || !html.includes('src="./assets/index-')) {
   throw Error('Expected a Vite production build with a lazy inbox route');
 }
 const out = mkdtempSync(join(tmpdir(), 'yuond-recovery-'));
 cpSync(assets, join(out, 'assets'), { recursive: true });
 const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'">`;
-writeFileSync(join(out, 'case.html'), html.replace(charset, `${charset}
+// On the first attempt only, break the actual entry stylesheet before React.
+const shell = html.replace(/<link rel="stylesheet"[^>]+>/, tag =>
+  `<script>document.write(parent.probe.scenario === 'entry-css' && parent.probe.boots.length === 1
+    ? ${JSON.stringify(tag.replace(/href="[^"]+"/, 'href="./assets/shell-missing.css"'))}
+    : ${JSON.stringify(tag)})</script>`);
+writeFileSync(join(out, 'case.html'), shell.replace(charset, `${charset}
   ${policy}
-  <script>(${bootstrap.toString()})(${JSON.stringify('./assets/' + page)}, ${JSON.stringify('./assets/' + runtime)});</script>`));
+  <script>(${bootstrap.toString()})(${JSON.stringify('./assets/' + page)}, ${JSON.stringify('./assets/' + runtime)}, ${JSON.stringify('./assets/' + login)});</script>`));
 writeFileSync(join(out, 'business.js'), `export function InboxPage() {
   parent.probe.rendered = true;
   throw new Error('Synthetic rendering error');
@@ -28,7 +34,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>${charset}${policy}
   <body><pre></pre><script>(${run.toString()})();</script></body>`);
 console.log(out);
 
-function bootstrap(chunk, runtime) {
+function bootstrap(chunk, runtime, login) {
   const probe = parent.probe;
   if (!probe || !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
     throw Error('Open the runner on loopback');
@@ -50,7 +56,8 @@ function bootstrap(chunk, runtime) {
     map.textContent = JSON.stringify({ imports: { [runtime]: './assets/runtime-missing.js' } });
     document.head.appendChild(map);
   }
-  if ((scenario === 'js' && first) || scenario === 'persistent' || scenario === 'business') {
+  if (scenario === 'login' && first) chunk = login;
+  if ((['js', 'login'].includes(scenario) && first) || scenario === 'persistent' || scenario === 'business') {
     const map = document.createElement('script');
     map.type = 'importmap';
     map.textContent = JSON.stringify({ imports: {
@@ -80,7 +87,9 @@ function bootstrap(chunk, runtime) {
     }
     if (url.pathname.includes('/assets/')) return nativeFetch(input, options);
     switch (url.pathname.split('/').pop()) {
-      case 'session': return Response.json({ data: { admin: { id: 1, username: '模拟' },
+      case 'session':
+        if (scenario === 'login') return new Response(null, { status: 401 });
+        return Response.json({ data: { admin: { id: 1, username: '模拟' },
         csrf_token: 'fixture', expires_at: new Date(Date.now() + 3600000).toISOString() } });
       case 'accounts': return Response.json({ data: { items: [],
         pagination: { limit: 30, offset: 0, total: 0, has_more: false } } });
@@ -98,7 +107,7 @@ function bootstrap(chunk, runtime) {
 }
 
 function run() {
-  const scenarios = ['entry', 'entry-persistent', 'js', 'css', 'persistent', 'business', 'api'];
+  const scenarios = ['entry', 'entry-persistent', 'entry-css', 'login', 'js', 'css', 'persistent', 'business', 'api'];
   const single = new URLSearchParams(location.search).get('case');
   const key = 'yuond:route-recovery';
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -127,7 +136,8 @@ function run() {
           if (scenario === 'persistent' && retry && probe.failures.length >= 2) break;
           if (scenario === 'entry-persistent' && doc?.querySelector('#console-boot a') &&
               doc.querySelector('#console-boot').textContent.includes('未能启动')) break;
-          if (['entry', 'js', 'css'].includes(scenario) && probe.queries && list?.textContent.includes('暂无邮件')) {
+          if (scenario === 'login' && doc?.querySelector('form.ym-form')) break;
+          if (['entry', 'entry-css', 'js', 'css'].includes(scenario) && probe.queries && list?.textContent.includes('暂无邮件')) {
             assert(frame.contentWindow.getComputedStyle(doc.querySelector('.history-workspace')).display === 'grid',
               'Reader stylesheet missing');
             break;

@@ -166,18 +166,49 @@ server {
     # React TimYu'ui V1.2 admin console static bundle
     location ^~ /__ADMIN_PATH__/admin/assets/ {
         alias /var/www/html/yuond-mail-web/assets/;
-        expires 30d;
-        add_header Cache-Control "public, immutable";
+        # 独立于宿主机的 mime.types，模块脚本必须返回正确类型。
+        types {
+            application/javascript js mjs;
+            text/css css;
+            font/woff2 woff2;
+            image/svg+xml svg;
+            image/webp webp;
+            image/png png;
+            image/jpeg jpg jpeg;
+            image/x-icon ico;
+            text/plain txt;
+        }
+        default_type application/octet-stream;
+        open_file_cache_errors off;
+        expires off;
+        error_page 404 = @console_static_missing;
+        add_header Cache-Control "public, max-age=2592000, immutable";
+    }
+
+    location @console_static_missing {
+        types {}
+        default_type text/plain;
+        expires off;
+        add_header Cache-Control "no-store" always;
+        return 404 "Not found\n";
     }
 
     location = /__ADMIN_PATH__/admin {
-        return 301 /__ADMIN_PATH__/admin/;
+        return 301 /__ADMIN_PATH__/admin/$is_args$args;
     }
 
     location = /__ADMIN_PATH__/admin/ {
         root /var/www/html/yuond-mail-web;
         rewrite ^ /index.html break;
-        add_header Cache-Control "no-cache";
+        # 等长 HTML 在同一秒发布时，mtime + size 会误判为同一版本。
+        types { text/html html; }
+        default_type text/html;
+        etag off;
+        if_modified_since off;
+        open_file_cache off;
+        expires off;
+        error_page 404 = @console_static_missing;
+        add_header Cache-Control "no-store" always;
         add_header Strict-Transport-Security "max-age=31536000";
         add_header Alt-Svc 'h3=":443"; ma=86400';
     }
@@ -185,7 +216,15 @@ server {
     location = /__ADMIN_PATH__/admin/index.html {
         root /var/www/html/yuond-mail-web;
         rewrite ^ /index.html break;
-        add_header Cache-Control "no-cache";
+        # 等长 HTML 在同一秒发布时，mtime + size 会误判为同一版本。
+        types { text/html html; }
+        default_type text/html;
+        etag off;
+        if_modified_since off;
+        open_file_cache off;
+        expires off;
+        error_page 404 = @console_static_missing;
+        add_header Cache-Control "no-store" always;
     }
 
     location = /__ADMIN_PATH__/admin/login {

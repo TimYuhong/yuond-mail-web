@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import './components/inbox-drawer-r51.css';
 import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
+import { sharedImport } from './lib/lazyStyles';
 import { isAssetFailure, recoverInitialRoute } from './lib/routeRecovery';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
@@ -35,7 +36,7 @@ import {
 } from './lib/routePreload';
 
 // Signed-in sessions do not need the login artwork, stylesheet or theme switcher.
-const loadLogin: ComponentLoader = () => import('./pages/LoginPage').then(m => ({ default: m.LoginPage }));
+const loadLogin = sharedImport(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
 
 const RouteRetryContext = createContext(0);
 
@@ -213,7 +214,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
 // There is no prior screen to retain on the first visit. Render the usual
 // fallback ourselves until this route's chunk resolves, avoiding a second
 // Suspense reveal delay after the application shell has already committed.
-function InitialRoute({ loader }: { loader: ComponentLoader }) {
+function InitialRoute({ loader, fallback }: { loader: ComponentLoader; fallback?: ReactNode }) {
   const [result, setResult] = useState<{ page?: ComponentType; error?: unknown }>(
     () => ({ page: getLoadedComponent(loader) })
   );
@@ -245,7 +246,7 @@ function InitialRoute({ loader }: { loader: ComponentLoader }) {
   }, [loader, result.page]);
   if ('error' in result) throw result.error;
   const Page = result.page;
-  return Page ? <Page /> : <RouteLoadingFallback />;
+  return Page ? <Page /> : (fallback ?? <RouteLoadingFallback />);
 }
 
 const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
@@ -328,6 +329,10 @@ function LazyInboxDrawer() {
 
 export default function App() {
   const { booting, authenticated } = useAuthCore();
+  const initialLogin = useRef(true);
+  useLayoutEffect(() => {
+    if (authenticated) initialLogin.current = false;
+  }, [authenticated]);
 
   if (booting || !authenticated) {
     const waiting = (
@@ -346,7 +351,9 @@ export default function App() {
     return (
       <RouteErrorBoundary resetKey="login">
         <Suspense fallback={waiting}>
-          <LazyRoute loader={loadLogin} />
+          {initialLogin.current
+            ? <InitialRoute loader={loadLogin} fallback={waiting} />
+            : <LazyRoute loader={loadLogin} />}
         </Suspense>
       </RouteErrorBoundary>
     );

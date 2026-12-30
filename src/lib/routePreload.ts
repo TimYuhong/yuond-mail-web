@@ -1,3 +1,4 @@
+import { loadWithStyles } from './lazyStyles';
 import { modalLoaders, type ModalKey } from './modalLoaders';
 import { useCallback, useEffect, useMemo, useRef, type ComponentType } from 'react';
 
@@ -106,14 +107,7 @@ export function loadChunk(key: PreloadChunkKey): Promise<LoadedComponentModule> 
   const existing = chunkPromises.get(key);
   if (existing) return existing;
 
-  let raw: Promise<LoadedComponentModule>;
-  try {
-    raw = RAW_LOADERS[key]();
-  } catch (err) {
-    return Promise.reject(err);
-  }
-
-  const promise = raw.then((module) => {
+  const promise = loadWithStyles(RAW_LOADERS[key]).then((module) => {
     const loader = key === 'inboxDrawer' ? loadInboxDrawer : ROUTE_LOADERS[key];
     loadedComponents.set(loader, module.default);
     return module;

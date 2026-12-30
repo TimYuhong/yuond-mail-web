@@ -64,7 +64,7 @@ npm run dev
 
 以上命令只启动 Web 开发服务器。要登录和查看邮件，请先准备测试后端，将 [`.env.example`](./.env.example) 复制为 `.env.local`，设置 `VITE_DEV_PROXY_TARGET` 后重启 Vite。
 
-默认开发代理只转发 `/admin/api`。如果设置了 `VITE_ADMIN_BASE`，请同步检查 [Vite 代理规则](./vite.config.ts) 是否匹配。生产环境由 Nginx 托管 `dist/`，浏览器从访问路径识别管理入口。
+默认开发代理只转发 `/admin/api`。如果设置了 `VITE_ADMIN_BASE`，请同步检查 [Vite 代理规则](./vite.config.ts) 是否匹配。生产环境由 Nginx 托管静态资源，浏览器从访问路径识别管理入口。请按[管理端发布与回滚](./mail-stack/README.md#管理端发布与回滚)先发布分块、再切换入口，避免覆盖目录导致旧页面加载失败。
 
 ```sh
 npm run typecheck

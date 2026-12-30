@@ -1,10 +1,30 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide';
+import { Copy as CopyOutline, Check as CheckOutline } from 'lucide-react';
+import { sharedImport } from '../lib/lazyStyles';
 import { useAuthCore, useRecentCodes } from '../context/AuthContext';
 import type { RecentCode } from '../lib/recentCodes';
 import { formatShortTime } from '../lib/format';
 import { accountDotStyle } from '../pages/accountDotStyle';
 import './code-row.css';
+
+// CodeRow also belongs to the initial shell. The spring engine is shared
+// with the reader and only needed once a code is actually on screen.
+const loadMorph = sharedImport(() => import('@/components/MorphIcon'));
+
+function CodeCopyIcon({ copied }: { copied: boolean }) {
+  const [MorphIcon, setIcon] = useState<typeof import('@/components/MorphIcon').default>();
+  useEffect(() => {
+    let current = true;
+    void loadMorph().then(module => {
+      if (current) setIcon(() => module.default);
+    }, () => { /* Clipboard and status feedback remain usable offline. */ });
+    return () => { current = false; };
+  }, []);
+  if (MorphIcon) return <MorphIcon icon={copied ? Check : Copy} size={15} />;
+  const Outline = copied ? CheckOutline : CopyOutline;
+  return <Outline size={15} strokeWidth={1.75} />;
+}
 
 type CodeRowProps = {
   item: RecentCode;
@@ -20,7 +40,8 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
   const { hideDetails, openInbox, dismissArrival } = useAuthCore();
   const { codes, copyCode } = useRecentCodes();
   const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'pending' | 'copied'>('idle');
+  const copied = copyState === 'copied';
 
   const exists = codes.some(code => code.id === item.id && code.otp === item.otp);
   const rowInvalid = !exists || isExpiredAt(item.expiresAt);
@@ -39,7 +60,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
 
   useEffect(() => {
     copySeq.current += 1;
-    setCopied(false);
+    setCopyState('idle');
     window.clearTimeout(copiedTimer.current);
     return () => window.clearTimeout(copiedTimer.current);
   }, [item.id, item.otp]);
@@ -118,16 +139,18 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
     const target = item;
     const seq = ++copySeq.current;
     window.clearTimeout(copiedTimer.current);
-    setCopied(false);
+    setCopyState('pending');
     void Promise.resolve(copyCode(target)).then(ok => {
       if (seq !== copySeq.current) return;
       const latest = latestRef.current;
       if (latest.id !== target.id || latest.otp !== target.otp) return;
-      if (isExpiredAt(target.expiresAt)) return;
-      if (!codesRef.current.some(code => code.id === target.id && code.otp === target.otp)) return;
-      if (!ok) return;
-      setCopied(true);
-      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+      if (!ok || isExpiredAt(target.expiresAt) ||
+          !codesRef.current.some(code => code.id === target.id && code.otp === target.otp)) {
+        setCopyState('idle');
+        return;
+      }
+      setCopyState('copied');
+      copiedTimer.current = window.setTimeout(() => setCopyState('idle'), 1500);
     });
   }
 
@@ -148,7 +171,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
         <button type="button" className="op-code-copy" disabled aria-label="验证码暂不可用">
           <span className="op-code-digits" aria-hidden="true">••••••</span>
           <span className="op-code-action" aria-hidden="true">
-            <Copy size={15} strokeWidth={1.9} />
+            <CopyOutline size={15} strokeWidth={1.75} />
           </span>
         </button>
       </div>
@@ -198,6 +221,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
         className="op-code-copy"
         disabled={copyDisabled}
         data-copied={copied ? 'true' : undefined}
+        aria-busy={copyState === 'pending' || undefined}
         aria-label={copyLabel}
         title={copyLabel}
         onPointerCancel={() => { copyLock.current = null; }}
@@ -207,7 +231,7 @@ export function CodeRow({ item, compact = false, onOpen }: CodeRowProps) {
       >
         <span className="op-code-digits" aria-hidden={hideDetails ? 'true' : undefined}>{displayCode}</span>
         <span className="op-code-action" aria-hidden="true">
-          {copied ? <Check size={15} strokeWidth={2.2} /> : <Copy size={15} strokeWidth={1.9} />}
+          <CodeCopyIcon copied={copied} />
         </span>
         <span className="sr-only" role="status">{copied ? '已复制' : ''}</span>
       </button>

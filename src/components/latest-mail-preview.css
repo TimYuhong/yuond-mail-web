@@ -1,11 +1,13 @@
 /* Mailbox previews and the verification-code control shared with the inbox reader.
    Imported by mail-layout.css and MailCode.
-   Height/opacity motion is owned by the React motion wrapper, not CSS. */
+   The fold owns geometry. Contents only animate transform and opacity. */
 .mail-page .latest-preview-motion {
   min-width: 0;
   overflow-anchor: none;
+  contain: layout paint;
+  border-radius: var(--ds-radius-inner);
+  --preview-gap: 3px;
 }
-.mail-page .latest-preview-motion:has(.latest-mail-fold) > .flow-root { height: 100%; }
 
 /* Only interactive mailbox rows signal a clickable preview. */
 .mail-page .mail-table tbody tr[data-alias-row]:not([inert]):not([aria-disabled="true"]):not([data-preview-disabled="true"]) {
@@ -41,7 +43,7 @@
 }
 
 /* Match the parent address at 54px = 12px cell + 2px rail + 10px inset
-   + 18px icon + 12px gap. Use the sheet surface in both colour schemes. */
+   + 18px icon + 12px gap. The inset border leaves the text aligned. */
 .mail-page .mail-table tr[data-alias-row]:has(+ .aliases-r51-preview-row) {
   border-bottom-color: transparent;
 }
@@ -50,10 +52,12 @@
   align-items: center;
   gap: 10px 12px;
   min-width: 0;
-  min-height: 58px;
-  padding: 9px 4px 9px 10px;
-  border-top: 1px solid var(--op-border-subtle);
+  min-height: 52px;
+  margin-block: var(--preview-gap);
+  padding: 8px 6px 8px 10px;
   border-inline-start: 2px solid var(--op-accent);
+  border-radius: var(--ds-radius-inner);
+  box-shadow: inset 0 0 0 1px var(--op-border);
   background: var(--op-sheet);
   color: var(--op-text-2);
   font-size: 13px;
@@ -94,7 +98,7 @@
   color: var(--op-text-1);
   font-size: 14px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -103,7 +107,7 @@
   flex: none;
   color: var(--op-text-3);
   font-size: 12.5px;
-  line-height: 18px;
+  line-height: 17px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -115,7 +119,7 @@
   overflow: hidden;
   color: var(--op-text-2);
   font-size: 13.5px;
-  line-height: 18px;
+  line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -128,7 +132,7 @@
   overflow-wrap: anywhere;
   display: flex;
   align-items: center;
-  min-height: 38px;
+  min-height: 36px;
 }
 
 .mail-page .latest-mail-preview[data-loading] .latest-mail-refresh {
@@ -303,7 +307,7 @@
     grid-template-rows: minmax(37px, auto) minmax(36px, auto);
     align-items: center;
     gap: 8px;
-    padding: 10px 6px 10px 12px;
+    padding: 8px 6px 8px 12px;
   }
 
   .mail-page .latest-mail-icon { display: none; }
@@ -376,10 +380,9 @@
 /* A departing row only draws its surface. It contains no stale mail or actions. */
 .mail-page .latest-mail-fold {
   min-height: 0;
-  margin: 0;
   padding: 0;
   display: block;
-  height: 100%;
+  height: calc(100% - 2 * var(--preview-gap));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -387,16 +390,10 @@
     animation: preview-surface-in 190ms cubic-bezier(.22,.75,.25,1) both;
   }
 
-  /* Settle top-down in layers: identity, then message, then code and actions.
-     Delays stay tiny so every control is readable and clickable at once. */
-  .mail-page :is(.latest-mail-byline, .latest-mail-subject, .latest-mail-status, .latest-mail-otp, .latest-mail-open, .latest-mail-refresh, .latest-mail-close) {
+  /* Only the incoming content needs to fade in when a slow response arrives. */
+  .mail-page .latest-mail-info {
     animation: preview-content-in 160ms cubic-bezier(.22,.75,.25,1) both;
   }
-
-  .mail-page .latest-mail-byline { animation-delay: 12ms; }
-  .mail-page .latest-mail-subject { animation-delay: 30ms; }
-  .mail-page :is(.latest-mail-status, .latest-mail-otp) { animation-delay: 48ms; }
-  .mail-page :is(.latest-mail-open, .latest-mail-refresh, .latest-mail-close) { animation-delay: 60ms; }
 }
 
 .mail-page .latest-mail-status[aria-busy="true"]:empty::before {
@@ -408,11 +405,11 @@
 }
 
 @keyframes preview-surface-in {
-  from { transform: translateY(-6px); opacity: .55; }
+  from { transform: translateY(-3px); opacity: .55; }
 }
 
 @keyframes preview-content-in {
-  from { transform: translateY(-3px); opacity: .35; }
+  from { opacity: .35; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mail-page .latest-mail-otp,
