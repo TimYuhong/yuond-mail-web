@@ -54,6 +54,10 @@ def server(binary, work):
             scgi_temp_path scgi_temp;
             server {{
                 listen {HOST}:{port};
+                # A site-wide SPA fallback must never turn a missing chunk
+                # into a successful response containing the index.
+                error_page 404 =200 /fallback.html;
+                location = /fallback.html {{ default_type text/html; return 200 "<html>fallback</html>"; }}
                 {static}
                 location / {{ return 404; }}
             }}
@@ -160,6 +164,18 @@ if __name__ == "__main__":
         raise SystemExit("Set NGINX_BIN or install nginx to run this optional check.")
     with tempfile.TemporaryDirectory(prefix="yuond-static-") as temp:
         work = Path(temp)
-        web = shutil.copytree(args.dist, work / "web")
+        web = work / "web"
+        sealed = (args.dist / "console-release.json").is_file()
+        if sealed:
+            web.mkdir()
+            (web / "index.html").write_text("<html>old entry</html>", encoding="utf-8")
+        else:
+            shutil.copytree(args.dist, web)
         with server(binary, work) as port:
+            if sealed:
+                subprocess.run([
+                    "node", REPO / "scripts/console-release.mjs", "publish", args.dist, web,
+                    "--verify-base", f"http://{HOST}:{port}{ADMIN}/",
+                ], check=True)
+                assert (web / "index.html").read_bytes() == (args.dist / "index.html").read_bytes()
             check(port, web)

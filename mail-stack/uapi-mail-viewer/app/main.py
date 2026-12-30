@@ -15,6 +15,7 @@ import ssl
 import time
 import urllib.parse
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -602,12 +603,22 @@ app = FastAPI(
 )
 
 
+# Parsing the configured target for every cookie check costs CPU during
+# bursts. Keep only the static destination and timeout, never session data.
+_SESSION_TIMEOUT = httpx.Timeout(3.0, connect=2.0)
+
+
+@lru_cache(maxsize=1)
+def _session_url(raw: str) -> httpx.URL:
+    return httpx.URL(raw)
+
+
 async def _verify_admin_session(client: httpx.AsyncClient, cookie: str) -> bool:
     try:
         resp = await client.get(
-            UAPI_SESSION_URL,
+            _session_url(UAPI_SESSION_URL),
             headers={"Cookie": cookie, "Accept": "application/json"},
-            timeout=httpx.Timeout(3.0, connect=2.0),
+            timeout=_SESSION_TIMEOUT,
         )
     except Exception:
         raise HTTPException(status_code=502, detail="session verification failed")
@@ -671,11 +682,17 @@ _INBOX_AUTH_TIMEOUT_S = 3.0
 _inbox_auth_slots: WeakValueDictionary = WeakValueDictionary()
 
 
+class _InboxAuthGate(asyncio.Semaphore):
+    # Count active and queued GETs without inspecting asyncio's private waiters.
+    pending = 0
+
+
 async def _verify_inbox_session(client: httpx.AsyncClient, cookie: str) -> bool:
     key = (asyncio.get_running_loop(), id(client))
     slots = _inbox_auth_slots.get(key)
     if slots is None:
-        slots = _inbox_auth_slots[key] = asyncio.Semaphore(_INBOX_AUTH_CONCURRENCY)
+        slots = _inbox_auth_slots[key] = _InboxAuthGate(_INBOX_AUTH_CONCURRENCY)
+    slots.pending += 1
     try:
         # Include queue time in the deadline. Never coalesce auth responses:
         # even two identical cookies must be rechecked after waiting.
@@ -683,6 +700,8 @@ async def _verify_inbox_session(client: httpx.AsyncClient, cookie: str) -> bool:
             return await _verify_admin_session(client, cookie)
     except TimeoutError:
         raise HTTPException(status_code=502, detail="session verification failed") from None
+    finally:
+        slots.pending -= 1
 
 
 async def require_admin_write(request: Request) -> None:
@@ -1151,7 +1170,12 @@ class _InboxQuery(BaseModel):
 @app.get(f"{API_PREFIX}/inbox", dependencies=[Depends(require_admin_write)])
 async def get_inbox(request: Request, filters: Annotated[_InboxQuery, Query()]):
     start = time.perf_counter()
-    body = await inbox.page(request, as_json=True, **filters.model_dump())
+    key = (asyncio.get_running_loop(), id(_get_proxy_http_client(request)))
+    slots = _inbox_auth_slots.get(key)
+    # Give subsequent groups a chance to pass their own Go checks before
+    # the next identical history query starts. No delay under normal load.
+    busy = slots is not None and slots.pending >= 2 * _INBOX_AUTH_CONCURRENCY
+    body = await inbox.page(request, as_json=True, busy=busy, **filters.model_dump())
     _perf_record("inbox", start)
     return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
 

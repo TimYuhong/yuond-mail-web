@@ -118,11 +118,12 @@ const VAULT_BATCH = 24;
 
 // Keep rows whose data did not change mounted through push and selection updates.
 const VaultMailboxRow = memo(function VaultMailboxRow({
-  reveal,
+  reveal, initialBatch,
   item, checked, deleting, expanded, unread, busyBatch, setSelectedIds, openInbox,
   copyWithFeedback, toggleLatestPreview, setNoteTarget, setUnvaultTarget, setPurgeTarget,
 }: {
   reveal?: ReturnType<typeof useMailboxReveal>;
+  initialBatch: boolean;
   item: VaultItem;
   checked: boolean;
   deleting: boolean;
@@ -144,10 +145,93 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
     : '';
   const acctLabel =
     item.account_name || item.account_email || `主号 #${item.account_id}`;
+  // Opening and closing only change the highlight and the eye. Retain the
+  // address, tooltips, menu and clipboard controls through these commits.
+  const details = useMemo(() => (
+    <>
+      <TableCell className="mail-col-address">
+        <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
+          onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
+          <div className="vault-address-meta">
+            <span className="vault-meta-item vault-meta-item--note">
+              <span className="sr-only">用途</span>
+              <span className="vault-meta-value" title={item.note || undefined}>
+                {item.note || '未填写'}
+              </span>
+            </span>
+            {item.label && item.label.trim() !== item.note?.trim() ? (
+              <span className="vault-meta-item vault-meta-item--label">
+                <span className="sr-only">标签</span>
+                <span className="vault-meta-value" title={item.label}>
+                  {item.label}
+                </span>
+              </span>
+            ) : null}
+          </div>
+        </EmailAddressCell>
+      </TableCell>
+      <MailboxNoteCell label="用途" value={item.note} disabled={deleting} onEdit={() => setNoteTarget(item)} />
+      <TableCell className="mail-col-account">
+        <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+      </TableCell>
+      <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
+        <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>
+      </TableCell>
+      <TableCell className="mail-col-latest mail-col-time">
+        {formatShortTime(item.latest_received_at)}
+      </TableCell>
+    </>
+  ), [item, unread, copyWithFeedback, deleting, setNoteTarget, acctLabel]);
+  const readButton = useMemo(() => (
+    <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
+  ), [item.address, unread, openInbox]);
+  const actions = useMemo(() => (
+    <>
+      <MailboxOtpButton value={otpValue} />
+      <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
+        {() => (
+          <>
+            <MailboxInfo item={item} account={acctLabel} />
+            <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
+              <Copy className="size-3.5" strokeWidth={1.7} />
+              复制取码
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                copyWithFeedback(item.short_view_url, '已复制查看链接，自用期间外部访问受限')
+              }
+            >
+              <Link2 className="size-3.5" strokeWidth={1.7} />
+              复制查看链接（自用期间受限）
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
+              <Pencil className="size-3.5" strokeWidth={1.7} />
+              编辑用途备注
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
+              <ArrowLeft className="size-3.5" strokeWidth={1.7} />
+              移出自用收藏
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => setPurgeTarget(item)}
+            >
+              <Trash2 className="size-3.5" strokeWidth={1.7} />
+              永久删除
+            </DropdownMenuItem>
+          </>
+        )}
+      </MailRowMenu>
+    </>
+  ), [item, otpValue, acctLabel, copyWithFeedback, deleting, setNoteTarget, setUnvaultTarget, setPurgeTarget]);
   return (
     <TableRow
       inert={deleting}
       data-alias-row={item.id}
+      data-vault-initial={initialBatch || undefined}
       data-expanded={expanded || undefined}
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
@@ -192,82 +276,14 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
           else next.delete(item.id);
           return next;
         })} />
-      <TableCell className="mail-col-address">
-        <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
-          onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
-          <div className="vault-address-meta">
-            <span className="vault-meta-item vault-meta-item--note">
-              <span className="sr-only">用途</span>
-              <span className="vault-meta-value" title={item.note || undefined}>
-                {item.note || '未填写'}
-              </span>
-            </span>
-            {item.label && item.label.trim() !== item.note?.trim() ? (
-              <span className="vault-meta-item vault-meta-item--label">
-                <span className="sr-only">标签</span>
-                <span className="vault-meta-value" title={item.label}>
-                  {item.label}
-                </span>
-              </span>
-            ) : null}
-          </div>
-        </EmailAddressCell>
-      </TableCell>
-      <MailboxNoteCell label="用途" value={item.note} disabled={deleting} onEdit={() => setNoteTarget(item)} />
-      <TableCell className="mail-col-account">
-        <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
-      </TableCell>
-      <TableCell className="mail-col-count text-[12px] whitespace-nowrap tabular-nums">
-        <span className="text-[var(--op-text-2)]">{item.total ?? 0} 封</span>
-      </TableCell>
-      <TableCell className="mail-col-latest mail-col-time">
-        {formatShortTime(item.latest_received_at)}
-      </TableCell>
+      {details}
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions" ref={reveal} data-alias-reveal={reveal ? 'vault' : undefined}>
-          <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
+          {readButton}
           <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
             disabled={deleting || busyBatch} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
 
-          <MailboxOtpButton value={otpValue} />
-
-          <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
-            {() => (
-              <>
-                <MailboxInfo item={item} account={acctLabel} />
-                <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
-                  <Copy className="size-3.5" strokeWidth={1.7} />
-                  复制取码
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() =>
-                    copyWithFeedback(item.short_view_url, '已复制查看链接，自用期间外部访问受限')
-                  }
-                >
-                  <Link2 className="size-3.5" strokeWidth={1.7} />
-                  复制查看链接（自用期间受限）
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={deleting} onClick={() => setNoteTarget(item)}>
-                  <Pencil className="size-3.5" strokeWidth={1.7} />
-                  编辑用途备注
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={deleting} onClick={() => setUnvaultTarget(item)}>
-                  <ArrowLeft className="size-3.5" strokeWidth={1.7} />
-                  移出自用收藏
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={deleting}
-                  onClick={() => setPurgeTarget(item)}
-                >
-                  <Trash2 className="size-3.5" strokeWidth={1.7} />
-                  永久删除
-                </DropdownMenuItem>
-              </>
-            )}
-          </MailRowMenu>
+          {actions}
         </div>
       </TableCell>
     </TableRow>
@@ -305,7 +321,7 @@ function VaultMailboxTable({
   }, [expandedAliasId, closeLatestPreview]);
 
   return (
-    <Table id="vault-mailboxes" className="mail-table vault-table">
+    <Table id="vault-mailboxes" role="table" className="mail-table vault-table">
       <TableHeader ref={headerRef}>
         <TableRow>
           <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
@@ -341,6 +357,7 @@ function VaultMailboxTable({
           renderedItems.map((item, index) => (
             <Fragment key={item.id}>
               <VaultMailboxRow
+                initialBatch={index < VAULT_BATCH}
                 {...actions} item={item} checked={selectedIds.has(item.id)}
                 reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
                 deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}
@@ -624,7 +641,21 @@ export function VaultPage() {
   if (windowed.scope !== scope && windowed.limit !== VAULT_INITIAL) {
     setWindowed({ scope, limit: VAULT_INITIAL });
   }
-  const reveal = useMailboxReveal(() => setWindowed({ scope, limit: limit + VAULT_BATCH }));
+  const reveal = useMailboxReveal(() => {
+    // On a tall panel the boundary is already visible without any scrolling.
+    // Fill the actual remaining space plus a few rows, not a full scroll batch.
+    // IntersectionObserver delivers after layout, outside the preview click.
+    const port = tablePanel.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    let count = VAULT_BATCH;
+    if (port && port.scrollTop <= 0) {
+      const sample = port.querySelector<HTMLElement>('tr[data-alias-row]')?.offsetHeight;
+      if (sample) {
+        const capacity = Math.ceil(port.clientHeight / sample);
+        count = Math.min(VAULT_BATCH, Math.max(4, capacity + 3 - limit));
+      }
+    }
+    setWindowed({ scope, limit: limit + count });
+  });
   const renderedItems = useMemo(() =>
     typeof IntersectionObserver === 'undefined' || visibleItems.length <= limit
       ? visibleItems : visibleItems.slice(0, limit),

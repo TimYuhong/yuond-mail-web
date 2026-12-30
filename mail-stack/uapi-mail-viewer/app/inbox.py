@@ -226,7 +226,7 @@ async def _page(app, limit, cursor, after, account_id, scope, state, q):
 
 async def page(
     request, *, limit=30, cursor=None, after=None, account_id=None,
-    scope="all", state="all", q="", as_json=False,
+    scope="all", state="all", q="", as_json=False, busy=False,
 ):
     app = request.app.state
     if "\x00" in q:
@@ -236,6 +236,11 @@ async def page(
         app.inbox_slots = asyncio.Semaphore(4)
 
     async def fetch(started):
+        # Bound the join window once per waiting query, outside the DB
+        # semaphore. Arrivals cannot extend it. Never delay new-mail probes
+        # or arbitrary searches and never share a read that already started.
+        if busy and as_json and after is None and not q:
+            await asyncio.sleep(0.032)
         async with app.inbox_slots:
             started()
             data = await _page(app, *args)

@@ -60,7 +60,8 @@ function bootstrap(chunk, runtime, login) {
       js: name === chunk, shared: /^mail-styles-.*\.css$/.test(name),
       child: /^MailCode-.*\.js$/.test(name), css: /^mail-styles-.*\.css$/.test(name),
       persistent: name === chunk, digest: name === chunk, offline: name === chunk,
-      html: name === chunk, truncated: name === chunk,
+      html: name === chunk, 'entry-html': name === runtime, 'css-html': /^mail-styles-.*\.css$/.test(name),
+      truncated: name === chunk,
     }[scenario];
     if (!target) return;
     probe.attempts++;
@@ -82,7 +83,7 @@ function bootstrap(chunk, runtime, login) {
       if (timing) probe.status = timing.responseStatus;
     }, { once: true });
     if (scenario === 'digest') link.integrity = 'sha256-' + 'A'.repeat(43) + '=';
-    else if (scenario === 'html') link.href = './assets/wrong.html';
+    else if (scenario.endsWith('html')) link.href = './assets/wrong.html';
     else if (scenario === 'truncated') link.href = './assets/truncated.js';
     else link.href = './assets/missing.' + (name.endsWith('.css') ? 'css' : 'js');
   }
@@ -129,7 +130,7 @@ function bootstrap(chunk, runtime, login) {
 }
 
 function run() {
-  const scenarios = ['clean', 'entry', 'entry-persistent', 'entry-css', 'login', 'js', 'html',
+  const scenarios = ['clean', 'entry', 'entry-persistent', 'entry-css', 'login', 'js', 'html', 'entry-html', 'css-html',
     'truncated', 'digest', 'child', 'css', 'shared', 'persistent', 'offline', 'business', 'api'];
   const single = new URLSearchParams(location.search).get('case');
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -141,7 +142,8 @@ function run() {
     frame.width = 1024;
     frame.height = 660;
     frame.src = './case.html?case=' + scenario + '&v=42#/inbox?source=fixture';
-    const manual = scenario.includes('persistent') || scenario === 'offline';
+    const wrongHtml = scenario.endsWith('html');
+    const manual = wrongHtml || scenario.includes('persistent') || scenario === 'offline';
     const expected = ['clean', 'business', 'api'].includes(scenario) ? 0 : scenario.includes('persistent') ? 2 : 1;
     const probe = window.probe = { scenario, boots: [], failures: [], rendered: false, queries: 0,
       assetErrors: 0, attempts: 0, online: false };
@@ -157,6 +159,11 @@ function run() {
           if (scenario === 'api' && probe.queries && list && retry) break;
           if (scenario === 'business' && probe.rendered && retry) break;
           if (manual && retry && !probe.online) {
+            if (wrongHtml) {
+              assert(doc.body.innerText.includes('静态资源地址返回了网页'), 'Missing HTML fallback diagnosis');
+              await delay(350); // Past the ordinary transient network recovery window.
+              assert(!probe.queries && !probe.rendered, 'Route ran before manual recovery');
+            }
             assert(probe.attempts === expected, 'Unexpected automatic retry count');
             probe.online = true;
             retry.click();
@@ -173,9 +180,10 @@ function run() {
       }
       assert(probe.boots.length === 1 && probe.boots[0] === frame.src && frame.contentWindow.location.href === frame.src,
         'Reload or navigation');
+      if (wrongHtml) assert(probe.online, 'HTML response recovered without explicit action');
       assert(probe.assetErrors === expected && probe.attempts === (expected ? expected + 1 : 0), 'Asset attempts');
       assert(probe.failures.length === (manual ? 1 : 0), 'Misclassified application error');
-      if (['html', 'truncated', 'digest'].includes(scenario) && probe.status != null) {
+      if ((wrongHtml || ['truncated', 'digest'].includes(scenario)) && probe.status != null) {
         assert(probe.status === 200, 'Expected a broken HTTP 200, got ' + probe.status);
       }
       if (scenario === 'shared') assert(await probe.second === 1, 'Shared CSS missing or duplicated');

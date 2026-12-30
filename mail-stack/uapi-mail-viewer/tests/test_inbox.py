@@ -342,6 +342,58 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["id"] for r in (await self.page(scope="vault"))["items"]], [1])
         self.assertEqual([r["id"] for r in (await self.page(scope="external"))["items"]], [2])
 
+    async def test_history_join_window_requires_backlog_and_excludes_live_probes(self):
+        self.pool.add(7)
+        pin = (await self.page())["first_cursor"]
+        self.app.proxy_http_client = object()
+        gate = main._InboxAuthGate(main._INBOX_AUTH_CONCURRENCY)
+        key = (asyncio.get_running_loop(), id(self.app.proxy_http_client))
+        main._inbox_auth_slots[key] = gate
+        self.addCleanup(main._inbox_auth_slots.pop, key, None)
+        sleep = mock.AsyncMock()
+        with mock.patch.object(inbox, "asyncio", SimpleNamespace(sleep=sleep)):
+            await main.get_inbox(self.request, main._InboxQuery())
+            gate.pending = 2 * main._INBOX_AUTH_CONCURRENCY - 1
+            await main.get_inbox(self.request, main._InboxQuery())
+            gate.pending += 1
+            await main.get_inbox(self.request, main._InboxQuery(after=pin))
+            await main.get_inbox(self.request, main._InboxQuery(q="inbox"))
+            await self.page(busy=True)
+            sleep.assert_not_awaited()
+            await main.get_inbox(self.request, main._InboxQuery())
+            sleep.assert_awaited_once_with(0.032)
+
+    async def test_burst_coalesces_once_before_read_and_keeps_post_write_results_fresh(self):
+        self.pool.add(10)
+        await self.page()
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def wait_for_followers(_seconds):
+            self.assertFalse(self.app.inbox_slots.locked())
+            started.set()
+            await release.wait()
+
+        sleep = mock.AsyncMock(side_effect=wait_for_followers)
+        self.pool.calls.clear()
+        with mock.patch.object(inbox, "asyncio", SimpleNamespace(sleep=sleep)):
+            lead = asyncio.create_task(self.page(as_json=True, busy=True))
+            await asyncio.wait_for(started.wait(), 1)
+            followers = [asyncio.create_task(self.page(as_json=True, busy=True)) for _ in range(8)]
+            await asyncio.sleep(0)
+            self.assertFalse(self.pool.calls)
+            self.reads.mark_read(1, [10])
+            release.set()
+            replies = await asyncio.gather(lead, *followers)
+            sleep.assert_awaited_once_with(0.032)
+            self.assertEqual(len(self.pool.calls), 1)
+            self.assertTrue(all(reply is replies[0] for reply in replies))
+            self.assertIn(b'"unread":false', replies[0])
+            self.reads.unmark_read(1, 10)
+            self.assertIn(b'"unread":true', await self.page(as_json=True))
+            self.assertEqual(len(self.pool.calls), 2)
+            sleep.assert_awaited_once()
+
     async def test_queued_http_requests_share_bytes_only_after_individual_auth(self):
         self.deliver_twice(17)
         path = main.API_PREFIX + "/inbox"

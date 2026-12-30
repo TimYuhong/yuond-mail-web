@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { useAuthCore } from '@/context/AuthContext';
-import { trackFold, useMailPreviewRows } from './useMailPreviewRows';
+import { foldHeight, trackFold, useMailPreviewRows } from './useMailPreviewRows';
 import { MailCode } from './MailCode';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { formatShortTime } from '@/lib/format';
@@ -34,7 +34,7 @@ const mailIcon = <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} 
 // Chromium measures the entire table twice per height change. Only cap an
 // already overflowing list, and only while a fold is actually moving.
 const movingPorts = new WeakMap<HTMLElement, Animation>();
-function boundScrollport(element: HTMLElement, animation: Animation) {
+function boundScrollport(element: HTMLElement) {
   const port = element.closest<HTMLElement>('.vault-table-panel > [data-slot="table-container"]');
   if (!port) return;
   // Full batches already have a definite scrollport on short screens.
@@ -46,6 +46,10 @@ function boundScrollport(element: HTMLElement, animation: Animation) {
     // throughout the table at both ends of each animation.
     port.style.maxHeight = port.getBoundingClientRect().height + 'px';
   }
+  return port;
+}
+
+function releaseAfterFold(port: HTMLElement, animation: Animation) {
   movingPorts.set(port, animation);
   const release = () => {
     if (movingPorts.get(port) !== animation) return;
@@ -57,6 +61,9 @@ function boundScrollport(element: HTMLElement, animation: Animation) {
 
 function animateFold(element: HTMLElement, from: number, to: number) {
   const closing = to === 0;
+  // Read the short vault before changing its height or starting the WAAPI fold.
+  const port = boundScrollport(element);
+  if (!closing) element.style.height = to + 'px';
   const animation = element.animate([
     { height: from + 'px', ...(closing && { opacity: 1 }) },
     { height: to + 'px', ...(closing && { opacity: 0 }) },
@@ -66,7 +73,7 @@ function animateFold(element: HTMLElement, from: number, to: number) {
   const now = element.ownerDocument.timeline.currentTime;
   if (now !== null) animation.startTime = now;
   trackFold(element, animation, from, to);
-  boundScrollport(element, animation);
+  if (port) releaseAfterFold(port, animation);
   return animation;
 }
 
@@ -85,10 +92,9 @@ function MailPreviewFold({
     const observer = new ResizeObserver(([entry]) => {
       const next = Math.ceil(entry.contentRect.height);
       if (next === target || next === 0) return;
-      const from = animation?.playState === 'running' ? fold.getBoundingClientRect().height : target;
+      const from = animation?.playState === 'running' ? foldHeight(fold) : target;
       target = next;
       animation?.cancel();
-      fold.style.height = next + 'px';
       animation = animateFold(fold, from, next);
     });
     observer.observe(panel);

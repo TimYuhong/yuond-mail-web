@@ -6,6 +6,7 @@
 // ?page=island&burst tests delivery during clipboard verification and reading.
 // ?page=vault&compact&timing isolates click-to-DOM timing from the layout
 // assertions. Always run the normal geometry and interaction checks as well.
+// Add &profile to record independent worker stalls and long animation frame attribution.
 // ?page=vault&batch checks selection across progressively mounted batches.
 // The list report includes wall-clock animation timings and rAF intervals.
 // Full measurements are in output.dataset.metrics. Only synthetic mail is used.
@@ -153,6 +154,15 @@ function checkPreview(icon) {
   }
   const select = selector => document.querySelector(selector);
   const button = n => select('#alias-preview-trigger-' + (vault ? n + 100 : n));
+  async function revealAll(table) {
+    for (let i = 0; !button(last); i++) {
+      if (i >= last) throw Error('Pagination made no progress');
+      const boundary = vault ? table.querySelector('[data-alias-reveal="vault"]') : button(10);
+      if (!boundary) throw Error('Missing next batch marker');
+      boundary.closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+      await wait(() => button(last) || (vault && !boundary.hasAttribute('data-alias-reveal')), 'incremental rows');
+    }
+  }
   async function burstArrival() {
     const getCopy = () => select('.arrival-code-slot .op-code-copy');
     const more = () => select('.arrival-more-btn');
@@ -282,6 +292,31 @@ function checkPreview(icon) {
     const tasks = [];
     let previous, frame, clicked, observer;
     const start = performance.now();
+    // An independent clock helps to identify stalls that also affect a worker.
+    // This diagnostic is opt-in. It never controls the interaction sequence.
+    let clock, loaf, workerUrl;
+    const trace = [];
+    if (params.has('profile')) {
+      const code = 'let prev=Date.now();setInterval(()=>{const now=Date.now();' +
+        'if(now-prev>=40)postMessage([prev,now-prev]);prev=now},10)';
+      workerUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      const epoch = Date.now();
+      clock = new Worker(workerUrl);
+      clock.onmessage = ({ data: [at, delay] }) => trace.push([at - epoch, delay, 'worker']);
+      if (window.PerformanceObserver?.supportedEntryTypes.includes('long-animation-frame')) {
+        loaf = new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) {
+            const scripts = entry.scripts.filter(script => script.duration >= 12).map(script => [
+              script.invoker, Math.round(script.duration), Math.round(script.forcedStyleAndLayoutDuration),
+            ]);
+            trace.push([Math.round(entry.startTime - start), Math.round(entry.duration), 'frame',
+              entry.styleAndLayoutStart ? Math.round(entry.startTime + entry.duration - entry.styleAndLayoutStart) : 0,
+              scripts]);
+          }
+        });
+        loaf.observe({ type: 'long-animation-frame' });
+      }
+    }
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const motion = animate.apply(this, args);
@@ -320,6 +355,9 @@ function checkPreview(icon) {
       stop() {
         cancelAnimationFrame(frame);
         Element.prototype.animate = animate;
+        clock?.terminate();
+        if (workerUrl) URL.revokeObjectURL(workerUrl);
+        loaf?.disconnect();
         if (observer) {
           tasks.push(...observer.takeRecords());
           observer.disconnect();
@@ -327,7 +365,7 @@ function checkPreview(icon) {
         const sorted = intervals.slice().sort((a, b) => a - b);
         const percentile = p => sorted[Math.ceil(p * sorted.length) - 1] ?? null;
         return {
-          measuredMs: performance.now() - start, launched,
+          measuredMs: performance.now() - start, launched, trace,
           raf: { samples: sorted.length, p50: percentile(.5), p95: percentile(.95), max: percentile(1) },
           longTasks: observer ? tasks.map(t => ({ start: t.startTime - start, duration: t.duration })) : null,
         };
@@ -341,6 +379,7 @@ function checkPreview(icon) {
   // DOM commit latency is distinct from frame delivery and animation duration.
   async function timeSwitches(table) {
     const commits = [];
+    const dispatch = [], starts = [];
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
     await frame();
     await frame();
@@ -365,7 +404,9 @@ function checkPreview(icon) {
           }, 5000);
           observer.observe(trigger, { attributes: true, attributeFilter: ['aria-expanded'] });
           const start = performance.now();
+          starts.push(start);
           timeline.click(id);
+          dispatch.push(performance.now() - start);
         });
         const selected = table.querySelector('[data-alias-row][data-expanded]');
         if (opening ? selected !== trigger.closest('tr') : selected) throw Error('Wrong row on commit');
@@ -375,7 +416,16 @@ function checkPreview(icon) {
     await wait(() => !table.querySelector('.aliases-r51-preview-cell'), 'final collapse');
     await frame();
     metrics = timeline.stop();
+    // Distinguish time spent inside click() from work committed afterwards.
     metrics.commits = commits;
+    metrics.dispatch = dispatch;
+    if (params.has('profile')) {
+      const base = performance.now() - metrics.measuredMs;
+      commits.forEach((duration, i) => {
+        if (duration > 25) metrics.trace.push([Math.round(starts[i] - base), Math.round(duration), 'commit', i, Math.round(dispatch[i])]);
+      });
+    }
+    metrics.rows = table.querySelectorAll('[data-alias-row]').length;
     if (issues.length) throw Error(issues.join(', '));
     const ordered = commits.slice().sort((a, b) => a - b);
     const percentile = n => ordered[Math.ceil(n * ordered.length) - 1].toFixed(1);
@@ -399,9 +449,7 @@ function checkPreview(icon) {
       const mounted = count();
       toggle.click();
       await wait(() => select('.mail-batch-bar__info')?.textContent === '已选 ' + last + ' 个', 'select all');
-      const boundary = table.querySelector('[data-alias-reveal="vault"]');
-      boundary?.closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
-      await wait(() => count() === last, 'mount remaining rows');
+      await revealAll(table);
       if (table.querySelectorAll('[data-alias-row][data-state="selected"]').length !== last) {
         throw Error('New batch lost selection');
       }
@@ -422,6 +470,18 @@ function checkPreview(icon) {
     const headers = Array.from(table.querySelectorAll('thead th')).filter(el => el.offsetWidth);
     const geometry = () => headers.map(el => [el.offsetLeft, el.offsetWidth]);
     const initial = geometry();
+    function checkAlignment(mailbox) {
+      if (!vault || !headers.length) return;
+      const bounds = cell => cell.getBoundingClientRect();
+      const cells = Array.from(mailbox.cells).filter(cell => cell.offsetWidth);
+      if (cells.length !== headers.length) throw Error('Header and mailbox column count');
+      cells.forEach((cell, index) => {
+        const expected = bounds(headers[index]), actual = bounds(cell);
+        if (Math.abs(expected.left - actual.left) > 1 || Math.abs(expected.right - actual.right) > 1) {
+          throw Error('Misaligned vault column ' + index + ' at ' + innerWidth + 'px');
+        }
+      });
+    }
     if (!vault && !accountPage && matchMedia('(min-width: 768px)').matches) {
       for (const column of ['account', 'status', 'address', 'actions']) {
         if (!headers.some(el => el.classList.contains('mail-col-' + column))) throw Error('Missing ' + column);
@@ -538,6 +598,8 @@ function checkPreview(icon) {
     timeline.click(2);
     await wait(() => !select('.aliases-r51-preview-cell'), 'rapid collapse');
     metrics = timeline.stop();
+    metrics.rows = table.querySelectorAll('[data-alias-row]').length;
+    checkAlignment(row(1));
     // If a switch mounts both folds, their native timelines must coincide.
     for (const row of metrics.launched) {
       if (row.kind !== 'close') continue;
@@ -548,11 +610,7 @@ function checkPreview(icon) {
     check('closed after reversal');
     if (table.parentElement.style.maxHeight) throw Error('Scrollport remained locked');
     // A preview opened at the bottom must scroll into view as it grows.
-    if (!button(last)) {
-      const boundary = vault ? table.querySelector('[data-alias-reveal="vault"]') : button(10);
-      boundary.closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
-      await wait(() => button(last), 'incremental rows');
-    }
+    await revealAll(table);
     button(last).closest('tr').scrollIntoView({ block: 'end', behavior: 'instant' });
     const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
     await paint();
@@ -565,6 +623,7 @@ function checkPreview(icon) {
     }, 'last row expansion');
     await paint();
     await paint();
+    checkAlignment(row(last));
     const end = select('.latest-mail-preview').getBoundingClientRect().bottom;
     const bottom = Math.min(innerHeight, select('.op-table-footer')?.getBoundingClientRect().top ?? Infinity,
       table.parentElement.getBoundingClientRect().bottom);

@@ -12,7 +12,7 @@ export function trackFold(element: HTMLElement, animation: Animation, from: numb
   folds.set(element, { animation, from, to });
 }
 
-function foldHeight(element?: HTMLElement | null) {
+export function foldHeight(element?: HTMLElement | null) {
   if (!element) return 0;
   const running = folds.get(element);
   if (!running) return parseFloat(element.style.height) || 0;

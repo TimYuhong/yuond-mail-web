@@ -63,15 +63,20 @@ class InboxAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancellation_does_not_submit_or_block_writes(self):
         await self.occupy()
+        gate = main._inbox_auth_slots[(asyncio.get_running_loop(), id(self.client))]
+        self.assertEqual(gate.pending, 1)
         waiting = asyncio.create_task(self.check("cancelled"))
         await asyncio.sleep(0)
+        self.assertEqual(gate.pending, 2)
         waiting.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await waiting
+        self.assertEqual(gate.pending, 1)
         await asyncio.wait_for(self.check("writer", "POST"), 1)
         self.release.set()
         await self.check("next")
         self.assertEqual(self.calls, ["synthetic=busy", "synthetic=writer", "synthetic=next"])
+        self.assertEqual(gate.pending, 0)
 
     async def test_deadline_includes_queue_and_fails_closed(self):
         await self.occupy()

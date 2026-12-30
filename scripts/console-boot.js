@@ -4,6 +4,8 @@
   const hashes = __CONSOLE_INTEGRITY__;
   const requests = new Map();
   const failures = new Map();
+  const htmlMessage = '静态资源地址返回了网页，请检查部署路径和服务器回退规则。';
+  const isHtml = record => /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(record?.contentType);
   const meta = document.querySelector('meta[property=csp-nonce]');
   const nonce = document.currentScript.nonce || meta?.nonce || meta?.getAttribute('nonce');
 
@@ -32,7 +34,15 @@
           // Never include the private admin prefix, URL parameters or mail.
           console.warn('[console asset]', name, record?.responseStatus || 'unknown',
             record?.contentType || 'unknown', record?.decodedBodySize ?? 'unknown');
-          if (!previous && navigator.onLine !== false) {
+          // A successful response containing the app shell is a routing error.
+          // Never retry it automatically or pass it to the module loader.
+          // Real 404/5xx responses may also have HTML error bodies.
+          if (isHtml(record) && (!record.responseStatus || record.responseStatus < 400)) {
+            link.remove();
+            const error = new Error(htmlMessage);
+            error.name = 'ConsoleAssetHtmlError';
+            reject(error);
+          } else if (!previous && navigator.onLine !== false) {
             setTimeout(() => attempt(link), 150);
           } else {
             link.remove();
@@ -41,8 +51,9 @@
         };
         link.onerror = failed;
         link.onload = () => {
-          const mime = performance.getEntriesByName(link.href).at(-1)?.contentType;
-          if (!style && mime && !/javascript|ecmascript/i.test(mime)) return failed();
+          const record = performance.getEntriesByName(link.href).at(-1);
+          const mime = record?.contentType;
+          if (isHtml(record) || (!style && mime && !/javascript|ecmascript/i.test(mime))) return failed();
           // Chromium can hand the first failed preload to import() even
           // after a second link loaded successfully at the same URL. Remap
           // only this not-yet-imported dependency, never its healthy parents.
@@ -88,8 +99,9 @@
   function start() {
     retry.hidden = true;
     status.querySelector('span').textContent = '正在加载邮箱…';
-    window.__yuondPreload(() => import(src), paths).catch(() => {
-      status.querySelector('span').textContent = '邮箱未能启动，请检查网络后重试。';
+    window.__yuondPreload(() => import(src), paths).catch(error => {
+      status.querySelector('span').textContent = error?.name === 'ConsoleAssetHtmlError'
+        ? htmlMessage : '邮箱未能启动，请检查网络后重试。';
       retry.hidden = false;
     });
   }

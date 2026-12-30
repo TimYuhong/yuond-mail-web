@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 
-const { url, cookies, paths, bursts, expected, headers } = JSON.parse(readFileSync(0, 'utf8'));
+const { url, cookies, paths, bursts, expected, headers, trace } = JSON.parse(readFileSync(0, 'utf8'));
 const origin = new URL(url);
 assert.equal(origin.hostname, '127.0.0.1');
 assert.equal(origin.protocol, 'http:');
@@ -42,14 +42,25 @@ function one(i, start, wave) {
   });
 }
 
-const reports = [];
+const reports = [], markers = [], gaps = [];
+let previous = Date.now();
+const sampler = trace && setInterval(() => {
+  const now = Date.now();
+  if (now - previous > 25) gaps.push([previous, now - previous]);
+  previous = now;
+}, 8);
 try {
   for (let wave = -1; wave < bursts; ++wave) {
+    if (trace) markers.push(Date.now());
     const start = performance.now();
     const times = await Promise.all(workers.map((_, i) => one(i, start, Math.max(0, wave))));
     if (wave >= 0) reports.push(times);
   }
 } finally {
+  if (trace) {
+    markers.push(Date.now());
+    clearInterval(sampler);
+  }
   for (const worker of workers) worker.destroy();
 }
-console.log(JSON.stringify(reports));
+console.log(JSON.stringify({ reports, markers, gaps }));

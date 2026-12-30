@@ -8,8 +8,9 @@ import {
 import { dirname, join, parse, resolve, sep } from 'node:path';
 
 const [command, source, destination, ...rest] = process.argv.slice(2);
-if (!source || rest.length || !(command === 'seal' ? !destination : destination && ['stage', 'publish'].includes(command))) {
-  throw Error('Usage: console-release.mjs seal DIST | stage DIST WEBROOT | publish DIST WEBROOT');
+const probe = command === 'publish' && rest.length === 2 && rest[0] === '--verify-base';
+if (!source || (rest.length && !probe) || !(command === 'seal' ? !destination : destination && ['stage', 'publish'].includes(command))) {
+  throw Error('Usage: console-release.mjs seal DIST | stage DIST WEBROOT | publish DIST WEBROOT [--verify-base URL/]');
 }
 
 function read(file) {
@@ -46,6 +47,62 @@ const inventory = JSON.stringify({
   assets: Object.fromEntries(Array.from(files, ([name, bytes]) => [name, digest(bytes)])),
 }, null, 2) + '\n';
 
+// A locally regenerated inventory must never bless a fallback page, a
+// partial upload or a mixture of chunks from different builds. Verify the
+// exact snapshot being published against the hashes Vite put in the entry.
+function verifyChunks() {
+  const hashes = new Map(Array.from(entry.matchAll(/"([\w.-]+\.(?:css|js))":"([A-Za-z0-9+/]{43}=)"/g),
+    ([, file, hash]) => ['assets/' + file, hash]));
+  for (const file of hashes.keys()) {
+    if (!files.has(file)) throw Error('Missing lazy asset: ' + file);
+  }
+  for (const [file, bytes] of files) {
+    if (!/\.(?:js|css)$/.test(file)) continue;
+    if (bytes.toString('utf8', 0, 512).trimStart().startsWith('<')) throw Error('HTML in asset: ' + file);
+    if ((hashes.size || entry.includes('id="console-entry"')) &&
+        hashes.get(file) !== createHash('sha256').update(bytes).digest('base64')) {
+      throw Error('Entry integrity mismatch: ' + file);
+    }
+    if (file.endsWith('.js')) {
+      for (const [, name] of bytes.toString().matchAll(/["'`]\.\/([\w.-]+\.(?:js|css))["'`]/g)) {
+        if (!files.has('assets/' + name)) throw Error('Missing dependency of ' + file + ': ' + name);
+      }
+    }
+  }
+}
+
+// Check the actual serving path before exposing the new entry. A disk
+// check cannot detect an upstream SPA fallback or an out-of-date edge.
+async function verifyServingPath(base) {
+  const queue = [...files].filter(([file]) => /\.(?:js|css)$/.test(file)).values();
+  const controller = new AbortController();
+  async function check(file, bytes) {
+    const response = await fetch(new URL(file, base), {
+      redirect: 'manual', credentials: 'omit',
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+    });
+    const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const expected = file.endsWith('.css') ? ['text/css'] : ['text/javascript', 'application/javascript'];
+    if (response.status !== 200 || !expected.includes(mime)) {
+      await response.body?.cancel();
+      throw Error('Invalid asset response: ' + file + ' HTTP ' + response.status + ' ' + mime);
+    }
+    let offset = 0;
+    for await (const chunk of response.body) {
+      if (!bytes.subarray(offset, offset + chunk.length).equals(chunk)) throw Error('Wrong bytes: ' + file);
+      offset += chunk.length;
+    }
+    if (offset !== bytes.length) throw Error('Truncated asset: ' + file);
+  }
+  try {
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (const [file, bytes] of queue) await check(file, bytes);
+    }));
+  } finally {
+    controller.abort();
+  }
+}
+
 // Same-directory rename for the entry. Never overwrite a hashed asset,
 // including when a second publisher races us between checking and writing.
 function install(file, bytes, replace) {
@@ -60,9 +117,16 @@ function install(file, bytes, replace) {
 }
 
 if (command === 'seal') {
+  verifyChunks();
   install(manifest, inventory, true);
 } else {
   if (read(manifest).toString() !== inventory) throw Error('Release incomplete or modified after build');
+  verifyChunks();
+  const base = probe && URL.canParse(rest[1]) && new URL(rest[1]);
+  if (probe && (!base || !(base.protocol === 'https:' || (base.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(base.hostname))) ||
+      !base.pathname.endsWith('/') || base.username || base.password || base.search || base.hash)) {
+    throw Error('Expected an HTTPS console base ending in / without credentials, query or fragment');
+  }
   const target = resolve(destination);
   function checkTarget(dir) {
     if (dir === parse(dir).root || (dir + sep).startsWith(dist + sep) || (dist + sep).startsWith(dir + sep)) {
@@ -81,6 +145,7 @@ if (command === 'seal') {
     if (!existsSync(file)) install(file, bytes, false);
     if (!read(file).equals(bytes)) throw Error('Conflicting or damaged asset: ' + name);
   }
+  if (base) await verifyServingPath(base);
   if (command === 'publish') install(join(root, 'index.html'), html, true);
 }
 console.log(command, digest(html).slice(0, 12), files.size, 'assets');

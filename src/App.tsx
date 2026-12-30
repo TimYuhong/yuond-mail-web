@@ -25,7 +25,7 @@ import './components/inbox-drawer-r51.css';
 import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { sharedImport } from './lib/lazyStyles';
-import { isAssetFailure } from './lib/routeRecovery';
+import { assetFailureHint, isAssetFailure } from './lib/routeRecovery';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import {
@@ -84,7 +84,7 @@ function RouteLoadingFallback() {
 
 interface RouteErrorBoundaryProps {
   resetKey: string;
-  renderError?: (retry: () => void) => ReactNode;
+  renderError?: (retry: () => void, error: Error) => ReactNode;
   children: ReactNode;
 }
 
@@ -120,7 +120,7 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
   render() {
     if (this.state.error) {
       if (this.props.renderError) {
-        return this.props.renderError(this.handleRetry);
+        return this.props.renderError(this.handleRetry, this.state.error);
       }
       const failedAsset = isAssetFailure(this.state.error);
       return (
@@ -146,7 +146,7 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
                 className="text-xs leading-relaxed"
                 style={{ color: 'var(--ds-text-muted)' }}
               >
-                {failedAsset ? '请检查网络连接后重试。' : '请重试，或稍后再试。'}
+                {failedAsset ? assetFailureHint(this.state.error) : '请重试，或稍后再试。'}
               </p>
             </div>
           </div>
@@ -250,7 +250,7 @@ const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
   );
 });
 
-function InboxFallback({ retry }: { retry?: () => void }) {
+function InboxFallback({ retry, error }: { retry?: () => void; error?: Error }) {
   const { inboxTarget, closeInbox } = useAuthCore();
   return (
     <Sheet open={Boolean(inboxTarget)} onOpenChange={(open) => !open && closeInbox()}>
@@ -258,7 +258,7 @@ function InboxFallback({ retry }: { retry?: () => void }) {
         <SheetHeader>
           <SheetTitle>{retry ? '收件箱资源加载失败' : '正在加载收件箱…'}</SheetTitle>
           <SheetDescription>
-            {retry ? '请检查网络连接后重试。' : '加载完成后将自动打开。'}
+            {retry ? assetFailureHint(error) : '加载完成后将自动打开。'}
           </SheetDescription>
         </SheetHeader>
         {retry ? (
@@ -283,7 +283,7 @@ function LazyInboxDrawer() {
     <InboxFocusContext.Provider value={trigger}>
       <RouteErrorBoundary
         resetKey={inboxTarget ? 'open' : 'closed'}
-        renderError={retry => <InboxFallback retry={retry} />}
+        renderError={(retry, error) => <InboxFallback retry={retry} error={error} />}
       >
         <Suspense fallback={<InboxFallback />}>
           <InboxDrawerScope>

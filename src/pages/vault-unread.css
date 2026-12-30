@@ -130,9 +130,10 @@
 }
 
 /* The first two dozen rows are already bounded. Skipping individual rows
-   here makes column layout change every time a preview row is inserted. */
+   here makes column layout change every time a preview row is inserted.
+   Mark them by mailbox index so inserts never invalidate sibling positions. */
 @media (min-width: 768px) {
-  .vault-page .vault-table tbody tr[data-alias-row]:nth-child(-n+24 of [data-alias-row]) {
+  .vault-page .vault-table tbody tr[data-alias-row][data-vault-initial] {
     content-visibility: visible;
   }
 }
