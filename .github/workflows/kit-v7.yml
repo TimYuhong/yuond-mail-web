@@ -84,6 +84,7 @@ jobs:
           set -euo pipefail
           python3 -B scripts/v7-host/tests/test_migrate.py
           python3 -B scripts/v7-host/tests/test_recovery.py
+          python3 -B scripts/v7-host/tests/test_prune_check.py
       - name: Verify Nginx routing, public reader isolation and static rollback
         if: matrix.test == 'safeguards'
         run: python3 -B scripts/test-host-nginx.py --docker

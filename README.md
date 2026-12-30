@@ -11,7 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/TimYuhong/yuond-mail-web/releases/tag/v7.0.0">v7.0.0 正式版</a> &nbsp;·&nbsp;
-  <a href="./docs/v7.0.0-docker.md">Docker 部署</a> &nbsp;·&nbsp;
+  <a href="./docs/v7.0.0-images.md">预构建镜像与同机迁移</a> &nbsp;·&nbsp;
+  <a href="./docs/v7.0.0-docker.md">源码部署</a> &nbsp;·&nbsp;
   <a href="./docs/v7.0.0-migration.md">旧版迁移</a> &nbsp;·&nbsp;
   <a href="#本地开发">本地开发</a> &nbsp;·&nbsp;
   <a href="./mail-stack/icloud-api/docs/openapi.yaml">OpenAPI</a> &nbsp;·&nbsp;

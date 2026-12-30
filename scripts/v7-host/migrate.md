@@ -74,12 +74,12 @@ docker start icloud-api-postgres-1 maddy
 wait_mail icloud-api-postgres-1
 wait_mail maddy
 systemctl start maddy-admin-helper.service
-test -S /run/maddy-admin/admin.sock
+systemctl is-active --quiet maddy-admin-helper.service
 python3 -B "$MIG" upgrade --backup "$PRE" --digest "$PRE_SHA" --maintenance
 python3 -B "$MIG" status
 ```
 
-脚本再核对本机容器 ID、挂载、备份摘要、原 PG 记录计数和各账号 UID、旧程序及 SQLite 文件，拒绝同时运行旧 API 或 Python。仅启动 `yuond-v7-api`，禁止拉取和构建。检查容器健康、应用镜像、端口、原挂载、`/livez`、`/readyz`、`/healthz` 和 `mail-check`。一旦应用启动，可能已经自动同步并产生新数据。失败时脚本尝试停止经核验的候选实例，不会自动拉起旧应用或回写旧备份。
+脚本再核对本机容器 ID、挂载、备份摘要、原 PG 记录计数和各账号 UID、旧程序及 SQLite 文件，拒绝同时运行旧 API 或 Python。仅启动 `yuond-v7-api`，禁止拉取和构建。检查原助手 list_domains 的只读响应、容器健康、应用镜像、端口、原挂载、`/livez`、`/readyz`、`/healthz` 和 `mail-check`。一旦应用启动，可能已经自动同步并产生新数据。失败时脚本尝试停止经核验的候选实例，不会自动拉起旧应用或回写旧备份。
 
 保持访问隔离，在 [站点切换](nginx.md) 第 2 节切换静态入口与两个站点，检查 Nginx 语法后再重载。核实管理员、历史邮件、正文和附件、自用标记、已读、旧短链、匿名隔离、事件流和 Maddy 收件。使用受控测试账户实际投递并验证新信、同步及两端已读。记录升级后的每项写入。通过后才开放访问。不要立即恢复旧清理脚本、自动拉起或无差别更新旧应用。
 
@@ -104,7 +104,7 @@ docker start icloud-api-postgres-1 maddy
 wait_mail icloud-api-postgres-1
 wait_mail maddy
 systemctl start maddy-admin-helper.service
-test -S /run/maddy-admin/admin.sock
+systemctl is-active --quiet maddy-admin-helper.service
 python3 -B "$MIG" rollback --backup "$POST" --digest "$POST_SHA" --maintenance
 python3 -B "$MIG" status
 ```
