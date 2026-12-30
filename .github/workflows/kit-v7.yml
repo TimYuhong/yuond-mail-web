@@ -164,3 +164,56 @@ jobs:
             fi
             test "$current" = "$sha"
           done
+
+  verify-downloads:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      contains(github.event.head_commit.message, '[verify-kit-v7]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download all public kits without credentials and check the published bytes
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/public"
+          cd "$RUNNER_TEMP/public"
+          for file in SHA256SUMS-docker v7.0.0-images.md yuond-mail-v7.0.0-{images,compose}-linux-{amd64,arm64}.tar.gz; do
+            curl --retry 3 --proto '=https' --proto-redir '=https' -fsSL \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "$file"
+          done
+          echo "50c179ad9858dc5583695948d5ddb096e121d0e66aaecfaa97fa94ce5be4ee1c  SHA256SUMS-docker" | sha256sum -c -
+          sha256sum -c SHA256SUMS-docker
+          cmp v7.0.0-images.md "$GITHUB_WORKSPACE/docs/v7.0.0-images.md"
+          for arch in amd64 arm64; do
+            mkdir "$arch"
+            tar -xzf "yuond-mail-$TAG-compose-linux-$arch.tar.gz" -C "$arch"
+            cmp "$arch/docs/v7.0.0-images.md" v7.0.0-images.md
+            for f in "$arch"/scripts/v7-host/*.{py,md}; do
+              cmp "$f" "$GITHUB_WORKSPACE/scripts/v7-host/$(basename "$f")"
+            done
+            diff -u <(printf '%s\n' "$API@$API_INDEX" "$PG@$PG_INDEX") "$arch/images.lock"
+            docker compose --env-file /dev/null -f "$arch/mail-stack/icloud-api/compose.yaml" config --images | sort | diff -u "$arch/images.lock" -
+          done
+      - name: Link the verified install guide from the original stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = 537f09883557c602fa8b080d72eaff3097723ee8
+          inspect_release() {
+            gh api "$repo/releases/tags/$TAG" | jq -ej '
+              select(.id == 504011203 and .tag_name == "v7.0.0" and .draft == false and .prerelease == false) | .body'
+          }
+          inspect_release > "$RUNNER_TEMP/body.md"
+          if ! cmp -s "$RUNNER_TEMP/body.md" docs/release-v7.0.0.md; then
+            echo "c4c66991c745584998354c610385b01f5042b2e1ed7ee7d25a10abb6f5c7fb09  $RUNNER_TEMP/body.md" | sha256sum -c -
+            gh api -X PATCH "$repo/releases/504011203" -F body=@docs/release-v7.0.0.md --silent
+          fi
+          inspect_release | cmp - docs/release-v7.0.0.md
