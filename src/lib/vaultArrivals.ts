@@ -47,6 +47,9 @@ export function createVaultArrivalTracker(
   const deferred = new Map<number, Mailbox & { order: number }>();
   let previous = new Map<number, Mailbox>();
   let knownAddresses = new Set<string>();
+  // Redacted SSE events must cover both the live page and the last settled
+  // baseline. Reuse that membership until either snapshot changes.
+  let affectedAddresses: ReadonlySet<string> | null = null;
   let eventRevision = 0;
   // Server timestamps may have only second precision.
   const sessionStart = Math.floor(Date.now() / 1000) * 1000;
@@ -72,7 +75,10 @@ export function createVaultArrivalTracker(
       settleRefresh();
     }
     const next = snapshot(items, previous);
-    if (!unreadSuperseded) knownAddresses = new Set(Array.from(next.values(), box => box.address));
+    if (!unreadSuperseded) {
+      knownAddresses = new Set(Array.from(next.values(), box => box.address));
+      affectedAddresses = null;
+    }
     if (!batch) return;
     if (batch.count && !pending && sessionGen !== undefined) {
       for (const [id, box] of next) {
@@ -87,6 +93,7 @@ export function createVaultArrivalTracker(
     // unread counts and preview invalidation without fetching each mailbox again.
     if (!onArrival) {
       previous = next;
+      affectedAddresses = unreadSuperseded ? null : knownAddresses;
       return;
     }
     return detectArrivals(batch, next, started, revision);
@@ -104,6 +111,7 @@ export function createVaultArrivalTracker(
         since = started;
       }
       previous = next;
+      affectedAddresses = null;
       return;
     }
 
@@ -174,6 +182,7 @@ export function createVaultArrivalTracker(
     }
     if (signal.aborted) return;
     previous = next;
+    affectedAddresses = null;
     if (!failed) since = started;
     const now = Date.now();
     for (const [key, time] of seen) {
@@ -237,9 +246,13 @@ export function createVaultArrivalTracker(
   function changed(order: number, redacted = true) {
     if (signal.aborted) return;
     if (redacted && sessionGen !== undefined) {
-      const addresses = new Set(knownAddresses);
-      for (const box of previous.values()) addresses.add(box.address);
-      eventRevision = suspendVaultLatest(addresses);
+      if (!affectedAddresses) {
+        const addresses = new Set(knownAddresses);
+        for (const box of previous.values()) addresses.add(box.address);
+        affectedAddresses = addresses;
+      }
+      // Each push still invalidates any lookup started since the prior push.
+      eventRevision = suspendVaultLatest(affectedAddresses);
     }
     if (pending?.retry) {
       clearTimeout(timer);
@@ -259,6 +272,7 @@ export function createVaultArrivalTracker(
       if (!summary) return;
       knownAddresses = new Set(items.flatMap(item =>
         typeof item.address === 'string' ? [normalizeMailAddress(item.address)] : []));
+      affectedAddresses = null;
       // Only one tracker request runs at a time. Keep processing its arrivals,
       // but neither its counts nor a late failure may replace this publication.
       unreadSuperseded = true;
@@ -280,6 +294,7 @@ export function createVaultArrivalTracker(
       settleRefresh();
       previous.clear();
       knownAddresses.clear();
+      affectedAddresses = null;
       deferred.clear();
       seen.clear();
     },

@@ -1125,12 +1125,12 @@ async def get_inbox(
     q: str = Query(default="", max_length=200),
 ):
     start = time.perf_counter()
-    data = await inbox.page(
+    body = await inbox.page(
         request, limit=limit, cursor=cursor, after=after, account_id=account_id,
-        scope=scope, state=state, q=q,
+        scope=scope, state=state, q=q, as_json=True,
     )
     _perf_record("inbox", start)
-    return _no_store_json(data)
+    return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.get(f"{API_PREFIX}/messages", response_model=MessagesListResponse, dependencies=[Depends(require_admin)])

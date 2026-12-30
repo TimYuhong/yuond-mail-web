@@ -83,8 +83,6 @@ export class MailContentCache {
 
   private readonly entries = new Map<string, CacheRecord>();
   private readonly inFlight = new Map<string, InFlightRecord>();
-  private readonly addressEpochs = new Map<string, number>();
-  private readonly keyEpochs = new Map<string, number>();
   private sessionEpoch = 0;
   private totalBytes = 0;
 
@@ -224,22 +222,21 @@ export class MailContentCache {
     let record = this.inFlight.get(key);
     if (!record) {
       const capturedSessionEpoch = this.sessionEpoch;
-      const capturedAddrEpoch = this.addressEpochs.get(normAddress) ?? 0;
-      const capturedKeyEpoch = this.keyEpochs.get(key) ?? 0;
       const controller = new AbortController();
 
-      const sharedPromise = fetcher(controller.signal).then((content) => {
-        const currentAddrEpoch = this.addressEpochs.get(normAddress) ?? 0;
-        const currentKeyEpoch = this.keyEpochs.get(key) ?? 0;
-        if (
-          cacheable &&
-          !controller.signal.aborted &&
-          this.sessionEpoch === capturedSessionEpoch &&
-          currentAddrEpoch === capturedAddrEpoch &&
-          currentKeyEpoch === capturedKeyEpoch
-        ) {
-          this.set(normAddress, msgId, content);
+      // The current request is its own generation token. Invalidating a key or
+      // address removes the flight, so no deleted IDs need to live until sign-out.
+      // Register before invoking the fetcher, even if it throws or invalidates
+      // synchronously. A late result must never replace a newer request.
+      const sharedPromise = Promise.resolve().then(() => {
+        if (controller.signal.aborted) throw createAbortError();
+        return fetcher(controller.signal);
+      }).then((content) => {
+        if (controller.signal.aborted || this.inFlight.get(key)?.controller !== controller ||
+            this.sessionEpoch !== capturedSessionEpoch) {
+          throw createAbortError();
         }
+        if (cacheable) this.set(normAddress, msgId, content);
         return content;
       });
 
@@ -312,7 +309,6 @@ export class MailContentCache {
     const normAddress = normalizeMailAddress(address);
     if (!normAddress || !Number.isFinite(msgId) || msgId <= 0) return;
     const key = makeCacheKey(normAddress, msgId);
-    this.keyEpochs.set(key, (this.keyEpochs.get(key) ?? 0) + 1);
     this.removeRecord(key);
     const pending = this.inFlight.get(key);
     if (pending) {
@@ -324,7 +320,6 @@ export class MailContentCache {
   invalidateAddress(address: string): void {
     const normAddress = normalizeMailAddress(address);
     if (!normAddress) return;
-    this.addressEpochs.set(normAddress, (this.addressEpochs.get(normAddress) ?? 0) + 1);
 
     for (const [key, record] of this.entries) {
       if (record.address === normAddress) {
@@ -343,8 +338,6 @@ export class MailContentCache {
 
   clearAll(): void {
     this.sessionEpoch += 1;
-    this.addressEpochs.clear();
-    this.keyEpochs.clear();
     this.entries.clear();
     this.totalBytes = 0;
 

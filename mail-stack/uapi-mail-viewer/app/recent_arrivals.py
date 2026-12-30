@@ -1,7 +1,9 @@
 """Five-minute snapshots for the authenticated admin notification route."""
 
 import asyncio
+from collections.abc import Callable, Coroutine
 from time import time_ns
+from typing import Any, TypeVar
 from weakref import WeakKeyDictionary
 
 from fastapi import HTTPException
@@ -13,6 +15,7 @@ _WINDOW_NS = 300_000 * _MS
 _LIMIT = 50
 _CONCURRENCY = 4
 
+_Snapshot = TypeVar("_Snapshot")
 _inflight: WeakKeyDictionary = WeakKeyDictionary()
 
 _SELECT = """
@@ -162,7 +165,9 @@ async def recent_arrivals(request, *, alias_id=None, message_id=None) -> dict:
     )
 
 
-async def coalesced_snapshot(token, fetch) -> dict:
+async def coalesced_snapshot(
+    token, fetch: Callable[[Callable[[], None]], Coroutine[Any, Any, _Snapshot]],
+) -> _Snapshot:
     """Only share waiting work. A request after a write must get a fresh snapshot."""
     loop = asyncio.get_running_loop()
     pending = _inflight.get(loop)
@@ -177,7 +182,7 @@ async def coalesced_snapshot(token, fetch) -> dict:
         entry["task"] = task
         pending[token] = entry
 
-        def finished(done: asyncio.Task[dict], saved=entry) -> None:
+        def finished(done: asyncio.Task[_Snapshot], saved=entry) -> None:
             if pending.get(token) is saved:
                 pending.pop(token, None)
             if not done.cancelled():

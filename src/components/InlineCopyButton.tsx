@@ -1,9 +1,25 @@
 import { useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide';
+import { canonicalD } from 'morphicons/dom';
 import { toast } from 'sonner';
 import MorphIcon from '@/components/MorphIcon';
 import { Button } from '@/components/ui/button';
 import { copyText } from '../lib/format';
+
+// Reuse the same path that MorphIcon shows at rest. Construct its spring
+// only for the button actually used, before the clipboard promise resolves.
+const copyPath = canonicalD(Copy);
+function idleCopy(size: number, className: string) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size}
+      fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round"
+      strokeLinejoin="round" className={className}>
+      <path d={copyPath} />
+    </svg>
+  );
+}
+const idleLabel = idleCopy(14, 'size-3.5');
+const idleIcon = idleCopy(15, 'size-[15px]');
 
 type InlineCopyButtonProps = {
   label: string;
@@ -33,6 +49,7 @@ export function InlineCopyButton({
   ...triggerProps
 }: InlineCopyButtonProps) {
   const [copied, setCopied] = useState(false);
+  const [engaged, setEngaged] = useState(false);
   const sequence = useRef(0);
   const copying = useRef(false);
   const reset = useRef<number | undefined>(undefined);
@@ -50,6 +67,7 @@ export function InlineCopyButton({
   async function copy() {
     if (copying.current) return;
     copying.current = true;
+    setEngaged(true);
     const attempt = ++sequence.current;
     onBusyChange?.(true);
     try {
@@ -92,11 +110,13 @@ export function InlineCopyButton({
         if (!event.defaultPrevented) void copy();
       }}
     >
-      <MorphIcon
-        icon={copied ? Check : Copy}
-        size={hasText ? 14 : 15}
-        className={hasText ? 'size-3.5' : 'size-[15px]'}
-      />
+      {engaged ? (
+        <MorphIcon
+          icon={copied ? Check : Copy}
+          size={hasText ? 14 : 15}
+          className={hasText ? 'size-3.5' : 'size-[15px]'}
+        />
+      ) : hasText ? idleLabel : idleIcon}
       {text}
       <span className="sr-only" role="status">{copied ? '已复制' : ''}</span>
     </Button>

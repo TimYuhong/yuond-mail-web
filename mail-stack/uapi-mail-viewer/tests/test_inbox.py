@@ -149,6 +149,15 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["id"] for r in (await self.page(state="read", limit=2))["items"]],
                          [1001, 1000])
 
+    async def test_nearly_full_page_limits_followup_batch_without_skipping_deliveries(self):
+        for mid in range(1, 201):
+            self.pool.add(mid, aid=2 if mid % 5 == 0 else 1)
+        first = await self.page(scope="external")
+        self.assertEqual([args[-1] for _, args in self.pool.calls], [31, 31])
+        second = await self.page(scope="external", cursor=first["next_cursor"])
+        expected = [mid for mid in range(200, 0, -1) if mid % 5]
+        self.assertEqual([row["id"] for row in first["items"] + second["items"]], expected[:60])
+
     async def test_vault_recheck_and_fail_closed(self):
         self.pool.add(9, aid=2)
         self.reads.add_vault_alias(2, "different", 11)
@@ -263,6 +272,63 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.pool.add(2, aid=1)
         self.assertEqual([r["id"] for r in (await self.page(scope="vault"))["items"]], [1])
         self.assertEqual([r["id"] for r in (await self.page(scope="external"))["items"]], [2])
+
+    async def test_queued_http_requests_share_bytes_only_after_individual_auth(self):
+        self.deliver_twice(17)
+        path = main.API_PREFIX + "/inbox"
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://test")
+        self.addAsyncCleanup(client.aclose)
+        rendered = []
+        original = main.JSONResponse.render
+
+        def render(response, data):
+            if "items" in data:
+                rendered.append(data)
+            return original(response, data)
+
+        async def verify(_, cookie):
+            return cookie in {"sid=a", "sid=b"}
+
+        async def load(session, scope):
+            return await client.get(path, params={"scope": scope}, headers={"cookie": session})
+
+        with (mock.patch.object(main.app.state, "pg_pool", self.pool, create=True),
+              mock.patch.object(main.app.state, "reads", self.reads, create=True),
+              mock.patch.object(main, "_verify_admin_session", side_effect=verify) as auth,
+              mock.patch.object(main.JSONResponse, "render", render)):
+            replies = await asyncio.gather(
+                *(load("sid=a" if i % 2 else "sid=b", "external") for i in range(32)),
+                load("sid=a", "vault"), load("sid=invalid", "external"),
+            )
+            self.assertEqual(auth.await_count, 34)
+            self.assertEqual(len(rendered), 2)
+            self.assertEqual(replies[-1].status_code, 401)
+            self.assertEqual(replies[-2].json()["items"][0]["alias_id"], 2)
+            for reply in replies[:-2]:
+                self.assertEqual(reply.status_code, 200)
+                self.assertEqual(reply.headers["content-type"], "application/json")
+                self.assertEqual(reply.headers["cache-control"], "no-store")
+                self.assertEqual([i["alias_id"] for i in reply.json()["items"]], [1])
+                self.assertTrue(reply.json()["items"][0]["unread"])
+                self.assertEqual(reply.content, replies[0].content)
+            self.reads.mark_read(1, [17])
+            fresh = await load("sid=a", "external")
+            self.assertFalse(fresh.json()["items"][0]["unread"])
+            self.assertEqual(len(rendered), 3)
+
+    async def test_shared_json_failure_does_not_poison_next_request_or_plain_page(self):
+        self.pool.add(1)
+        with mock.patch.object(inbox.JSONResponse, "render", side_effect=ValueError("encoding")) as render:
+            results = await asyncio.gather(
+                self.page(as_json=True), self.page(as_json=True), self.page(), return_exceptions=True,
+            )
+            self.assertEqual(render.call_count, 1)
+            self.assertTrue(all(isinstance(err, ValueError) for err in results[:2]))
+            self.assertEqual(results[2]["items"][0]["id"], 1)
+        self.pool.add(2)
+        body = await self.page(as_json=True)
+        self.assertIsInstance(body, bytes)
+        self.assertEqual(body, main._no_store_json(await self.page()).body)
 
     async def test_routes_auth_no_store_validation_and_mark_unread_exact_delivery(self):
         self.deliver_twice(9)

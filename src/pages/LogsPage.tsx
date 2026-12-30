@@ -2,7 +2,7 @@ import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { useListTransition } from '@/hooks/useListTransition';
 import { StatusPill } from '../components/MailBadges';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
@@ -120,11 +120,43 @@ function formatLogSummary(attrs?: Record<string, unknown> | null): string {
   return parts.join(' · ');
 }
 
-const LogRow = memo(function LogRow({ row, accountMap, setDetailTarget }: {
-  row: LogEntry; accountMap: Map<number, Account>; setDetailTarget: (row: LogEntry) => void;
+// The CSS container queries already decide which headers fit. Observe those
+// headers, not window.innerWidth, so collapsing the sidebar also works. A
+// hidden request column otherwise mounts up to 50 copy controls and SVG drivers.
+function useLogColumns(panel: RefObject<HTMLDivElement | null>) {
+  const [columns, setColumns] = useState(() => {
+    const fallback = typeof ResizeObserver === 'undefined';
+    return { target: fallback, request: fallback };
+  });
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const target = panel.current?.querySelector('th.logs-col-target');
+    const request = panel.current?.querySelector('th.logs-col-reqid');
+    if (!target || !request) return;
+    const observer = new ResizeObserver(entries => {
+      setColumns(previous => {
+        let next = previous;
+        for (const entry of entries) {
+          const key = entry.target === target ? 'target' : 'request';
+          const visible = entry.contentRect.width > 0;
+          if (next[key] !== visible) next = { ...next, [key]: visible };
+        }
+        return next;
+      });
+    });
+    observer.observe(target);
+    observer.observe(request);
+    return () => observer.disconnect();
+  }, [panel]);
+  return columns;
+}
+
+const LogRow = memo(function LogRow({ row, accountMap, showRequest, setDetailTarget }: {
+  row: LogEntry; accountMap: Map<number, Account> | null; showRequest: boolean;
+  setDetailTarget: (row: LogEntry) => void;
 }) {
   const info = levelInfo(row.level);
-  const targetLabel =
+  const targetLabel = !accountMap ? '' :
     row.address ||
     (row.account_id
       ? accountMap.has(Number(row.account_id))
@@ -154,28 +186,30 @@ const LogRow = memo(function LogRow({ row, accountMap, setDetailTarget }: {
         {row.source || '—'}
       </TableCell>
 
-      <TableCell
-        className="logs-col-target truncate py-2.5 text-[12px] whitespace-nowrap"
-        style={{
-          color: targetLabel ? 'var(--op-text-2)' : 'var(--op-text-3)',
-          fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
-        }}
-        title={targetLabel || undefined}
-      >
-        {targetLabel ? (
-          <span
-            className="inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
-            style={{
-              backgroundColor: 'var(--op-recessed)',
-              color: 'var(--op-text-2)',
-            }}
-          >
-            {targetLabel}
-          </span>
-        ) : (
-          '—'
-        )}
-      </TableCell>
+      {accountMap && (
+        <TableCell
+          className="logs-col-target truncate py-2.5 text-[12px] whitespace-nowrap"
+          style={{
+            color: targetLabel ? 'var(--op-text-2)' : 'var(--op-text-3)',
+            fontFamily: row.address ? 'var(--ds-font-mono)' : undefined,
+          }}
+          title={targetLabel || undefined}
+        >
+          {targetLabel ? (
+            <span
+              className="inline-block max-w-full truncate rounded-[5px] px-1.5 py-0.5 text-[11.5px]"
+              style={{
+                backgroundColor: 'var(--op-recessed)',
+                color: 'var(--op-text-2)',
+              }}
+            >
+              {targetLabel}
+            </span>
+          ) : (
+            '—'
+          )}
+        </TableCell>
+      )}
 
       <TableCell className="logs-col-msg py-2.5 whitespace-normal">
         <button
@@ -206,19 +240,21 @@ const LogRow = memo(function LogRow({ row, accountMap, setDetailTarget }: {
         ) : null}
       </TableCell>
 
-      <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
-        {row.request_id ? (
-          <InlineCopyButton
-            value={row.request_id}
-            label={`${row.request_id} · 点击复制`}
-            text={<span className="min-w-0 truncate">{row.request_id}</span>}
-            variant="link"
-            className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:size-3 [&>svg]:opacity-65"
-          />
-        ) : (
-          <span style={{ color: 'var(--op-text-3)' }}>—</span>
-        )}
-      </TableCell>
+      {showRequest && (
+        <TableCell className="logs-col-reqid py-2.5 text-[11.5px] whitespace-nowrap">
+          {row.request_id ? (
+            <InlineCopyButton
+              value={row.request_id}
+              label={`${row.request_id} · 点击复制`}
+              text={<span className="min-w-0 truncate">{row.request_id}</span>}
+              variant="link"
+              className="console-mono inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 p-0 text-left text-[11.5px] font-normal text-[var(--op-text-2)] hover:text-[var(--op-text-1)] has-[>svg]:px-0 [&>svg]:order-last [&>svg]:size-3 [&>svg]:opacity-65"
+            />
+          ) : (
+            <span style={{ color: 'var(--op-text-3)' }}>—</span>
+          )}
+        </TableCell>
+      )}
 
       <TableCell className="logs-col-action py-2.5 text-right whitespace-nowrap">
         <Button
@@ -252,9 +288,8 @@ export function LogsPage() {
   const activeQuery = (searchParams.get('q') ?? '').trim();
   const [queryInput, setQueryInput] = useState(activeQuery);
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [failedLoad, setLoadError] = useState<string | null>(null);
+  const [failedRefresh, setRefreshError] = useState<string | null>(null);
   const [lastSuccessAt, setLastSuccessAt] = useState<string | null>(null);
   const pendingQuery = queryInput.trim() !== activeQuery;
   const [detailTarget, setDetailTarget] = useState<LogEntry | null>(null);
@@ -269,7 +304,21 @@ export function LogsPage() {
   const accountsReqRef = useRef<AbortController | null>(null);
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
 
-  const acctIdNum = accountId === 'all' ? null : Number(accountId);
+  // Derive the pending state in the filter render itself. Resetting loading
+  // in a layout effect forced a second synchronous render before first paint.
+  // A new request identity also distinguishes A → B → A before B has settled.
+  const request = useMemo(() => ({
+    level: level === 'all' ? undefined : level,
+    query: activeQuery,
+    accountId: accountId === 'all' ? null : Number(accountId),
+    offset: page * PAGE_SIZE,
+    pendingQuery,
+    scope,
+  }), [level, activeQuery, accountId, page, pendingQuery, scope]);
+  const [settled, setSettled] = useState<typeof request | null>(null);
+  const loading = settled !== request;
+  const loadError = !loading && failedLoad;
+  const refreshError = !loading && failedRefresh;
   const hasActiveFilters =
     level !== 'all' ||
     accountId !== 'all' ||
@@ -334,19 +383,18 @@ export function LogsPage() {
 
   const loadLogs = useCallback(
     async (silent = false) => {
-      if (pendingQuery) return;
+      if (request.pendingQuery) return;
       const seq = ++reqSeq.current;
       activeRequest.current?.abort();
       const controller = new AbortController();
       activeRequest.current = controller;
-      if (!silent) setLoading(true);
       try {
         const res = await api.listLogs({
-          level: level === 'all' ? undefined : level,
-          query: activeQuery,
-          accountId: acctIdNum,
+          level: request.level,
+          query: request.query,
+          accountId: request.accountId,
           limit: PAGE_SIZE,
-          offset: page * PAGE_SIZE,
+          offset: request.offset,
           signal: controller.signal,
         });
         if (seq !== reqSeq.current) return;
@@ -354,7 +402,7 @@ export function LogsPage() {
         setLoadError(null);
         setRefreshError(null);
         setLastSuccessAt(new Date().toISOString());
-        setCommitted(scope);
+        setCommitted(request.scope);
         setItems(previous => reconcileAliasItems(previous, res.items));
         setTotal(res.pagination.total || res.items.length);
         setHasMore(Boolean(res.pagination.has_more));
@@ -371,25 +419,22 @@ export function LogsPage() {
           toast.error(error);
           return;
         }
+        setRefreshError(null);
+        setLastSuccessAt(null);
         setLoadError(error);
         setItems([]);
         setHasMore(false);
         setTotal(0);
         toast.error(error);
       } finally {
-        if (seq === reqSeq.current) setLoading(false);
+        if (!silent && seq === reqSeq.current) setSettled(request);
       }
     },
-    [level, activeQuery, acctIdNum, page, pendingQuery, scope]
+    [request]
   );
 
   useLayoutEffect(() => {
     loadedRef.current = false;
-    // Keep the prior page visible and inert while the new filter is pending.
-    setLoading(true);
-    setLoadError(null);
-    setRefreshError(null);
-    setLastSuccessAt(null);
     setDetailTarget(null);
     void loadLogs(false);
     return () => { reqSeq.current++; activeRequest.current?.abort(); };
@@ -434,6 +479,18 @@ export function LogsPage() {
     return map;
   }, [accounts]);
 
+  const columns = useLogColumns(panel);
+  const rowAccounts = columns.target ? accountMap : null;
+  const rows = useMemo(() => items.map(row => (
+    <LogRow key={row.id} row={row} accountMap={rowAccounts} showRequest={columns.request}
+      setDetailTarget={setDetailTarget} />
+  )), [items, rowAccounts, columns.request]);
+
+  const refreshLogs = () => {
+    setSettled(null);
+    void loadLogs(false);
+  };
+
   const applyQueryNow = () => {
     updateParams({ q: queryInput.trim(), page: null });
   };
@@ -442,7 +499,7 @@ export function LogsPage() {
     api.invalidateDirectory();
     loadAccounts();
     if (pendingQuery) applyQueryNow();
-    else void loadLogs(false);
+    else refreshLogs();
   };
 
   const clearQuery = () => {
@@ -454,44 +511,6 @@ export function LogsPage() {
     setQueryInput('');
     updateParams({ level: null, account: null, q: null, page: null });
   };
-
-  const detailAccountLabel = detailTarget
-    ? detailTarget.account_id
-      ? accountMap.has(Number(detailTarget.account_id))
-        ? formatAccountDisplay(accountMap.get(Number(detailTarget.account_id)))
-        : detailTarget.account_name || `#${detailTarget.account_id}`
-      : detailTarget.account_name || '—'
-    : '—';
-
-  const detailMeta = detailTarget
-    ? [
-        {
-          label: '时间',
-          value: `${formatLocalDateTime(detailTarget.created_at)} · ${tzLabel}`,
-          mono: true,
-        },
-        { label: '级别', value: detailTarget.level?.toUpperCase() || '—', mono: true },
-        { label: '来源', value: detailTarget.source || '—', mono: true },
-        { label: '主号', value: detailAccountLabel, mono: false },
-        {
-          label: '邮箱',
-          value: detailTarget.address || detailTarget.account_email || '—',
-          mono: true,
-        },
-        { label: '请求编号', value: detailTarget.request_id || '—', mono: true },
-      ]
-    : [];
-
-  const detailJson = detailTarget
-    ? {
-        ...(detailTarget.attributes && typeof detailTarget.attributes === 'object'
-          ? detailTarget.attributes
-          : {}),
-        ...(detailTarget.created_at ? { created_at: detailTarget.created_at } : {}),
-      }
-    : null;
-  const attributesJson =
-    detailJson && Object.keys(detailJson).length > 0 ? JSON.stringify(detailJson, null, 2) : '';
 
   const rangeStart = items.length > 0 ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = items.length > 0 ? page * PAGE_SIZE + items.length : 0;
@@ -566,7 +585,7 @@ export function LogsPage() {
                 <TableCell colSpan={7} className="py-16 text-center text-[13px]">
                   <div className="flex flex-col items-center gap-2">
                     <span role="alert" className="max-w-full break-all whitespace-normal">{loadError}</span>
-                    <Button type="button" variant="outline" size="xs" onClick={() => void loadLogs(false)}>
+                    <Button type="button" variant="outline" size="xs" onClick={refreshLogs}>
                       重试
                     </Button>
                   </div>
@@ -615,7 +634,7 @@ export function LogsPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              items.map(row => <LogRow key={row.id} row={row} accountMap={accountMap} setDetailTarget={setDetailTarget} />)
+              rows
             )}
           </TableBody>
         </Table>
@@ -647,7 +666,7 @@ export function LogsPage() {
                 variant="outline"
                 size="xs"
                 className="h-6 rounded-[6px] px-2 text-[11.5px]"
-                onClick={() => void loadLogs(false)}
+                onClick={refreshLogs}
               >
                 重试
               </Button>
@@ -678,44 +697,95 @@ export function LogsPage() {
         </div>
       </footer>
 
-      <ConsoleDetailDialog
-        open={Boolean(detailTarget)}
-        onClose={() => setDetailTarget(null)}
-        title="日志详情"
-        description="完整的日志元数据与结构化属性，时间按本地时区显示，原始值保留在 JSON 中。"
-        actions={detailTarget && (
-          <InlineCopyButton
-            value={JSON.stringify(detailTarget, null, 2)}
-            label="复制日志"
-            text="复制日志"
-          />
-        )}
-      >
-        {detailTarget ? (
-          <div className="space-y-3">
-            <dl className="console-detail-list text-[12px]">
-              {detailMeta.map((meta) => (
-                <div key={meta.label} className="console-detail-row">
-                  <dt className="console-detail-key">{meta.label}</dt>
-                  <dd className={`console-detail-val ${meta.mono ? 'console-mono' : ''}`}>
-                    {meta.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-
-            <div className="console-detail-section">
-              <p className="console-detail-label">消息</p>
-              <p className="console-detail-message">{detailTarget.message || '—'}</p>
-            </div>
-
-            <div className="console-detail-section">
-              <p className="console-detail-label">JSON 属性</p>
-              <pre className="console-detail-json console-mono" tabIndex={0}>{attributesJson || '—'}</pre>
-            </div>
-          </div>
-        ) : null}
-      </ConsoleDetailDialog>
+      <LogDetails detailTarget={detailTarget} setDetailTarget={setDetailTarget}
+        accountMap={accountMap} tzLabel={tzLabel} />
     </div>
   );
 }
+
+// Keep the Radix dialog and JSON serialization out of list updates.
+const LogDetails = memo(function LogDetails({ detailTarget, setDetailTarget, accountMap, tzLabel }: {
+  detailTarget: LogEntry | null;
+  setDetailTarget: (row: LogEntry | null) => void;
+  accountMap: Map<number, Account>;
+  tzLabel: string;
+}) {
+  const detailAccountLabel = detailTarget
+    ? detailTarget.account_id
+      ? accountMap.has(Number(detailTarget.account_id))
+        ? formatAccountDisplay(accountMap.get(Number(detailTarget.account_id)))
+        : detailTarget.account_name || `#${detailTarget.account_id}`
+      : detailTarget.account_name || '—'
+    : '—';
+
+  const detailMeta = detailTarget
+    ? [
+        {
+          label: '时间',
+          value: `${formatLocalDateTime(detailTarget.created_at)} · ${tzLabel}`,
+          mono: true,
+        },
+        { label: '级别', value: detailTarget.level?.toUpperCase() || '—', mono: true },
+        { label: '来源', value: detailTarget.source || '—', mono: true },
+        { label: '主号', value: detailAccountLabel, mono: false },
+        {
+          label: '邮箱',
+          value: detailTarget.address || detailTarget.account_email || '—',
+          mono: true,
+        },
+        { label: '请求编号', value: detailTarget.request_id || '—', mono: true },
+      ]
+    : [];
+
+  const detailJson = detailTarget
+    ? {
+        ...(detailTarget.attributes && typeof detailTarget.attributes === 'object'
+          ? detailTarget.attributes
+          : {}),
+        ...(detailTarget.created_at ? { created_at: detailTarget.created_at } : {}),
+      }
+    : null;
+  const attributesJson =
+    detailJson && Object.keys(detailJson).length > 0 ? JSON.stringify(detailJson, null, 2) : '';
+
+  return (
+    <ConsoleDetailDialog
+      open={Boolean(detailTarget)}
+      onClose={() => setDetailTarget(null)}
+      title="日志详情"
+      description="完整的日志元数据与结构化属性，时间按本地时区显示，原始值保留在 JSON 中。"
+      actions={detailTarget && (
+        <InlineCopyButton
+          value={JSON.stringify(detailTarget, null, 2)}
+          label="复制日志"
+          text="复制日志"
+        />
+      )}
+    >
+      {detailTarget ? (
+        <div className="space-y-3">
+          <dl className="console-detail-list text-[12px]">
+            {detailMeta.map((meta) => (
+              <div key={meta.label} className="console-detail-row">
+                <dt className="console-detail-key">{meta.label}</dt>
+                <dd className={`console-detail-val ${meta.mono ? 'console-mono' : ''}`}>
+                  {meta.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="console-detail-section">
+            <p className="console-detail-label">消息</p>
+            <p className="console-detail-message">{detailTarget.message || '—'}</p>
+          </div>
+
+          <div className="console-detail-section">
+            <p className="console-detail-label">JSON 属性</p>
+            <pre className="console-detail-json console-mono" tabIndex={0}>{attributesJson || '—'}</pre>
+          </div>
+        </div>
+      ) : null}
+    </ConsoleDetailDialog>
+  );
+});

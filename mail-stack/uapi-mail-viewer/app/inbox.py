@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import re
 
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 
 from . import mail_reader, recent_arrivals
 
@@ -45,7 +46,7 @@ def _decode(cursor):
     return key, inclusive
 
 
-async def _candidates(app, limit, cursor, after, account_id, scope, state, q):
+async def _candidates(app, remaining, cursor, after, account_id, scope, state, q):
     before, inclusive = _decode(cursor)
     sql, params = _SELECT, ()
     if after is not None:
@@ -90,7 +91,7 @@ async def _candidates(app, limit, cursor, after, account_id, scope, state, q):
                          OR m.from_json LIKE %s ESCAPE '!')"""
         params += (f"%{literal}%",) * 3 + (r"%\%",)
 
-    size = limit + 1
+    size = remaining()
     while True:
         seek, args = "", ()
         if before:
@@ -107,19 +108,31 @@ async def _candidates(app, limit, cursor, after, account_id, scope, state, q):
                 rows = await cur.fetchall()
         if not rows:
             return
+        needed = remaining()
         yield rows
         if len(rows) < size:
             return
         before, inclusive = _key(rows[-1]), False
-        # Grow only when filters proved selective. Release the connection
-        # between batches so even a deep scan cannot monopolize the pool.
-        size = min(_BATCH, size * 4)
+        # If the page is nearly full, avoid reading four whole batches for
+        # just a few more matching rows. Allow for half the observed hit rate.
+        # Empty or sparse batches retain the original 4x growth up to the cap.
+        left = remaining()
+        hits = needed - left
+        next_size = min(_BATCH, size * 4)
+        if hits:
+            estimate = (2 * left * size + hits - 1) // hits
+            next_size = min(next_size, max(size, estimate))
+        size = next_size
 
 
 async def _page(app, limit, cursor, after, account_id, scope, state, q):
     items = []
     first = last = None
-    async for rows in _candidates(app, limit, cursor, after, account_id, scope, state, q):
+
+    def remaining():
+        return limit + 1 - len(items)  # Include the following page's first match.
+
+    async for rows in _candidates(app, remaining, cursor, after, account_id, scope, state, q):
         read, vault = await app.reads.ainbox_flags([(r["alias_id"], r["id"]) for r in rows])
         for row in rows:
             aid, mid = row["alias_id"], row["id"]
@@ -157,7 +170,10 @@ async def _page(app, limit, cursor, after, account_id, scope, state, q):
     return {"items": items, "first_cursor": first, "next_cursor": None}
 
 
-async def page(request, *, limit=30, cursor=None, after=None, account_id=None, scope="all", state="all", q=""):
+async def page(
+    request, *, limit=30, cursor=None, after=None, account_id=None,
+    scope="all", state="all", q="", as_json=False,
+):
     app = request.app.state
     if "\x00" in q:
         raise HTTPException(400, "invalid search")
@@ -168,9 +184,13 @@ async def page(request, *, limit=30, cursor=None, after=None, account_id=None, s
     async def fetch(started):
         async with app.inbox_slots:
             started()
-            return await _page(app, *args)
+            data = await _page(app, *args)
+        # Each queued HTTP request has already passed its own admin check.
+        # Share immutable JSON bytes only, never response headers or a result
+        # from an earlier read. Non-HTTP callers still receive the original dict.
+        return JSONResponse(data).body if as_json else data
 
-    return await recent_arrivals.coalesced_snapshot(("inbox", id(app), *args), fetch)
+    return await recent_arrivals.coalesced_snapshot(("inbox", id(app), as_json, *args), fetch)
 
 
 async def mark_unread(request, address, msg_id):

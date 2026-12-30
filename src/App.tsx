@@ -7,6 +7,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useState,
   useRef,
   type ComponentType,
   type ErrorInfo,
@@ -201,24 +202,47 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
   );
 }
 
+// There is no prior screen to retain on the first visit. Render the usual
+// fallback ourselves until this route's chunk resolves, avoiding a second
+// Suspense reveal delay after the application shell has already committed.
+function InitialRoute({ loader }: { loader: ComponentLoader }) {
+  const [result, setResult] = useState<{ page?: ComponentType; error?: unknown }>(
+    () => ({ page: getLoadedComponent(loader) })
+  );
+  useLayoutEffect(() => {
+    if (result.page) return;
+    let current = true;
+    loader().then(
+      ({ default: page }) => { if (current) setResult({ page }); },
+      error => { if (current) setResult({ error }); }
+    );
+    return () => { current = false; };
+  }, [loader, result.page]);
+  if ('error' in result) throw result.error;
+  const Page = result.page;
+  return Page ? <Page /> : <RouteLoadingFallback />;
+}
+
 const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
   const location = useLocation();
+  const [initialPath] = useState(location.pathname);
+  const PageRoute = location.pathname === initialPath ? InitialRoute : LazyRoute;
   return (
     <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<RouteLoadingFallback />}>
         <RouteTransition pathname={location.pathname}>
           <Routes>
-            <Route path="/" element={<LazyRoute loader={ROUTE_LOADERS.overview} />} />
-            <Route path="/inbox" element={<LazyRoute loader={ROUTE_LOADERS.inbox} />} />
-            <Route path="/forwarding" element={<LazyRoute loader={ROUTE_LOADERS.forwarding} />} />
-            <Route path="/aliases" element={<LazyRoute loader={ROUTE_LOADERS.aliases} />} />
-            <Route path="/vault" element={<LazyRoute loader={ROUTE_LOADERS.vault} />} />
-            <Route path="/accounts" element={<LazyRoute loader={ROUTE_LOADERS.accounts} />} />
-            <Route path="/accounts/:id" element={<LazyRoute loader={ROUTE_LOADERS.accountDetail} />} />
-            <Route path="/logs" element={<LazyRoute loader={ROUTE_LOADERS.logs} />} />
-            <Route path="/tasks" element={<LazyRoute loader={ROUTE_LOADERS.tasks} />} />
-            <Route path="/audit" element={<LazyRoute loader={ROUTE_LOADERS.audit} />} />
-            <Route path="/settings" element={<LazyRoute loader={ROUTE_LOADERS.settings} />} />
+            <Route path="/" element={<PageRoute loader={ROUTE_LOADERS.overview} />} />
+            <Route path="/inbox" element={<PageRoute loader={ROUTE_LOADERS.inbox} />} />
+            <Route path="/forwarding" element={<PageRoute loader={ROUTE_LOADERS.forwarding} />} />
+            <Route path="/aliases" element={<PageRoute loader={ROUTE_LOADERS.aliases} />} />
+            <Route path="/vault" element={<PageRoute loader={ROUTE_LOADERS.vault} />} />
+            <Route path="/accounts" element={<PageRoute loader={ROUTE_LOADERS.accounts} />} />
+            <Route path="/accounts/:id" element={<PageRoute loader={ROUTE_LOADERS.accountDetail} />} />
+            <Route path="/logs" element={<PageRoute loader={ROUTE_LOADERS.logs} />} />
+            <Route path="/tasks" element={<PageRoute loader={ROUTE_LOADERS.tasks} />} />
+            <Route path="/audit" element={<PageRoute loader={ROUTE_LOADERS.audit} />} />
+            <Route path="/settings" element={<PageRoute loader={ROUTE_LOADERS.settings} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </RouteTransition>

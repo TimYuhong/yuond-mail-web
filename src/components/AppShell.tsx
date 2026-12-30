@@ -460,6 +460,23 @@ function LiveIsland({ reducedMotion }: { reducedMotion: boolean }) {
   return <ArrivalIsland arrival={arrival} reducedMotion={reducedMotion} />;
 }
 
+const desktopQuery = '(min-width: 64rem)';
+
+function useDesktopNavigation() {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window === 'undefined' || !window.matchMedia || window.matchMedia(desktopQuery).matches
+  );
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const media = window.matchMedia(desktopQuery);
+    const update = () => setDesktop(media.matches);
+    media.addEventListener('change', update);
+    update();
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return desktop;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -506,6 +523,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeAnimRef = useRef<Animation | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const desktop = useDesktopNavigation();
+  useEffect(() => {
+    if (desktop) setMobileOpen(false);
+  }, [desktop]);
   const brandPreload = useIntentPreloader();
   const inboxPreload = useIntentPreloader();
   const hoveredInboxTriggerRef = useRef<Element | null>(null);
@@ -524,12 +545,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const shortcutHint = isMac ? '⌘K' : 'Ctrl K';
 
-  useLayoutEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) {
+  useEffect(() => {
+    // Browser chrome can wait for the next frame. Reading computed styles
+    // here synchronously used to flush the complete workbench during mount.
+    const frame = requestAnimationFrame(() => {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (!meta) return;
       const surface = getComputedStyle(document.documentElement).getPropertyValue('--op-workspace').trim();
       meta.content = surface || (resolvedTheme === 'dark' ? '#0c131b' : '#f7fbfc');
-    }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [resolvedTheme, accent]);
 
   // The mobile actions can wrap to a second row. Sonner sits outside AppShell.
@@ -538,15 +563,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!topbar) return;
     const root = document.documentElement;
     let height = 0;
-    const updateHeight = () => {
-      const next = topbar.offsetHeight;
+    const updateHeight = (entries?: ResizeObserverEntry[]) => {
+      const next = Math.round(entries?.[0]?.borderBoxSize?.[0]?.blockSize ?? topbar.offsetHeight);
       if (next === height) return;
       height = next;
       root.style.setProperty('--op-topbar-height', `${height}px`);
     };
-    updateHeight();
+    // ResizeObserver runs before paint. Do not force layout while portals and
+    // the route's Suspense fallback are still being attached.
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
-    observer?.observe(topbar);
+    if (observer) observer.observe(topbar, { box: 'border-box' });
+    else updateHeight();
     return () => {
       observer?.disconnect();
       root.style.removeProperty('--op-topbar-height');
@@ -565,12 +592,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const vaultAccountParam =
     location.pathname === '/vault' ? new URLSearchParams(location.search).get('account') || '' : '';
 
+  const scrollKey = location.pathname + '?' + vaultAccountParam;
+  const priorScrollKey = useRef(scrollKey);
   useEffect(() => {
-    if (mainRef.current) {
-      mainRef.current.scrollTop = 0;
-    }
+    if (priorScrollKey.current === scrollKey) return;
+    priorScrollKey.current = scrollKey;
+    if (mainRef.current) mainRef.current.scrollTop = 0;
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [location.pathname, vaultAccountParam]);
+  }, [scrollKey]);
 
   useEffect(() => {
     hoveredInboxTriggerRef.current = null;
@@ -607,7 +636,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
-      const isDesktop = window.matchMedia('(min-width: 64rem)').matches;
+      const isDesktop = window.matchMedia(desktopQuery).matches;
       if (isDesktop) {
         if (!collapsed) return; // Handled directly by mounted desktop CommandCombobox
         event.preventDefault();
@@ -838,7 +867,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [currentThemeMode, switchThemeWithTransition]
   );
 
-  const renderQuietSidebarContent = (variant: SidebarVariant) => {
+  const renderQuietSidebarContent = useCallback((variant: SidebarVariant) => {
     const isCollapsed = variant === 'collapsed';
     const isMobile = variant === 'mobile';
     const onLinkClick = isMobile ? handleMobileLinkClick : undefined;
@@ -1101,7 +1130,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     );
-  };
+  }, [
+    activeId, avatarInitial, brandPreload, commandGroups, currentThemeMode, cycleThemeMode,
+    handleCollapsedChange, handleCommandSelect, handleMobileLinkClick, logout, navGroups,
+    reducedMotion, shortcutHint, sseConnected, switchThemeWithTransition, username,
+  ]);
+
+  // Keep the search, theme picker and navigation mounted across filter and
+  // topbar updates. Narrow screens only need their own navigation sheet.
+  const sidebar = useMemo(() => desktop
+    ? renderQuietSidebarContent(collapsed ? 'collapsed' : 'desktop')
+    : null, [desktop, collapsed, renderQuietSidebarContent]);
 
   const handleFramePointerOver = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1185,7 +1224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
-        {renderQuietSidebarContent(collapsed ? 'collapsed' : 'desktop')}
+        {sidebar}
       </aside>
 
       {/* Mobile Navigation Drawer */}
