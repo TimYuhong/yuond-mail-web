@@ -17,14 +17,15 @@ import (
 // Reject partial, reordered or spliced traces. The host computes percentiles
 // from each delivery, rather than trusting a claimed summary from the client.
 type trace83 struct {
-	plan             light.Plan
-	next             string
-	at               int64
-	firstUptime, cpu float64
-	idleStart        int64
-	idleCPU          float64
-	quiet            [2]float64
-	latencies        []int64
+	plan                light.Plan
+	next                string
+	at                  int64
+	firstUptime, cpu    float64
+	initialCalls, calls float64
+	idleStart           int64
+	idleCPU             float64
+	quiet               [2]float64
+	latencies           []int64
 }
 
 func (r *trace83) accept(line string) bool {
@@ -71,6 +72,9 @@ func (r *trace83) accept(line string) bool {
 		v[k], _ = strconv.ParseFloat(s, 64)
 	}
 	at := int64(v["elapsed_ms"])
+	if float64(at) != v["elapsed_ms"] || v["idle_sync_calls"] < r.calls {
+		return false
+	}
 	cpu := v["process_cpu_s"]
 	if at < r.at || v["uptime_s"] <= 0 || v["rss_mb"] <= 0 || v["open_fds"] <= 0 || cpu < r.cpu || v["idle_sync_failures"] != 0 || v["readiness_failures"] != 0 {
 		return false
@@ -84,6 +88,7 @@ func (r *trace83) accept(line string) bool {
 			return false
 		}
 		r.firstUptime = v["uptime_s"]
+		r.initialCalls = v["idle_sync_calls"]
 		r.idleStart, r.idleCPU = at, cpu
 		r.next = "before"
 	case "before":
@@ -101,7 +106,7 @@ func (r *trace83) accept(line string) bool {
 	case "finish":
 		target := r.plan.Duration.Milliseconds()
 		if at < target || at > target+2000 || at-r.idleStart < 3000 || v["idle_connected_mailboxes"] != 1 ||
-			v["pending_events"] != 0 || v["idle_sync_calls"] < 1 {
+			v["pending_events"] != 0 || v["idle_sync_calls"]-r.initialCalls < float64(r.plan.Count) {
 			return false
 		}
 		r.quiet[1] = (cpu - r.idleCPU) * 100000 / float64(at-r.idleStart)
@@ -109,7 +114,7 @@ func (r *trace83) accept(line string) bool {
 	default:
 		return false
 	}
-	r.at, r.cpu = at, cpu
+	r.at, r.cpu, r.calls = at, cpu, v["idle_sync_calls"]
 	return true
 }
 
@@ -123,5 +128,81 @@ func runLight83(t *testing.T, cmd *exec.Cmd, file *os.File, plan light.Plan) {
 	}
 	slices.Sort(r.latencies)
 	q := func(p int) float64 { return float64(r.latencies[(p*plan.Count+99)/100-1]) / 1000 }
+	slow := 0
+	for _, us := range r.latencies {
+		if us > 2000000 {
+			slow++
+		}
+	}
+	t.Logf("idle_sync_delta=%.0f over_2s=%d", r.calls-r.initialCalls, slow)
 	t.Logf("light_ms=%d delivered=%d p50_ms=%.3f p95_ms=%.3f max_ms=%.3f idle_head_cpu_pct=%.4f idle_tail_cpu_pct=%.4f", r.at, plan.Count, q(50), q(95), q(100), r.quiet[0], r.quiet[1])
+}
+
+// Synthetic records test the evidence parser only. They never count as a run.
+func TestLightContinuity83(t *testing.T) {
+	for _, arg := range []string{"", "0", "44", "46", "120", "1799", "1801", "86400"} {
+		if _, ok := light.Schedule(arg); ok {
+			t.Fatal("unexpected schedule", arg)
+		}
+	}
+	for _, arg := range []string{"45", "1800"} {
+		t.Run(arg, func(t *testing.T) {
+			p, ok := light.Schedule(arg)
+			if !ok || p.Count+1 > 30 || (arg == "1800" && p.Due(p.Count) <= 27*time.Minute) {
+				t.Fatal(p)
+			}
+			r := trace83{plan: p}
+			check := func(line string) {
+				t.Helper()
+				if !r.accept(line) {
+					t.Fatal("rejected", line)
+				}
+			}
+			reject := func(line string) {
+				t.Helper()
+				copy := r
+				if copy.accept(line) {
+					t.Fatal("accepted", line)
+				}
+			}
+			sample := func(phase string, at time.Duration, n int) string {
+				return fmt.Sprintf("%s elapsed_ms=%d uptime_s=%g process_cpu_s=%g rss_mb=24 heap_live_bytes=1234567 open_fds=30 goroutines=25 idle_push_count=%d idle_sync_calls=%d idle_sync_failures=0 idle_connected_mailboxes=1 idle_retrying_accounts=0 pg_pool_wait_count=0 readiness_failures=0 pending_events=0", phase, at.Milliseconds(), at.Seconds()+5, at.Seconds()/1000, n+1, n+1)
+			}
+			check(light.Ready)
+			reject(light.Done)
+			start := sample("start", 0, 0)
+			reject(start + " extra=0")
+			reject(strings.Replace(start, "rss_mb=24", "rss_mb=NaN", 1))
+			check(start)
+			for i := 1; i <= p.Count; i++ {
+				at := p.Due(i)
+				line := sample("before", at, i-1)
+				reject(sample("before", at-time.Second, i-1))
+				reject(strings.Replace(line, "sync_failures=0", "sync_failures=1", 1))
+				if i == 27 {
+					line = strings.NewReplacer("connected_mailboxes=1", "connected_mailboxes=0", "retrying_accounts=0", "retrying_accounts=1").Replace(line)
+				}
+				check(line)
+				reject(line)
+				mail := fmt.Sprintf("mail=%d sent_ms=%d smtp_us=4000 visible_us=211000", i, at.Milliseconds())
+				reject(strings.Replace(mail, "211000", "2000", 1))
+				reject(strings.Replace(mail, "mail=", "mail=9", 1))
+				check(mail)
+				reject(mail)
+			}
+			check(sample("settle", p.Due(p.Count)+time.Second, p.Count-1))
+			end := sample("finish", p.Duration, p.Count)
+			reject(sample("finish", p.Duration-time.Millisecond, p.Count))
+			reject(sample("finish", p.Duration, p.Count-1))
+			reject(strings.Replace(end, "pending_events=0", "pending_events=1", 1))
+			reject(strings.Replace(end, fmt.Sprintf("uptime_s=%g", p.Duration.Seconds()+5), "uptime_s=10", 1))
+			reject(light.Done)
+			check(end)
+			check(light.Done)
+			reject(light.Done)
+			if r.next != "done" || math.Abs(r.quiet[0]-0.1) > 1e-6 || math.Abs(r.quiet[1]-0.1) > 1e-6 {
+				t.Fatal("bad idle accounting", r.quiet)
+			}
+		})
+	}
 }

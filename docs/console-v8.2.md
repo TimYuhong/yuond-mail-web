@@ -2,7 +2,7 @@
 
 2026-12-30 · [候选代码](https://github.com/TimYuhong/yuond-mail-web/commit/35a32dbcc654ad3240479f42ed41eb4202405bf3) · [候选检查](https://github.com/TimYuhong/yuond-mail-web/actions/runs/52737395145)
 
-**暂缓正式发布。** 尚缺单机、单次、连续 86,400 秒的实测。仓库没有已配置的自托管运行器，现有环境也没有可独占一天的长驻 Docker 主机。未启动新的全天测试。此前的 [V8.1 进程](console-v8.1.md)最后完整窗口为 758.48 秒，未完成收尾，不能与本轮累加。所有演练均使用隔离项目和合成数据，未连接生产库、Apple 账号或公网邮局。
+**历史记录。** 本轮未发布。原计划的 24 小时极限压测已取消，见[当前自动收件与轻载验收](console-v8.3.md)。以下数据保留当时的测试条件。
 
 ## 可恢复的源码归档
 
@@ -112,25 +112,3 @@ YUOND_MIGRATION_82=true go test -mod=readonly -count=2 -timeout=5m -v -run '^Tes
 - Go 24 个测试包、664 个顶层用例通过，`go vet` 通过。常规回归跳过的 Unix 套接字和 Docker 用例在 GitHub 验证，V8.0 兼容短测及 V8.1 负载入口另跑。托管端 Node 有 1 项依赖本机 Nginx 的跳过。
 - 发布器模拟路径从 19 个增至 30 个。使用 Compose 2.38.2 和 5.8.1 校验合并模型、配置回读和发布边界。脚本按各自解释器做语法检查。对发布、迁移、Compose 计划、采样文件和窗口连续性等 6 项顶层测试开启 Go 竞态检测，全部通过。
 - 用第一轮实测日志在本机重放全部 9 行记录。逐条移除和逐条追加额外字段，共 18 个反例均被拒绝。将 120 秒记录标为 24 小时也被拒绝。[2,880 窗口测试](../mail-stack/icloud-api/docker/soak82_test.go)只验证计数与时序规则，不作为运行时长。
-
-## 全天验收仍待执行
-
-[独立主机入口](../scripts/docker-qualification.sh)要求一台可连续在线至少 27 小时的独占 Linux Docker 测试机，使用非 root 账号，具备本机 Docker socket 访问权、Compose、Git、Node 24、Go 1.26 和 systemd 用户服务。该用户需要已经启用 lingering。脚本不会修改系统登录策略。主机须能拉取依赖和镜像，Docker 引擎应无其他容器或卷。禁止在生产机、共享引擎或承载实际邮件的机器上执行。
-
-在全新完整检出中固定候选提交。长测使用独立的 systemd 用户服务，启动后会自行构建读信资源。整个运行期间保持这个检出不变。
-
-```sh
-set -eu
-git clone --branch migration/yuond-v7-inbox https://github.com/TimYuhong/yuond-mail-web.git yuond-qualification
-cd yuond-qualification
-git switch --detach 35a32dbcc654ad3240479f42ed41eb4202405bf3
-out="$HOME/yuond-day-$(date -u +%Y%m%dT%H%M%SZ)"
-bash scripts/docker-qualification.sh start-day "$out"
-printf '%s\n' "$out"
-journalctl --user -u yuond-qualification --no-pager -n 30
-```
-
-- 每个常驻测试容器最多保留 3 份 8 MiB 日志。每约 30 秒写入一次独立采样文件并同步到磁盘，最后不足 30 秒的窗口同样入账。检查单调计时、宿主可见时间戳、API 启动时长、128 的整数倍请求、轮换数量和最低收尾条件。窗口间隔超过 45 秒、重复或漏计均判失败。
-- 不自动重启，不拼接运行。主机重启、磁盘故障或超时仍可能中断。Go 测试上限 26 小时，服务上限 27 小时。服务启动成功仅表示任务被接受。当前环境只验证了启动前拒绝条件，尚未实际验证 systemd 跨登出运行。
-- 完成后在输出目录运行 `sha256sum -c SHA256SUMS`。检查 `commit`、`start`、`end`、`exit-code`、`windows.log` 及仅留在本机的 `lab.log`。需要同一提交单次计时至少 86,400 秒，窗口闭合，128 个会话完成注销且数据库残留 0，停库恢复、冷恢复、旧镜像续收均成功，测试明确 PASS 且退出码为 0。宿主发布器另在 V7 推送任务中执行。
-- 复核每小时 P99 和最差窗口、GC 后存活堆、RSS、连接池等待、文件描述符、协程数和可用磁盘。排查持续增长与周期性抖动后，单独作出上线决定。全天任务不会自动合并或发布。
