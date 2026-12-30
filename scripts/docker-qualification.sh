@@ -9,9 +9,10 @@ case "$mode" in
   recovery) timeout=30m ;;
   *) echo 'expected ci, stability or recovery, and a new absolute evidence directory' >&2; exit 2 ;;
 esac
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
    ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web &&
-   ( ${GITHUB_REF:-} == refs/heads/main || ${GITHUB_REF:-} =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ) ]] || exit 2
+   ( ( ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/main ) ||
+     ( ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ) ) ]] || exit 2
 out=${2:?missing evidence directory}
 [[ $# = 2 && $out = /* && $EUID != 0 && -S /var/run/docker.sock ]]
 [[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} && -z ${DOCKER_COMPOSE_BIN:-} ]]
@@ -20,8 +21,7 @@ export GOWORK=off GOFLAGS= GOENV=off
 source_commit=$(git rev-parse HEAD)
 [[ ${GITHUB_SHA:-} = "$source_commit" ]]
 if [[ $mode = stability ]]; then
-  message=$(git log -1 --format=%B)
-  [[ ${message,,} == *'[stability-30m]'* ]] || exit 2
+  [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || exit 2
 fi
 check_source() {
   local extra
@@ -64,7 +64,7 @@ unset YUOND_DOCKER_FAULT YUOND_DOCKER_LIGHT_SECONDS YUOND_DOCKER_PROGRESS
 export YUOND_DOCKER_LAB=true
 if [[ $mode = recovery ]]; then
   export YUOND_DOCKER_FAULT=true
-  # Only the trusted push job exercises the host release CLI as root.
+  # Only the isolated recovery job exercises the host release CLI as root.
   work="$(mktemp -d "$RUNNER_TEMP/yuond-release.XXXXXXXX")"
   export YUOND_RELEASE_CLI="$work/release" YUOND_RELEASE_OUT="$work/sets"
   mkdir -m 700 "$YUOND_RELEASE_OUT"

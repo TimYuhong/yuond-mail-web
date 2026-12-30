@@ -3,10 +3,11 @@
 # host services, publish ports, or use a remote Docker daemon.
 set -euo pipefail
 umask 077
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
    ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web &&
-   ( ${GITHUB_REF:-} == refs/heads/main || ${GITHUB_REF:-} =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ) &&
-   ${GITHUB_SHA:-} == "$(git rev-parse HEAD)" && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
+   ( ( ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/main ) ||
+     ( ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ) ) &&
+   ${GITHUB_SHA:-} == "$(git rev-parse HEAD)" &&
    -S /var/run/docker.sock && -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || exit 2
 [[ -s dist/index.html && -s dist-reader/index.html ]]
 dir=$(mktemp -d "$RUNNER_TEMP/yuond-browser.XXXXXXXX")
