@@ -7,6 +7,66 @@ interface Entry {
   expiresAt: number;
 }
 
+// A snapshot can fill an earlier gap after a later delivery was already
+// announced (late MIME read, concurrent commits, or two aliases of one mail).
+// Remember only delivery keys and archive times, never plaintext or addresses.
+export function createArrivalWindow() {
+  const seen = new Map<string, number>();
+  let initial: number | undefined;
+  let evictedThrough = 0;
+  return <T extends Entry>(rows: readonly T[], announce: boolean, now: number) => {
+    const first = initial === undefined;
+    initial ??= rows[0]?.archivedMs ?? 0;
+    let newest: T | undefined;
+    let count = 0;
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.set(row.id, row.archivedMs);
+      if ((first && !announce) || row.expiresAt <= now ||
+          row.archivedMs < initial || row.archivedMs <= evictedThrough) continue;
+      newest ??= row;
+      count++;
+    }
+    while (seen.size > 512) {
+      const [key, stamp] = seen.entries().next().value!;
+      evictedThrough = Math.max(evictedThrough, stamp);
+      seen.delete(key);
+    }
+    // On a raced first handshake the existing history is not a new burst.
+    return { newest, count: first && newest ? 1 : count };
+  };
+}
+
+// Spend the display budget only while visible, but never extend the absolute
+// lifetime of a notification. Hover / copy / expansion still pause the owner.
+export function watchArrival(
+  page: EventTarget & { hidden: boolean }, remaining: number, expiresAt: number, dismiss: () => void,
+  clock = () => performance.now(),
+) {
+  let started: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pause = () => {
+    clearTimeout(timer);
+    if (started !== undefined) remaining = Math.max(0, remaining - (clock() - started));
+    started = undefined;
+  };
+  const sync = () => {
+    pause();
+    if (page.hidden) return;
+    const delay = Math.min(remaining, expiresAt - Date.now());
+    if (delay <= 0) return dismiss();
+    started = clock();
+    timer = setTimeout(dismiss, delay);
+  };
+  page.addEventListener('visibilitychange', sync);
+  sync();
+  return () => {
+    page.removeEventListener('visibilitychange', sync);
+    pause();
+    return remaining;
+  };
+}
+
 // Snapshot records are flat. Include redactions and key removals in equality.
 export function sameRecord<T extends object>(a: T, b: T): boolean {
   if (a === b) return true;

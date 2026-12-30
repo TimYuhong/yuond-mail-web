@@ -1,3 +1,5 @@
+import { readSnapshot } from './mailRefresh.ts';
+
 export const HISTORY_SIZE = 30;
 
 export interface InboxFilter {
@@ -82,29 +84,7 @@ export function resumeMail(items: InboxItem[], saved?: DeliveryIdentity) {
     item.account_id === saved.account_id && item.is_vaulted === saved.is_vaulted) ?? null;
 }
 
-// Stop a stalled page read without cancelling the caller's navigation.
-// A raced response can no longer replace a successful retry, even if the
-// underlying fetch implementation ignores AbortSignal.
-export async function readHistoryPage(
-  signal: AbortSignal, load: (signal: AbortSignal) => Promise<HistoryPage>, timeoutMs = 12_000
-): Promise<HistoryPage> {
-  if (signal.aborted) throw signal.reason;
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(() => {
-    controller.abort(new DOMException('收件箱请求超时', 'TimeoutError'));
-  }, timeoutMs);
-  try {
-    const stopped = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-    });
-    return await Promise.race([stopped, load(controller.signal)]);
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', abort);
-  }
-}
+export const readHistoryPage = readSnapshot<HistoryPage>;
 
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
 const validCursor = (cursor: unknown) => typeof cursor === 'string' && cursor.length > 0;

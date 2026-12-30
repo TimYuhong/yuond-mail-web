@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"icloud-api/internal/events"
 	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
@@ -204,13 +205,15 @@ func (s *Server) writeFlags(ctx context.Context, aid, id int64, addr string, unr
 	if err != nil {
 		return err
 	}
-	if err = pg.Commit(); err != nil {
-		return err
+	// The SQLite flag is durable even if the transaction holding the
+	// PostgreSQL delivery lock loses its acknowledgement. Preserve that
+	// error for the caller but tell peers to reread. The locked alias ID
+	// avoids a second lookup on a failing or reassigned mailbox.
+	err = pg.Commit()
+	if hub := s.next.events.hub; changed && hub != nil {
+		hub.Publish(events.Signal{Alias: aid, Kind: "change"})
 	}
-	if changed {
-		s.notifyNext(addr)
-	}
-	return nil
+	return err
 }
 
 func (s *Server) updateFlags(ctx context.Context, aid int64, ids []int64, unread bool) (bool, error) {

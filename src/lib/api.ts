@@ -984,9 +984,9 @@ class MailWebApi {
     });
   }
 
-  async getUnreadSummary(): Promise<Record<string, UnreadEntry>> {
+  async getUnreadSummary(signal?: AbortSignal): Promise<Record<string, UnreadEntry>> {
     const res = await this.requestJson<{ summary: Record<string, UnreadEntry> }>(
-      `${getMailBoxBase()}/unread`
+      `${getMailBoxBase()}/unread`, { signal, cache: 'no-store' }
     );
     return res?.summary || {};
   }

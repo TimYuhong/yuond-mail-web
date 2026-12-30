@@ -234,7 +234,7 @@ func TestIdleNeverForwardsLocalFallback(t *testing.T) {
 		{"127.0.0.1", "local.invalid", "same@example.invalid", 1993},
 		{"127.0.0.1", "local.invalid", "other@example.invalid", 993},
 	} {
-		if i.session(t.Context(), &mailbox{endpoint: ep}) {
+		if i.session(t.Context(), &mailbox{endpoint: ep}) != idleHandshakeFailed {
 			t.Fatal("unexpected session")
 		}
 	}

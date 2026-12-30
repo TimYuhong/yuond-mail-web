@@ -8,6 +8,35 @@ export interface VaultUnread {
   byAlias: Record<number, number>;
 }
 
+// Only a complete, authenticated list can distinguish a membership change
+// from another delivery to the same vault. Never retain message contents.
+export function createVaultScope() {
+  let previous: Map<number, string> | undefined;
+  return (items: readonly VaultItem[] | null, invalidated = false) => {
+    if (!items) {
+      previous = undefined;
+      return true;
+    }
+    const next = new Map<number, string>();
+    for (const item of items) {
+      const address = typeof item.address === 'string' ? item.address.trim().toLowerCase() : '';
+      const owner = item.account_id + ':' + address;
+      if (!/^[^\s@]+@[^\s@]+$/.test(address) ||
+          (next.has(item.alias_id) && next.get(item.alias_id) !== owner)) {
+        previous = undefined;
+        return true;
+      }
+      next.set(item.alias_id, owner);
+    }
+    const prior = previous;
+    previous = next;
+    if (!prior) return invalidated;
+    if (prior.size !== next.size) return true;
+    for (const [alias, owner] of next) if (prior.get(alias) !== owner) return true;
+    return false;
+  };
+}
+
 export function summarizeVaultUnread(
   items: readonly VaultItem[],
   totalVaultCount?: number

@@ -160,9 +160,8 @@ func stop79(t *testing.T, cmd *exec.Cmd) {
 	must79(t, cmd.Wait())
 }
 
-func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api string, app *exec.Cmd, call func(string, string, int) []byte, syncNow func() int, boot func(string, string, string) *exec.Cmd) {
+func (m *maddy79) createMailbox(t *testing.T, api string, call func(string, string, int) []byte) {
 	t.Helper()
-	mail := api + "/mail-box"
 	_, p, e := net.SplitHostPort(m.imap)
 	must79(t, e)
 	port, e := strconv.Atoi(p)
@@ -171,6 +170,12 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 	must79(t, e)
 	call(api+"/accounts", string(account), 201)
 	call(api+"/accounts/1/aliases", `{"address":"lab@yuond.test","label":"投递验收"}`, 201)
+}
+
+func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api string, app *exec.Cmd, call func(string, string, int) []byte, syncNow func() int, boot func(string, string, string) *exec.Cmd) {
+	t.Helper()
+	mail := api + "/mail-box"
+	m.createMailbox(t, api, call)
 	sync := func() {
 		if status := syncNow(); status != 200 && status != 202 {
 			t.Fatalf("sync request: %d", status)

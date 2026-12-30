@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, Loader2, LockKeyhole, Moon, Send, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { toast } from 'sonner';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useAuthCore } from '../context/AuthContext';
@@ -85,7 +84,6 @@ export function LoginPage() {
     setErrors({});
     try {
       await login(account, secret);
-      toast.success('登录成功');
     } catch (err) {
       pending.current = false;
       setSubmitting(false);

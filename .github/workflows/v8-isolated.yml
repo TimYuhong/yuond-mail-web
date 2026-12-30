@@ -34,6 +34,7 @@ jobs:
         name: Select one light run and optional isolated recovery
         env:
           BEFORE: ${{ github.event.before }}
+          BROWSER: ${{ contains(github.event.head_commit.message, '[browser-e2e]') }}
           STABILITY: ${{ contains(github.event.head_commit.message, '[stability-30m]') }}
           RECOVERY: ${{ contains(github.event.head_commit.message, '[recovery]') }}
         run: |
@@ -59,7 +60,7 @@ jobs:
           fi
           if [[ $RECOVERY == true ]]; then
             printf 'modes=["%s","recovery"]\n' "$mode" >> "$GITHUB_OUTPUT"
-          elif [[ $code == true || $STABILITY == true ]]; then
+          elif [[ $code == true || $STABILITY == true || $BROWSER == true ]]; then
             printf 'modes=["%s"]\n' "$mode" >> "$GITHUB_OUTPUT"
           fi
 
@@ -107,6 +108,19 @@ jobs:
           pg_restore --version
           YUOND_MIGRATION_82=true go test -mod=readonly -count=1 -timeout=5m -v -run '^TestMigration82$' ./internal/httpserver | tee "$RUNNER_TEMP/migration82.log"
           grep -q '^--- PASS: TestMigration82 ' "$RUNNER_TEMP/migration82.log"
+
+      - name: Check unread snapshots and interrupted read receipts
+        working-directory: mail-stack/icloud-api
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          YUOND_LAB=true go test -mod=readonly -count=1 -timeout=3m -v -run '^Test(UnreadSnapshots|FlagCommit)84$' ./internal/viewer ./internal/httpserver | tee "$RUNNER_TEMP/sync84.log"
+          grep -q '^--- PASS: TestUnreadSnapshots84 ' "$RUNNER_TEMP/sync84.log"
+          grep -q '^--- PASS: TestFlagCommit84 ' "$RUNNER_TEMP/sync84.log"
+      - name: Check delivery through real SMTP, IMAPS, Nginx and Chrome
+        if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox' && contains(github.event.head_commit.message, '[browser-e2e]')
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/ci-browser84.sh
 
   docker:
     name: Docker / ${{ matrix.mode }}

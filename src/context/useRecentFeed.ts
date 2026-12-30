@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, ApiError } from '../lib/api';
 import { codeOnly, parseArrivals, type ArrivalRecord, type RecentCode } from '../lib/recentCodes';
-import { sameRecord } from '../lib/notificationHistory';
+import { createArrivalWindow, sameRecord } from '../lib/notificationHistory';
+import { readSnapshot } from '../lib/mailRefresh';
 import { getMonoNowMs } from '../lib/sseTiming';
 import {
   computeMailAgeMs,
@@ -111,7 +112,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     lastMoreRef.current = false;
     const lifetime = new AbortController();
     const { signal } = lifetime;
-    const seen = new Set<string>();
+    const observe = createArrivalWindow();
     let timer: number | undefined;
     let recoveryTimer: number | undefined;
     let recoveryDelay = RECOVERY_BASE_MS;
@@ -120,9 +121,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     let notify = false;
     let retries = 0;
     let revision = 0;
-    let initialized = false;
-    let lastShown = 0;
-    let lastMessage = 0;
+    let lastLive = -Infinity;
     let pendingSource: DeliverySource = 'initial';
     let retrySource: DeliverySource | null = null;
     let retryBatchToken: IslandBatchToken | null = null;
@@ -153,7 +152,15 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       pending = true;
       notify ||= show;
       pendingSource = mergeSource(pendingSource, source);
-      queue(show ? 75 : 0);
+      // Start the first live lookup after a quiet period on the next
+      // tick. Retain the existing merge window during a run of signals.
+      let delay = show ? 75 : 0;
+      if (source === 'live') {
+        const now = getMonoNowMs();
+        if (now - lastLive >= 500) delay = 0;
+        lastLive = now;
+      }
+      queue(delay);
     }
 
     function scheduleRecovery() {
@@ -203,7 +210,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       pending = notify = false;
       loading = true;
       try {
-        const raw = await api.recentArrivals(signal);
+        const raw = await readSnapshot(signal, child => api.recentArrivals(child));
         if (!isCurrent() || signal.aborted || version !== revision) {
           if (source === 'live') dropBatch(batchToken);
           return;
@@ -215,7 +222,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
           responseMonoMs = fetchStartedMonoMs;
         }
         const { rows: parsedRows, more: parsedMore, retry } = parseArrivals(raw);
-        cancelRecovery();
+        if (!retry) cancelRecovery();
         setUnavailable(false);
         let rows = parsedRows;
         let more = parsedMore;
@@ -234,25 +241,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         }
         lastRowsRef.current = rows;
         lastMoreRef.current = more;
-        const arrivals = rows.filter(row => !seen.has(row.id));
-        const newest = arrivals[0];
-        const now = Date.now();
-        const canShow = Boolean(
-          (initialized || announce || notify) && newest && newest.expiresAt > now &&
-          (newest.archivedMs > lastShown || (newest.archivedMs === lastShown && newest.messageId > lastMessage))
-        );
-        // The first request may race the SSE handshake. Do not count the
-        // entire initial history as a fresh burst of mail.
-        const count = initialized && canShow ? arrivals.filter(row => row.expiresAt > now &&
-          (row.archivedMs > lastShown || (row.archivedMs === lastShown && row.messageId > lastMessage))).length : 1;
-        for (const row of rows) seen.add(row.id);
-        while (seen.size > 512) seen.delete(seen.values().next().value!);
-        if (rows.length && rows[0].archivedMs >= lastShown) {
-          lastMessage = rows[0].archivedMs === lastShown
-            ? Math.max(lastMessage, rows[0].messageId) : rows[0].messageId;
-          lastShown = rows[0].archivedMs;
-        }
-        initialized = true;
+        const { newest, count } = observe(rows, announce || notify, Date.now());
         if (!retry) {
           for (const id of revoked.current) {
             if (!rows.some(row => row.id === id)) revoked.current.delete(id);
@@ -264,7 +253,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         const frozen = pausedRef.current;
         // Do not replace or pop the island while the user is interacting with it;
         // the expanded panel still receives the fresh code list and new-count.
-        const displayedNewest = canShow && !frozen ? newest : undefined;
+        const displayedNewest = frozen ? undefined : newest;
         try {
           if (
             ((source === 'live' && batchToken !== null) || source === 'poll') &&
@@ -272,7 +261,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
           ) {
             recordIslandFetchMs(responseMonoMs - fetchStartedMonoMs);
           }
-          if (source === 'live' || (!frozen && canShow && newest)) {
+          if (source === 'live' || displayedNewest) {
             const summaryTarget = displayedNewest
               ? {
                   id: displayedNewest.id,
@@ -294,13 +283,18 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         } catch {
           if (source === 'live') dropBatch(batchToken);
         }
-        onSnapshot(rows, canShow ? newest : undefined, { partial: retry, freezeArrival: frozen, count });
+        onSnapshot(rows, newest, { partial: retry, freezeArrival: frozen, count });
         if (retry && retries < 2) {
           pending = true;
           retries++;
           retrySource = source;
           if (source === 'live') retryBatchToken = batchToken;
-        } else retries = 0;
+        } else {
+          retries = 0;
+          // The last SSE signal may have already arrived before the MIME
+          // became readable. Partial results need the same capped recovery.
+          if (retry && !pending) scheduleRecovery();
+        }
       } catch (error) {
         if (signal.aborted || version !== revision || !isCurrent()) {
           if (source === 'live') dropBatch(batchToken);
@@ -392,7 +386,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     copy.current = controller;
     const { signal } = controller;
     try {
-      const raw = await api.recentArrivals(signal, target);
+      const raw = await readSnapshot(signal, child => api.recentArrivals(child, target));
       if (signal.aborted || !available()) return false;
       const { rows } = parseArrivals(raw);
       const item = rows[0];

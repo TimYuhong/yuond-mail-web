@@ -322,14 +322,22 @@ export function useInboxHistory() {
     } catch (err) {
       if (controller.signal.aborted) return;
       if (action === 'delete') throw err;
-      toast.error('更新已读状态失败，请重试');
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408) {
+        toast.error('更新已读状态失败，请重试');
+        return;
+      }
+      // The write may already have committed before a disconnect. Read
+      // back the pinned page and counts without overriding a newer action.
+      invalidate();
+      void (item.is_vaulted ? refreshVaultUnread() : refreshUnread());
+      toast.info('已读状态暂未确认，正在重新读取');
     } finally {
       if (!controller.signal.aborted) {
         writes.current.delete(key);
         setBusy(new Set(writes.current.keys()));
       }
     }
-  }, [refreshUnread, refreshVaultUnread]);
+  }, [refreshUnread, refreshVaultUnread, invalidate]);
 
   const toggle = useCallback((item: InboxItem) => write(item, item.unread ? 'read' : 'unread'), [write]);
 

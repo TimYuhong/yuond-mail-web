@@ -30,17 +30,26 @@ func TestCutover(t *testing.T) {
 	if os.Getenv("ICLOUD_API_CUTOVER_TEST") != "true" {
 		t.Skip("build the public reader, set ICLOUD_API_CUTOVER_TEST=true and NGINX_BIN")
 	}
-	runCutover(t, false)
+	runCutover(t, cutoverOnly)
 }
 
 func TestMaddyDelivery(t *testing.T) {
 	if os.Getenv("MADDY_BIN") == "" {
 		t.Skip("set MADDY_BIN to the absolute path to Maddy for the isolated delivery and rollback drill")
 	}
-	runCutover(t, true)
+	runCutover(t, deliveryAndRollback)
 }
 
-func runCutover(t *testing.T, deliver bool) {
+type cutoverMode int
+
+const (
+	cutoverOnly cutoverMode = iota
+	deliveryAndRollback
+	browserDelivery
+)
+
+func runCutover(t *testing.T, mode cutoverMode) {
+	deliver := mode != cutoverOnly
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -88,13 +97,22 @@ func runCutover(t *testing.T, deliver bool) {
 	locations := func(file, start, end string) string {
 		return strings.ReplaceAll(testedge.Block(t, root, file, start, end), "__ADMIN_PATH__", prefix)
 	}
+	adminRoutes := locations("console", "# Public client SSE", "# React TimYu")
+	if mode == browserDelivery {
+		// A random loopback port is part of the browser Origin. Keep the
+		// complete authority so the normal same-origin checks still run.
+		adminRoutes = strings.ReplaceAll(adminRoutes, "Host $host;", "Host $http_host;")
+		assets := locations("console", "    location ^~ /__ADMIN_PATH__/admin/assets/", "    location / {")
+		must(os.CopyFS(tmp+"/web", os.DirFS(root+"/dist")))
+		adminRoutes += strings.ReplaceAll(assets, "/var/www/html/yuond-mail-web", "web")
+	}
 	conf := fmt.Sprintf(`upstream backend_icloud_api {server %s;keepalive 32;}
  server {listen %s;
  %s
  location / {return 404;} }
  server {listen %s;
  %s
- }`, backend, console, locations("console", "# Public client SSE", "# React TimYu"), links, locations("links", "# Root paste/code entry page", "    add_header Strict-Transport"))
+ }`, backend, console, adminRoutes, links, locations("links", "# Root paste/code entry page", "    add_header Strict-Transport"))
 	testedge.Start(t, tmp, console, conf)
 	jar, err := cookiejar.New(nil)
 	must(err)
@@ -103,13 +121,16 @@ func runCutover(t *testing.T, deliver bool) {
 	run := func(path string, reject string) *exec.Cmd {
 		cmd := exec.Command(bin)
 		cmd.Dir = tmp
-		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=false", "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
+		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=" + strconv.FormatBool(mode == browserDelivery), "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
 		if maddy != nil {
 			cmd.Path = "/bin/sh"
 			cmd.Args = []string{"/bin/sh", root + "/mail-stack/icloud-api/docker/icloud-api-entrypoint.sh"}
 			cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin", "ICLOUD_API_BINARY="+bin, "ICLOUD_API_KEYS_DIR="+home+"/keys", "SSL_CERT_FILE="+maddy.cert, "ICLOUD_API_POLL_INTERVAL=10s")
 		} else {
 			cmd.Env = append(cmd.Env, "ICLOUD_API_ADMIN_PASSWORD="+pass)
+		}
+		if mode == browserDelivery {
+			cmd.Env = append(cmd.Env, "IDLE_DISCOVER_INTERVAL_S=2", "IDLE_ADAPTIVE_SYNC=1")
 		}
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -213,6 +234,13 @@ func runCutover(t *testing.T, deliver bool) {
 		call(host, "/viewer-assets/reader-00000000.js", "", 404)
 	}
 	call(links, "/", "", 200)
+	if mode == browserDelivery {
+		maddy.browser84(t, root, console, api, pass, db, func(path, body string, status int) []byte {
+			return call(console, path, body, status)
+		})
+		stop79(t, app)
+		return
+	}
 	if deliver {
 		maddy.outage = func(deliver func()) {
 			status := func(path string) int {

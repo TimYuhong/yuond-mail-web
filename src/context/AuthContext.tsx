@@ -1,5 +1,5 @@
 import { restoreTaskSession } from '../lib/tasks';
-import { advanceArrival, mergeNotificationHistory, resumeArrival, type MailArrival } from '../lib/notificationHistory';
+import { advanceArrival, mergeNotificationHistory, resumeArrival, watchArrival, type MailArrival } from '../lib/notificationHistory';
 import React, { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
@@ -7,7 +7,7 @@ import { copyText, formatShortTime } from '../lib/format';
 import { mailCache } from '../lib/mailCache';
 import { invalidateLatest, resetLatestSession } from '../lib/latestPreview';
 import { matchesMailboxAddress } from '../lib/mailEvents';
-import { createMailRefresh } from '../lib/mailRefresh';
+import { createMailRefresh, createUnreadRefresh } from '../lib/mailRefresh';
 import { useRecentFeed, type ArrivalSnapshotOptions } from './useRecentFeed';
 import type { ArrivalRecord } from '../lib/recentCodes';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
@@ -168,10 +168,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [inboxTarget, setInboxTarget] = useState<InboxTarget | null>(null);
   const inboxPrefetchRef = useRef<AbortController | null>(null);
   const esRef = useRef<EventSource | null>(null);
+  const offline = useRef(false);
   // Native reconnects reuse the EventSource, so identity alone cannot prove continuity.
   const globalReady = useRef<symbol | null>(null);
-  const unreadTimerRef = useRef<number | null>(null);
-  const unreadRequest = useRef<{ pending: boolean } | null>(null);
   const authGenRef = useRef(0);
   const [sessionGen, setSessionGen] = useState(0);
   // A route can keep a weak bookmark while the user visits another page.
@@ -180,6 +179,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const inboxSessionKey = useMemo(() => ({}), [sessionGen, hideDetails, mailScope]);
   const authenticatedRef = useRef(false);
   const sessionIdentityRef = useRef('');
+
+  const unread = useMemo(() => createUnreadRefresh(
+    signal => api.getUnreadSummary(signal),
+    summary => setUnreadMap(prev => {
+      const keys = Object.keys(summary);
+      return keys.length === Object.keys(prev).length && keys.every(key =>
+        Object.hasOwn(prev, key) && prev[key]?.total === summary[key]?.total &&
+        prev[key]?.unread === summary[key]?.unread
+      ) ? prev : summary;
+    }),
+    () => authenticatedRef.current && !document.hidden && !offline.current,
+  ), []);
+  const refreshUnread = useCallback(async () => {
+    if (authenticatedRef.current) await unread.refresh();
+  }, [unread]);
+  const scheduleUnreadRefresh = unread.schedule;
 
   const resetVault = useCallback(() => {
     resetLatestSession();
@@ -244,6 +259,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextIdentity = `${sess.admin?.id ?? ''}:${sess.admin?.username ?? ''}`;
       if (sessionIdentityRef.current && sessionIdentityRef.current !== nextIdentity) {
         resetDeliveryTiming();
+        unread.reset();
+        setUnreadMap({});
         resetVault();
         mailCache.clearAll();
         // 只清目录并隔离旧会话请求，保留 getSession/login 刚写入的新 CSRF。
@@ -264,7 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(sess);
       setAuthenticated(true);
     },
-    [closeActiveNotifications, resetVault]
+    [closeActiveNotifications, resetVault, unread]
   );
 
   const resetSessionState = useCallback(() => {
@@ -277,11 +294,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     inboxPrefetchRef.current?.abort();
     inboxPrefetchRef.current = null;
     api.resetSession();
-    unreadRequest.current = null;
-    if (unreadTimerRef.current) {
-      window.clearTimeout(unreadTimerRef.current);
-      unreadTimerRef.current = null;
-    }
+    unread.reset();
     globalReady.current = null;
     if (esRef.current) {
       esRef.current.close();
@@ -294,15 +307,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUnreadMap({});
     setNotifications([]);
     closeActiveNotifications();
-  }, [closeActiveNotifications, resetVault]);
+  }, [closeActiveNotifications, resetVault, unread]);
 
   useEffect(() => {
     return () => {
       inboxPrefetchRef.current?.abort();
       inboxPrefetchRef.current = null;
+      unread.reset();
       closeActiveNotifications();
     };
-  }, [closeActiveNotifications]);
+  }, [closeActiveNotifications, unread]);
 
   useEffect(() => {
     desktopNotifyEnabledRef.current = desktopNotifyEnabled;
@@ -403,67 +417,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     toast.error('登录会话已失效，请重新登录');
   }, [resetSessionState]);
 
-  const refreshUnread = useCallback(async () => {
-    if (!authenticatedRef.current) return;
-    if (unreadTimerRef.current !== null) {
-      window.clearTimeout(unreadTimerRef.current);
-      unreadTimerRef.current = null;
-    }
-    if (unreadRequest.current) {
-      unreadRequest.current.pending = true;
-      return;
-    }
-    const gen = authGenRef.current;
-    const request = { pending: false };
-    unreadRequest.current = request;
-    do {
-      request.pending = false;
-      try {
-        const summary = await api.getUnreadSummary();
-        if (
-          unreadRequest.current === request &&
-          authenticatedRef.current &&
-          gen === authGenRef.current
-        ) {
-          setUnreadMap(prev => {
-            const keys = Object.keys(summary);
-            return keys.length === Object.keys(prev).length && keys.every(key =>
-              Object.hasOwn(prev, key) && prev[key]?.total === summary[key]?.total &&
-              prev[key]?.unread === summary[key]?.unread
-            ) ? prev : summary;
-          });
-        }
-      } catch (error) {
-        if (
-          unreadRequest.current === request &&
-          authenticatedRef.current &&
-          gen === authGenRef.current
-        ) {
-          console.warn('未读统计刷新失败', error);
-        }
-      }
-      if (
-        unreadRequest.current !== request ||
-        !authenticatedRef.current ||
-        gen !== authGenRef.current
-      ) {
-        return;
-      }
-    } while (request.pending);
-    unreadRequest.current = null;
-  }, []);
-
-  const scheduleUnreadRefresh = useCallback(() => {
-    if (!authenticatedRef.current) return;
-    if (unreadTimerRef.current !== null) return;
-    unreadTimerRef.current = window.setTimeout(() => {
-      unreadTimerRef.current = null;
-      if (authenticatedRef.current) {
-        void refreshUnread();
-      }
-    }, 180);
-  }, [refreshUnread]);
-
   const copyWithFeedback = useCallback(async (text: string, label = '已复制') => {
     if (!text) {
       toast.error('没有可复制的内容');
@@ -480,6 +433,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => authenticatedRef.current && authGenRef.current === sessionGen,
     [sessionGen]
   );
+  const loginToast = useRef<string | number | null>(null);
   const onSnapshot = useCallback((rows: ArrivalRecord[], newest?: ArrivalRecord, options?: ArrivalSnapshotOptions) => {
     if (!isCurrent()) return;
     if (options?.reset) {
@@ -495,6 +449,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }));
     const now = Date.now();
     setNotifications(previous => mergeNotificationHistory(previous, incoming, Boolean(options?.partial), now));
+    // The top-center login success toast can cover the first copy button.
+    // Leave error messages, copy feedback and all other toasts untouched.
+    if (newest && loginToast.current !== null) {
+      toast.dismiss(loginToast.current);
+      loginToast.current = null;
+    }
     setArrival(current => advanceArrival(current, rows, newest, options));
     if (!newest || options?.freezeArrival || !desktopNotifyEnabledRef.current || typeof Notification === 'undefined' ||
         Notification.permission !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
@@ -538,18 +498,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [recent.paused, arrival?.queued]);
   const remaining = useRef(6500);
+  const expiresAt = arrival?.expiresAt;
   useEffect(() => { remaining.current = 6500; }, [arrivalId]);
   useEffect(() => {
-    if (!arrivalId || recent.paused) return;
-    const started = performance.now();
-    const timer = window.setTimeout(() => {
+    if (!arrivalId || !expiresAt || recent.paused) return;
+    const stop = watchArrival(document, remaining.current, expiresAt, () => {
       setArrival(current => current?.id === arrivalId ? null : current);
-    }, remaining.current);
-    return () => {
-      window.clearTimeout(timer);
-      remaining.current = Math.max(0, remaining.current - (performance.now() - started));
-    };
-  }, [arrivalId, recent.paused]);
+    });
+    return () => { remaining.current = stop(); };
+  }, [arrivalId, expiresAt, recent.paused]);
 
   const refreshSession = useCallback(async () => {
     const gen = authGenRef.current;
@@ -596,17 +553,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let disposed = false;
+    offline.current = false;
     let connectedOnce = false;
     let disconnected = false;
     let retryTimer: number | undefined;
     const active = () => !disposed && authenticatedRef.current && authGenRef.current === sessionGen;
     const tracker = createVaultArrivalTracker(null, (summary) => {
       if (active()) setVaultUnread(summary);
-    }, sessionGen);
+    }, sessionGen, () => {
+      if (!active()) return;
+      api.resetInboxScope();
+      setMailScope(scope => scope + 1);
+      window.dispatchEvent(new Event('yuond:mail-scope'));
+    });
     vaultTracker.current = tracker;
-    const revalidate = () => {
+    const revalidate = (flags = true) => {
       if (document.hidden || !active()) return;
       scheduleUnreadRefresh();
+      // The regular listener probes *above* the pin. A server resync (for
+      // example another session marking mail read) also changes existing rows.
+      if (flags) window.dispatchEvent(new Event('yuond:mail-flags'));
       mailListeners.current.forEach((listener) => listener([]));
     };
     const clearRetry = () => {
@@ -616,19 +582,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     const onVisible = (event: Event) => {
       if (document.hidden || !active()) return;
+      if (offline.current) {
+        if (event.type === 'focus' || !navigator.onLine) return;
+        onOnline();
+        return;
+      }
       const es = esRef.current;
       const open = typeof EventSource !== 'undefined' && es?.readyState === EventSource.OPEN;
       const closed = !es ||
         (typeof EventSource !== 'undefined' && es.readyState === EventSource.CLOSED);
-      if ((event.type === 'pageshow' || event.type === 'visibilitychange') ? !open : closed) {
-        connect();
-      }
+      if (closed) connect();
       // Focus alone does not break SSE continuity or invalidate warmed rows.
       if (event.type === 'pageshow' || (event.type === 'visibilitychange' &&
           (!globalReady.current || !open))) {
         invalidateLatest();
       }
-      revalidate();
+      revalidate(event.type !== 'focus' || !open);
       syncArrivals(true, 'focus');
       void tracker.refreshUnread();
     };
@@ -642,7 +611,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSseConnected(true);
       syncArrivals(connectedOnce || disconnected, 'reconnect');
       // A bounded snapshot reconciles gaps even if the server process restarted.
-      if (disconnected) {
+      if (!connectedOnce || disconnected) {
         invalidateLatest();
         revalidate();
         if (connectedOnce) tracker.reconnect(++notifSeqRef.current);
@@ -675,13 +644,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const onVaultChanged = () => {
       if (!active()) return;
       setSseConnected(true);
+      // Redacted inserts do not by themselves imply a membership change.
+      // The tracker checks the authenticated list before resetting the pin.
       tracker.changed(++notifSeqRef.current);
-      api.resetInboxScope();
-      setMailScope(scope => scope + 1);
-      window.dispatchEvent(new Event('yuond:mail-scope'));
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
-      revalidate();
+      revalidate(false);
     };
 
     const onRevoked = () => {
@@ -689,7 +657,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     function connect() {
-      if (!active() || typeof EventSource === 'undefined') return;
+      if (!active() || offline.current || typeof EventSource === 'undefined') return;
       clearRetry();
       const previous = esRef.current;
       if (previous) {
@@ -739,11 +707,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     connect();
 
+    const onOffline = () => {
+      if (!active() || offline.current) return;
+      // Browsers can leave an unusable stream OPEN during a network change.
+      // Only trust an observed offline event, not navigator.onLine at startup.
+      offline.current = true;
+      disconnected = true;
+      clearRetry();
+      globalReady.current = null;
+      const old = esRef.current;
+      esRef.current = null;
+      old?.close();
+      invalidateLatest();
+      setSseConnected(false);
+    };
     const onOnline = () => {
       if (!active()) return;
+      offline.current = false;
       const es = esRef.current;
-      const open = typeof EventSource !== 'undefined' && es?.readyState === EventSource.OPEN;
-      if (!open) connect();
+      if (typeof EventSource !== 'undefined' && (!es || es.readyState === EventSource.CLOSED)) {
+        // ready performs the catch-up once the new stream has subscribed.
+        connect();
+        return;
+      }
+      if (es && disconnected) return;
       if (document.hidden) return;
       invalidateLatest();
       syncArrivals(true, 'reconnect');
@@ -753,6 +740,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('focus', onVisible);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
 
@@ -764,10 +752,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearRetry();
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
-      if (unreadTimerRef.current) window.clearTimeout(unreadTimerRef.current);
-      unreadTimerRef.current = null;
       globalReady.current = null;
       esRef.current?.close();
       esRef.current = null;
@@ -778,10 +765,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authenticated || sseConnected) return;
     const inboxTimer = window.setInterval(() => {
-      if (!document.hidden) mailListeners.current.forEach((listener) => listener([], 'poll'));
+      if (!document.hidden && !offline.current) mailListeners.current.forEach((listener) => listener([], 'poll'));
     }, 5000);
     const unreadTimer = window.setInterval(() => {
-      if (!document.hidden) { scheduleUnreadRefresh(); syncArrivals(true, 'poll'); }
+      if (document.hidden || offline.current) return;
+      scheduleUnreadRefresh();
+      void vaultTracker.current?.refreshUnread();
+      syncArrivals(true, 'poll');
     }, 10000);
     return () => {
       window.clearInterval(inboxTimer);
@@ -798,6 +788,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (gen !== authGenRef.current) return;
       applySession(sess);
       refreshUnread();
+      loginToast.current = toast.success('登录成功');
     },
     [applySession, refreshUnread]
   );

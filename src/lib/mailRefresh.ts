@@ -42,3 +42,95 @@ export function createMailRefresh(load: () => Promise<void>) {
     },
   };
 }
+
+// Stop a stalled snapshot read without cancelling the caller's navigation.
+// A raced response can no longer replace a successful retry, even if the
+// underlying fetch implementation ignores AbortSignal.
+export async function readSnapshot<T>(
+  signal: AbortSignal, load: (signal: AbortSignal) => Promise<T>, timeoutMs = 12_000
+): Promise<T> {
+  if (signal.aborted) throw signal.reason;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('收件箱请求超时', 'TimeoutError'));
+  }, timeoutMs);
+  try {
+    const stopped = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+    });
+    return await Promise.race([stopped, load(controller.signal)]);
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+// An invalidation may arrive while a previous summary is in flight. In that
+// case discard the old response and perform just one trailing snapshot read.
+// Retries are for failed reads only. Never replay a write to resolve a lost ACK.
+export function createUnreadRefresh<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  publish: (summary: T) => void,
+  active: () => boolean,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let request: AbortController | undefined;
+  let pending = false;
+  let retries = 0;
+
+  function cancelTimer() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  function defer(delay: number) {
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (active()) void refresh(true);
+    }, delay);
+  }
+  async function refresh(retry = false) {
+    cancelTimer();
+    if (!retry) retries = 0;
+    if (request) {
+      pending = true;
+      return;
+    }
+    const owner = new AbortController();
+    request = owner;
+    pending = false;
+    try {
+      const summary = await readSnapshot(owner.signal, load);
+      if (request !== owner) return;
+      retries = 0;
+      if (!pending) publish(summary);
+    } catch {
+      if (request !== owner) return;
+      if (!pending && active() && retries < 2) defer(++retries * 1000);
+    }
+    request = undefined;
+    if (pending && active()) defer(180);
+  }
+  return {
+    refresh,
+    schedule() {
+      if (request) {
+        pending = true;
+        retries = 0;
+      }
+      else if (timer === undefined || retries) {
+        cancelTimer();
+        retries = 0;
+        defer(180);
+      }
+    },
+    reset() {
+      cancelTimer();
+      request?.abort();
+      request = undefined;
+      pending = false;
+      retries = 0;
+    },
+  };
+}

@@ -193,18 +193,34 @@ func (i *Idle) reconcile(ctx context.Context, wg *sync.WaitGroup, accounts []dom
 		wg.Go(func() { i.watch(child, m) })
 	}
 }
+
+type idleExit uint8
+
+const (
+	idleHandshakeFailed idleExit = iota
+	idleDisconnected
+	idleRenew
+)
+
 func (i *Idle) watch(ctx context.Context, m *mailbox) {
 	delay := i.backoff
 	for ctx.Err() == nil {
-		if i.session(ctx, m) {
+		exit := i.session(ctx, m)
+		if exit != idleHandshakeFailed {
 			delay = i.backoff
 		}
 		i.mu.Lock()
 		m.connected = false
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && exit != idleRenew {
 			m.status = "IDLE 连接中断，等待重连"
 		}
 		i.mu.Unlock()
+		// A planned rotation already spent 27 minutes in IDLE. Re-enter
+		// through the normal handshake limit and catch-up without adding
+		// the failure delay. Failed reconnects still take the backoff path.
+		if exit == idleRenew {
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -213,13 +229,13 @@ func (i *Idle) watch(ctx context.Context, m *mailbox) {
 		delay = min(2*delay, time.Minute)
 	}
 }
-func (i *Idle) session(ctx context.Context, m *mailbox) bool {
+func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 	// Bound simultaneous handshakes at startup. Leave the slot free once IDLE
 	// is established so a persistent connection does not starve another.
 	select {
 	case i.slots <- struct{}{}:
 	case <-ctx.Done():
-		return false
+		return idleHandshakeFailed
 	}
 	release := sync.OnceFunc(func() { <-i.slots })
 	defer release()
@@ -231,18 +247,18 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 			port = 993
 		}
 		if m.port != port || m.host != normalized(os.Getenv("MADDY_IMAP_HOST")) || m.sni != normalized(os.Getenv("MADDY_IMAP_SNI")) || m.user != normalized(os.Getenv("MADDY_IMAP_USER")) {
-			return false
+			return idleHandshakeFailed
 		}
 		password = os.Getenv("MADDY_IMAP_PASSWORD")
 		if password == "" {
-			return false
+			return idleHandshakeFailed
 		}
 	}
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
 	conn, err := i.dial(dial, m.endpoint)
 	cancel()
 	if err != nil {
-		return false
+		return idleHandshakeFailed
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -269,19 +285,21 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 	client := imapclient.New(conn, &opts)
 	defer client.Close()
 	if err = client.Login(m.user, password).Wait(); err != nil {
-		return false
+		return idleHandshakeFailed
 	}
 	if _, err = client.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
-		return false
+		return idleHandshakeFailed
 	}
 	cmd, err := client.Idle()
 	if err != nil {
-		return false
+		return idleHandshakeFailed
 	}
 	defer func() {
 		closeGuard := time.AfterFunc(2*time.Second, func() { conn.Close() })
 		defer closeGuard.Stop()
-		_ = cmd.Close()
+		if err := cmd.Close(); err != nil && exit == idleRenew {
+			exit = idleDisconnected
+		}
 	}()
 	handshake.Stop()
 	release()
@@ -297,11 +315,11 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 	for {
 		select {
 		case <-ctx.Done():
-			return true
+			return idleDisconnected
 		case <-client.Closed():
-			return true
+			return idleDisconnected
 		case <-lifetime.C:
-			return true
+			return idleRenew
 		case first := <-signal:
 			delay := i.debounce
 			if i.adaptive {
@@ -310,7 +328,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 			if delay > 0 {
 				select {
 				case <-ctx.Done():
-					return true
+					return idleDisconnected
 				case <-time.After(delay):
 				}
 			}
@@ -327,7 +345,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 			}
 			for _, id := range m.ids {
 				if ctx.Err() != nil {
-					return true
+					return idleDisconnected
 				}
 				channel := i.Channel(id)
 				start := time.Now()
@@ -343,7 +361,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) bool {
 				}
 				i.mu.Unlock()
 				if !ok {
-					return true
+					return idleDisconnected
 				}
 			}
 			i.mu.Lock()

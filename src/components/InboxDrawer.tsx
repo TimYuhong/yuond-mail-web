@@ -1357,6 +1357,7 @@ export function InboxDrawer() {
     let closed = false;
     let firstReady = true;
     let disconnected = false;
+    let offline = false;
     let needsRecalibrate = false;
     let connectClockGen = 0;
     let es: EventSource | null = null;
@@ -1495,28 +1496,32 @@ export function InboxDrawer() {
       handleSessionRevoked();
     };
 
+    const disconnect = () => {
+      if (!disconnected && !detailRequest.current && !verifyDetailRequest.current) {
+        mailCache.invalidateAddress(address);
+      }
+      disconnected = true;
+      needsRecalibrate = true;
+      calibrator.invalidate();
+      mailboxSseConnectedRef.current = false;
+      setMailboxSseConnected(false);
+    };
     const connect = () => {
-      if (closed || !isSessionCurrent(expectedSessionGen)) return;
+      if (closed || offline || !isSessionCurrent(expectedSessionGen)) return;
+      window.clearTimeout(retryTimer);
       es?.close();
       needsRecalibrate = false;
       connectClockGen = calibrator.startPreConnect();
       const nextEs = new EventSource(api.getEventsUrl(address), { withCredentials: true });
       es = nextEs;
-      nextEs.addEventListener('open', onOpen);
-      nextEs.addEventListener('ready', onReady);
-      nextEs.addEventListener('new_mail', onNewMail);
-      nextEs.addEventListener('mailbox_changed', onMailboxChanged);
-      nextEs.addEventListener('revoked', onRevoked);
+      nextEs.addEventListener('open', () => { if (es === nextEs) onOpen(); });
+      nextEs.addEventListener('ready', () => { if (es === nextEs) onReady(); });
+      nextEs.addEventListener('new_mail', event => { if (es === nextEs) onNewMail(event as MessageEvent); });
+      nextEs.addEventListener('mailbox_changed', () => { if (es === nextEs) onMailboxChanged(); });
+      nextEs.addEventListener('revoked', () => { if (es === nextEs) onRevoked(); });
       nextEs.onerror = () => {
         if (closed || es !== nextEs || !isSessionCurrent(expectedSessionGen)) return;
-        if (!disconnected && !detailRequest.current && !verifyDetailRequest.current) {
-          mailCache.invalidateAddress(address);
-        }
-        disconnected = true;
-        needsRecalibrate = true;
-        calibrator.invalidate();
-        mailboxSseConnectedRef.current = false;
-        setMailboxSseConnected(false);
+        disconnect();
         if (nextEs.readyState === EventSource.CLOSED) {
           window.clearTimeout(retryTimer);
           retryTimer = window.setTimeout(connect, 5000);
@@ -1526,11 +1531,25 @@ export function InboxDrawer() {
 
     connect();
 
+    const onOffline = () => {
+      if (closed || offline || !isSessionCurrent(expectedSessionGen)) return;
+      offline = true;
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(oldFormatRefreshTimer);
+      oldFormatRefreshTimer = undefined;
+      clearCompensateTimer();
+      const old = es;
+      es = null;
+      old?.close();
+      disconnect();
+    };
     const onOnline = () => {
       if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
-      void loadMessages('invalidate');
+      offline = false;
+      if (!es || es.readyState === EventSource.CLOSED) connect();
+      else if (!disconnected) void loadMessages('invalidate');
     };
 
     const onVisibilityChange = () => {
@@ -1542,13 +1561,16 @@ export function InboxDrawer() {
       if (closed || !isSessionCurrent(expectedSessionGen) || address !== currentAddress.current) {
         return;
       }
-      if (!mailboxSseConnectedRef.current) {
+      if (offline) {
+        if (navigator.onLine) onOnline();
+      } else if (!mailboxSseConnectedRef.current) {
         scheduleCompensateRefresh(address, 'invalidate');
       } else if (!calibrator.hasStarted()) {
         calibrator.recalibrate();
       }
     };
 
+    window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
@@ -1562,6 +1584,7 @@ export function InboxDrawer() {
       setMailboxSseConnected(false);
       window.clearTimeout(retryTimer);
       window.clearTimeout(oldFormatRefreshTimer);
+      window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       es?.close();

@@ -1,9 +1,10 @@
 import { api } from './api';
+import { readSnapshot } from './mailRefresh';
 import { confirmVaultLatest, fetchVaultLatest, latestRevision, seedLatest, suspendVaultLatest } from './latestPreview';
 import { normalizeMailAddress } from './mailCache';
 import { parseServerTimestampMs as timestamp, MAIL_FRESH_MS as FRESH_MS, parseMailListItem } from './mailEvents';
 import type { MailListItem, VaultItem } from './types';
-import { summarizeVaultUnread, type VaultUnread } from './vaultUnread';
+import { createVaultScope, summarizeVaultUnread, type VaultUnread } from './vaultUnread';
 
 const MAX_CANDIDATES = 20;
 const COALESCE_MS = 80;
@@ -39,7 +40,8 @@ function snapshot(items: VaultItem[], previous: ReadonlyMap<number, Mailbox>) {
 export function createVaultArrivalTracker(
   onArrival: ((address: string, message: MailListItem, order: number) => void) | null,
   onUnread?: (summary: VaultUnread | null) => void,
-  sessionGen?: number
+  sessionGen?: number,
+  onScopeChanged?: () => void,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -61,17 +63,24 @@ export function createVaultArrivalTracker(
   let running = false;
   let unreadSuperseded = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const scopeChanged = createVaultScope();
+  function publish(items: readonly VaultItem[] | null, summary: VaultUnread | null, invalidated = false) {
+    if (onScopeChanged && (summary || invalidated) && scopeChanged(summary ? items : null, invalidated)) {
+      onScopeChanged();
+    }
+    onUnread?.(summary);
+  }
 
   async function reconcile(batch: Batch | null) {
     const revision = latestRevision();
     const started = Math.floor(Date.now() / 1000) * 1000;
-    const { items, total_vault_count } = await api.listVault({ signal });
+    const { items, total_vault_count } = await readSnapshot(signal, child => api.listVault({ signal: child }));
     if (signal.aborted) return;
     if (!Array.isArray(items)) throw new Error('Invalid vault snapshot');
     // A change during this request requires a newer count, but the tracker
     // still needs this snapshot to preserve its event ordering and baseline.
     if (!pending && !refreshPending) {
-      if (!unreadSuperseded) onUnread?.(summarizeVaultUnread(items, total_vault_count));
+      if (!unreadSuperseded) publish(items, summarizeVaultUnread(items, total_vault_count), Boolean(batch?.count));
       settleRefresh();
     }
     const next = snapshot(items, previous);
@@ -227,7 +236,7 @@ export function createVaultArrivalTracker(
     } catch {
       // Never log responses or API errors containing private mailbox data.
       if (!signal.aborted && !pending && !refreshPending) {
-        if (!unreadSuperseded) onUnread?.(null);
+        if (!unreadSuperseded) publish(null, null, Boolean(batch?.count));
         settleRefresh();
       }
       failed = true;
@@ -276,7 +285,7 @@ export function createVaultArrivalTracker(
       // Only one tracker request runs at a time. Keep processing its arrivals,
       // but neither its counts nor a late failure may replace this publication.
       unreadSuperseded = true;
-      onUnread?.(summary);
+      publish(items, summary);
     },
     // A read or membership update alone must never advance the arrival baseline.
     refreshUnread() {

@@ -2,7 +2,6 @@ package viewer
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"icloud-api/internal/domain"
@@ -55,12 +54,17 @@ func (r *Reader) VaultCounts(ctx context.Context, ids []int64) (map[int64]MailCo
 	if len(ids) == 0 {
 		return result, nil
 	}
-	tx, e := r.archive.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	conn, e := r.state.Conn(ctx)
 	if e != nil {
 		return nil, e
 	}
-	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, `SELECT alias_id,count(*) FROM alias_messages WHERE alias_id=ANY($1::bigint[]) GROUP BY alias_id`, ids)
+	defer conn.Close()
+	view, e := r.countSnapshot(ctx, conn)
+	if e != nil {
+		return nil, e
+	}
+	defer view.close()
+	rows, e := view.archive.QueryContext(ctx, `SELECT alias_id,count(*) FROM alias_messages WHERE alias_id=ANY($1::bigint[]) GROUP BY alias_id`, ids)
 	if e != nil {
 		return nil, e
 	}
@@ -78,12 +82,7 @@ func (r *Reader) VaultCounts(ctx context.Context, ids []int64) (map[int64]MailCo
 	if e := rows.Err(); e != nil {
 		return nil, e
 	}
-	state, e := r.state.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if e != nil {
-		return nil, e
-	}
-	defer state.Rollback()
-	if e := subtractReads(ctx, tx, state, counts, true); e != nil {
+	if e := subtractReads(ctx, view.archive, view.state, counts, true); e != nil {
 		return nil, e
 	}
 	for id, c := range counts {

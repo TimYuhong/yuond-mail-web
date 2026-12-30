@@ -1,0 +1,127 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestBrowserDelivery84 serves both production bundles on a temporary Nginx.
+// All accounts, credentials, volumes and loopback listeners belong to this test.
+func TestBrowserDelivery84(t *testing.T) {
+	if os.Getenv("YUOND_BROWSER_84") != "true" {
+		t.Skip("opt in with YUOND_BROWSER_84=true after building both UIs")
+	}
+	runCutover(t, browserDelivery)
+}
+
+func (m *maddy79) browser84(t *testing.T, root, console, api, password string, db *sql.DB, call func(string, string, int) []byte) {
+	m.createMailbox(t, api, call)
+	// Do not send before initial discovery pins the mailbox UID. During
+	// measurement only the service's own IDLE/polling paths can fetch mail.
+	performance := func() map[string]float64 {
+		var metrics struct{ Resources map[string]float64 }
+		must79(t, json.Unmarshal(call(api+"/mail-box/performance", "", 200), &metrics))
+		return metrics.Resources
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		var ready bool
+		must79(t, db.QueryRow("SELECT EXISTS(SELECT 1 FROM imap_sync_states WHERE account_id=1)").Scan(&ready))
+		if ready && performance()["idle_connected_mailboxes"] == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no active IDLE session and UID state")
+		}
+	}
+	before := performance()["idle_sync_calls"]
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", root+"/tests/console-delivery84.mjs")
+	cmd.Dir = root
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.Getenv("TMPDIR"), "PATH=" + os.Getenv("PATH")}
+	for _, k := range []string{"NODE_PATH", "CHROMIUM", "DISPLAY", "XAUTHORITY", "YUOND_HEADFUL"} {
+		if v := os.Getenv(k); v != "" {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
+	// The browser has no DB access. Only fixed local delivery and vault commands are
+	// accepted over its private pipe. Neither the password nor the random
+	// admin prefix is passed on the command line or written to the log.
+	input, err := cmd.StdinPipe()
+	must79(t, err)
+	output, err := cmd.StdoutPipe()
+	must79(t, err)
+	cmd.Stderr = os.Stderr
+	must79(t, cmd.Start())
+	defer func() {
+		input.Close()
+		if cmd.ProcessState == nil {
+			cancel()
+			cmd.Wait()
+		}
+	}()
+	send := json.NewEncoder(input)
+	must79(t, send.Encode(map[string]string{"base": "http://" + console + strings.TrimSuffix(api, "api/v1"), "password": password}))
+	n, vaultWrites := 0, 0
+	done := false
+	scanner := bufio.NewScanner(output)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if done {
+			t.Fatal("unexpected output after browser checks")
+		}
+		switch line {
+		case "vault":
+			if n != 9+vaultWrites || vaultWrites >= 2 {
+				t.Fatal("unexpected vault change")
+			}
+			call(api+"/mail-box/vault", `{"alias_id":1,"note":"browser"}`, 200)
+			vaultWrites++
+			must79(t, send.Encode(map[string]bool{"vault": true}))
+		case "send":
+			if n >= 10 || n == 9 && vaultWrites != 1 {
+				t.Fatal("unexpected delivery")
+			}
+			n++
+			start := time.Now()
+			m.deliver(t, fmt.Sprintf("Delivery %02d", n), fmt.Sprintf("%06d", 846000+n))
+			must79(t, send.Encode(map[string]int64{"n": int64(n), "sentUS": start.UnixMicro(), "smtpUS": time.Since(start).Microseconds()}))
+		case "verified":
+			done = true
+		default:
+			if !strings.HasPrefix(line, "metric ") {
+				t.Fatal("invalid browser response")
+			}
+			t.Log(line)
+		}
+	}
+	must79(t, scanner.Err())
+	must79(t, cmd.Wait())
+	if !done || n != 10 || vaultWrites != 2 {
+		t.Fatal("incomplete browser sequence")
+	}
+	var ok bool
+	must79(t, db.QueryRow(`SELECT (SELECT count(*) FROM archived_messages)=$1 AND
+        (SELECT count(*) FROM alias_messages)=$1 AND
+        (SELECT last_uid FROM imap_sync_states WHERE account_id=1)=$1 AND
+        (SELECT last_sync_status FROM accounts WHERE id=1)='ok' AND
+        (SELECT count(*) FROM mail_events WHERE kind='insert')=$1 AND
+        (SELECT count(DISTINCT message_id) FROM mail_events WHERE kind='insert' AND processed)=$1 AND
+        NOT EXISTS(SELECT 1 FROM mail_events WHERE NOT processed OR attempts<>0)`, n).Scan(&ok))
+	if !ok {
+		t.Fatal("delivery, UID or archive mismatch, retries or undrained events")
+	}
+	after := performance()
+	if after["idle_connected_mailboxes"] != 1 || after["idle_sync_calls"] <= before || after["idle_sync_failures"] != 0 || after["pending_events"] != 0 || after["event_backlog_probe_ok"] != 1 {
+		t.Fatal("idle or event processing unavailable")
+	}
+	t.Logf("browser delivery verified: %d distinct inserts, pending=0 retries=0 idle_sync_delta=%.0f", n, after["idle_sync_calls"]-before)
+}

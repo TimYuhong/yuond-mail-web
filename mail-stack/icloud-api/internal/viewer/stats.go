@@ -64,6 +64,10 @@ func (r *Reader) Close() error {
 		return err
 	}
 	defer s.unread.unlock()
+	return s.releaseStateConn()
+}
+
+func (s *statsState) releaseStateConn() error {
 	s.counts = nil
 	if s.stateConn == nil {
 		return nil

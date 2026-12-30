@@ -3,6 +3,7 @@ package viewer
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"maps"
 	"strings"
 	"time"
@@ -48,7 +49,6 @@ func (r *Reader) unreadCounts(ctx context.Context) (map[string]MailCount, error)
 		return nil, err
 	}
 	defer s.unread.unlock()
-	version := r.snapshot(ctx)
 	// PRAGMA data_version is local to one SQLite connection. Never compare
 	// values from two pooled connections, even if both refer to the same WAL.
 	if s.stateConn == nil {
@@ -59,24 +59,101 @@ func (r *Reader) unreadCounts(ctx context.Context) (map[string]MailCount, error)
 		s.stateConn = conn
 		s.counts = nil
 	}
-	var stateVersion int64
-	if err := s.stateConn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&stateVersion); err != nil {
-		s.counts = nil
-		s.stateConn.Close()
-		s.stateConn = nil
+	now := time.Now()
+	if s.counts != nil && s.archiveVersion != "" && now.Before(s.until) {
+		var stateVersion int64
+		if err := s.stateConn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&stateVersion); err != nil {
+			s.releaseStateConn()
+			return nil, err
+		}
+		if stateVersion == s.stateVersion && r.snapshot(ctx) == s.archiveVersion {
+			return s.counts, nil
+		}
+	}
+	view, err := r.countSnapshot(ctx, s.stateConn)
+	if err != nil {
+		s.releaseStateConn()
 		return nil, err
 	}
-	now := time.Now()
-	if version != "" && s.counts != nil && version == s.archiveVersion && stateVersion == s.stateVersion && now.Before(s.until) {
-		return s.counts, nil
-	}
-	counts, err := r.refreshUnread(ctx, s.stateConn)
+	defer view.close()
+	counts, err := view.unread(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.archiveVersion, s.stateVersion, s.until = version, stateVersion, now.Add(statsLifetime)
+	s.archiveVersion, s.stateVersion, s.until = view.archiveVersion, view.stateVersion, now.Add(statsLifetime)
 	s.counts = counts
 	return counts, nil
+}
+
+type countView struct {
+	archive, state *sql.Tx
+	pg             bool
+	archiveVersion string
+	stateVersion   int64
+}
+
+func (v *countView) close() {
+	if v.state != nil {
+		v.state.Rollback()
+	}
+	v.archive.Rollback()
+}
+
+var errStateMoved = errors.New("mail state changed while acquiring count snapshots")
+
+// Pin the archive between two SQLite version probes on the same connection.
+// PRAGMA data_version inside the read transaction pins its WAL snapshot.
+// Matching versions mean that the two snapshots overlapped, even if a writer
+// commits while the expensive aggregation is running. No writer is blocked.
+func (r *Reader) countSnapshot(ctx context.Context, conn *sql.Conn) (*countView, error) {
+	_, pg := r.archive.Driver().(*stdlib.Driver)
+	for range 4 {
+		tx, err := r.archive.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+		if err != nil {
+			return nil, err
+		}
+		v := &countView{archive: tx, pg: pg}
+		err = v.pin(ctx, conn)
+		if err == nil {
+			return v, nil
+		}
+		v.close()
+		if err != errStateMoved {
+			return nil, err
+		}
+	}
+	// Sustained churn must not publish or cache a mixed count.
+	return nil, errStateMoved
+}
+
+func (v *countView) pin(ctx context.Context, conn *sql.Conn) error {
+	var before int64
+	if err := conn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&before); err != nil {
+		return err
+	}
+	if v.pg {
+		if err := v.archive.QueryRowContext(ctx, "SELECT pg_current_snapshot()::text").Scan(&v.archiveVersion); err != nil {
+			return err
+		}
+	} else {
+		// SQLite compatibility archives also defer their snapshot until a read.
+		var anyRows bool
+		if err := v.archive.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM alias_messages)").Scan(&anyRows); err != nil {
+			return err
+		}
+	}
+	state, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	v.state = state
+	if err := state.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v.stateVersion); err != nil {
+		return err
+	}
+	if before != v.stateVersion {
+		return errStateMoved
+	}
+	return nil
 }
 
 type aliasCount struct {
@@ -86,13 +163,8 @@ type aliasCount struct {
 
 // Keep both PostgreSQL queries on one repeatable snapshot. A stale SQLite
 // read marker must never reduce the count of a different live delivery.
-func (r *Reader) refreshUnread(ctx context.Context, conn *sql.Conn) (map[string]MailCount, error) {
-	tx, err := r.archive.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `
+func (v *countView) unread(ctx context.Context) (map[string]MailCount, error) {
+	rows, err := v.archive.QueryContext(ctx, `
         SELECT a.id,lower(CAST(a.address AS text)),g.n
         FROM (SELECT alias_id,count(*) AS n FROM alias_messages GROUP BY alias_id) g
         JOIN aliases a ON a.id=g.alias_id`)
@@ -113,12 +185,7 @@ func (r *Reader) refreshUnread(ctx context.Context, conn *sql.Conn) (map[string]
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	state, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer state.Rollback()
-	vaulted, err := state.QueryContext(ctx, "SELECT alias_id FROM vault_aliases")
+	vaulted, err := v.state.QueryContext(ctx, "SELECT alias_id FROM vault_aliases")
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +201,7 @@ func (r *Reader) refreshUnread(ctx context.Context, conn *sql.Conn) (map[string]
 		return nil, err
 	}
 	if len(counts) > 0 {
-		_, pg := r.archive.Driver().(*stdlib.Driver)
-		if err := subtractReads(ctx, tx, state, counts, pg); err != nil {
+		if err := subtractReads(ctx, v.archive, v.state, counts, v.pg); err != nil {
 			return nil, err
 		}
 	}
