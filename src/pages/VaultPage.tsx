@@ -976,6 +976,7 @@ export function VaultPage() {
                     key={`${groupMode}-${cat.key}`}
                     type="button"
                     className="console-lift vault-folder-card"
+                    title={cat.title}
                     data-active={isActive ? 'true' : undefined}
                     aria-pressed={isActive}
                     onClick={() =>
@@ -991,7 +992,7 @@ export function VaultPage() {
                       {cat.unread > 0 ? <MailArtwork kind="unread" /> : <VaultFolderMark />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] font-semibold text-[var(--op-text-1)]">
+                      <div className="vault-folder-title truncate text-[13px] font-semibold text-[var(--op-text-1)]">
                         {cat.title}
                       </div>
                       <div className="mt-0.5 truncate text-[11.5px] text-[var(--op-text-3)]">

@@ -13,6 +13,12 @@ const openAI = (
   </svg>
 );
 
+const claude = (
+  <svg width="23" height="23" viewBox="0 0 24 24" fill="#d97757">
+    <path d="M10.6 2.2 12.2 1l.6 8.5 3.8-8.6 1.6.6-3.5 8.8 6.1-5.7 1.1 1.8-6.3 5 7.1-.8.6 1.7-8.4 1.2 6.7 3-1 1.8-6.2-3.4 4.1 6.4-1.7.9-3.9-7-.1 7.4-2.2.5.4-8.3-3.7 7-1.7-1 4.5-7-7.2 4.8L1.5 17l7.8-4.3-8.5.5.3-2.2 8.3.4L2 8l1.2-1.8 6.8 4.3-4.1-7.1 2-.7 3.3 7.1Z" />
+  </svg>
+);
+
 export const SenderMark = memo(function SenderMark({ sender, email, brand }: {
   sender?: string; email?: string; brand?: SenderBrand;
 }) {
@@ -22,6 +28,40 @@ export const SenderMark = memo(function SenderMark({ sender, email, brand }: {
   switch (key) {
     case 'openai':
       mark = openAI;
+      break;
+    case 'claude':
+      mark = claude;
+      break;
+    case 'anthropic':
+      mark = (
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" className="text-[var(--op-text-1)]">
+          <path fillRule="evenodd" d="M0 20 6.5 4h4.4l6.5 16h-4.1l-1.4-3.6H5.5L4.1 20ZM6.8 13h3.8L8.7 8ZM13.1 4h4.2L24 20h-4.2Z" />
+        </svg>
+      );
+      break;
+    case 'meta':
+      mark = (
+        <svg width="25" height="19" viewBox="0 0 28 20" fill="none" stroke="#1683f7" strokeWidth="3.2">
+          <path d="M14 8C11.7 4.7 10 2.6 7.6 2.6 4 2.6 1.8 9.5 1.8 13.3c0 2.6 1.2 4.1 3.4 4.1 3 0 4.9-3.5 8.8-9.4 2.8-4.3 4.4-5.4 6.5-5.4 3.4 0 5.7 6.7 5.7 10.7 0 2.6-1.1 4.1-3.3 4.1-3.1 0-5-3.1-8.9-9.4Z" />
+        </svg>
+      );
+      break;
+    case 'facebook':
+      mark = (
+        <svg width="22" height="22" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="12" fill="#1877f2" />
+          <path fill="white" d="M10 23.8V15H7v-3.6h3V9c0-3.3 1.7-5 5-5l2.7.2v3.2H16q-2.1 0-2.1 2.1v1.9h3.7L17 15h-3.1v8.8q-2 .4-3.9 0" />
+        </svg>
+      );
+      break;
+    case 'instagram':
+      mark = (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e43d77" strokeWidth="2.2">
+          <rect x="2" y="2" width="20" height="20" rx="6" />
+          <circle cx="12" cy="12" r="4.8" />
+          <circle cx="18" cy="6" r="1.4" fill="#e43d77" stroke="none" />
+        </svg>
+      );
       break;
     case 'google':
       mark = (

@@ -500,6 +500,19 @@ button.ov-list-row:focus-visible {
   --mail-card-estimate: 124px;
 }
 
+/* Keep mailbox rows on the same rhythm with and without a second line. */
+.mail-page :is(.aliases-table, .vault-table) {
+  --mail-row-height: 54px;
+  --mail-row-inset: 6px;
+  --mail-heading-height: 40px;
+}
+:is(.aliases-table, .vault-table) :is(.mail-address-line > button, .mail-address-label) {
+  padding-inline: 0;
+}
+:is(.aliases-table, .vault-table) :is(.mail-col-note button, .mail-col-status .inline-flex) {
+  vertical-align: middle;
+}
+
 /* Density only changes whitespace. Preserve address type, action hit
    targets and room for a code even on a narrow touch screen. */
 html[data-list-density="compact"] .mail-page .mail-table {
@@ -695,9 +708,39 @@ html[data-list-density="compact"] .mail-page .mail-table {
       + 22px + var(--vault-col) + var(--imap-col) + var(--link-col));
   }
   .mail-page .mail-table[data-imap] { --imap-col: calc(68px + var(--mail-action-gap)); }
-  .mail-page .aliases-table { --enabled-col: 0px; --count-col: 0px; --note-col: 0px; }
   .account-mail-list .mail-table { --account-col: 0px; --count-col: 0px; }
-  .mail-page .vault-table { --enabled-col: 0px; --status-col: 0px; --vault-col: 0px; }
+  /* Share space left after the checkbox and buttons. An extra timestamp
+     or the IMAP action should not squeeze just the address column. */
+  .mail-page :is(.aliases-table, .vault-table) {
+    --fields: calc(100cqi - var(--check-col) - var(--actions-col) - var(--extra-times));
+  }
+  .mail-page .aliases-table {
+    --enabled-col: 0px;
+    --count-col: 0px;
+    --note-col: 0px;
+    --account-col: clamp(126px, var(--fields) * .26, 340px);
+    --time-col: clamp(114px, var(--fields) * .17, 196px);
+    --status-col: clamp(94px, var(--fields) * .14, 168px);
+  }
+  .mail-page .vault-table {
+    --enabled-col: 0px;
+    --status-col: 0px;
+    --vault-col: 0px;
+    --note-col: clamp(172px, var(--fields) * .233, 320px);
+    --account-col: clamp(132px, var(--fields) * .22, 320px);
+    --count-col: clamp(76px, var(--fields) * .09, 130px);
+    --time-col: clamp(114px, var(--fields) * .14, 202px);
+  }
+  .vault-table .mail-col-note button { gap: 4px; padding-inline-end: 0; }
+  :is(.aliases-table, .vault-table) th.mail-col-actions { text-align: left; }
+  :is(.aliases-table, .vault-table) th.mail-col-check [role="checkbox"] {
+    vertical-align: middle;
+    translate: none;
+  }
+  /* Align the other actions even when an individual mailbox lacks IMAP. */
+  .aliases-table[data-imap] .mail-actions:not(:has(.mail-imap-action)) .mail-otp-action {
+    margin-inline-end: var(--imap-col);
+  }
   .mail-page .mail-table tr[data-alias-row] td {
     height: var(--mail-row-height);
     padding-block: var(--mail-row-inset);
@@ -719,7 +762,10 @@ html[data-list-density="compact"] .mail-page .mail-table {
     .mail-table :is(.mail-col-created, .mail-col-accessed) { display: none; }
   }
   @container (width >= 1440px) {
-    .mail-page .aliases-table { --extra-times: calc(2 * var(--time-col)); }
+    .mail-page .aliases-table {
+      --time-col: clamp(114px, 8.3cqi, 180px);
+      --extra-times: calc(2 * var(--time-col));
+    }
   }
   @container (width >= 1220px) {
     .account-mail-list .mail-table { --link-col: calc(88px + var(--mail-action-gap)); }
@@ -922,8 +968,32 @@ html[data-list-density="compact"] .mail-page .mail-table {
 }
 
 @container (min-width: 1080px) {
-  .vault-page .vault-folder-grid {
+  .vault-page .vault-folder-grid:not(:has(> :nth-child(5):last-child)) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* The all-mail folder plus four categories fits across a laptop.
+   At smaller widths keep the balanced three/two layout. */
+@container (min-width: 1140px) {
+  .vault-page .vault-folder-grid:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .vault-folder-grid:has(> :nth-child(5):last-child) .vault-folder-card {
+    gap: 8px;
+    padding-inline: 8px;
+  }
+  .vault-page .vault-folder-grid:has(> :nth-child(5):last-child) .vault-folder-icon {
+    width: 26px;
+    --art-width: 26px;
+  }
+  .vault-folder-grid:has(> :nth-child(5):last-child) .vault-folder-mark {
+    width: 26px;
+    height: 26px;
+  }
+  .vault-folder-grid:has(> :nth-child(5):last-child) .vault-folder-title {
+    font-size: 12.5px;
+    letter-spacing: -.015em;
   }
 }
 
