@@ -34,7 +34,7 @@ function checkPreview() {
   const imap = !location.search.includes('noimap');
   const account = { id: 1, name: '个人主号', email: 'work@icloud.example', mailbox_type: 'icloud', enabled: true };
   const items = Array.from({ length: 30 }, (_, i) => ({
-    id: i + 1, account_id: 1, account_email: account.email, label: '设计稿评审', unread: 0,
+    id: i + 1, account_id: 1, account_email: account.email, label: '设计稿评审', unread: [100, 99][i] ?? 0,
     address: 'atelier.' + i + '@relay.icloud.example', enabled: true, last_sync_status: 'ok',
     created_at: new Date(Date.UTC(2026, 11, 20, 6, 59 - i)).toISOString(),
     latest_received_at: new Date().toISOString(),
@@ -51,11 +51,13 @@ function checkPreview() {
       case 'session': return ok({ admin: { id: 1, username: '模拟' }, csrf_token: 'demo', expires_at: new Date(Date.now() + 3600000).toISOString() });
       case '1': return ok({ account, aliases: items, account_vault_count: 0 });
       case 'accounts': return ok(bucket([account]));
-      case 'aliases': return ok({ ...bucket(items), counts: { all: 30, icloud: 30, custom: 0, unread: 0 } });
-      case 'unread': return Response.json({ summary: {} });
+      case 'aliases': return ok({ ...bucket(items), counts: { all: 30, icloud: 30, custom: 0, unread: 2 } });
+      case 'unread': return Response.json({ summary: Object.fromEntries(
+        items.slice(0, 2).map(item => [item.address, { total: item.unread, unread: item.unread }])
+      ) });
       case 'vault': {
         const rows = vault ? items.map(item => ({
-          ...item, id: item.id + 100, alias_id: item.id, note: '团队日历', total: 1, account_name: account.name,
+          ...item, id: item.id + 100, alias_id: item.id, note: '团队日历', total: Math.max(1, item.unread), account_name: account.name,
         })) : [];
         return Response.json({ items: rows, total_vault_count: rows.length, account_vault_count: rows.length, account_counts: {} });
       }
@@ -89,6 +91,15 @@ function checkPreview() {
     const table = button(1).closest('table');
     if (document.characterSet !== 'UTF-8' || document.body.textContent.includes('\uFFFD')) throw Error('Encoding');
     if (!vault && table.hasAttribute('data-imap') !== imap) throw Error('IMAP fixture');
+    const row = n => button(n).closest('tr');
+    const unread = n => row(n).querySelector('.op-unread-pill')?.textContent.trim();
+    if (unread(1) !== '99+ 封未读' || unread(2) !== '99 封未读' || unread(3)) throw Error('Unread badge threshold');
+    for (const n of [1, 2]) {
+      const style = getComputedStyle(row(n));
+      if (style.backgroundImage !== 'none' || style.backgroundColor !== getComputedStyle(row(3)).backgroundColor) {
+        throw Error('Unread state painted a static row fill');
+      }
+    }
     const headers = Array.from(table.querySelectorAll('thead th')).filter(el => el.offsetWidth);
     const geometry = () => headers.map(el => [el.offsetLeft, el.offsetWidth]);
     const initial = geometry();

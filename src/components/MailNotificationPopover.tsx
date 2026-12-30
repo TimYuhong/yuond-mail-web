@@ -1,3 +1,4 @@
+import { formatUnreadCount } from '@/lib/format';
 import { ListHoverPill } from '@/components/ListHoverPill';
 import { createContext, useCallback, useContext, useLayoutEffect, type ReactNode, type Ref, memo, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
@@ -175,6 +176,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
   reducedMotion,
 }: Props) {
   const { items, unread } = useNoticeHistory();
+  const badge = formatUnreadCount(unread);
   const { hideDetails, setHideDetails } = useAuthCore();
   const { codes, more, unavailable, refresh } = useRecentCodes();
   const headingId = useId();
@@ -236,7 +238,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
       <PopoverTrigger asChild>
         <button type="button" className="op-notice-bell" data-has-mail={items.length > 0 || undefined} aria-label={`查看实时新信通知，${unread} 条未看通知`}>
           <Bell ref={bell} size={17} strokeWidth={1.7} aria-hidden="true" />
-          {unread > 0 && <span aria-hidden="true">{unread}</span>}
+          {unread > 0 && <span aria-hidden="true" title={`${unread} 条未看通知`}>{badge}</span>}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -250,8 +252,8 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
           <h2 id={headingId} className="text-sm font-semibold">新信通知</h2>
           {items.length > 0 && (
             <>
-              <span role="status" className="op-notices-count">
-                {unread ? `${unread} 条未看通知` : '通知已看完'}
+              <span role="status" className="op-notices-count" title={unread ? `${unread} 条未看通知` : undefined}>
+                {unread ? `${badge} 条未看通知` : '通知已看完'}
               </span>
               <NoticeBulkAction />
             </>

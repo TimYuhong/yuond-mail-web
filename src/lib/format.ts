@@ -1,6 +1,11 @@
 import type { Account, AliasItem } from './types';
 export { cn } from 'cn';
 
+/** Only unread messages and notifications. Mailbox and filter counts stay exact. */
+export function formatUnreadCount(count: number, prefix: '' | '+' = ''): string {
+  return count > 99 ? '99+' : prefix + count;
+}
+
 export function formatShortTime(value?: string | null): string {
   if (!value) return '—';
   const raw = String(value).trim();

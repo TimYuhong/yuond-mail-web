@@ -20,13 +20,13 @@ import { StatusPill } from '../src/components/MailBadges';
 import { api } from '../src/lib/api';
 import { allMail } from '../src/lib/inboxHistory';
 import { InboxPage } from '../src/pages/InboxPage';
-import { MailRowContent, NoticeHistoryProvider } from '../src/components/MailNotificationPopover';
+import { MailNotificationPopover, MailRowContent, NoticeHistoryProvider } from '../src/components/MailNotificationPopover';
 import { mailCache } from '../src/lib/mailCache';
 import { fetchPreviewContent, checkDetailTarget } from '../src/lib/mailPreview';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { BatchQuantity } from '../src/components/BatchGeneration';
 import { OverviewDistribution } from '../src/components/OverviewDistribution';
-import { accountSuffix, maskedRelayTarget, usesLocalRelay } from '../src/lib/format';
+import { accountSuffix, formatUnreadCount, maskedRelayTarget, usesLocalRelay } from '../src/lib/format';
 import type { Account, AliasItem } from '../src/lib/types';
 import { getTasks, startTask } from '../src/lib/tasks';
 import { useAccountCards } from '../src/components/AccountCard';
@@ -58,10 +58,25 @@ assert.equal(quietChart.stateAnimation.duration, 0);
 assert.equal(quietChart.tooltip.confine, true);
 assert.equal(quietChart.tooltip.transitionDuration, 0);
 assert.equal(quietChart.tooltip.trigger, 'item');
+// Exercise the display boundary independently of the live notification retention limit.
+assert.equal(formatUnreadCount(3, '+'), '+3');
+assert.equal(formatUnreadCount(100, '+'), '99+');
+for (const [count, expected] of [[0, '0'], [1, '1'], [99, '99'], [100, '99+'], [999, '99+']] as const) {
+  assert.equal(formatUnreadCount(count), expected);
+  const notices = Array.from({ length: count }, (_, i) => ({ id: String(i), title: '模拟消息', description: '', time: '' }));
+  const bell = render(<AuthProvider><NoticeHistoryProvider items={notices}>
+    <MailNotificationPopover reducedMotion />
+  </NoticeHistoryProvider></AuthProvider>);
+  assert.ok(bell.includes(`查看实时新信通知，${count} 条未看通知`));
+  assert.equal(bell.includes(`<span aria-hidden="true" title="${count} 条未看通知">${expected}</span>`), count > 0);
+  const tile = render(<MailStatLink label="外部未读" value={count} to="/aliases" art="unread" />);
+  assert.ok(tile.includes(`<strong>${expected} <small>封</small>`));
+}
 const mailAddress = 'long-mailbox-local-name@studio.example';
 const addressRow = render(<EmailAddressCell address={mailAddress} unread={104} onCopy={() => {}} />);
 assert.ok(addressRow.includes(`aria-label="${mailAddress}"`));
-assert.match(addressRow, /99\+ 封未读/);
+assert.match(addressRow, /title="104 封未读">99\+ 封未读/);
+assert.match(render(<MailboxReadButton layout="alias" unread={100} onClick={() => {}} />), /查看邮件（100 封未读）/);
 for (const layout of ['alias', 'account', 'vault'] as const) {
   assert.match(render(<MailboxReadButton layout={layout} unread={2} onClick={() => {}} />), /aria-label="查看邮件（2 封未读）"/);
 }
@@ -72,9 +87,15 @@ const mailboxFilters = render(<ConsoleStats label="筛选外部邮箱" controls=
   value="all" onChange={() => {}} unit="" options={[
     { value: 'all', label: '全部', count: 0, art: <MailArtwork kind="stack" /> },
     { value: 'icloud', label: 'iCloud', count: '—' },
+    { value: 'custom', label: '自建域名', count: 109 },
+    { value: 'unread', label: '有未读', count: 105 },
   ]} />);
 assert.match(mailboxFilters, /aria-label="全部 0"/);
 assert.match(mailboxFilters, /aria-label="iCloud"/);
+assert.match(mailboxFilters, /aria-label="自建域名 109"/);
+assert.match(mailboxFilters, /aria-label="有未读 105"/);
+assert.match(mailboxFilters, />109<\/span>/);
+assert.doesNotMatch(mailboxFilters, /99\+/);
 assert.match(mailboxFilters, /data-sliding-segments/);
 assert.match(mailboxFilters, /console-stat-tabs/);
 const timeWindows = render(<ConsoleFilter<number> label="性能统计时间窗口" value={3600} onChange={() => {}}
@@ -167,6 +188,7 @@ const accountGrid = render(<AccountList rows={healthRows} syncingIds={new Set([2
   onSync={async () => true} onRelay={() => {}} onEdit={() => {}} onDelete={() => {}} />);
 assert.ok(accountGrid.includes(`<bdi>${longAddress}</bdi>`));
 assert.match(accountGrid, /最近同步失败/);
+assert.match(accountGrid, />12345<\/strong> 个邮箱/);
 assert.match(accountGrid, /aria-label="正在同步 示例主号"/);
 assert.match(accountGrid, /aria-label="更多操作 示例主号"/);
 assert.match(accountGrid, /account-list-relay-btn/);
@@ -248,9 +270,9 @@ const hidden = render(<MailRowContent mail hideDetails read={false} onToggle={()
   item={{ sender: 'PrivateName', title: 'PrivateName', address: mailAddress, subject: 'PrivateSubject', time: '10:00' }} />);
 assert.doesNotMatch(hidden, /PrivateName|PrivateSubject|@studio/);
 assert.match(hidden, /邮件标为已读/);
-const mailboxToolbar = render(<MailboxListToolbar title="团队日历" count={3} unread={2} unreadOnly
+const mailboxToolbar = render(<MailboxListToolbar title="团队日历" count={218} unread={109} unreadOnly
   onUnreadChange={() => {}} onShowAll={() => {}} controls="vault-mailboxes"><input /></MailboxListToolbar>);
-assert.match(mailboxToolbar, /团队日历.*3 个邮箱.*查看全部.*只看未读.*2.*<input/);
+assert.match(mailboxToolbar, /团队日历.*218 个邮箱.*查看全部.*只看未读.*109.*<input/);
 assert.match(mailboxToolbar, /aria-pressed="true"/);
 assert.match(mailboxToolbar, /aria-controls="vault-mailboxes"/);
 const accountPreview = render(<MailboxPreviewButton layout="account" rowId={8} aliasId={8} expanded onToggle={() => {}} />);

@@ -7,7 +7,7 @@ import { TableCell } from '@/components/ui/table';
 import { MailActiveBackground } from '@/components/MailActiveBackground';
 import { TooltipContent } from '@/components/ui/tooltip';
 import { DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
-import { formatShortTime } from '@/lib/format';
+import { formatShortTime, formatUnreadCount } from '@/lib/format';
 import type { AliasItem, VaultItem } from '@/lib/types';
 import { InlineCopyButton } from './InlineCopyButton';
 import { MailRowTooltip } from './MailRowOverlays';
@@ -81,7 +81,7 @@ export function EmailAddressCell({
         </MailRowTooltip>
         {unread > 0 && (
           <span className="op-unread-pill" title={`${unread} 封未读`}>
-            {unread > 99 ? '99+' : unread} 封未读
+            {formatUnreadCount(unread)} 封未读
           </span>
         )}
       </div>

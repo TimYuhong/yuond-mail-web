@@ -50,7 +50,7 @@ import { useAuthCore, useMailRefresh, useVaultUnread } from '../context/AuthCont
 import { PageTopbar } from '../context/TopbarContext';
 import { api } from '../lib/api';
 import { reconcileAliasItems } from '@/lib/aliasReconcile';
-import { formatShortTime } from '../lib/format';
+import { formatUnreadCount, formatShortTime } from '../lib/format';
 import type { VaultItem } from '../lib/types';
 
 type GroupMode = 'note' | 'account';
@@ -831,7 +831,7 @@ export function VaultPage() {
                     {items.length}
                   </span>
                   {vaultUnreadMails > 0 ? (
-                    <span className="vault-folder-unread">{vaultUnreadMails} 封未读</span>
+                    <span className="vault-folder-unread" title={`${vaultUnreadMails} 封未读`}>{formatUnreadCount(vaultUnreadMails)} 封未读</span>
                   ) : null}
                 </span>
               </button>
@@ -871,7 +871,7 @@ export function VaultPage() {
                         {cat.count}
                       </span>
                       {cat.unread > 0 ? (
-                        <span className="vault-folder-unread">{cat.unread} 封未读</span>
+                        <span className="vault-folder-unread" title={`${cat.unread} 封未读`}>{formatUnreadCount(cat.unread)} 封未读</span>
                       ) : null}
                     </span>
                   </button>

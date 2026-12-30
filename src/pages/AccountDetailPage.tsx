@@ -91,6 +91,7 @@ import {
   formatAccountDisplay,
   formatImapExportLine,
   formatShortTime,
+  formatUnreadCount,
   groupAliasesByDate,
   hasImapCredentials,
   isCustomAccount,
@@ -1615,7 +1616,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
             <section className="account-unread space-y-2" aria-label="本主号未读概览">
               <div className="flex items-center justify-between text-xs text-[var(--op-text-3)]">
                 <span>未读合计</span>
-                <strong className="text-[var(--op-text-1)] tabular-nums">{totalUnread === null ? '未知' : `${totalUnread} 封`}</strong>
+                <strong className="text-[var(--op-text-1)] tabular-nums" title={totalUnread === null ? undefined : `${totalUnread} 封未读`}>
+                  {totalUnread === null ? '未知' : `${formatUnreadCount(totalUnread)} 封`}
+                </strong>
               </div>
               <div className="mail-stat-row">
                 <MailStatLink label="外部未读" value={externalUnread} art="unread" to={`/aliases?account=${account.id}&filter=unread`} />

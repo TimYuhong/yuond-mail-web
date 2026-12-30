@@ -23,7 +23,7 @@ import { PageTopbar } from '../context/TopbarContext';
 import { useLazyModals } from '../hooks/useLazyModals';
 import { api } from '../lib/api';
 import { createMailRefresh } from '../lib/mailRefresh';
-import { formatShortTime, isCustomAccount } from '../lib/format';
+import { formatShortTime, formatUnreadCount, isCustomAccount } from '../lib/format';
 import type { Account, ArrivalTrend, DomainEntry } from '../lib/types';
 
 
@@ -153,6 +153,10 @@ const LetterArtwork = memo(function LetterArtwork() {
     </svg>
   );
 });
+
+function UnreadMailCount({ count }: { count: number }) {
+  return <span title={`${count} 封未读`}>{formatUnreadCount(count)}</span>;
+}
 
 function MetricCard({
   to, title, icon, value, children, alert,
@@ -876,7 +880,7 @@ export function OverviewPage() {
               <MetricCard
                 title="未读邮件"
                 alert={hasExternal || hasVault ? 'unread' : undefined}
-                value={vaultUnread ? unread.mails + vaultUnread.mails : '—'}
+                value={vaultUnread ? <UnreadMailCount count={unread.mails + vaultUnread.mails} /> : '—'}
                 icon="unread"
               >
                 <span className="sr-only">
@@ -887,7 +891,7 @@ export function OverviewPage() {
                     to="/aliases?filter=unread"
                     aria-label={`查看外部 ${unread.mails} 封未读邮件`}
                   >
-                    <span>外部 <b>{unread.mails}</b></span>
+                    <span>外部 <b><UnreadMailCount count={unread.mails} /></b></span>
                   </Link>
                   <Link
                     to="/vault?unread=1"
@@ -897,7 +901,7 @@ export function OverviewPage() {
                         : '查看自用未读邮件，数量未知'
                     }
                   >
-                    <span>自用 <b>{vaultUnread ? vaultUnread.mails : '—'}</b></span>
+                    <span>自用 <b>{vaultUnread ? <UnreadMailCount count={vaultUnread.mails} /> : '—'}</b></span>
                   </Link>
                 </span>
               </MetricCard>
@@ -965,7 +969,7 @@ export function OverviewPage() {
                 value={vaultTotal ?? '—'}
                 icon="star"
               >
-                {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? `${vaultUnread.mails} 封未读` : '未读未知'}
+                {vaultTotal === null ? '数量未知' : '个邮箱'} · {vaultUnread ? <><UnreadMailCount count={vaultUnread.mails} /> 封未读</> : '未读未知'}
               </MetricCard>
             )}
           </div>

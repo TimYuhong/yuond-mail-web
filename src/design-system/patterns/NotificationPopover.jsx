@@ -1,3 +1,4 @@
+import { formatUnreadCount } from '@/lib/format';
 import { useState } from 'react';
 import { Bell } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -131,7 +132,7 @@ export default function NotificationPopover({
                 color: 'var(--ds-text-muted)',
               }}
             >
-              {unreadCount > 0 ? `${unreadCount} 条未读` : '已全部阅读'}
+              {unreadCount > 0 ? `${formatUnreadCount(unreadCount)} 条未读` : '已全部阅读'}
             </span>
           </div>
           <button

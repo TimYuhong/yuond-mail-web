@@ -528,13 +528,9 @@ button.ov-list-row:focus-visible {
   content-visibility: visible;
   overflow: visible;
 }
-/* Neutralize the generic table's hover, focus and aria-expanded fills.
-   The moving pill and the active row each own a single surface. */
+/* Unread is indicated by the count badge. Reserve row fills for interaction. */
 .mail-page .mail-table tbody tr[data-alias-row]:not([data-state="selected"]) {
-  background-color: transparent;
-}
-.mail-page .mail-table tbody tr[data-alias-row][data-expanded] {
-  background-image: none;
+  background: transparent;
 }
 .mail-table tr[data-expanded] > .mail-col-check { position: static; overflow: visible; }
 .mail-table .mail-col-check .inbox-message-active-bg {
@@ -542,25 +538,6 @@ button.ov-list-row:focus-visible {
 }
 .mail-table tr[data-expanded][data-state="selected"] .inbox-message-active-bg {
   box-shadow: inset 0 -2px var(--op-accent);
-}
-
-.mail-page {
-  --unread-start: 7%;
-  --unread-mid: 1.5%;
-}
-
-.dark .mail-page {
-  --unread-start: 10%;
-  --unread-mid: 2%;
-}
-
-.mail-page .mail-table tbody tr[data-unread="true"]:not([data-expanded], [data-state="selected"]) {
-  background-image: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--op-action) var(--unread-start), transparent) 0%,
-    color-mix(in srgb, var(--op-action) var(--unread-mid), transparent) 42%,
-    transparent 100%
-  );
 }
 
 .mail-page .mail-table tbody tr[data-state="selected"] {

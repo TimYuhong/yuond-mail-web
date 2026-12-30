@@ -1,3 +1,4 @@
+import { formatUnreadCount } from '@/lib/format';
 import { useUnreadSummary } from '../hooks/useUnreadSummary';
 import { useAttentionCount } from '../lib/tasks';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -93,15 +94,11 @@ function handleThemeKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index
   next.click();
 }
 
-function unreadBadge(count: number) {
-  return count > 99 ? '99+' : count > 0 ? String(count) : undefined;
-}
-
 interface NavItemDef {
   id: RouteChunkKey;
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  badge?: string;
+  badge?: number;
 }
 
 interface NavGroupDef {
@@ -291,8 +288,8 @@ const SidebarNav = React.memo(function SidebarNav({
             const navLabel = item.badge ? `${item.label} · ${item.badge} ${unit}` : item.label;
 
             const counter = item.badge ? (
-              <span className="op-nav-counter relative z-10 ml-auto" data-warn={item.id === 'tasks'}>
-                {item.badge}
+              <span className="op-nav-counter relative z-10 ml-auto" data-warn={item.id === 'tasks'} title={navLabel}>
+                {item.id === 'inbox' ? formatUnreadCount(item.badge) : item.badge}
               </span>
             ) : null;
             const link = (
@@ -639,8 +636,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         label: '工作台',
         items: [
           { id: 'overview', label: '总览', icon: LayoutDashboard },
-          { id: 'inbox', label: '收件箱', icon: Inbox, badge: unreadBadge(externalUnread + vaultUnread) },
-          { id: 'tasks', label: '任务中心', icon: ListChecks, badge: unreadBadge(attentionCount) },
+          { id: 'inbox', label: '收件箱', icon: Inbox, badge: externalUnread + vaultUnread },
+          { id: 'tasks', label: '任务中心', icon: ListChecks, badge: attentionCount },
           { id: 'aliases', label: '外部邮箱', icon: Mail },
           { id: 'vault', label: '自用收藏', icon: Star },
         ],

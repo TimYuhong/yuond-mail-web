@@ -1,3 +1,4 @@
+import { formatUnreadCount } from '@/lib/format';
 import { ListHoverPill } from '@/components/ListHoverPill';
 import {
   useEffect,
@@ -443,7 +444,7 @@ export function ArrivalIsland({
                   aria-label={`展开查看其他 ${otherCount} 条验证码`}
                   onClick={expandPanel}
                 >
-                  <span aria-hidden="true">+{otherCount}</span>
+                  <span aria-hidden="true">{formatUnreadCount(otherCount, '+')}</span>
                 </button>
               ) : null}
               <button
@@ -502,7 +503,7 @@ export function ArrivalIsland({
                               else next.add(first);
                               return next;
                             })}>
-                            {shown ? '收起较早验证码' : `同邮箱较早的 ${older.length} 条 ›`}
+                            {shown ? '收起较早验证码' : `同邮箱较早的 ${formatUnreadCount(older.length)} 条 ›`}
                           </button>
                         )}
                       </div>
@@ -519,11 +520,11 @@ export function ArrivalIsland({
                         if (listRef.current) listRef.current.scrollTop = 0;
                       }}
                     >
-                      新增 {newCount} 条 · 点击更新
+                      新增 {formatUnreadCount(newCount)} 条 · 点击更新
                     </button>
                   ) : (
                     <button type="button" className="arrival-collapse" onClick={() => collapse(true)}>
-                      {more ? '更多来信请查看邮箱' : `最近 ${frozenSet.size} 条`} · 收起 ↑
+                      {more ? '更多来信请查看邮箱' : `最近 ${formatUnreadCount(frozenSet.size)} 条`} · 收起 ↑
                     </button>
                   )}
                 </div>
