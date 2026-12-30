@@ -46,6 +46,41 @@ def _decode(cursor):
     return key, inclusive
 
 
+def _vault_head(aliases, size):
+    """Read a dense vault from the archive index without penalizing sparse vaults.
+
+    A direct am.alias_id filter can join and sort the whole archive. Filtering
+    a.id alone can instead walk the entire index when a vault is empty. Try
+    the newest bounded window, then fall back to the original query *only*
+    when that window cannot supply a full batch including the lookahead.
+    Both branches see the same database snapshot. Split on the full message
+    key so recipients of a single message always stay on the same side.
+    """
+    ids = "(" + ",".join(["%s"] * len(aliases)) + ")"
+    sql = f"""
+    WITH head AS (
+        {_SELECT}
+          AND a.id IN {ids}
+          AND (m.created_at, m.id) >= (
+              SELECT created_at, id FROM (
+                  SELECT created_at, id FROM archived_messages
+                  ORDER BY created_at DESC, id DESC LIMIT {_BATCH}
+              ) newest ORDER BY created_at, id LIMIT 1
+          )
+          {_ORDER}
+    ), fallback AS (
+        {_SELECT}
+          AND am.alias_id IN {ids}
+          AND (SELECT count(*) FROM head) < %s
+          {_ORDER}
+    )
+    SELECT * FROM head WHERE (SELECT count(*) FROM head) = %s
+    UNION ALL SELECT * FROM fallback
+    ORDER BY created_at DESC, id DESC, alias_id DESC
+    """
+    return sql, (*aliases, size, *aliases, size, size, size)
+
+
 async def _candidates(app, remaining, cursor, after, account_id, scope, state, q):
     before, inclusive = _decode(cursor)
     sql, params = _SELECT, ()
@@ -116,9 +151,14 @@ async def _candidates(app, remaining, cursor, after, account_id, scope, state, q
             seek = (" AND (m.created_at, m.id) <= (%s, %s)"
                     f" AND (m.created_at, m.id, am.alias_id) {op} (%s, %s, %s)")
             args = before[:2] + before
+        if (aliases and state == "all" and not q and before is None
+                and after is None and account_id is None):
+            statement, values = _vault_head(aliases, size)
+        else:
+            statement, values = sql + seek + _ORDER, params + args + (size,)
         async with app.pg_pool.connection() as conn:
             async with conn.cursor() as cur:
-                await cur.execute(sql + seek + _ORDER, params + args + (size,))
+                await cur.execute(statement, values)
                 rows = await cur.fetchall()
         if not rows:
             return

@@ -185,6 +185,48 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         expected = [mid for mid in range(200, 0, -1) if mid % 5]
         self.assertEqual([row["id"] for row in first["items"] + second["items"]], expected[:60])
 
+    async def test_vault_window_does_not_drop_sparse_lookahead_or_split_a_message(self):
+        # The first 400 archived messages contain exactly two matches sharing
+        # the same timestamp and id at the lower boundary. The lookahead and
+        # remaining deliveries are older. A short window must not truncate them.
+        self.pool.db.execute("INSERT INTO aliases VALUES (4, 11, 'second', '', 1)")
+        self.reads.add_vault_alias(4, "second", 11)
+        for mid in range(1, 408):
+            self.pool.add(mid, aid=2 if mid <= 8 else 1)
+        self.pool.db.execute("INSERT INTO alias_messages VALUES (4, 8, '', ?)", (NOW,))
+        for limit in (1, 2, 8, 100):
+            first = await self.page(scope="vault", limit=limit)
+            self.assertIn("WITH head AS", self.pool.calls[-1][0])
+            self.assertEqual(first, await self.page(scope="vault", limit=limit, account_id=11))
+            self.assertEqual(first, await self.page(scope="vault", limit=limit, cursor=first["first_cursor"]))
+            rows = list(first["items"])
+            while first["next_cursor"]:
+                first = await self.page(scope="vault", limit=limit, cursor=first["next_cursor"])
+                rows.extend(first["items"])
+            self.assertEqual([(row["alias_id"], row["id"]) for row in rows],
+                             [(4, 8)] + [(2, mid) for mid in range(8, 0, -1)])
+        self.pool.db.execute("UPDATE aliases SET enabled=0 WHERE id IN (2,4)")
+        self.assertEqual((await self.page(scope="vault"))["items"], [])
+
+    async def test_vault_window_with_dense_recent_arrivals_and_current_read_flags(self):
+        for mid in range(1, 501):
+            self.pool.add(mid, archived=NOW + mid // 3, aid=2 if mid % 2 else 1)
+        self.reads.mark_read(2, [499])
+        self.reads.mark_read(1, [500])
+        first = await self.page(scope="vault")
+        self.assertEqual(len(self.pool.calls), 1)
+        self.assertEqual(first, await self.page(scope="vault", account_id=11))
+        self.assertEqual([row["id"] for row in first["items"]], list(range(499, 439, -2)))
+        self.assertFalse(first["items"][0]["unread"])
+        self.assertTrue(first["items"][1]["unread"])
+        self.assertEqual([m["id"] for m in (await self.page(scope="vault", state="read"))["items"]], [499])
+        self.assertEqual((await self.page(scope="vault", q="Message 11"))["items"][0]["id"], 119)
+        self.assertFalse((await self.page(scope="vault", after=first["first_cursor"]))["items"])
+        self.reads.add_vault_alias(2, "renamed", 11)
+        with self.assertRaises(HTTPException) as error:
+            await self.page(scope="vault")
+        self.assertEqual(error.exception.status_code, 409)
+
     async def test_vault_recheck_and_fail_closed(self):
         self.pool.add(9, aid=2)
         self.reads.add_vault_alias(2, "different", 11)
@@ -356,6 +398,32 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         body = await self.page(as_json=True)
         self.assertIsInstance(body, bytes)
         self.assertEqual(body, main._no_store_json(await self.page()).body)
+
+    async def test_inbox_query_contract_and_duplicate_scalar_parameters(self):
+        path = main.API_PREFIX + "/inbox"
+        endpoint = main.app.openapi()["paths"][path]["get"]
+        fields = {p["name"] for p in endpoint["parameters"] if p["in"] == "query"}
+        self.assertEqual(fields, {"limit", "cursor", "after", "account_id", "scope", "state", "q"})
+        self.assertIn("422", endpoint["responses"])
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://test",
+                                   cookies={"sid": "synthetic"})
+        self.addAsyncCleanup(client.aclose)
+        self.deliver_twice(1)
+        self.reads.mark_read(2, [1])
+        with (mock.patch.object(main.app.state, "pg_pool", self.pool, create=True),
+              mock.patch.object(main.app.state, "reads", self.reads, create=True),
+              mock.patch.object(main, "_verify_admin_session", return_value=True) as verify):
+            response = await client.get(path + "?state=unread&state=read&scope=external&scope=vault&limit=0&limit=1")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual([m["alias_id"] for m in response.json()["items"]], [2])
+            self.pool.calls.clear()
+            for name, value in (("limit", 101), ("account_id", 2**63), ("state", "unknown"),
+                                ("scope", "alll"), ("cursor", "a" * 129), ("after", "x" * 129), ("q", "字" * 201)):
+                invalid = await client.get(path, params={name: value})
+                self.assertEqual(invalid.status_code, 422)
+                self.assertEqual(invalid.json()["detail"][0]["loc"], ["query", name])
+            self.assertEqual(verify.await_count, 8)
+            self.assertFalse(self.pool.calls)
 
     async def test_routes_auth_no_store_validation_and_mark_unread_exact_delivery(self):
         self.deliver_twice(9)

@@ -1,7 +1,26 @@
 import { startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useMailboxHighlight } from './MailActiveBackground';
 import { useTableSpan } from '@/hooks/useTableSpan';
 
 type PreviewItem = { id: number; alias_id?: number };
+
+// Keep the same interpolation as the running WAAPI fold, including easing.
+// A click can arrive before the first paint or while an older row is closing.
+// Reading the live table's geometry here would force layout on each click.
+const folds = new WeakMap<HTMLElement, { animation: Animation; from: number; to: number }>();
+export function trackFold(element: HTMLElement, animation: Animation, from: number, to: number) {
+  folds.set(element, { animation, from, to });
+}
+
+function foldHeight(element?: HTMLElement | null) {
+  if (!element) return 0;
+  const running = folds.get(element);
+  if (!running) return parseFloat(element.style.height) || 0;
+  const { from, to, animation } = running;
+  if (animation.playState === 'finished') return to;
+  const progress = animation.effect?.getComputedTiming().progress ?? 0;
+  return from + (to - from) * progress;
+}
 
 // Reuse a single viewport observer across the visible date groups. Only
 // the sentinel at a batch boundary changes when more rows are appended.
@@ -71,6 +90,18 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
 // cancels follow/restore on every ancestor, including the mobile document.
 function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = false) {
   const origins = useRef(new Map<HTMLElement, number>());
+  // Register before a fold mounts. ResizeObserver delivers the viewport
+  // measurements before the incoming and outgoing folds write their heights.
+  const measurements = useRef<ResizeObserver | null>(null);
+  const measure = useRef<ResizeObserverCallback | null>(null);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver((entries, source) => measure.current?.(entries, source));
+    measurements.current = observer;
+    return () => {
+      observer.disconnect();
+      measurements.current = null;
+    };
+  }, []);
   useLayoutEffect(() => {
     const saved = origins.current;
     if (!panelId) {
@@ -88,18 +119,21 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     const header = vault && table.querySelector('thead');
     const topbar = workspace.parentElement?.querySelector('[data-r51-shell-topbar]');
     const footer = table.parentElement?.querySelector('.op-table-footer');
-    const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
-    // External mailboxes can scroll within the flex panel on desktops and
-    // within the page on phones. Only pass remaining distance to the page.
-    const viewports = vault ? [table, vault, outer] :
-      table.closest('#aliases-table-panel') ? [table, outer] : [outer];
-    const ports = viewports.map(el => ({
-      el, start: el.scrollTop, origin: saved.get(el),
-      events: el === document.documentElement ? document : el,
-    }));
+    // Do not read style or scrollTop in React's layout effect. Mounting a
+    // full-span cell has just invalidated the table. Read after layout, and
+    // only take a starting scroll offset for ports we moved on opening.
+    const ancestors = vault ? [table, vault] : table.closest('#aliases-table-panel') ? [table] : [];
     const content = closingHeight ? null : fold.firstElementChild;
+    const observer = measurements.current!;
     let followFrame = 0;
-    const observer = new ResizeObserver(entries => {
+    let ports: { el: HTMLElement; start: number; origin?: number }[] | undefined;
+    measure.current = entries => {
+      if (!ports) {
+        const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
+        ports = [...ancestors, outer].map(el => ({
+          el, start: closingHeight && saved.has(el) ? el.scrollTop : 0, origin: saved.get(el),
+        }));
+      }
       if (closingHeight) {
         const progress = 1 - entries[0].contentRect.height / closingHeight;
         for (const port of ports) {
@@ -153,11 +187,12 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
         port.el.scrollTop = next;
         delta -= next - current;
       });
-    });
+    };
     const controller = new AbortController();
     const detach = () => {
       cancelAnimationFrame(followFrame);
       observer.disconnect();
+      measure.current = null;
       controller.abort();
     };
     const stop = () => {
@@ -165,13 +200,16 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
       detach();
     };
     const options = { passive: true, signal: controller.signal };
-    for (const port of ports) {
-      port.events.addEventListener('wheel', stop, options);
-      port.events.addEventListener('touchmove', stop, options);
+    // Capture on the outermost ancestor so a manual scroll before the
+    // first observer delivery can cancel tracking without forcing layout.
+    for (const el of [...ancestors, workspace, document.documentElement]) {
+      const events = el === document.documentElement ? document : el;
+      events.addEventListener('wheel', stop, options);
+      events.addEventListener('touchmove', stop, options);
       // A native scroll event can also be caused by scroll anchoring when
       // skipped rows become visible. Only user input cancels the follow.
-      port.events.addEventListener('pointerdown', event => {
-        if (event.target === port.el || event.target === document.documentElement) stop();
+      events.addEventListener('pointerdown', event => {
+        if (event.target === el || event.target === document.documentElement) stop();
       }, options);
     }
     document.addEventListener('keydown', event => {
@@ -196,6 +234,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   const [preview, setPreview] = useState(closed);
   const { expandedAliasId, openingHeight, exits } = preview;
   const closingPreview = exits.at(-1);
+  const captureHighlight = useMailboxHighlight(expandedAliasId, reducedMotion);
 
   // Selection and the trigger belong to the table row. The preview belongs to the mailbox.
   const expandedItem = expandedAliasId === null ? null : visibleItems.find(item => item.id === expandedAliasId);
@@ -215,15 +254,16 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   const closeLatestPreview = useCallback(() => setPreview(closed), []);
 
   const toggle = useCallback((item?: PreviewItem, trigger?: HTMLElement) => {
-    // Measure committed geometry once, before dispatch. Multiple clicks can
+    // Resolve committed progress before dispatch. Multiple clicks can
     // be batched into a single render, so the logical selection is resolved
     // in the updater. An intermediate row that never mounted must not exit.
     const row = !reducedMotion && panelId ? document.getElementById(panelId) : null;
-    const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
+    const height = foldHeight(row?.querySelector<HTMLElement>('.latest-preview-motion'));
     const departing = expandedAliasId !== null && height ? { id: expandedAliasId, height } : null;
     const reversing = item && exits.some(exit => exit.id === item.id)
-      ? document.getElementById(`closing-preview-${item.id}`)?.getBoundingClientRect().height
+      ? foldHeight(document.getElementById(`closing-preview-${item.id}`))
       : 0;
+    captureHighlight(height ? row : null, trigger);
     if (trigger) prepareSpan(trigger);
 
     setPreview(state => {
@@ -236,11 +276,11 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
       return {
         expandedAliasId: next,
         trigger: next !== null && trigger ? trigger : null,
-        openingHeight: next !== null && next === expandedAliasId ? openingHeight : reversing ?? 0,
+        openingHeight: next !== null && next === expandedAliasId ? openingHeight : reversing,
         exits: remaining,
       };
     });
-  }, [expandedAliasId, exits, openingHeight, panelId, prepareSpan, reducedMotion]);
+  }, [expandedAliasId, exits, openingHeight, panelId, prepareSpan, reducedMotion, captureHighlight]);
 
   // Changing the open row should only repaint that row and the previous one.
   const currentToggle = useRef(toggle);

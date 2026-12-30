@@ -4,6 +4,9 @@
 // ?page=island&slowicon holds the icon module until the first successful copy.
 // ?page=vault&short exercises a directory smaller than one render batch.
 // ?page=island&burst tests delivery during clipboard verification and reading.
+// ?page=vault&compact&timing isolates click-to-DOM timing from the layout
+// assertions. Always run the normal geometry and interaction checks as well.
+// ?page=vault&batch checks selection across progressively mounted batches.
 // The list report includes wall-clock animation timings and rAF intervals.
 // Full measurements are in output.dataset.metrics. Only synthetic mail is used.
 import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -333,6 +336,53 @@ function checkPreview(icon) {
   }
 
   let metrics, timeline;
+  // A geometry assertion such as offsetLeft can itself flush the table.
+  // Use real controls, but observe only mutations for this separate workload.
+  // DOM commit latency is distinct from frame delivery and animation duration.
+  async function timeSwitches(table) {
+    const commits = [];
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    await delay(0);
+    timeline = measureFolds();
+    for (let i = 0; i < 4; i++) {
+      for (const id of [1, 2, 3, 3, 1, 3, 2, 2]) {
+        const trigger = button(id);
+        const opening = trigger.getAttribute('aria-expanded') !== 'true';
+        const value = String(opening);
+        await new Promise((resolve, reject) => {
+          const observer = new MutationObserver(() => {
+            if (trigger.getAttribute('aria-expanded') !== value) return;
+            commits.push(performance.now() - start);
+            observer.disconnect();
+            clearTimeout(deadline);
+            resolve();
+          });
+          const deadline = setTimeout(() => {
+            observer.disconnect();
+            reject(Error('Missing preview commit ' + id));
+          }, 5000);
+          observer.observe(trigger, { attributes: true, attributeFilter: ['aria-expanded'] });
+          const start = performance.now();
+          timeline.click(id);
+        });
+        const selected = table.querySelector('[data-alias-row][data-expanded]');
+        if (opening ? selected !== trigger.closest('tr') : selected) throw Error('Wrong row on commit');
+        await delay(opening ? 82 : 280);
+      }
+    }
+    await wait(() => !table.querySelector('.aliases-r51-preview-cell'), 'final collapse');
+    await frame();
+    metrics = timeline.stop();
+    metrics.commits = commits;
+    if (issues.length) throw Error(issues.join(', '));
+    const ordered = commits.slice().sort((a, b) => a - b);
+    const percentile = n => ordered[Math.ceil(n * ordered.length) - 1].toFixed(1);
+    return 'PASS ' + innerWidth + 'px · ' + commits.length + ' DOM commits · p50/p95/max ' +
+      [percentile(.5), percentile(.95), percentile(1)].join('/') + 'ms';
+  }
+
   async function run() {
     if (island) return params.has('burst') ? burstArrival() : copyArrival();
     await wait(() => button(3), 'list');
@@ -341,6 +391,25 @@ function checkPreview(icon) {
     const table = button(1).closest('table');
     if (document.characterSet !== 'UTF-8' || document.body.textContent.includes('\uFFFD')) throw Error('Encoding');
     if (!vault && table.hasAttribute('data-imap') !== imap) throw Error('IMAP fixture');
+    if (params.has('timing')) return timeSwitches(table);
+    if (vault && params.has('batch')) {
+      const toggle = Array.from(document.querySelectorAll('.vault-page [aria-label="全选"]'))
+        .find(control => control.getClientRects().length);
+      const count = () => table.querySelectorAll('[data-alias-row]').length;
+      const mounted = count();
+      toggle.click();
+      await wait(() => select('.mail-batch-bar__info')?.textContent === '已选 ' + last + ' 个', 'select all');
+      const boundary = table.querySelector('[data-alias-reveal="vault"]');
+      boundary?.closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+      await wait(() => count() === last, 'mount remaining rows');
+      if (table.querySelectorAll('[data-alias-row][data-state="selected"]').length !== last) {
+        throw Error('New batch lost selection');
+      }
+      toggle.click();
+      await wait(() => !select('.mail-batch-bar') && !table.querySelector('[data-state="selected"]'), 'clear all');
+      if (issues.length) throw Error(issues.join(', '));
+      return 'PASS ' + innerWidth + 'px · selected and cleared ' + last + ' · initially mounted ' + mounted;
+    }
     const row = n => button(n).closest('tr');
     const unread = n => row(n).querySelector('.op-unread-pill')?.textContent.trim();
     if (unread(1) !== '99+ 封未读' || unread(2) !== '99 封未读' || unread(3)) throw Error('Unread badge threshold');
@@ -480,7 +549,8 @@ function checkPreview(icon) {
     if (table.parentElement.style.maxHeight) throw Error('Scrollport remained locked');
     // A preview opened at the bottom must scroll into view as it grows.
     if (!button(last)) {
-      button(vault ? 24 : 10).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+      const boundary = vault ? table.querySelector('[data-alias-reveal="vault"]') : button(10);
+      boundary.closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
       await wait(() => button(last), 'incremental rows');
     }
     button(last).closest('tr').scrollIntoView({ block: 'end', behavior: 'instant' });

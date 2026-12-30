@@ -17,7 +17,7 @@ import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from weakref import WeakValueDictionary
 
 import httpx
@@ -1138,22 +1138,20 @@ async def get_recent_arrivals(
     ))
 
 
+class _InboxQuery(BaseModel):
+    limit: int = Field(default=30, ge=1, le=100)
+    cursor: str | None = Field(default=None, max_length=128)
+    after: str | None = Field(default=None, max_length=128)
+    account_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    scope: Literal["all", "external", "vault"] = "all"
+    state: Literal["all", "read", "unread"] = "all"
+    q: str = Field(default="", max_length=200)
+
+
 @app.get(f"{API_PREFIX}/inbox", dependencies=[Depends(require_admin_write)])
-async def get_inbox(
-    request: Request,
-    limit: int = Query(default=30, ge=1, le=100),
-    cursor: str | None = Query(default=None, max_length=128),
-    after: str | None = Query(default=None, max_length=128),
-    account_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
-    scope: Literal["all", "external", "vault"] = Query(default="all"),
-    state: Literal["all", "read", "unread"] = Query(default="all"),
-    q: str = Query(default="", max_length=200),
-):
+async def get_inbox(request: Request, filters: Annotated[_InboxQuery, Query()]):
     start = time.perf_counter()
-    body = await inbox.page(
-        request, limit=limit, cursor=cursor, after=after, account_id=account_id,
-        scope=scope, state=state, q=q, as_json=True,
-    )
+    body = await inbox.page(request, as_json=True, **filters.model_dump())
     _perf_record("inbox", start)
     return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
 

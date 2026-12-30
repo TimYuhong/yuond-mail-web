@@ -4,10 +4,14 @@ Run with the mail viewer requirements: python tests/console-load.py
 Use the same script on both revisions. ASGITransport exercises the real FastAPI
 route without running app lifespan or opening sockets. Add --loopback to run
 the same route over HTTP/1.1 on a temporary 127.0.0.1 port instead.
+--diagnostics emits per-wave P99, page reads and generation-2 GC time.
+Both the HTTPX client and the server use the same interpreter and event loop.
+Use console-pg.py for real PostgreSQL and independent Go session checks.
 """
 import argparse
 import asyncio
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
+import gc
 import json
 import math
 from pathlib import Path
@@ -50,7 +54,7 @@ class Counters:
     active = peak = queries = renders = checks = 0
 
 
-async def measure(client, archive, cases, workers):
+async def measure(client, archive, cases, workers, bursts, diagnostics):
     # Verify every response byte against the same request without contention.
     expected = []
     for params in cases:
@@ -88,21 +92,45 @@ async def measure(client, archive, cases, workers):
         return elapsed
 
     timings = []
+    waves = []
+    gc_start = full_gc_ms = 0.0
+
+    def observe_gc(phase, stats):
+        nonlocal gc_start, full_gc_ms
+        if stats["generation"] == 2:
+            if phase == "start":
+                gc_start = perf_counter()
+            else:
+                full_gc_ms += 1000 * (perf_counter() - gc_start)
+
     archive.calls.clear()
     with (patch.object(JSONResponse, "render", counted_render),
           patch.object(inbox, "_page", counted_page),
-          patch.object(main, "_verify_admin_session", verify)):
+          patch.object(main, "_verify_admin_session", verify), ExitStack() as cleanup):
+        if diagnostics:
+            gc.callbacks.append(observe_gc)
+            cleanup.callback(gc.callbacks.remove, observe_gc)
         cpu_start = process_time()
         start = perf_counter()
-        for _ in range(BURSTS):
+        for _ in range(bursts):
+            previous_gc = full_gc_ms
+            previous_queries = counts.queries
             barrier = perf_counter()
-            timings.extend(await asyncio.gather(*(one(i, barrier) for i in range(CONCURRENCY))))
+            batch = await asyncio.gather(*(one(i, barrier) for i in range(CONCURRENCY)))
+            timings.extend(batch)
+            if diagnostics:
+                waves.append({
+                    "p99_ms": round(sorted(batch)[math.ceil(len(batch) * .99) - 1], 2),
+                    "page_runs": counts.queries - previous_queries,
+                    "full_gc_ms": round(full_gc_ms - previous_gc, 2),
+                })
         duration = perf_counter() - start
         cpu = process_time() - cpu_start
     timings.sort()
-    assert len(timings) == counts.checks == CONCURRENCY * BURSTS
+    assert len(timings) == counts.checks == CONCURRENCY * bursts
     assert counts.peak <= 4 and counts.active == 0
     return {
+        **({"waves": waves} if diagnostics else {}),
         "responses": len(timings), "auth_checks": counts.checks, "page_runs": counts.queries,
         "peak_page_runs": counts.peak, "sql": len(archive.calls), "json_encodes": counts.renders,
         "sql_limit_sum": sum(params[-1] for _, params in archive.calls),
@@ -115,7 +143,7 @@ async def measure(client, archive, cases, workers):
 
 
 @asynccontextmanager
-async def endpoint(loopback):
+async def endpoint(loopback, *, standard=False):
     if not loopback:
         yield {"transport": httpx.ASGITransport(app=main.app), "base_url": "https://inbox.test"}
         return
@@ -131,7 +159,8 @@ async def endpoint(loopback):
     if not ROUTE.startswith("/") or ROUTE.startswith("//") or "://" in ROUTE:
         raise ValueError("expected a local API path")
     server = uvicorn.Server(uvicorn.Config(
-        only_inbox, lifespan="off", http="h11", ws="none", proxy_headers=False,
+        only_inbox, lifespan="off", http="httptools" if standard else "h11",
+        ws="none", proxy_headers=standard,
         access_log=False, log_level="warning",
     ))
     with socket.socket() as listener:
@@ -150,7 +179,7 @@ async def endpoint(loopback):
             await asyncio.wait_for(task, 10)
 
 
-async def run(loopback):
+async def run(loopback, bursts, diagnostics):
     archive, reads = fixture()
 
     async def verify(_client, cookie):
@@ -177,7 +206,7 @@ async def run(loopback):
                          {"state": "read"}, {"state": "unread"}, {"account_id": 11},
                          {"account_id": 11, "scope": "external", "state": "unread"}]
                 for name, queries in [("mixed30", cases), ("same30", [{}]), ("same100", [{"limit": 100}])]:
-                    print(json.dumps({name: await measure(client, archive, queries, workers)}), flush=True)
+                    print(json.dumps({name: await measure(client, archive, queries, workers, bursts, diagnostics)}), flush=True)
     finally:
         archive.db.close()
         reads.close()
@@ -186,4 +215,9 @@ async def run(loopback):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--loopback", action="store_true")
-    asyncio.run(run(parser.parse_args().loopback))
+    parser.add_argument("--diagnostics", action="store_true")
+    parser.add_argument("--bursts", type=int, default=BURSTS)
+    args = parser.parse_args()
+    if args.bursts < 1 or not __debug__:
+        parser.error("use positive bursts and enable assertions")
+    asyncio.run(run(args.loopback, args.bursts, args.diagnostics))

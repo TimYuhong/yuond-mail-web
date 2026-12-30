@@ -3,7 +3,7 @@ import { useListTransition } from '@/hooks/useListTransition';
 import { EmailAddressCell, MailboxNoteCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton } from '@/components/MailboxActions';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -111,6 +111,9 @@ function vaultNoteKey(note: string | undefined): string {
   return raw ? `${NOTE_KEY_PREFIX}${raw.toLowerCase()}` : EMPTY_NOTE_KEY;
 }
 
+// A short first window keeps the hidden half of a compact table out of
+// layout during preview switches. Append larger batches on scroll.
+const VAULT_INITIAL = 12;
 const VAULT_BATCH = 24;
 
 // Keep rows whose data did not change mounted through push and selection updates.
@@ -271,13 +274,95 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
   );
 });
 
+// Keep open/close state below the directory and dialogs. The folder spring
+// and the controls must not participate in a mailbox layout transition.
+type ClosePreview = (ids?: readonly number[]) => void;
+type VaultActions = Pick<React.ComponentProps<typeof VaultMailboxRow>,
+  'setSelectedIds' | 'openInbox' | 'copyWithFeedback' | 'setNoteTarget' | 'setUnvaultTarget' | 'setPurgeTarget'>;
+
+function VaultMailboxTable({
+  renderedItems, hasMore, initialLoading, selectAll, children, selectedIds, deletingIds,
+  byAlias, reveal, closeRef, ...actions
+}: VaultActions & {
+  renderedItems: VaultItem[];
+  hasMore: boolean;
+  initialLoading: boolean;
+  selectAll: React.ReactNode;
+  children: React.ReactNode;
+  selectedIds: ReadonlySet<number>;
+  deletingIds: ReadonlySet<number> | null;
+  byAlias?: Record<number, number>;
+  reveal: ReturnType<typeof useMailboxReveal>;
+  closeRef: React.Ref<ClosePreview>;
+}) {
+  const reducedMotion = usePrefersReducedMotion();
+  const busyBatch = deletingIds !== null;
+  const {
+    colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
+  } = useMailboxPreview(renderedItems, reducedMotion, true);
+  useImperativeHandle(closeRef, () => (ids?: readonly number[]) => {
+    if (!ids || (expandedAliasId !== null && ids.includes(expandedAliasId))) closeLatestPreview();
+  }, [expandedAliasId, closeLatestPreview]);
+
+  return (
+    <Table id="vault-mailboxes" className="mail-table vault-table">
+      <TableHeader ref={headerRef}>
+        <TableRow>
+          <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
+            {selectAll}
+          </TableHead>
+          <TableHead className="mail-col-address">邮箱地址</TableHead>
+          <TableHead className="mail-col-note">用途</TableHead>
+          <TableHead className="mail-col-account">所属主号</TableHead>
+          <TableHead className="mail-col-count">邮件数</TableHead>
+          <TableHead className="mail-col-latest">最新来信</TableHead>
+          <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {initialLoading ? (
+          Array.from({ length: 5 }).map((_, i) => (
+            <TableRow key={i} className="mail-empty-row">
+              <TableCell colSpan={colSpan} className="px-5 py-3.5">
+                <Skeleton className="h-5 w-full" />
+              </TableCell>
+            </TableRow>
+          ))
+        ) : !renderedItems.length ? (
+          <TableRow className="mail-empty-row">
+            <TableCell
+              colSpan={colSpan}
+              className="py-14 text-center text-[13px] text-[var(--op-text-3)]"
+            >
+              {children}
+            </TableCell>
+          </TableRow>
+        ) : (
+          renderedItems.map((item, index) => (
+            <Fragment key={item.id}>
+              <VaultMailboxRow
+                {...actions} item={item} checked={selectedIds.has(item.id)}
+                reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
+                deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}
+                expanded={expandedAliasId === item.id} unread={vaultItemUnread(item, byAlias)}
+                toggleLatestPreview={toggleLatestPreview}
+              />
+              {renderPreview(item, deletingIds?.has(item.id))}
+            </Fragment>
+          ))
+        )}
+      </TableBody>
+    </Table>
+  );
+}
+
 export function VaultPage() {
   const {
     openInbox, copyWithFeedback, refreshUnread, publishVaultUnread, inboxTarget, authenticated, sessionGen,
   } = useAuthCore();
   const vaultUnread = useVaultUnread();
   const byAlias = vaultUnread?.byAlias;
-  const reducedMotion = usePrefersReducedMotion();
+  const closePreview = useRef<ClosePreview>(null);
   const vaultSeq = useRef(0);
   const vaultRequest = useRef<AbortController | null>(null);
   const wasViewingVault = useRef(false);
@@ -532,12 +617,12 @@ export function VaultPage() {
   // always use the entire filtered directory, not the progressively mounted slice.
   const directoryKey = JSON.stringify([groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly]);
   const scope = JSON.stringify([sessionGen, directoryKey, query]);
-  const [windowed, setWindowed] = useState({ scope, limit: VAULT_BATCH });
-  const limit = windowed.scope === scope ? windowed.limit : VAULT_BATCH;
+  const [windowed, setWindowed] = useState({ scope, limit: VAULT_INITIAL });
+  const limit = windowed.scope === scope ? windowed.limit : VAULT_INITIAL;
   // Discard old batches on a scope change before mapping the new rows.
   // The common case (no extra rows revealed) needs no second render.
-  if (windowed.scope !== scope && windowed.limit !== VAULT_BATCH) {
-    setWindowed({ scope, limit: VAULT_BATCH });
+  if (windowed.scope !== scope && windowed.limit !== VAULT_INITIAL) {
+    setWindowed({ scope, limit: VAULT_INITIAL });
   }
   const reveal = useMailboxReveal(() => setWindowed({ scope, limit: limit + VAULT_BATCH }));
   const renderedItems = useMemo(() =>
@@ -546,24 +631,20 @@ export function VaultPage() {
   [visibleItems, limit]);
   useUnreadPreviewWarmup(renderedItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
-  const {
-    colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
-  } = useMailboxPreview(renderedItems, reducedMotion, true);
-
   const setUnreadFilter = useCallback((next: boolean) => {
     setSelectedIds(new Set());
-    closeLatestPreview();
+    closePreview.current?.();
     const nextParams = new URLSearchParams(searchParams);
     if (next) nextParams.set('unread', '1');
     else nextParams.delete('unread');
     if (nextParams.toString() !== searchParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [closeLatestPreview, searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams]);
 
   useLayoutEffect(() => {
-    closeLatestPreview();
-  }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
+    closePreview.current?.();
+  }, [authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
   useListTransition(tablePanel, directoryKey, 'tbody', query);
 
@@ -613,7 +694,7 @@ export function VaultPage() {
       deletingIds?.has(unvaultTarget.id) ||
       !visibleIds.current.has(unvaultTarget.id)
     ) return;
-    if (expandedAliasId === unvaultTarget.id) closeLatestPreview();
+    closePreview.current?.([unvaultTarget.id]);
     try {
       await api.removeFromVault(unvaultTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== unvaultTarget.id));
@@ -628,7 +709,7 @@ export function VaultPage() {
 
   const handlePurge = async () => {
     if (!purgeTarget || deletingIds?.has(purgeTarget.id) || !visibleIds.current.has(purgeTarget.id)) return;
-    if (expandedAliasId === purgeTarget.id) closeLatestPreview();
+    closePreview.current?.([purgeTarget.id]);
     try {
       await api.purgeVaultedAlias(purgeTarget.id);
       setItems((prev) => prev.filter((item) => item.id !== purgeTarget.id));
@@ -645,7 +726,7 @@ export function VaultPage() {
     const version = filterVersion.current;
     const ids = Array.from(selectedIds).filter((id) => visibleIds.current.has(id));
     if (!ids.length || busyBatch) return;
-    if (expandedAliasId !== null && ids.includes(expandedAliasId)) closeLatestPreview();
+    closePreview.current?.(ids);
     setDeletingIds(new Set(ids));
     setBatchDeleteOpen(false);
     setBatchProgress({ label: '正在批量永久删除', completed: 0, total: ids.length });
@@ -689,6 +770,18 @@ export function VaultPage() {
 
   const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
   const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
+  const selectAll = (
+    <Checkbox
+      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+      disabled={busyBatch || visibleItems.length === 0}
+      onCheckedChange={(v) =>
+        setSelectedIds(
+          v === true ? new Set(visibleItems.map((x) => x.id)) : new Set()
+        )
+      }
+      aria-label="全选"
+    />
+  );
 
   const renderGroupTabs = () => (
     <ConsoleFilter<GroupMode>
@@ -893,7 +986,7 @@ export function VaultPage() {
         {/* Bottom Seamless .op-card Displaying Current Folder's Vault Table */}
         {items.length > 0 || loading ? (
           <section ref={tablePanel} className="op-card overflow-hidden vault-table-panel"
-            data-full-batch={renderedItems.length >= VAULT_BATCH || undefined}>
+            data-full-batch={renderedItems.length >= VAULT_BATCH || renderedItems.length < visibleItems.length || undefined}>
             {loadError && items.length > 0 ? (
               <div className="vault-load-banner" role="alert">
                 <span>更新失败：{loadError}（当前显示的是上次结果）</span>
@@ -972,126 +1065,67 @@ export function VaultPage() {
             ) : null}
 
             <div className="mail-mobile-select">
-              <Checkbox
-                checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                disabled={busyBatch || visibleItems.length === 0}
-                onCheckedChange={(v) =>
-                  setSelectedIds(v === true ? new Set(visibleItems.map((x) => x.id)) : new Set())
-                }
-                aria-label="全选"
-              />
+              {selectAll}
               <span>全选当前目录</span>
               <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
             </div>
 
-            <Table id="vault-mailboxes" className="mail-table vault-table">
-              <TableHeader ref={headerRef}>
-                <TableRow>
-                  <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
-                    <Checkbox
-                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                      disabled={busyBatch || visibleItems.length === 0}
-                      onCheckedChange={(v) =>
-                        setSelectedIds(
-                          v === true ? new Set(visibleItems.map((x) => x.id)) : new Set()
-                        )
-                      }
-                      aria-label="全选"
-                    />
-                  </TableHead>
-                  <TableHead className="mail-col-address">邮箱地址</TableHead>
-                  <TableHead className="mail-col-note">用途</TableHead>
-                  <TableHead className="mail-col-account">所属主号</TableHead>
-                  <TableHead className="mail-col-count">邮件数</TableHead>
-                  <TableHead className="mail-col-latest">最新来信</TableHead>
-                  <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading && items.length === 0 ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <TableRow key={i} className="mail-empty-row">
-                      <TableCell colSpan={colSpan} className="px-5 py-3.5">
-                        <Skeleton className="h-5 w-full" />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : visibleItems.length === 0 ? (
-                  <TableRow className="mail-empty-row">
-                    <TableCell
-                      colSpan={colSpan}
-                      className="py-14 text-center text-[13px] text-[var(--op-text-3)]"
-                    >
-                      <div className="flex flex-col items-center justify-center gap-2">
-                        <span>
-                          {query
-                            ? unreadOnly
-                              ? '当前筛选下没有匹配的未读自用邮箱'
-                              : '当前目录没有匹配的自用邮箱'
-                            : unreadOnly
-                              ? '当前目录暂无未读自用邮箱'
-                              : '当前目录暂无自用邮箱'}
-                        </span>
-                        {query || unreadOnly || (selectedCategory.mode !== 'all' && globalMatchCount > 0) ? (
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            {unreadOnly ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => setUnreadFilter(false)}
-                              >
-                                关闭只看未读
-                              </Button>
-                            ) : null}
-                            {query ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={clearQuery}
-                              >
-                                清空搜索
-                              </Button>
-                            ) : null}
-                            {selectedCategory.mode !== 'all' && globalMatchCount > 0 ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => handleSelectCategory(ALL_CATEGORY)}
-                              >
-                                在全部自用中查看 ({globalMatchCount} 个匹配)
-                              </Button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  renderedItems.map((item, index) => {
-                    const checked = selectedIds.has(item.id);
-                    const deleting = deletingIds?.has(item.id);
-                    const expanded = expandedAliasId === item.id;
-                    const unread = vaultItemUnread(item, byAlias);
-                    return (
-                      <Fragment key={item.id}>
-                        <VaultMailboxRow
-                          reveal={index === renderedItems.length - 1 && renderedItems.length < visibleItems.length ? reveal : undefined}
-                          item={item} checked={checked} deleting={Boolean(deleting)}
-                          expanded={expanded} unread={unread} busyBatch={busyBatch}
-                          setSelectedIds={setSelectedIds} openInbox={openInbox} copyWithFeedback={copyWithFeedback}
-                          toggleLatestPreview={toggleLatestPreview} setNoteTarget={setNoteTarget}
-                          setUnvaultTarget={setUnvaultTarget} setPurgeTarget={setPurgeTarget}
-                        />
-                        {renderPreview(item, deleting)}
-                      </Fragment>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
+            <VaultMailboxTable
+              renderedItems={renderedItems} hasMore={renderedItems.length < visibleItems.length}
+              initialLoading={loading && items.length === 0} selectAll={selectAll}
+              selectedIds={selectedIds} deletingIds={deletingIds} byAlias={byAlias}
+              setSelectedIds={setSelectedIds} openInbox={openInbox} copyWithFeedback={copyWithFeedback}
+              setNoteTarget={setNoteTarget} setUnvaultTarget={setUnvaultTarget} setPurgeTarget={setPurgeTarget}
+              reveal={reveal} closeRef={closePreview}
+            >
+              {!renderedItems.length && (
+                <div className="flex flex-col items-center justify-center gap-2">
+                  <span>
+                    {query
+                      ? unreadOnly
+                        ? '当前筛选下没有匹配的未读自用邮箱'
+                        : '当前目录没有匹配的自用邮箱'
+                      : unreadOnly
+                        ? '当前目录暂无未读自用邮箱'
+                        : '当前目录暂无自用邮箱'}
+                  </span>
+                  {query || unreadOnly || (selectedCategory.mode !== 'all' && globalMatchCount > 0) ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {unreadOnly ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setUnreadFilter(false)}
+                        >
+                          关闭只看未读
+                        </Button>
+                      ) : null}
+                      {query ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={clearQuery}
+                        >
+                          清空搜索
+                        </Button>
+                      ) : null}
+                      {selectedCategory.mode !== 'all' && globalMatchCount > 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => handleSelectCategory(ALL_CATEGORY)}
+                        >
+                          在全部自用中查看 ({globalMatchCount} 个匹配)
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </VaultMailboxTable>
           </section>
         ) : null}
 

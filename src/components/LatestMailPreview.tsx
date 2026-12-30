@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { useAuthCore } from '@/context/AuthContext';
-import { useMailPreviewRows } from './useMailPreviewRows';
+import { trackFold, useMailPreviewRows } from './useMailPreviewRows';
 import { MailCode } from './MailCode';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { formatShortTime } from '@/lib/format';
@@ -65,6 +65,7 @@ function animateFold(element: HTMLElement, from: number, to: number) {
   // here, rather than waiting for another animation frame to start them.
   const now = element.ownerDocument.timeline.currentTime;
   if (now !== null) animation.startTime = now;
+  trackFold(element, animation, from, to);
   boundScrollport(element, animation);
   return animation;
 }

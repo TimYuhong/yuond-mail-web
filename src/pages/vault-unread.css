@@ -120,11 +120,20 @@
 
 /* 24 rows at the smallest density are at least 1200px tall. In a
    shorter viewport the actual space comes from the enclosing flex panel.
+   While there are more rows, a visible sentinel fills the viewport.
    Isolate that panel from changes to individual preview heights. */
 @media (max-height: 1200px) {
   .vault-table-panel[data-full-batch] > [data-slot="table-container"] {
     contain: size;
     contain-intrinsic-height: 100dvh;
+  }
+}
+
+/* The first two dozen rows are already bounded. Skipping individual rows
+   here makes column layout change every time a preview row is inserted. */
+@media (min-width: 768px) {
+  .vault-page .vault-table tbody tr[data-alias-row]:nth-child(-n+24 of [data-alias-row]) {
+    content-visibility: visible;
   }
 }
 
