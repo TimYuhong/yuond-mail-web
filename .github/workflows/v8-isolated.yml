@@ -3,93 +3,48 @@ name: V8 isolated release checks
 on:
   push:
     branches: [migration/yuond-v7-inbox]
-    paths:
-      - '.github/workflows/v8-isolated.yml'
-      - 'mail-stack/**'
-      - 'mail-reader/**'
-      - 'src/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'package*.json'
-      - 'vite.config.ts'
+    paths-ignore: ['docs/**', '**/*.md', '.github/workflows/archive-v82.yml']
+  pull_request:
+    branches: [migration/yuond-v7-inbox]
 
 permissions:
   contents: read
 
 concurrency:
   group: isolated-v8-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  docker:
-    name: Docker integration and rollback
-    if: github.ref == 'refs/heads/migration/yuond-v7-inbox'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 36
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.x'
-          cache-dependency-path: mail-stack/icloud-api/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Build isolated reader
-        run: |
-          npm ci
-          npm run build:reader
-      - name: Check engine and run the isolated project
-        working-directory: mail-stack/icloud-api
-        env:
-          YUOND_DOCKER_LAB: 'true'
-          YUOND_DOCKER_FAULT: 'true'
-          YUOND_DOCKER_LOAD_SECONDS: '120'
-        run: |
-          docker version
-          docker compose version
-          # Only this temporary host CLI needs to read the root-owned Docker volumes.
-          # No socket or credentials are mounted inside any application container.
-          work="$(mktemp -d "$RUNNER_TEMP/yuond-release.XXXXXXXX")"
-          export YUOND_RELEASE_CLI="$work/release" YUOND_RELEASE_OUT="$work/sets"
-          mkdir -m 700 "$YUOND_RELEASE_OUT"
-          trap 'sudo -n rm -rf -- "$work/sets"' EXIT
-          go build -trimpath -mod=readonly -o "$work/" ./cmd/mail-release ./cmd/mail-backup
-          cat > "$YUOND_RELEASE_CLI" <<'SCRIPT'
-          #!/bin/sh
-          set -eu
-          bin="$(dirname "$0")"
-          exec sudo -n env -i HOME="$bin" PATH="$bin:/usr/local/bin:/usr/bin:/bin" "$bin/mail-release" "$@"
-          SCRIPT
-          chmod 700 "$YUOND_RELEASE_CLI"
-          go test -mod=readonly -count=1 -timeout=30m -v -run '^TestDocker(Plan|Lab)80$' ./docker | tee "$RUNNER_TEMP/docker-lab.log"
-          grep -q '^--- PASS: TestDockerLab80 ' "$RUNNER_TEMP/docker-lab.log"
-          grep -q 'independent login load passed, remaining_sessions=0' "$RUNNER_TEMP/docker-lab.log"
-          grep -q 'postgres crash recovery passed' "$RUNNER_TEMP/docker-lab.log"
-          grep -q 'authenticated state and delivery checks passed recovered' "$RUNNER_TEMP/docker-lab.log"
-        shell: bash
-
   checks:
     name: Application and database checks
-    if: github.ref == 'refs/heads/migration/yuond-v7-inbox'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - &go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.x'
           cache-dependency-path: mail-stack/icloud-api/go.sum
-      - uses: actions/setup-node@v4
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - run: |
+      - name: Check deployment shell syntax
+        run: |
+          for file in mail-stack/*/*.sh mail-stack/icloud-api/docker/*.sh mail-reader/*.sh scripts/*.sh; do
+            if head -1 "$file" | grep -q bash; then bash -n "$file"; else sh -n "$file"; fi
+          done
+      - name: Build both front ends and check the UI contracts
+        run: |
           npm ci
           npm run build
           npm run build:reader
@@ -97,7 +52,46 @@ jobs:
       - name: Verify services and operations
         working-directory: mail-stack/icloud-api
         run: |
-          go vet -mod=readonly ./...
+          go vet -mod=readonly ./... ./docker/testdata/probe
           go test -mod=readonly -count=1 -v -run '^TestRelayHelperSocket$' ./cmd/maddy-admin-helper | tee "$RUNNER_TEMP/helper.log"
           grep -q '^--- PASS: TestRelayHelperSocket ' "$RUNNER_TEMP/helper.log"
           go test -mod=readonly -count=1 -timeout=10m ./...
+          go test -mod=readonly -count=1 -race ./cmd/mail-release
+      - name: Restore V6.6 data and exercise both rollback paths on PostgreSQL
+        working-directory: mail-stack/icloud-api
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          postgres --version
+          pg_restore --version
+          YUOND_MIGRATION_82=true go test -mod=readonly -count=1 -timeout=5m -v -run '^TestMigration82$' ./internal/httpserver | tee "$RUNNER_TEMP/migration82.log"
+          grep -q '^--- PASS: TestMigration82 ' "$RUNNER_TEMP/migration82.log"
+
+  docker:
+    name: Docker integration and rollback
+    # Only a push to a trusted branch can run the host release wrapper.
+    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - name: Build isolated reader
+        run: |
+          npm ci
+          npm run build:reader
+      - name: Run full Docker, SMTP, IMAPS, fault recovery and host CLI drill
+        run: bash scripts/docker-qualification.sh ci "$RUNNER_TEMP/qualification"
+      - name: Retain only the non-secret metrics and run identity
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docker-qualification-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/qualification/commit
+            ${{ runner.temp }}/qualification/engine
+            ${{ runner.temp }}/qualification/start
+            ${{ runner.temp }}/qualification/end
+            ${{ runner.temp }}/qualification/exit-code
+            ${{ runner.temp }}/qualification/windows.log
+          if-no-files-found: error
+          retention-days: 14

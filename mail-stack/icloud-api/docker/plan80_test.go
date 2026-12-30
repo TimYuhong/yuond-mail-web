@@ -92,7 +92,11 @@ func (l lab80) plan(t *testing.T, step string) string {
 	}
 	for _, key := range needed {
 		orig := prod[key].(fields)
-		s := fields{"restart": "no"}
+		// Every HTTP request emits an access log. At several thousand requests
+		// per second, an unbounded json-file driver can exhaust the host disk.
+		s := fields{"restart": "no", "logging": fields{
+			"driver": "json-file", "options": fields{"max-size": "8m", "max-file": "3"},
+		}}
 		services[key] = s
 		for _, k := range []string{"environment", "depends_on", "read_only", "cap_drop", "security_opt", "tmpfs", "stop_grace_period", "mem_limit", "memswap_limit", "deploy"} {
 			if orig[k] != nil {
@@ -195,6 +199,13 @@ func (l lab80) validate(doc fields, step string) error {
 	}
 	for name, v := range services {
 		s := v.(fields)
+		if name != "snapshot" {
+			logging, _ := s["logging"].(fields)
+			opts, _ := logging["options"].(fields)
+			if logging["driver"] != "json-file" || opts["max-size"] != "8m" || opts["max-file"] != "3" {
+				return deny
+			}
+		}
 		if s["container_name"] != nil || s["ports"] != nil || s["privileged"] == true || s["extra_hosts"] != nil || s["devices"] != nil || s["dns"] != nil {
 			return deny
 		}
@@ -255,6 +266,12 @@ func TestDockerPlan80(t *testing.T) {
 			t.Fatal("published ports accepted")
 		}
 		delete(api, "ports")
+		logging := api["logging"]
+		delete(api, "logging")
+		if l.validate(doc, step) == nil {
+			t.Fatal("unbounded access logs accepted")
+		}
+		api["logging"] = logging
 		api["volumes"].([]any)[0].(fields)["type"] = "bind"
 		if l.validate(doc, step) == nil {
 			t.Fatal("bind accepted")

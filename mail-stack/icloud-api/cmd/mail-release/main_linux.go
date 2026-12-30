@@ -10,10 +10,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +33,7 @@ type release struct {
 	project, image, out string
 	production, apply   bool
 	run                 runner
+	frozen              []byte
 }
 type target struct {
 	ID, Image string
@@ -51,6 +54,8 @@ type snapshot struct {
 	API, PG target
 	next    string
 	files   map[string]string
+	config  []byte
+	model   plan
 }
 
 var (
@@ -69,7 +74,34 @@ func command(ctx context.Context, input []byte, args ...string) ([]byte, error) 
 }
 
 func (r release) compose(ctx context.Context, image string, args ...string) ([]byte, error) {
-	argv := []string{"docker", "compose", "--project-name", r.project, "-f", "compose.yaml"}
+	argv := []string{"docker", "compose", "--project-name", r.project}
+	if len(r.frozen) != 0 {
+		// Backups can take hours. Never re-read operator files or .env for
+		// cutover, rollback, or status queries. Keep secrets off disk/argv.
+		in := r.frozen
+		if image != "" {
+			var doc map[string]any
+			dec := json.NewDecoder(bytes.NewReader(in))
+			dec.UseNumber()
+			if dec.Decode(&doc) != nil {
+				return nil, errors.New("invalid saved Compose configuration")
+			}
+			services, _ := doc["services"].(map[string]any)
+			svc, _ := services[api].(map[string]any)
+			if svc == nil {
+				return nil, errors.New("missing saved API service")
+			}
+			svc["image"] = image
+			var err error
+			in, err = json.Marshal(doc)
+			if err != nil {
+				return nil, errors.New("cannot pin saved API service")
+			}
+		}
+		argv = append(argv, "--env-file", os.DevNull, "-f", "-")
+		return r.run(ctx, in, append(argv, args...)...)
+	}
+	argv = append(argv, "-f", "compose.yaml")
 	if r.production {
 		argv = append(argv, "-f", "compose.production.yaml")
 	}
@@ -103,6 +135,16 @@ func (r release) current(ctx context.Context, service string) (target, error) {
 
 type plan struct {
 	Services map[string]struct {
+		Image       string
+		Privileged  bool
+		NetworkMode string `json:"network_mode"`
+		Scale       *int
+		Deploy      struct{ Replicas *int }
+		Ports       []struct {
+			HostIP    string `json:"host_ip"`
+			Published string
+			Target    int
+		}
 		Environment map[string]string
 		Volumes     []struct {
 			Source, Target, Type string
@@ -117,8 +159,19 @@ func (p plan) check(service string, live target) (map[string]string, error) {
 	if !ok {
 		return nil, errors.New("missing Compose service")
 	}
+	if wanted.Privileged || wanted.NetworkMode == "host" ||
+		(wanted.Scale != nil && *wanted.Scale != 1) ||
+		(wanted.Deploy.Replicas != nil && *wanted.Deploy.Replicas != 1) {
+		return nil, errors.New("expected an unprivileged single instance of " + service)
+	}
+	for _, port := range wanted.Ports {
+		if service == "postgres" || (port.HostIP != "127.0.0.1" && port.HostIP != "::1") {
+			return nil, errors.New("unexpected port exposure on " + service)
+		}
+	}
 	for k, v := range wanted.Environment {
-		if !slices.Contains(live.Config.Env, k+"="+v) {
+		// Compose escapes literal dollar signs when emitting reusable config.
+		if !slices.Contains(live.Config.Env, k+"="+strings.ReplaceAll(v, "$$", "$")) {
 			return nil, errors.New("configuration drift; review environment before image upgrade")
 		}
 	}
@@ -177,9 +230,16 @@ func (r release) inspect(ctx context.Context) (snapshot, error) {
 		return s, err
 	}
 	b, err = r.compose(ctx, s.next, "config", "--format", "json")
-	var p plan
-	if err != nil || json.Unmarshal(b, &p) != nil {
+	if err != nil || json.Unmarshal(b, &s.model) != nil || s.model.Services[api].Image != s.next {
 		return s, errors.New("cannot validate composed configuration")
+	}
+	s.config = b
+	p := s.model
+	r.frozen = s.config
+	replayed, err := r.compose(ctx, s.next, "config", "--format", "json")
+	var check plan
+	if err != nil || json.Unmarshal(replayed, &check) != nil || !reflect.DeepEqual(check, p) {
+		return s, errors.New("saved Compose configuration did not round-trip")
 	}
 	s.files, err = p.check(api, s.API)
 	if err != nil {
@@ -208,9 +268,17 @@ func (r release) inspect(ctx context.Context) (snapshot, error) {
 		}
 	}
 	vars := p.Services[api].Environment
+	for k, path := range map[string]string{
+		"ICLOUD_API_KEYS_DIR":        "/app/keys",
+		"ICLOUD_API_ADMIN_PATH_FILE": "/app/keys/admin-path",
+	} {
+		if v := vars[k]; v != "" && v != path {
+			return s, errors.New("automatic backup requires the active key directory and admin path")
+		}
+	}
 	if vars["ICLOUD_API_INBOX_STATE_PATH"] != "/app/viewer/mail-viewer-reads.db" || vars["ICLOUD_API_MAIL_CONTENT_DIR"] != "/app/mail-archive" ||
 		vars["ICLOUD_API_MASTER_KEY_FILE"] != "/app/keys/master.key" || vars["ICLOUD_API_DATABASE_URL"] != "" || vars["ICLOUD_API_MASTER_KEY"] != "" ||
-		vars["ICLOUD_API_ADMIN_PASSWORD"] != "" || vars["ICLOUD_API_OAUTH_TOKEN"] != "" {
+		vars["ICLOUD_API_ADMIN_PATH"] != "" || vars["ICLOUD_API_ADMIN_PASSWORD"] != "" || vars["ICLOUD_API_OAUTH_TOKEN"] != "" {
 		return s, errors.New("automatic backup requires standard volumes and self-contained keys")
 	}
 	if s.API.Image == r.image {
@@ -227,7 +295,7 @@ func (r release) pinned(ctx context.Context, id string) error {
 	}
 	return nil
 }
-func (r release) start(ctx context.Context, id string, check bool) error {
+func (r release) start(ctx context.Context, s snapshot, id string, check bool) error {
 	if err := r.pinned(ctx, id); err != nil {
 		return err
 	}
@@ -237,6 +305,17 @@ func (r release) start(ctx context.Context, id string, check bool) error {
 	c, err := r.current(ctx, api)
 	if err != nil || c.Image != id {
 		return errors.New("unexpected API after switch")
+	}
+	actual, err := s.model.check(api, c)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(actual, s.files) {
+		return errors.New("API volume sources changed during release")
+	}
+	pg, err := r.current(ctx, "postgres")
+	if err != nil || pg.ID != s.PG.ID {
+		return errors.New("database container changed during release")
 	}
 	body, err := r.run(ctx, nil, "docker", "exec", c.ID, "wget", "-q", "-O", "-", "-T", "4", "http://127.0.0.1:8080/healthz")
 	var h struct {
@@ -302,6 +381,7 @@ func (r release) execute(ctx context.Context) error {
 	if !r.apply {
 		return nil
 	}
+	r.frozen = s.config
 	for _, id := range []string{s.API.Image, r.image} {
 		if _, err = r.run(ctx, nil, "docker", "image", "tag", id, tag(id)); err != nil {
 			return errors.New("pinning images failed")
@@ -327,10 +407,10 @@ func (r release) execute(ctx context.Context) error {
 		}
 		return errors.Join(err, errors.New("previous container restarted; verify health before restoring traffic"))
 	}
-	if err = r.start(ctx, r.image, true); err != nil {
+	if err = r.start(ctx, s, r.image, true); err != nil {
 		restore, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		if e := r.start(restore, s.API.Image, false); e != nil {
+		if e := r.start(restore, s, s.API.Image, false); e != nil {
 			return errors.Join(err, errors.New("rollback failed; keep traffic drained"), e)
 		}
 		return errors.Join(err, errors.New("rolled back to previous image; verify before restoring traffic"))

@@ -108,6 +108,13 @@ func newLab79(t *testing.T, count int) *lab79 {
 	if os.Getenv("YUOND_LAB") != "true" {
 		t.Skip("set YUOND_LAB=true for isolated PostgreSQL integration")
 	}
+	return startLab79(t, count, nil)
+}
+
+// restore prepares an existing installation, including its original admin,
+// before the candidate opens either store for the first time.
+func startLab79(t *testing.T, count int, restore func(*lab79)) *lab79 {
+	t.Helper()
 	dir := t.TempDir()
 	root, e := filepath.Abs("../../../..")
 	labMust79(t, e)
@@ -123,6 +130,10 @@ func newLab79(t *testing.T, count int) *lab79 {
 	l := &lab79{archive: filepath.Join(dir, "archive"), statePath: filepath.Join(dir, "reads.db"), api: "/admin/api/v1", username: "lab-" + strings.ToLower(rand.Text()), password: rand.Text() + rand.Text(), checks: new(atomic.Int64), pages: new(atomic.Int64)}
 	l.mail = l.api + "/mail-box"
 	l.pgPrefix, l.restartPG = testpg.StartWithRestart(t)
+	labMust79(t, os.Mkdir(l.archive, 0700))
+	if restore != nil {
+		restore(l)
+	}
 	l.store, e = store.Open(l.pgPrefix + "postgres?sslmode=disable")
 	labMust79(t, e)
 	l.db = l.store.DB()
@@ -136,7 +147,6 @@ func newLab79(t *testing.T, count int) *lab79 {
 	cleanup = append(cleanup, func() { l.store.Close() })
 	l.cipher, e = secure.NewCipher(bytes.Repeat([]byte("x"), 32))
 	labMust79(t, e)
-	labMust79(t, os.Mkdir(l.archive, 0700))
 	labMust79(t, l.store.ConfigureMailArchive(l.archive, 1<<30))
 	labMust79(t, inbox.PrepareEmpty(t.Context(), l.db, l.statePath))
 	owner, e := inbox.OpenOwner(l.statePath)
@@ -158,10 +168,12 @@ func newLab79(t *testing.T, count int) *lab79 {
 	labMust79(t, l.srv.SetNext(messages, l.state))
 	l.srv.inbox.afterAuth = func() { l.checks.Add(1) }
 	l.srv.inbox.onRead = func() { l.pages.Add(1) }
-	hash, e := bcrypt.GenerateFromPassword([]byte(l.password), 12)
-	labMust79(t, e)
-	_, e = l.store.CreateAdmin(t.Context(), l.username, string(hash))
-	labMust79(t, e)
+	if restore == nil {
+		hash, e := bcrypt.GenerateFromPassword([]byte(l.password), 12)
+		labMust79(t, e)
+		_, e = l.store.CreateAdmin(t.Context(), l.username, string(hash))
+		labMust79(t, e)
+	}
 	l.handler, e = l.srv.Router()
 	labMust79(t, e)
 	stop, e := l.srv.StartEvents(context.Background())

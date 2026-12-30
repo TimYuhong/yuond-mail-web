@@ -119,12 +119,20 @@ func TestDockerLab80(t *testing.T) {
 	l := newLab80(t, "")
 	loadArg := os.Getenv("YUOND_DOCKER_LOAD_SECONDS")
 	var duration time.Duration
+	var progress *os.File
 	if loadArg != "" {
 		seconds, err := strconv.Atoi(loadArg)
 		if err != nil || seconds < 1 || seconds > 86400 {
 			t.Fatal("invalid YUOND_DOCKER_LOAD_SECONDS")
 		}
 		duration = time.Duration(seconds) * time.Second
+		progress, err = progress82(os.Getenv("YUOND_DOCKER_PROGRESS"))
+		check80(t, err)
+		if progress != nil {
+			t.Cleanup(func() { check80(t, progress.Close()) })
+		}
+	} else if os.Getenv("YUOND_DOCKER_PROGRESS") != "" {
+		t.Fatal("YUOND_DOCKER_PROGRESS requires YUOND_DOCKER_LOAD_SECONDS")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute+duration)
 	defer cancel()
@@ -240,11 +248,7 @@ func TestDockerLab80(t *testing.T) {
 	up(current)
 	inspect(current, "current")
 	if duration > 0 {
-		b := run(current, nil, "exec", "-T", api80, "/lab/probe", "load", loadArg)
-		if !bytes.Contains(b, []byte("all 128 sessions revoked")) {
-			t.Fatal("incomplete session test")
-		}
-		t.Log(strings.TrimSpace(string(b)))
+		runLoad82(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "load", loadArg), progress, duration)
 		left := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc", "SELECT count(*) FROM admin_sessions")
 		if strings.TrimSpace(string(left)) != "0" {
 			t.Fatal("sessions remained after logout")

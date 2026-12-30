@@ -71,18 +71,18 @@ func (h *latency81) quantile(p uint64) int {
 }
 
 // Read the API's process counters, not the Go load generator's memory.
-func resources81(b *browser, box string) {
+func resources81(b *browser, box string) string {
 	var data struct{ Resources map[string]float64 }
 	must(json.Unmarshal(b.call(box+"/performance?window=300", nil, 200), &data))
 	var line strings.Builder
-	for _, k := range []string{"rss_mb", "heap_live_bytes", "gc_cycles", "open_fds", "goroutines", "pg_pool_size", "pg_pool_wait_count", "pg_pool_closed_idle", "pg_pool_closed_lifetime", "readiness_failures", "state_wal_bytes"} {
+	for _, k := range []string{"uptime_s", "rss_mb", "heap_live_bytes", "gc_cycles", "open_fds", "goroutines", "pg_pool_size", "pg_pool_wait_count", "pg_pool_wait_ms", "pg_pool_closed_idle", "pg_pool_closed_lifetime", "readiness_failures", "state_wal_bytes", "process_cpu_s", "disk_free_mb"} {
 		v, ok := data.Resources[k]
 		if !ok || v < 0 {
 			panic("missing sample: " + k)
 		}
 		fmt.Fprintf(&line, " %s=%g", k, v)
 	}
-	fmt.Println("api" + line.String())
+	return line.String()
 }
 
 func load81(arg string) {
@@ -162,13 +162,16 @@ func load81(arg string) {
 		wg.Wait()
 	}
 	wave(0)
-	resources81(group[0], box)
+	fmt.Println("api_before" + resources81(group[0], box))
 	start := time.Now()
-	sample := start.Add(30 * time.Second)
+	previous := start
+	period := time.Duration(seconds) * time.Second
 	interval := 30 * time.Minute / width81
 	next := start.Add(interval)
 	rotations := 0
-	for n := 0; time.Since(start) < time.Duration(seconds)*time.Second; n++ {
+	worst := 0
+	var duration time.Duration
+	for n := 0; ; n++ {
 		if time.Now().After(next) {
 			rotations++
 			rotate(rotations % width81)
@@ -179,22 +182,30 @@ func load81(arg string) {
 			total.record(d)
 			window.record(d)
 		}
-		if time.Now().After(sample) {
-			fmt.Printf("load_s=%.2f window_n=%d window_p99_ms=%d\n", time.Since(start).Seconds(), window.count, window.quantile(99))
-			resources81(group[0], box)
-			sample = time.Now().Add(30 * time.Second)
+		// Always account for the final partial window. Only completed,
+		// byte-checked waves count toward the duration or the request total.
+		now := time.Now()
+		duration = now.Sub(start)
+		if now.Sub(previous) >= 30*time.Second || duration >= period {
+			p99 := window.quantile(99)
+			worst = max(worst, p99)
+			fmt.Printf("load_ms=%d window_n=%d window_p99_ms=%d requests=%d rotations=%d at_ms=%d%s\n",
+				duration.Milliseconds(), window.count, p99, total.count, rotations, now.UnixMilli(), resources81(group[0], box))
+			previous = now
 			window = latency81{}
+			if duration >= period {
+				break
+			}
 		}
 	}
-	duration := time.Since(start).Seconds()
-	fmt.Printf("docker_s=%.3f rotations=%d requests=%d rps=%.2f p50_ms=%d p95_ms=%d p99_ms=%d max_ms=%.2f\n", duration, rotations, total.count, float64(total.count)/duration, total.quantile(50), total.quantile(95), total.quantile(99), float64(total.max)/1e6)
+	fmt.Printf("docker_s=%.3f rotations=%d requests=%d worst_window_p99_ms=%d rps=%.2f p50_ms=%d p95_ms=%d p99_ms=%d max_ms=%.2f\n", duration.Seconds(), rotations, total.count, worst, float64(total.count)/duration.Seconds(), total.quantile(50), total.quantile(95), total.quantile(99), float64(total.max)/1e6)
 	for _, b := range group {
 		leave81(b, api, u)
 	}
 	// Close the pressure clients before observing idle connection retention.
 	time.Sleep(time.Second)
 	monitor := login81(api, 0)
-	resources81(monitor, box)
+	fmt.Println("api_after" + resources81(monitor, box))
 	leave81(monitor, api, u)
 	fmt.Println("all 128 sessions revoked")
 }
