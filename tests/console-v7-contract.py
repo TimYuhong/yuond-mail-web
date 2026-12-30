@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 import httpx
 
-VIEWER = Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer"
+VIEWER = Path(__file__).resolve().parents[1] / "tests/.v76-reference/mail-stack/uapi-mail-viewer"
 sys.path[:0] = [str(VIEWER), str(VIEWER / "tests")]
 from app.main import API_PREFIX, app  # noqa: E402
 from app.db import ReadStateStore  # noqa: E402

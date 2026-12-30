@@ -14,7 +14,7 @@ import (
 )
 
 // No migration, seed, immutable snapshot or read-write fallback. mode=ro
-// follows commits by the Python WAL writer; query_only protects each connection.
+// follows commits by the active WAL writer; query_only protects each connection.
 func openState(path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {

@@ -7,3 +7,5 @@ dist-reader
 *.log
 .DS_Store
 Thumbs.db
+
+/tests/.v76-reference*

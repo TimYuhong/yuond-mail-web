@@ -1,12 +1,16 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
 var configEnvironment = []string{
+	"ICLOUD_API_VIEWER_ORIGIN",
+	"ICLOUD_API_VIEWER_OWNER",
+	"ICLOUD_API_INBOX_STATE_PATH",
 	"ICLOUD_API_ADDR",
 	"ICLOUD_API_DATABASE_URL",
 	"ICLOUD_API_LEGACY_SQLITE",
@@ -287,5 +291,31 @@ func TestTimezoneValidation(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "TZ") {
 		t.Fatalf("无效 TZ 错误 = %v, want 包含 TZ", err)
+	}
+}
+
+func TestCutoverDefaults(t *testing.T) {
+	clearConfigEnvironment(t)
+	cfg, err := Load()
+	if err != nil || cfg.AllowWeakRecipientHeaders || len(cfg.TrustedProxies) != 0 {
+		t.Fatalf("unexpected trust defaults: %v", err)
+	}
+	raw, err := os.ReadFile("../../compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS: ${ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS:-false}`,
+		`ICLOUD_API_TRUSTED_PROXIES: "${ICLOUD_API_TRUSTED_PROXIES:-}"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("Compose changed explicit opt-in: %s", want)
+		}
+	}
+	for _, old := range []string{"http://localhost:20019", "http://retired.invalid"} {
+		t.Setenv("ICLOUD_API_VIEWER_ORIGIN", old)
+		if _, err := Load(); err == nil {
+			t.Fatal("accepted retired writer")
+		}
 	}
 }

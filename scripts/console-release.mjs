@@ -2,7 +2,7 @@
 // Run from outside the served directory. Only publish changes index.html.
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync,
+  chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync,
   realpathSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, parse, resolve, sep } from 'node:path';
@@ -109,6 +109,9 @@ function install(file, bytes, replace) {
   const temp = join(dirname(file), '.' + randomUUID() + '.tmp');
   writeFileSync(temp, bytes, { flag: 'wx', mode: 0o644 });
   try {
+    // Publication from a restricted build umask still has to be readable
+    // by the Nginx worker. Never change modes of an existing destination.
+    if (command !== 'seal') chmodSync(temp, 0o644);
     if (replace) renameSync(temp, file);
     else linkSync(temp, file);
   } finally {
@@ -134,12 +137,14 @@ if (command === 'seal') {
     }
   }
   checkTarget(target);
-  mkdirSync(target, { recursive: true });
+  const createdRoot = mkdirSync(target, { recursive: true });
   const root = realpathSync(target);
   checkTarget(root);
   const directory = join(root, 'assets');
-  mkdirSync(directory, { recursive: true });
+  const createdAssets = mkdirSync(directory, { recursive: true });
   if (!lstatSync(directory).isDirectory()) throw Error('Expected a local assets directory');
+  if (createdRoot) chmodSync(root, 0o755);
+  if (createdAssets) chmodSync(directory, 0o755);
   for (const [name, bytes] of files) {
     const file = join(root, name);
     if (!existsSync(file)) install(file, bytes, false);

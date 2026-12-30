@@ -40,11 +40,19 @@ export function historyQuery(filter: InboxFilter, cursor: string | null, limit =
   return params.toString();
 }
 
+// Millisecond-only archives use the start of the millisecond. Skipping the
+// nanosecond key when only one side has it creates cycles across old/new pages.
+function archiveNanos(mail: InboxItem) {
+  return mail.archived_ns === undefined ? BigInt(mail.archived_ms) * 1_000_000n : BigInt(mail.archived_ns);
+}
+
 export function newerThan(head: InboxItem | undefined, anchor: InboxItem | undefined) {
   if (!head || !anchor) return Boolean(head);
   if (head.archived_ms !== anchor.archived_ms) return head.archived_ms > anchor.archived_ms;
-  if (head.archived_ns && anchor.archived_ns && head.archived_ns !== anchor.archived_ns) {
-    return BigInt(head.archived_ns) > BigInt(anchor.archived_ns);
+  if (head.archived_ns !== anchor.archived_ns) {
+    const left = archiveNanos(head);
+    const right = archiveNanos(anchor);
+    if (left !== right) return left > right;
   }
   return head.id > anchor.id || (head.id === anchor.id && head.alias_id > anchor.alias_id);
 }
@@ -113,7 +121,8 @@ export function parseHistory(raw: unknown, filter: InboxFilter, limit = HISTORY_
   for (const [index, mail] of page.items.entries()) {
     if (!mail || !positive(mail.id) || !positive(mail.account_id) || !positive(mail.alias_id) ||
         !Number.isSafeInteger(mail.archived_ms) || typeof mail.address !== 'string' || !mail.address.trim() ||
-        (mail.archived_ns !== undefined && !/^\d{1,20}$/.test(mail.archived_ns)) ||
+        (mail.archived_ns !== undefined &&
+          (typeof mail.archived_ns !== 'string' || !/^\d{1,20}$/.test(mail.archived_ns))) ||
         typeof mail.subject !== 'string' || typeof mail.from !== 'string' || typeof mail.received_at !== 'string' ||
         typeof mail.unread !== 'boolean' || typeof mail.is_vaulted !== 'boolean' ||
         (filter.accountId !== null && filter.accountId !== mail.account_id) ||

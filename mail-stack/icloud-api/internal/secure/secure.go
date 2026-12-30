@@ -276,12 +276,17 @@ func (c *Cipher) decrypt(expectedVersion, aad, value string) (string, error) {
 	return string(plaintext), nil
 }
 
-func LoadOrCreateMasterKey(path string) ([]byte, bool, error) {
+// ExistingMasterKey reads the service key without creating a new installation
+// key when a maintenance command is missing a volume mount.
+func ExistingMasterKey(path string) ([]byte, error) {
 	if value := strings.TrimSpace(os.Getenv("ICLOUD_API_MASTER_KEY")); value != "" {
-		key, err := decodeKey(value)
-		return key, false, err
+		return decodeKey(value)
 	}
-	if key, err := readMasterKey(path); err == nil {
+	return readMasterKey(path)
+}
+
+func LoadOrCreateMasterKey(path string) ([]byte, bool, error) {
+	if key, err := ExistingMasterKey(path); err == nil {
 		return key, false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, false, err

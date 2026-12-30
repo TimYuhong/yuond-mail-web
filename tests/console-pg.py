@@ -104,7 +104,7 @@ def seed(dsn, reads, sessions):
             INSERT INTO alias_messages (alias_id, message_id, mailbox_uid, created_at)
                 SELECT 1+(id-1)%240, id, 1+(id-1)/240, created_at FROM archived_messages;
         """)
-        ddl = TESTS.parent / "mail-stack/uapi-mail-viewer/migrations/002_inbox_indexes.sql"
+        ddl = TESTS.parent / "mail-stack/icloud-api/migrations/002_inbox_indexes.sql"
         # Concurrent index statements need separate autocommit transactions.
         for statement in ddl.read_text().split(";"):
             if statement.strip():

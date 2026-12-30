@@ -1,6 +1,5 @@
 // Offline migration gate. The Markdown table is the reviewed contract, not
 // output generated from the same FastAPI instance that we are testing.
-import { ownerTemplate } from '../scripts/console-viewer-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -74,7 +73,7 @@ test('54 routes, FastAPI dependencies, anonymous responses and side-effect class
 });
 
 function locations(file, start, end) {
-  const template = file.startsWith('owner-') ? ownerTemplate(file.slice(6)) : read('mail-stack/nginx/' + file);
+  const template = file.startsWith('owner-') ? read('mail-stack/nginx/' + file.slice(6) + '.conf.example') : read('tests/.v76-reference/mail-stack/nginx/' + file);
   const from = start ? template.indexOf(start) : 0;
   const to = end ? template.indexOf(end, from) : template.length;
   assert.ok(from >= 0 && to > from, file);

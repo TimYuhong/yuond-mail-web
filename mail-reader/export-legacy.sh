@@ -1,34 +1,40 @@
 #!/bin/sh
-# Run only in the build stage. No Python or mail database in the web container.
+# Offline fallback only. Read the pinned template as data, never execute the
+# retired runtime. A shallow checkout without the baseline must fail closed.
 set -eu
 case "${1-}" in /*) ;; *) echo 'Pass an absolute output directory' >&2; exit 2 ;; esac
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-python3 -B - "$script_dir/../mail-stack/uapi-mail-viewer/app/public_view.py" "$1" <<'PY'
-import html
-import json
-from pathlib import Path
-import runpy
-import sys
+cd "$(dirname "$0")/.."
+node --input-type=module - "$1" <<'JS'
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-source = runpy.run_path(sys.argv[1])
-out = Path(sys.argv[2])
-out.mkdir(parents=True, exist_ok=True)
-address = "YUOND<recipient>"
-def export(name, page):
-    if page.count("<script>") != 1 or page.count("</script>") != 1:
-        raise ValueError("legacy reader script changed")
-    body = page.replace("<html ", '<html data-reader-legacy="v1" ', 1)
-    (out / name).write_text(body, encoding="utf-8", newline="\n")
-
-export("entry.html", source["render_public_token_entry_page"]())
-for short in (True, False):
-    page = source["render_public_view_page"](address, "TOKEN_SENTINEL", short_code="SHORT_SENTINEL" if short else None)
-    # Credentials are read only in this document, never copied into rendered HTML.
-    page = page.replace('"TOKEN_SENTINEL"', '(new URLSearchParams(location.search).get("token") || "").trim()')
-    page = page.replace('"SHORT_SENTINEL"', 'location.pathname.split("/")[2]')
-    page = page.replace(html.escape(address), "__ADDRESS_HTML__")
-    page = page.replace(json.dumps(address).replace("<", "\\u003c"), "__ADDRESS_JSON__")
-    if page.count("__ADDRESS_HTML__") != 2 or page.count("__ADDRESS_JSON__") != 1 or "SENTINEL" in page:
-        raise ValueError("legacy placeholder mismatch")
-    export("short.html" if short else "token.html", page)
-PY
+const raw = execFileSync('git', ['show',
+  '81f8040a85e8633a63f3ceac5bcffec0416c5393:mail-stack/uapi-mail-viewer/app/public_view.py'],
+  { encoding: 'utf8' });
+const dir = process.argv[2];
+mkdirSync(dir, { recursive: true });
+const slash = String.fromCharCode(92);
+function template(marker) {
+  const source = raw.split(marker + '"""<!DOCTYPE html>')[1].split('"""')[0];
+  return '<!DOCTYPE html>' + source.replaceAll(slash + slash, slash);
+}
+function emit(name, page) {
+  if (page.split('<script>').length !== 2 || page.split('</script>').length !== 2)
+    throw Error('legacy reader script changed');
+  writeFileSync(join(dir, name + '.html'), page.replace('<html ', '<html data-reader-legacy="v1" '));
+}
+emit('entry', template('return '));
+const token = '(new URLSearchParams(location.search).get("token") || "").trim()';
+for (const short of [true, false]) {
+  const page = template('_TEMPLATE = ')
+    .replaceAll('__TOKEN_JSON__', short ? '""' : token)
+    .replaceAll('__SHORT_CODE_JSON__', short ? 'location.pathname.split("/")[2]' : '""')
+    .replaceAll('__API_BASE_JS__', short ? '"/html/" + encodeURIComponent(SHORT_CODE)' : '"/api/v1/view"')
+    .replaceAll('__EVENTS_PREFIX_JS__', short ? '"/html/" + encodeURIComponent(SHORT_CODE) + "/events"' : '"/api/v1/view/events?"')
+    .replaceAll('__QS_JS__', short ? '""' : '"token=" + encodeURIComponent(' + token + ')');
+  if (page.split('__ADDRESS_HTML__').length !== 3 || page.split('__ADDRESS_JSON__').length !== 2)
+    throw Error('legacy reader placeholders changed');
+  emit(short ? 'short' : 'token', page);
+}
+JS

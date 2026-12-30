@@ -1,54 +1,50 @@
-# Yuond Mail 服务端源码与部署说明
+# Yuond Mail 服务端部署与交接
 
-此目录与仓库根目录的 React 管理端一起使用。收录日期为 2026-12-29。配置中的站点、邮箱、管理入口及环境专用地址已替换为示例。部署前请按实际环境配置。
-
-## 版本和目录
-
-| 目录 | 内容 |
-| --- | --- |
-| 仓库根目录 | React 管理端，基于已发布的 `7705af0`，保留五路性能优化 |
-| `icloud-api/` | Go 核心服务、PostgreSQL 初始化脚本、OpenAPI 和测试。基于 `prod/yuond-custom` 的 `9ab4f425f0fcad3e9e52e228f79996e06aabf3cd`，已移除内置管理界面 |
-| `uapi-mail-viewer/` | Python 读信、收件事件、验证码、实时通知、自用隔离、接口代理、迁移和测试。包含主号详情自用数量统计 |
-| `maddy/` | 收件配置、域名接入、管理助手、证书同步、归档后清理及测试 |
-| `nginx/` | 管理站点和公开短链站点的反向代理模板，包括 SSE、静态资源与缓存规则 |
-| `ops/` | 服务器源码差异、原挂载布局示例、PostgreSQL 备份程序。未收录备份数据 |
-
-移动客户端保留在同一 GitHub 所有者的独立私有仓库 `yuond-mail-app`，对应提交 `db3de6894b705f1e965535dc84ee2bb8e300529b`。前端素材 `src/assets/yuond-airmail.webp` 是保留的早期登录稿，当前页面未引用。
-
-### Go 版本边界
-
-管理端仅由 Nginx 托管根目录的 React 构建产物。Go 服务保留管理 API、公开接口、文档及健康检查。常规源码构建只需要 Go。服务器独立挂载的 Go 可执行文件没有可核对的 VCS 提交号，与磁盘源码可能存在差异。使用原有二进制时，在运行配置中将 `ICLOUD_API_WEB_ROOT` 显式置空，避免继承旧镜像的静态目录设置。
-
-`ops/server-source.patch` 记录本目录与服务器磁盘源码的差异。只在需要比对磁盘版本时使用。可在本仓库根目录执行以下只读检查。
-
-```sh
-git apply --check --directory=mail-stack/icloud-api mail-stack/ops/server-source.patch
-```
-
-服务器 Compose 的挂载布局单独保存在 `ops/server-compose.yaml.example`，其中 runtime 文件需要另外提供。常规源码构建应采用下面的 Compose 组合。根目录 `deploy/` 中的补丁仅供历史追溯，无需再次套用。
+V7.8 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、验证码、未读统计、短链、SSE 和 IMAPS。PostgreSQL 保存邮件索引与事件，本地 SQLite WAL 保存已读、收藏、短链和暂存转发。React 管理端和独立读信页分开构建。运行容器和宿主机助手均无需安装 Python。
 
 ## 新环境准备
 
-1. 参阅 [Go 核心服务说明](icloud-api/README.md)。在 Linux 主机上将三个服务目录分别放在 `/opt/icloud-api`、`/opt/maddy` 和 `/opt/uapi-mail-viewer`，或同步调整脚本和服务单元的绝对路径。保持 Compose 项目名 `icloud-api`，读信服务引用其网络和数据卷。
-2. 复制各自的 `.env.example` 为 `.env`，设置仅服务管理员可读。填写强密码，保持核心服务和读信服务对应的管理员账号一致。读信端配置同时供 Bash 读取，使用可被两者解析的引号，避免命令替换。示例域名、`192.0.2.10`、`__ADMIN_PATH__` 和示例邮箱均需按环境替换。特别核对 Maddy 主机、转发域名、IMAP SNI、脚本中的本地地址列表和 Nginx 上游端口。
-3. 在 Go 目录执行 `docker compose -f compose.yaml -f compose.production.yaml config -q`，确认后再使用同一组合构建并启动。生产覆盖文件只引入资源限制和主机映射，避免旧二进制覆盖新构建。按核心服务说明取得安装生成的管理入口，读信端的 `ADMIN_PREFIX` 使用无结尾斜杠的完整入口，Nginx 使用同一路径。禁止把实际入口提交到仓库。
-4. 在 Maddy 目录按实际域名维护 `data/maddy.conf`，可从 `maddy.conf` 复制。准备 TLS 文件、DNS 和初始 IMAP 邮箱。启动容器并安装 `maddy-admin-helper.service`，检查 Unix 套接字及组权限。容器内访问宿主机和宿主机访问本机的地址可能不同，运行宿主机维护脚本前请分别核实。维护脚本不会由克隆操作自动启用。
-5. 待 PostgreSQL 初始化完成后，按 `uapi-mail-viewer/migrations/001_mail_events.sql` 的说明应用事件迁移，再启用事件消费。反向迁移独立保存。准备读信端可写的 `data/` 和所需外部卷，检查容器用户 10001 的权限。进入读信目录执行 `docker compose config -q`，确认后构建并启动。检查两个服务的 `/healthz`。
-6. 仓库根目录运行 `npm ci`、`npm run build`。按[管理端发布与回滚](#管理端发布与回滚)发布静态文件，按 Nginx 模板调整资源目录、证书、上游、WAF 引用和 QUIC 支持。短链站点复用管理站点定义的读信上游，按现有 Nginx 环境校验配置。验证匿名访问权限、登录、实时通知与自用邮箱隔离。
+1. 在仓库根目录运行 `npm ci && npm run build && npm run build:reader`。管理端使用下面的发布步骤。公开读信构建 `dist-reader` 单独只读挂载，容器用户 10001 必须可读。不要把两个产物合并。独立复制 API 目录时，应将 `ICLOUD_API_READER_DIR` 设置为读信产物的绝对路径。切换公开读信版本时用独立目录，保留上版及仍有旧标签页使用的哈希资源。
+2. 阅读[核心配置与密钥说明](icloud-api/README.md)。在 `mail-stack/icloud-api` 参考 [.env.example](icloud-api/.env.example) 创建本机配置，限制权限。更新 HTTPS 域名、短链来源和邮件主机。默认宿主回环端口为 20017，容器内部 8080，使用不同端口须同步调整上游。保留 PostgreSQL、安装状态、密钥、邮件归档和 viewer 状态卷。未设置管理密码时沿用原入口脚本的初装生成流程。
+3. 使用自建域名时，按实际主机配置 [Maddy](maddy/compose.yaml)、DNS 与证书，再安装[宿主机 Go 助手](../docs/console-v7.7-helper.md)。先检查 `/run/maddy-admin` 的 GID 和权限。API 只需要该目录的只读挂载，不得挂入 Docker socket。保留旧共享账号时迁移 Maddy 主机、端口、SNI、用户名与密码。自有域名管理使用 `docker compose -f compose.yaml -f compose.production.yaml config -q` 校验，确认实际路径后以相同文件组合构建、启动。无 Maddy 的隔离环境可只使用基础文件。
+4. 空库启动时 Go 初始化原有 WAL 表和种子标记，在事务内安装[事件迁移](icloud-api/migrations/001_mail_events.sql)。已有事件表与触发器只核验，不重复执行 DDL。[在线辅助索引](icloud-api/migrations/002_inbox_indexes.sql)属于单独的容量维护步骤。验证 `/healthz` 为 200 且 `mail_events=true`。只有验证后的独占写入者可以接管流量。
+5. 在同一 Nginx `http` 上下文加载[管理主机](nginx/console.conf.example)和[短链主机](nginx/links.conf.example)。两者共用一个上游。替换示例域名、证书、静态路径和 `__ADMIN_PATH__`（管理前缀的 32 个十六进制字符）。模板依赖 Nginx 1.29.3 以上和 QUIC 模块，按主机能力配置监听。先执行 `nginx -t`。确认短链主机无法访问管理 API，敏感路径不能记录查询凭据。
+
+## 已有实例的切换与回退
+
+**先核对两个旧版隐式默认值。** Compose 现在与 Go 配置一致，默认禁止弱收件人头回退，不预置信任私网代理。使用 Cloudflare → Gmail 等转发链路时，先用隔离样本核验正确归属、歧义收件人拒绝和真实投递。依赖仅有 To/Cc 的旧链路可能不再命中，切换前复核转发规则与 `ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS`。核实 API 看到的直接上游地址，只把实际代理 IP 或精确 CIDR 填入 `ICLOUD_API_TRUSTED_PROXIES`，再核对客户端地址和限流。生产组合强制安全 Cookie，必须使用 HTTPS。
+
+1. 保留旧镜像、两套配置、密钥、证书和 `81f8040` 源码。停止旧调度及所有写入，等待旧进程、同步、IDLE 和事件消费者退出。旧版不识别新锁。禁止同时写同一状态目录。停写期间制作[完整恢复集](../docs/console-v7.7-backup.md)，同步保全原始卷、PostgreSQL 安装标识与配置、Maddy 数据。先在隔离机器恢复验证。
+2. 保持原 Compose 项目名和卷标识。将 `ICLOUD_API_VIEWER_VOLUME` 指向旧服务 `./data` 的**绝对目录**，保留 `mail-viewer-reads.db` 和同目录的 WAL、SHM。禁止只挂单文件或用空目录代替。检查 UID 10001 的读写权限，确认短链、已读和暂存转发属于同一套库。已有业务数据但缺少状态库时，程序拒绝初始化。空库初始化可以通过设置 `ICLOUD_API_INIT_EMPTY_STATE=false` 关闭。
+3. 移除旧写回地址 `ICLOUD_API_VIEWER_ORIGIN` 和指向 20019 的上游。默认组合启动单个 Go 实例。核对真实鉴权、短链、归档、读信、收藏、验证码、事件和实际收件后，才切换主机路由与调度。具体检查及限制见[验收记录](../docs/console-v7.7-7.8.md)。
+4. 回退时，先撤走流量、暂停调度并终止新写入者，核对切换后的新邮件与变更。状态兼容时，用原目录和同一套数据库恢复旧部署。数据异常时先隔离当前状态，再从完整恢复点恢复并核对增量，避免丢失切换后的投递。旧服务、代理、助手与调度作为一个版本恢复。切勿执行 `docker compose down -v`。
+
+## 运维入口
+
+| 操作 | 入口 | 实施要点 |
+| --- | --- | --- |
+| SQL 备份与完整恢复集 | [mail-backup](../docs/console-v7.7-backup.md) | 定时 SQL 备份不包含密钥或正文。完整恢复集需要停写 |
+| Maddy 清理 | [mail-prune](../docs/console-v7.7-prune.md) | 先用 `--dry-run` 核对。实际写入前确认备份、归档和 UIDPLUS |
+| 域名、证书及转发 | [maddy-admin-helper](../docs/console-v7.7-helper.md) | 复用原 socket、路径和证书回滚流程 |
+
+已有 cron 可沿用兼容入口。也可选择 [ops/](ops/) 下两组 systemd 服务与定时器，使用前核对宿主机路径，停用对应 cron。两个定时器共用 `/run/lock/yuond-mail-maintenance.lock`，冲突时退出并需要告警。清理定时器默认演练，未自动启用。证书同步沿用续签钩子。完整恢复前停止所有这些任务。
 
 ## 本地检查
 
-以下命令从仓库根目录执行。Go 版本见 `go.mod`，Python 依赖见 `requirements.txt`。后端测试使用测试数据。不要在生产数据库上运行压测或清理脚本。
+在仓库根目录准备两套前端构建。Go 1.26 的基础测试不需要旧服务。真实数据库测试必须以非 root 用户运行，需要本地 PostgreSQL 17 服务端、客户端、citext 和 Nginx。测试自行初始化临时库，仅使用回环连接。
 
 ```sh
-npm run build
-node --experimental-strip-types --test tests/directoryCache.test.ts
-(cd mail-stack/icloud-api && go test ./...)
-(cd mail-stack/uapi-mail-viewer && python -m unittest discover -s tests)
-(cd mail-stack/maddy && python -m unittest discover -s tests)
+node --test tests/*.test.ts tests/*.test.mjs tests/console-v72-model.mjs
+cd mail-stack/icloud-api
+go vet ./...
+go test -mod=readonly -count=1 ./...
+ICLOUD_API_EVENTS_PG_TEST=true ICLOUD_API_PRUNE_PG_TEST=true ICLOUD_API_BACKUP_PG_TEST=true \
+  go test -race -count=1 ./internal/events ./cmd/mail-prune ./cmd/mail-backup
+NGINX_BIN="$(command -v nginx)" ICLOUD_API_CUTOVER_TEST=true YUOND_SOAK_SECONDS=180 \
+  go test -timeout 10m -count=1 -v -run '^TestCutover$' ./cmd/icloud-api
 ```
 
-仓库保存源码和配置结构。恢复原有业务还需要独立保管的主密钥、数据库、安装状态、邮件归档、Maddy 数据、证书和运行凭据。已有数据环境不可通过生成新密钥代替原密钥。
+历史差分测试另需 `npm run reference:v76`。它从本地 Git 历史提取固定提交到忽略目录，缺少该提交会停止。旧测试依赖只装在隔离环境中，不复制进运行镜像。
 
 ## 管理端发布与回滚
 

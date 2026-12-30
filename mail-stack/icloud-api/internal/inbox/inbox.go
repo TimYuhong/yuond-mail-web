@@ -1,5 +1,5 @@
 // Package inbox reads archived delivery headers and the mail viewer's live
-// SQLite flags. It never opens MIME files, changes read state or returns OTPs.
+// SQLite flags. Its query path never opens MIME files, changes read state or returns OTPs.
 package inbox
 
 import (

@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,51 +32,141 @@ func env(name, def string) string {
 }
 
 func main() {
-	cfg := relay.FromEnv()
-	cfg.Host = env("MADDY_IMAP_CONNECT_HOST", "127.0.0.1")
-	defaultGroup, err := strconv.Atoi(env("MADDY_ADMIN_GID", "10001"))
-	if err != nil {
-		log.Fatal("invalid MADDY_ADMIN_GID")
-	}
-	group := flag.Int("gid", defaultGroup, "socket group")
-	flag.StringVar(&cfg.Socket, "socket", cfg.Socket, "Unix socket")
-	conf := flag.String("conf", env("MADDY_CONF_PATH", "/opt/maddy/data/maddy.conf"), "Maddy configuration mounted in /data")
-	script := flag.String("add-script", os.Getenv("MADDY_ADD_DOMAIN_SCRIPT"), "optional legacy add-domain executable (absolute path)")
-	flag.Parse()
-	if *group < 0 || cfg.Port < 1 || cfg.Port > 65535 || !filepath.IsAbs(*conf) || !filepath.IsAbs(cfg.Socket) || (*script != "" && !filepath.IsAbs(*script)) {
-		log.Fatal("invalid helper configuration")
-	}
-	h := &host{cfg: cfg, conf: *conf, lock: env("MADDY_LOCK_FILE", filepath.Join(filepath.Dir(cfg.Socket), "add-domain.lock")),
-		container: env("MADDY_CONTAINER", "maddy"), script: *script, run: command, login: cfg.Verify}
-	h.ready = h.waitReady
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := serve(ctx, h, *group); err != nil {
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
 		log.Fatal(err)
 	}
 }
 
-func listen(path string, gid int) (*net.UnixListener, error) {
-	dir := filepath.Dir(path)
+// Maintenance commands are host-local only. The Unix protocol exposes
+// three fixed actions and never accepts paths, container names or executables.
+func run(ctx context.Context, args []string, out io.Writer) error {
+	cfg := relay.FromEnv()
+	cfg.Host = env("MADDY_IMAP_CONNECT_HOST", "127.0.0.1")
+	defaultGroup, err := strconv.Atoi(env("MADDY_ADMIN_GID", "10001"))
+	if err != nil {
+		return errors.New("invalid MADDY_ADMIN_GID")
+	}
+	fs := flag.NewFlagSet("maddy-admin-helper", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: maddy-admin-helper [flags] [add-domain DOMAIN | sync-cert]")
+		fs.PrintDefaults()
+	}
+	group := fs.Int("gid", defaultGroup, "socket group")
+	fs.StringVar(&cfg.Socket, "socket", cfg.Socket, "Unix socket")
+	conf := fs.String("conf", env("MADDY_CONF_PATH", "/opt/maddy/data/maddy.conf"), "Maddy configuration mounted in /data")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *group < 0 || uint64(*group) >= 1<<32-1 || cfg.Port < 1 || cfg.Port > 65535 || !filepath.IsAbs(*conf) || !filepath.IsAbs(cfg.Socket) || !containerName.MatchString(cfg.SNI) {
+		return errors.New("invalid helper configuration")
+	}
+	h := &host{cfg: cfg, conf: *conf, lock: env("MADDY_LOCK_FILE", filepath.Join(filepath.Dir(cfg.Socket), "add-domain.lock")),
+		container: env("MADDY_CONTAINER", "maddy"), run: command, login: cfg.Verify}
+	if !containerName.MatchString(h.container) || !filepath.IsAbs(h.lock) || h.lock == h.conf || h.lock == cfg.Socket {
+		return errors.New("invalid container or lock")
+	}
+	h.ready = h.waitReady
+	var domain string
+	switch {
+	case fs.NArg() == 0:
+	case fs.NArg() == 1 && fs.Arg(0) == "sync-cert":
+	case fs.NArg() == 2 && fs.Arg(0) == "add-domain":
+		domain, err = relay.Domain(fs.Arg(1))
+		if err != nil {
+			return err
+		}
+	default:
+		return errors.New("expected add-domain DOMAIN, sync-cert or no arguments")
+	}
+	// Both the daemon and the wrappers use the same lock directory.
+	if fs.NArg() > 0 {
+		if err := socketDir(filepath.Dir(cfg.Socket), *group); err != nil {
+			return err
+		}
+	}
+	if fs.Arg(0) == "sync-cert" {
+		src := env("MADDY_CERT_DIR", filepath.Join("/etc/letsencrypt/live", cfg.SNI))
+		if !filepath.IsAbs(src) {
+			return errors.New("invalid certificate directory")
+		}
+		return h.syncCert(ctx, src)
+	}
+	if h.cfg.Password, err = hostPassword(cfg.Password); err != nil {
+		return err
+	}
+	if domain != "" {
+		r := h.handle(ctx, relay.Request{Action: "add_domain", Domain: domain})
+		if !r.OK {
+			return errors.New(r.Error)
+		}
+		_, err = fmt.Fprintf(out, "域名 %s 已接入，IMAP 主机 %s，端口 %d，账号 %s\n", r.Domain, cfg.SNI, cfg.Port, r.Mailbox)
+		return err
+	}
+	return serve(ctx, h, *group)
+}
+
+func hostPassword(fallback string) (string, error) {
+	path := os.Getenv("MADDY_IMAP_PASSWORD_FILE")
+	if path == "" && fallback != "" {
+		return fallback, nil
+	}
+	explicit := path != ""
+	if !explicit {
+		path = "/etc/yuond/maddy-imap-password"
+	}
+	invalid := errors.New("expected a private IMAP password file")
+	if !filepath.IsAbs(path) {
+		return "", invalid
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) && !explicit {
+		return "", nil
+	}
+	if err != nil {
+		return "", invalid
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return "", invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 4097))
+	value := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
+	if err != nil || len(data) > 4096 || value == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return "", invalid
+	}
+	return value, nil
+}
+
+func socketDir(dir string, gid int) error {
 	// Never chmod/chown an existing parent, even if a misconfigured
 	// --socket points directly into a shared system directory.
 	if err := os.Mkdir(dir, 0750); err == nil {
 		if err := os.Chown(dir, -1, gid); err != nil {
-			return nil, err
+			return err
 		}
 		if err := os.Chmod(dir, 0750); err != nil {
-			return nil, err
+			return err
 		}
 	} else if !os.IsExist(err) {
-		return nil, err
+		return err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0750 {
-		return nil, errors.New("socket requires a dedicated directory with mode 0750")
+		return errors.New("socket requires a dedicated directory with mode 0750")
 	}
 	st := info.Sys().(*syscall.Stat_t)
 	if st.Uid != uint32(os.Geteuid()) || st.Gid != uint32(gid) {
-		return nil, errors.New("unexpected socket directory owner or group")
+		return errors.New("unexpected socket directory owner or group")
+	}
+	return nil
+}
+
+func listen(path string, gid int) (*net.UnixListener, error) {
+	if err := socketDir(filepath.Dir(path), gid); err != nil {
+		return nil, err
 	}
 	// A running helper owns its socket. Only unlink a definitely stale socket,
 	// never a regular file, symlink, inaccessible endpoint or busy listener.
@@ -133,10 +226,15 @@ func serve(ctx context.Context, h *host, gid int) error {
 		case workers <- struct{}{}:
 			wg.Go(func() { defer func() { <-workers }(); h.respond(ctx, c) })
 		default:
+			// Preserve the legacy one-line busy response and bound a slow reader.
+			if c.SetWriteDeadline(time.Now().Add(200*time.Millisecond)) == nil {
+				_ = json.NewEncoder(c).Encode(failure("server busy"))
+			}
 			c.Close()
 		}
 	}
 }
+
 func (h *host) respond(ctx context.Context, c net.Conn) {
 	defer c.Close()
 	if c.SetReadDeadline(time.Now().Add(4*time.Second)) != nil {

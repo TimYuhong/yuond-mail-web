@@ -1,7 +1,17 @@
 # Overlay for a source build without machine-specific binary mounts.
 services:
   icloud-api:
+    environment:
+      ICLOUD_API_COOKIE_SECURE: "true"
+      PUBLIC_SHORT_ORIGIN: ${PUBLIC_SHORT_ORIGIN:?set public short link origin}
     mem_limit: 768m
     memswap_limit: 1536m
     extra_hosts:
       - "mail.example.org:host-gateway"
+    volumes:
+      - type: bind
+        source: /run/maddy-admin
+        target: /run/maddy-admin
+        read_only: true
+        bind:
+          create_host_path: false

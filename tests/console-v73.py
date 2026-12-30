@@ -219,7 +219,7 @@ def before_events():
     lab["seed"](dsn, None, 0)
     v["fixtures"](dsn, comp.archive, 60000, 0)
     migration = (
-        Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer/migrations/001_mail_events.sql"
+        Path(__file__).resolve().parents[1] / "mail-stack/icloud-api/migrations/001_mail_events.sql"
     )
     with psycopg.connect(dsn, autocommit=True) as db:
         db.execute(migration.read_text())

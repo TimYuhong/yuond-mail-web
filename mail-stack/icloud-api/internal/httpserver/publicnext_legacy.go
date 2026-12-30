@@ -36,7 +36,7 @@ func legacyEntry(c *gin.Context, status int, dir, address string, short bool) {
 	}
 	raw, err := root.ReadFile(name)
 	page := string(raw)
-	if err != nil || !strings.Contains(page, `data-reader-legacy="v1"`) || strings.Count(page, "<script>") != 1 || strings.Count(page, "</script>") != 1 {
+	if err != nil || !validLegacyPage(page) {
 		c.Status(503)
 		return
 	}

@@ -3,7 +3,6 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,64 +11,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"icloud-api/internal/inbox"
 	"icloud-api/internal/viewer"
 )
 
-// The viewer is a read-only consumer. Opening a message is a conditional
-// write, so only the existing state owner commits it and invalidates caches.
+// The reader is shared by admin, public and event routes. Only explicit
+// admin opens receive an authenticated write capability.
 type viewerService struct {
 	*viewer.Reader
-	writer string
-	client *http.Client
-}
-
-func (s *Server) SetViewer(reader *viewer.Reader, origin string) error {
-	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-		(u.Path != "" && u.Path != "/") || (u.Hostname() != "uapi-mail-viewer" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
-		return errors.New("ICLOUD_API_VIEWER_ORIGIN must be the internal viewer service or loopback HTTP origin")
-	}
-	if s.inbox == nil || reader == nil {
-		return errors.New("missing inbox or viewer reader")
-	}
-	// No environment proxy, redirects, cookie jar or user-supplied host.
-	s.viewer = &viewerService{Reader: reader, writer: "http://" + u.Host + s.cfg.AdminPath + "/api/v1/mail-box",
-		client: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			Transport: &http.Transport{MaxConnsPerHost: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}}}
-	return nil
-}
-
-func (v *viewerService) markRead(cookie *http.Cookie) viewer.MarkRead {
-	return func(ctx context.Context, aliasID int64, id int64, address string) error {
-		if marked, err := v.AlreadyRead(ctx, aliasID, id); err != nil || marked {
-			return err
-		}
-		path := v.writer + "/messages/" + strconv.FormatInt(id, 10) + "/read?address=" + url.QueryEscape(address)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, nil)
-		if err != nil {
-			return err
-		}
-		req.AddCookie(cookie)
-		req.Header.Set("X-Yuond-Delivery-Alias", strconv.FormatInt(aliasID, 10))
-		res, err := v.client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		switch res.StatusCode {
-		case 204:
-			return nil
-		case 401:
-			return &inbox.Error{Status: 401, Detail: "unauthorized"}
-		case 409:
-			return &inbox.Error{Status: 409, Detail: "delivery changed"}
-		case 404:
-			return &inbox.Error{Status: 404, Detail: "message not found"}
-		default:
-			return &inbox.Error{Status: 502, Detail: "read state update failed"}
-		}
-	}
+	markRead func(*http.Cookie) viewer.MarkRead
 }
 
 func (s *Server) registerViewer(group *gin.RouterGroup) {
@@ -179,9 +128,6 @@ func (s *Server) viewMail(c *gin.Context, path string) {
 			return
 		}
 		mark := v.markRead(cookie)
-		if s.next != nil {
-			mark = s.nextMarkRead
-		}
 		if path == "/messages/:id/html" {
 			doc, err := v.HTML(ctx, address, id, mark)
 			if err != nil {

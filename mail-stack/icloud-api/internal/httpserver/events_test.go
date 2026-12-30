@@ -26,7 +26,7 @@ func eventFixture(t *testing.T) (*adminAPITestEnv, *http.Cookie) {
 	t.Setenv("SSE_AUTH_RECHECK_S", "0.16")
 	t.Setenv("SSE_MAX_PER_ALIAS", "2")
 	t.Setenv("SSE_MAX_CLIENTS", "8")
-	t.Setenv("ICLOUD_API_SWAGGER_DIR", filepath.Join("..", "..", "..", "uapi-mail-viewer", "app", "static", "swagger-ui"))
+	t.Setenv("ICLOUD_API_SWAGGER_DIR", filepath.Join("..", "..", "swagger-ui"))
 	t.Setenv("PUBLIC_SHORT_ORIGIN", "")
 	e := newAdminAPITestEnv(t)
 	cookie, _, _ := e.createSession(t, "synthetic", "synthetic-only")

@@ -17,7 +17,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${ICLOUD_API_PORT:-8080}:8080"
+      - "127.0.0.1:${ICLOUD_API_PORT:-20017}:8080"
       - "127.0.0.1:${ICLOUD_API_IMAPS_PORT:-1993}:1993"
     # Docker Desktop's host resolver can return Gmail IPs that this network
     # cannot reach. Google's resolver currently returns two reachable IMAP IPs.
@@ -28,6 +28,7 @@ services:
     # answer. Keep several currently reachable Gmail IMAP endpoints as a
     # fallback; Go's dialer will try the returned addresses in order.
     extra_hosts:
+      - "host.docker.internal:host-gateway"
       - "imap.gmail.com:142.250.99.108"
       - "imap.gmail.com:142.250.99.109"
       - "imap.gmail.com:74.125.20.108"
@@ -38,6 +39,21 @@ services:
       - "imap.gmail.com:192.179.26.109"
     environment:
       GIN_MODE: release
+      ICLOUD_API_VIEWER_OWNER: "true"
+      ICLOUD_API_INBOX_STATE_PATH: /app/viewer/mail-viewer-reads.db
+      ICLOUD_API_INIT_EMPTY_STATE: ${ICLOUD_API_INIT_EMPTY_STATE:-true}
+      ICLOUD_API_PUBLIC_DIR: /app/reader
+      ICLOUD_API_SWAGGER_DIR: /app/swagger-ui
+      ICLOUD_API_EVENTS_ENABLED: "true"
+      ICLOUD_API_IDLE_ENABLED: ${ICLOUD_API_IDLE_ENABLED:-true}
+      IDLE_ADAPTIVE_SYNC: "1"
+      PUBLIC_SHORT_ORIGIN: ${PUBLIC_SHORT_ORIGIN:-}
+      MADDY_ADMIN_SOCKET: /run/maddy-admin/admin.sock
+      MADDY_IMAP_HOST: ${MADDY_IMAP_HOST:-192.0.2.10}
+      MADDY_IMAP_PORT: ${MADDY_IMAP_PORT:-993}
+      MADDY_IMAP_SNI: ${MADDY_IMAP_SNI:-mail.example.org}
+      MADDY_IMAP_USER: ${MADDY_IMAP_USER:-}
+      MADDY_IMAP_PASSWORD: ${MADDY_IMAP_PASSWORD:-}
       ICLOUD_API_ADDR: 0.0.0.0:8080
       ICLOUD_API_DATABASE_CONFIG_DIR: /run/icloud-api-database
       ICLOUD_API_INSTALLATION_STATE_DIR: /run/icloud-api-installation
@@ -64,13 +80,10 @@ services:
       ICLOUD_API_SHUTDOWN_TIMEOUT: ${ICLOUD_API_SHUTDOWN_TIMEOUT:-10s}
       ICLOUD_API_MAX_MESSAGE_BYTES: ${ICLOUD_API_MAX_MESSAGE_BYTES:-104857600}
       ICLOUD_API_MAX_BODY_BYTES: ${ICLOUD_API_MAX_BODY_BYTES:-524288}
-      # Cloudflare catch-all forwarding through Gmail keeps the alias in To,
-      # while Delivered-To points at the physical Gmail inbox.
-      ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS: ${ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS:-true}
-      # The port is published on host loopback only. Trust the Docker bridge so
-      # the 1Panel proxy's X-Forwarded-For value can restore the client IP.
-      # Override this with the exact bridge gateway or CIDR when known.
-      ICLOUD_API_TRUSTED_PROXIES: ${ICLOUD_API_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # Only opt into recipient fallback after validating the forwarding path.
+      ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS: ${ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS:-false}
+      # Accept forwarded client IPs only from explicitly configured proxy hops.
+      ICLOUD_API_TRUSTED_PROXIES: "${ICLOUD_API_TRUSTED_PROXIES:-}"
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - postgres_socket:/var/run/postgresql:ro
@@ -79,6 +92,13 @@ services:
       - icloud_api_data:/app/legacy:ro
       - icloud_api_keys:/app/keys
       - icloud_api_mail_archive:/app/mail-archive
+      - ${ICLOUD_API_VIEWER_VOLUME:-viewer_state}:/app/viewer
+      - type: bind
+        source: ${ICLOUD_API_READER_DIR:-../../dist-reader}
+        target: /app/reader
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -132,6 +152,7 @@ services:
       start_period: 10s
 
 volumes:
+  viewer_state:
   postgres_data:
   postgres_socket:
   postgres_config:

@@ -1,0 +1,12 @@
+[Unit]
+Description=Yuond Mail backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+TimeoutStartSec=2h
+ExecStart=/usr/bin/flock -n /run/lock/yuond-mail-maintenance.lock /opt/ops/backup-postgres.sh

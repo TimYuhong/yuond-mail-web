@@ -23,15 +23,16 @@ import (
 )
 
 type host struct {
-	beforeCreate                  func(relay.Response) error
-	cfg                           relay.Config
-	conf, lock, container, script string
-	run                           func(context.Context, string, string, ...string) (string, error)
-	login                         func(context.Context, string, string) (uint32, error)
-	ready                         func(context.Context) error
+	beforeCreate          func(relay.Response) error
+	cfg                   relay.Config
+	conf, lock, container string
+	run                   func(context.Context, string, string, ...string) (string, error)
+	login                 func(context.Context, string, string) (uint32, error)
+	ready                 func(context.Context) error
 }
 
 var (
+	containerName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 	domainsLine   = regexp.MustCompile(`(?m)^[ \t]*\$\(local_domains\)[ \t]*=[ \t]*([^\r\n#]*)`)
 	routingHeader = regexp.MustCompile(`(?m)^[ \t]*msgpipeline[ \t]+local_routing[ \t]*\{[ \t]*\r?\n`)
 )
@@ -71,8 +72,11 @@ func update(conf, d, part string) (string, error) {
 		return "", errors.New("local_routing not configured")
 	}
 	addr := part + "@" + d
-	entry := regexp.MustCompile(`(?mi)^[ \t]*destination[ \t]+` + regexp.QuoteMeta(addr) + `[ \t]*\{`)
-	if entry.MatchString(conf) {
+	exists, err := hasDestination(conf[header[1]:], addr)
+	if err != nil {
+		return "", err
+	}
+	if exists {
 		return conf, nil
 	}
 	nl := "\n"
@@ -83,11 +87,60 @@ func update(conf, d, part string) (string, error) {
 	return conf[:header[1]] + rule + conf[header[1]:], nil
 }
 
+// Match only a top-level rule in local_routing. Other pipelines,
+// nested rewrites, quoted delimiters and comments do not establish delivery.
+func hasDestination(block, addr string) (bool, error) {
+	entry := regexp.MustCompile(`(?i)^[ \t]*destination[ \t]+` + regexp.QuoteMeta(addr) + `[ \t]*\{`)
+	depth := 1
+	found := false
+	for line := range strings.SplitSeq(block, "\n") {
+		if depth == 1 && entry.MatchString(line) {
+			found = true
+		}
+		var quote rune
+		escape := false
+		for _, c := range line {
+			if escape {
+				escape = false
+				continue
+			}
+			if c == '\\' {
+				escape = true
+				continue
+			}
+			if quote != 0 {
+				if quote == c {
+					quote = 0
+				}
+				continue
+			}
+			if c == '#' {
+				break
+			}
+			switch c {
+			case '\'', '"':
+				quote = c
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					return found, nil
+				}
+			}
+		}
+	}
+	return false, errors.New("incomplete local_routing block")
+}
+
 func failure(msg string) relay.Response { return relay.Response{Error: msg} }
 
 func (h *host) handle(ctx context.Context, req relay.Request) relay.Response {
 	switch req.Action {
 	case "list_domains":
+		if st, err := os.Lstat(h.conf); err != nil || !st.Mode().IsRegular() {
+			return failure("invalid configuration path")
+		}
 		conf, err := os.ReadFile(h.conf)
 		if err != nil {
 			return failure("cannot read maddy.conf")
@@ -107,14 +160,6 @@ func (h *host) handle(ctx context.Context, req relay.Request) relay.Response {
 		if err != nil {
 			return failure(err.Error())
 		}
-	} else if h.script != "" {
-		// Explicit compatibility adapter only. The existing script owns flock.
-		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
-		if _, err := h.run(ctx, "", h.script, d); err != nil {
-			return failure("add-domain script failed")
-		}
-		return relay.Response{OK: true, Domain: d, Mailbox: "inbox@" + d}
 	}
 	limit := 48 * time.Second
 	if part == "" {
@@ -130,15 +175,24 @@ func (h *host) handle(ctx context.Context, req relay.Request) relay.Response {
 	return h.apply(ctx, d, part)
 }
 
-// Same advisory lock as add-domain.sh, including concurrent helper processes.
+// Shared by credential provisioning, direct host commands and certificate publication.
 func acquire(ctx context.Context, path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, err
 	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("invalid lock")
+	}
 	timeout, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for {
+		if err := timeout.Err(); err != nil {
+			f.Close()
+			return nil, err
+		}
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			return f, nil
@@ -302,7 +356,18 @@ func (h *host) apply(ctx context.Context, d, part string) (resp relay.Response) 
 // Verify a sibling file using the running server's own version, then atomically
 // publish. Preserve the old inode's owner and mode (Maddy may run as non-root).
 func (h *host) install(ctx context.Context, info os.FileInfo, content []byte, verify bool) error {
-	dir := filepath.Dir(h.conf)
+	var check func(string) error
+	if verify {
+		check = func(path string) error {
+			_, err := h.run(ctx, "", "docker", "exec", h.container, "maddy", "-config", "/data/"+filepath.Base(path), "verify-config")
+			return err
+		}
+	}
+	return publish(h.conf, info, info.Mode().Perm(), content, check)
+}
+
+func publish(target string, info os.FileInfo, mode os.FileMode, content []byte, check func(string) error) error {
+	dir := filepath.Dir(target)
 	f, err := os.CreateTemp(dir, ".yuond-maddy-*")
 	if err != nil {
 		return err
@@ -310,16 +375,16 @@ func (h *host) install(ctx context.Context, info os.FileInfo, content []byte, ve
 	path := f.Name()
 	defer os.Remove(path)
 	defer f.Close()
-	if _, err := f.Write(content); err != nil {
+	if _, err = f.Write(content); err != nil {
 		return err
 	}
-	if os.Geteuid() == 0 {
-		stat := info.Sys().(*syscall.Stat_t)
-		if err = f.Chown(int(stat.Uid), int(stat.Gid)); err != nil {
+	if info != nil && os.Geteuid() == 0 {
+		st := info.Sys().(*syscall.Stat_t)
+		if err = f.Chown(int(st.Uid), int(st.Gid)); err != nil {
 			return err
 		}
 	}
-	if err = f.Chmod(info.Mode().Perm()); err != nil {
+	if err = f.Chmod(mode); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {
@@ -328,12 +393,12 @@ func (h *host) install(ctx context.Context, info os.FileInfo, content []byte, ve
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if verify {
-		if _, err = h.run(ctx, "", "docker", "exec", h.container, "maddy", "-config", "/data/"+filepath.Base(path), "verify-config"); err != nil {
+	if check != nil {
+		if err = check(path); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(path, h.conf); err != nil {
+	if err = os.Rename(path, target); err != nil {
 		return err
 	}
 	if d, err := os.Open(dir); err == nil {
@@ -371,13 +436,13 @@ func (h *host) waitReady(ctx context.Context) error {
 	}
 }
 
-type commandOutput struct{ bytes.Buffer }
+type commandOutput struct{ data bytes.Buffer }
 
 func (o *commandOutput) Write(p []byte) (int, error) {
-	if o.Len()+len(p) > 4<<20 {
+	if o.data.Len()+len(p) > 4<<20 {
 		return 0, io.ErrShortWrite
 	}
-	return o.Buffer.Write(p)
+	return o.data.Write(p)
 }
 
 func command(ctx context.Context, stdin, name string, args ...string) (string, error) {
@@ -397,5 +462,5 @@ func command(ctx context.Context, stdin, name string, args ...string) (string, e
 		}
 		return "", err
 	}
-	return out.String(), nil
+	return out.data.String(), nil
 }

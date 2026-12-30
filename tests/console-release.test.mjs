@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,4 +121,23 @@ test('HTTP gate rejects HTML fallback, redirects, 404 and stale bytes before swi
   await publish();
   assert.deepEqual(requests.sort(), ['/admin/assets/b.js', '/admin/assets/lazy-b.js', '/admin/assets/shared.css']);
   assert.equal(index(web), index(b));
+});
+
+test('public files stay readable under restrictive publisher umasks', { skip: process.platform === 'win32' }, t => {
+  const root = mkdtempSync(join(tmpdir(), 'yuond-mode-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = build(root, 'live');
+  const original = process.umask();
+  try {
+    for (const mask of [0o077, 0o027, 0o022]) {
+      process.umask(mask);
+      const web = join(root, String(mask));
+      release('publish', source, web);
+      for (const dir of ['', 'assets']) assert.equal(statSync(join(web, dir)).mode & 0o777, 0o755);
+      for (const file of ['index.html', 'assets/live.js', 'assets/lazy-live.js', 'assets/shared.css'])
+        assert.equal(statSync(join(web, file)).mode & 0o777, 0o644);
+    }
+  } finally {
+    process.umask(original);
+  }
 });

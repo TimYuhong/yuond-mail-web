@@ -46,7 +46,7 @@ func (s *Server) SetNext(box *viewer.Reader, state *sql.DB) error {
 		}
 	}
 	s.next = &nextService{archive: s.store.DB(), state: state, box: box, cipher: s.cipher, origin: origin}
-	s.viewer = &viewerService{Reader: box}
+	s.viewer = &viewerService{Reader: box, markRead: func(*http.Cookie) viewer.MarkRead { return s.nextMarkRead }}
 	return nil
 }
 

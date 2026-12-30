@@ -70,7 +70,7 @@ def server(binary, work):
 @contextmanager
 def inbox_proxy(binary, python_port, go_port, *, pilot=None):
     """Both real upstreams, only their test-only admin prefixes differ."""
-    templates = REPO / "mail-stack/nginx"
+    templates = REPO / "tests/.v76-reference/mail-stack/nginx"
     template = (templates / "console.conf.example").read_text(encoding="utf-8")
     start = template.index("    location ^~ /__ADMIN_PATH__/admin/api/v1/mail-box/ {")
     viewer = template[start:template.index("\n    }", start) + 6].replace("__ADMIN_PATH__", "console-test")
@@ -83,7 +83,9 @@ def inbox_proxy(binary, python_port, go_port, *, pilot=None):
         viewer = (viewer_template.replace("/__ADMIN_PATH__/admin", "/admin") if pilot
                   else viewer.replace("/console-test/admin", "/admin"))
     if pilot == "owner":
-        viewer = viewer.replace("backend_mail_viewer", "backend_icloud_api")
+        active = (REPO / "mail-stack/nginx/console.conf.example").read_text(encoding="utf-8")
+        start = active.index("    location ^~ /__ADMIN_PATH__/admin/api/v1/mail-box/ {")
+        viewer = active[start:active.index("\n    }", start) + 6].replace("/__ADMIN_PATH__/admin", "/admin")
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]

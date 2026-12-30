@@ -8,7 +8,7 @@ from random import Random
 import sys
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/.v76-reference/mail-stack/uapi-mail-viewer"))
 from app import db
 
 # Both aliases receive all three archive IDs. Each write sees a different

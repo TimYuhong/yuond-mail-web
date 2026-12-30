@@ -26,7 +26,7 @@
 
 - 服务端遵循 V7.3 独占模式。原写入端停用后才可设置 `ICLOUD_API_VIEWER_OWNER=true`，指向已初始化且已迁移的 `ICLOUD_API_INBOX_STATE_PATH`，不同时设置 `ICLOUD_API_VIEWER_ORIGIN`。域名接入需启用 `ICLOUD_API_IDLE_ENABLED=true`。保持原密钥文件，沿用 SQLite 的 `staged_maddy_relays`。核对旧表以 `address` 为主键，包含 `version`、`state`，保留 `lower(address)` 唯一索引。
 - 两端一致配置 `MADDY_ADMIN_SOCKET`（默认 `/run/maddy-admin/admin.sock`）、`MADDY_IMAP_SNI` 和 `MADDY_IMAP_PORT`（默认 993）。自建域名密码 `MADDY_IMAP_PASSWORD` 由运行环境私密注入两端。Go 服务的 `MADDY_IMAP_HOST` 指向可达的 Maddy。主机助手使用 `MADDY_IMAP_CONNECT_HOST`（默认 `127.0.0.1`）。独立转发密码由助手生成。示例中的主机和域名不能直接用作实际配置。
-- 在 `mail-stack/icloud-api` 下构建 `go build -mod=readonly -o /tmp/maddy-admin-helper ./cmd/maddy-admin-helper`。助手仅适用于 Linux。作为独立宿主机进程运行，专用 socket 目录需为助手用户所有、组为配置的 GID、权限 0750，助手会创建不存在的末级目录，socket 权限为 0660。Go Web 进程只需要挂载该目录，禁止向 Web 容器开放 Docker socket。助手支持 `--socket`、`--gid`、`--conf`、`--add-script`。主机变量 `MADDY_ADMIN_GID` 默认 `10001`，`MADDY_CONF_PATH` 默认 `/opt/maddy/data/maddy.conf`，`MADDY_CONTAINER` 默认 `maddy`，`MADDY_LOCK_FILE` 默认 socket 目录中的 `add-domain.lock`。配置目录在容器内挂载到 `/data`。仅在显式设置 `MADDY_ADD_DOMAIN_SCRIPT` 或 `--add-script` 时调用原有脚本，脚本负责自己的互斥与凭据加载。
+- 在 `mail-stack/icloud-api` 下构建 `go build -mod=readonly -o /tmp/maddy-admin-helper ./cmd/maddy-admin-helper`。助手仅适用于 Linux。作为独立宿主机进程运行，专用 socket 目录需为助手用户所有、组为配置的 GID、权限 0750，助手会创建不存在的末级目录，socket 权限为 0660。Go Web 进程只需要挂载该目录，禁止向 Web 容器开放 Docker socket。助手支持 `--socket`、`--gid`、`--conf`。主机变量 `MADDY_ADMIN_GID` 默认 `10001`，`MADDY_CONF_PATH` 默认 `/opt/maddy/data/maddy.conf`，`MADDY_CONTAINER` 默认 `maddy`，`MADDY_LOCK_FILE` 默认 socket 目录中的 `add-domain.lock`。配置目录在容器内挂载到 `/data`。V7.7 已移除外部脚本回调，安装前阅读[宿主机助手说明](console-v7.7-helper.md)。
 - 回退时停止 Go 写入及助手，保留主密钥、PG 和 WAL 的一致备份。确认无未完成的主机操作后再恢复旧助手和旧写入进程。切换程序版本不会撤销已经成功添加的域名和转发绑定。本分支未改线上 systemd 单元、定时清理或证书脚本。
 
 ## 隔离验证

@@ -6,8 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
+
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"icloud-api/internal/inbox"
 	"icloud-api/internal/viewer"
@@ -17,7 +21,7 @@ func TestViewerOptIn(t *testing.T) {
 	env := newAdminAPITestEnv(t)
 	reader := viewer.New(nil, nil, t.TempDir())
 	defer reader.Close()
-	const origin = "http://uapi-mail-viewer:20019"
+	const origin = "http://127.0.0.1:20019"
 	if env.server.SetViewer(reader, origin) == nil {
 		t.Fatal("accepted without read-state store")
 	}
@@ -95,4 +99,52 @@ func TestViewerWriteReceipt(t *testing.T) {
 			t.Fatalf("write response %d yielded %v", response, err)
 		}
 	}
+}
+
+// The old HTTP write receipt is compiled only for the V7.2 differential fixture.
+func (s *Server) SetViewer(reader *viewer.Reader, origin string) error {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		(u.Path != "" && u.Path != "/") || (u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
+		return errors.New("test receipt must use loopback HTTP")
+	}
+	if s.inbox == nil || reader == nil {
+		return errors.New("missing inbox or viewer reader")
+	}
+	// No environment proxy, redirects, cookie jar or user-supplied host.
+	writer := "http://" + u.Host + s.cfg.AdminPath + "/api/v1/mail-box"
+	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{MaxConnsPerHost: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}}
+	s.viewer = &viewerService{Reader: reader, markRead: func(cookie *http.Cookie) viewer.MarkRead {
+		return func(ctx context.Context, aliasID int64, id int64, address string) error {
+			if marked, err := reader.AlreadyRead(ctx, aliasID, id); err != nil || marked {
+				return err
+			}
+			path := writer + "/messages/" + strconv.FormatInt(id, 10) + "/read?address=" + url.QueryEscape(address)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, nil)
+			if err != nil {
+				return err
+			}
+			req.AddCookie(cookie)
+			req.Header.Set("X-Yuond-Delivery-Alias", strconv.FormatInt(aliasID, 10))
+			res, err := client.Do(req)
+			if err != nil {
+				return err
+			}
+			defer res.Body.Close()
+			switch res.StatusCode {
+			case 204:
+				return nil
+			case 401:
+				return &inbox.Error{Status: 401, Detail: "unauthorized"}
+			case 409:
+				return &inbox.Error{Status: 409, Detail: "delivery changed"}
+			case 404:
+				return &inbox.Error{Status: 404, Detail: "message not found"}
+			default:
+				return &inbox.Error{Status: 502, Detail: "read state update failed"}
+			}
+		}
+	}}
+	return nil
 }

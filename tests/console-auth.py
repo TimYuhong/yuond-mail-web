@@ -66,7 +66,7 @@ def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
                 if hasattr(comparison, "before_events"):
                     env["ICLOUD_API_EVENTS_ENABLED"] = "true"
                 env.update(ICLOUD_API_PUBLIC_DIR=str(module.parents[1] / "dist-reader"),
-                           ICLOUD_API_SWAGGER_DIR=str(module.parent / "uapi-mail-viewer/app/static/swagger-ui"),
+                           ICLOUD_API_SWAGGER_DIR=str(module / "swagger-ui"),
                            SSE_AUTH_RECHECK_S="0.25", SSE_HEARTBEAT_S="0.1")
             elif getattr(comparison, "viewer_port", None):
                 comparison.archive = Path(temp) / "archive"
@@ -154,7 +154,7 @@ def _check_viewer(session_url, cookie, expected):
     from unittest.mock import patch
     from fastapi import Depends, FastAPI
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/.v76-reference/mail-stack/uapi-mail-viewer"))
     try:
         from app import main
     finally:

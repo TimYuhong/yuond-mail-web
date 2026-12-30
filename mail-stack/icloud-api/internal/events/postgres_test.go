@@ -2,16 +2,17 @@ package events
 
 import (
 	"context"
-	"crypto/rand"
+
 	"database/sql"
-	"fmt"
-	"net"
+
 	"os"
-	"os/exec"
+
 	"path/filepath"
-	"strings"
+
 	"testing"
 	"time"
+
+	"icloud-api/internal/testpg"
 )
 
 // Absolutely no caller-supplied DSN. Only a disposable PostgreSQL cluster in
@@ -21,53 +22,7 @@ func eventDatabase(t *testing.T) *sql.DB {
 	if os.Getenv("ICLOUD_API_EVENTS_PG_TEST") != "true" {
 		t.Skip("enable ICLOUD_API_EVENTS_PG_TEST=true with initdb and pg_ctl on PATH")
 	}
-	dir, err := os.MkdirTemp("", "events-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	run := func(program string, args ...string) {
-		t.Helper()
-		c := exec.Command(program, args...)
-		c.Dir = dir
-		c.Env = []string{"LC_ALL=C", "HOME=" + dir}
-		for _, v := range os.Environ() {
-			if !strings.HasPrefix(v, "PG") && !strings.HasPrefix(v, "HOME=") && !strings.HasPrefix(v, "LC_ALL=") {
-				c.Env = append(c.Env, v)
-			}
-		}
-		if data, err := c.CombinedOutput(); err != nil {
-			if detail, ok := os.ReadFile(filepath.Join(dir, "postgres.log")); ok == nil {
-				t.Log(string(detail))
-			}
-			t.Fatalf("%s: %s: %v", program, data, err)
-		}
-	}
-	secret := rand.Text()
-	if err = os.WriteFile(filepath.Join(dir, "pw"), []byte(secret), 0600); err != nil {
-		t.Fatal(err)
-	}
-	run("initdb", "-D", "data", "-A", "scram-sha-256", "--pwfile=pw", "-E", "UTF8", "--no-locale", "-U", "synthetic")
-	if err = os.Remove(filepath.Join(dir, "pw")); err != nil {
-		t.Fatal(err)
-	}
-	sock, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := sock.Addr().(*net.TCPAddr).Port
-	sock.Close()
-	log := filepath.Join(dir, "postgres.log")
-	conf := fmt.Sprintf("listen_addresses='127.0.0.1'\nunix_socket_directories=''\nport=%d\nshared_buffers='32MB'\n", port)
-	if err = os.WriteFile(filepath.Join(dir, "data", "postgresql.auto.conf"), []byte(conf), 0600); err != nil {
-		t.Fatal(err)
-	}
-	run("pg_ctl", "start", "-w", "-D", "data", "-l", log)
-	t.Cleanup(func() { run("pg_ctl", "stop", "-D", "data", "-m", "immediate", "-w") })
-	for _, key := range []string{"PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR", "PGOPTIONS"} {
-		t.Setenv(key, "")
-	}
-	db, err := sql.Open("pgx", fmt.Sprintf("user=synthetic dbname=postgres sslmode=disable host=127.0.0.1 port=%d password=%s connect_timeout=3", port, secret))
+	db, err := sql.Open("pgx", testpg.Start(t)+"postgres?sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +58,7 @@ func TestPostgresOutbox(t *testing.T) {
 		stop()
 		t.Fatal("started without migration")
 	}
-	path := filepath.Join("..", "..", "..", "uapi-mail-viewer", "migrations", "001_mail_events.sql")
+	path := filepath.Join("..", "..", "migrations", "001_mail_events.sql")
 	migration, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

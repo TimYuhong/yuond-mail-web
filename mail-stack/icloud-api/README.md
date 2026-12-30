@@ -8,7 +8,7 @@
 `POST /oauth2/v2.0/token` 只为 IMAPS 的 XOAUTH2 登录签发一小时访问令牌，不构成第三种取件方式。服务签发的 API Key、IMAP 密码、client ID、refresh token 和 access token 都是本服务凭据，不是 Microsoft 凭据。
 
 > [!WARNING]
-> 本项目是非官方自托管工具，依赖 iCloud IMAP 和可能变化的 Apple Web 接口。上线前请使用可承受风险的账号验证登录、隐私邮箱目录同步和真实投递，并把 PostgreSQL、keys 卷与 mail archive 卷纳入同一个备份恢复点。本服务适合作为取码和邮件归档入口，不应成为重要邮件的唯一副本。
+> 本项目是非官方自托管工具，依赖 iCloud IMAP 和可能变化的 Apple Web 接口。上线前请使用可承受风险的账号验证登录、隐私邮箱目录同步和真实投递，并把 PostgreSQL、keys 卷、读信状态目录与 mail archive 卷纳入同一个备份恢复点。本服务适合作为取码和邮件归档入口，不应成为重要邮件的唯一副本。
 
 ## 核心能力
 
@@ -30,15 +30,17 @@ iCloud 主号 INBOX
 
 ## 快速启动
 
+V7.8 先从仓库根目录执行 `npm ci && npm run build:reader`，再进入本目录。容器内 HTTP 仍使用 8080。已有实例须先阅读[状态卷交接与回滚](../README.md#新环境准备)，保留原端口覆盖和项目名。下面的单文件组合适用于全新且不启用 Maddy 管理助手的隔离环境。
+
 要求 Docker Engine、Docker Compose v2。使用 iCloud 模式时，还需要可用的 iCloud 主号 App 专用密码；仅使用自定义邮箱模式时不需要。
 
 ```bash
 docker compose up -d --build --wait
 docker compose ps
-curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:20017/healthz
 ```
 
-HTTP 默认只发布在 `127.0.0.1:8080`，IMAPS 默认只发布在 `127.0.0.1:1993`。首次启动会在 keys 卷中生成管理员密码、随机管理路径、外部登记接口的 OAuth token、主密钥，以及本地持久化 IMAPS 自签证书。
+HTTP 默认只发布在 `127.0.0.1:20017`，IMAPS 默认只发布在 `127.0.0.1:1993`。首次启动会在 keys 卷中生成管理员密码、随机管理路径、外部登记接口的 OAuth token、主密钥，以及本地持久化 IMAPS 自签证书。
 
 ```bash
 docker compose exec -T icloud-api cat /app/keys/admin-password
@@ -49,7 +51,7 @@ docker compose exec -T icloud-api cat /app/keys/public-imap-cert.pem
 
 `admin-path` 的值形如 `/<32位小写十六进制>/admin/`。管理端由 Nginx 独立托管 React 静态文件。Go 只处理 API、健康检查及公开文档。管理 API 的首选入口是去掉该值结尾 `/` 后再拼接 `/api/v1`。OpenAPI 的 `{admin_path}` 变量则使用去掉首尾 `/` 的值。为兼容升级前客户端，同一套 JSON 管理 API 也保留在固定 `/admin/api/v1`；固定 `/admin` 不提供管理界面。登录成功会为两个 API 路径签发同一会话的受限 Cookie，两个入口都执行相同的登录限流、会话认证和 CSRF 校验。管理响应默认使用 `Cache-Control: no-store, private`，返回明文凭证的处理器会覆盖为 `no-store`。随机路径只能降低未授权扫描噪声，不应被当作访问控制边界。
 
-配置反向代理和 React 静态站点后，使用管理员账号和首次生成的密码登录，添加 iCloud 主号后同步或手动登记隐私邮箱。公开接口说明位于 <http://127.0.0.1:8080/docs/>，机器可读契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。
+配置反向代理和 React 静态站点后，使用管理员账号和首次生成的密码登录，添加 iCloud 主号后同步或手动登记隐私邮箱。公开接口说明位于 <http://127.0.0.1:20017/docs/>，机器可读契约见 [`docs/openapi.yaml`](docs/openapi.yaml)。
 
 ### 按目标数量生成 iCloud 隐私邮箱
 
@@ -175,7 +177,7 @@ ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=imap.example.com
 
 Compose 默认把 HTTP 和 IMAPS 都绑定在宿主机回环地址。对外服务时：
 
-1. 用 HTTPS 反向代理转发 `127.0.0.1:8080`，保留外部 `Host`、`Origin` 和协议。
+1. 用 HTTPS 反向代理转发 `127.0.0.1:20017`，保留外部 `Host`、`Origin` 和协议。
 2. 设置 `ICLOUD_API_COOKIE_SECURE=true`，并把 `ICLOUD_API_TRUSTED_PROXIES` 收紧为实际代理地址或网段。
 3. 通过防火墙受控开放 IMAPS；可把宿主机 `993` 映射到容器 `1993`，也可使用支持 TLS 透传的 TCP 代理。
 4. 将生产证书和私钥通过只读 bind mount、Compose secret 或受保护的 keys 卷提供给容器，再设置证书路径与服务器名称。
@@ -184,7 +186,7 @@ Nginx 的 HTTP 反向代理至少保留：
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:8080;
+    proxy_pass http://127.0.0.1:20017;
     proxy_set_header Host $http_host;
     proxy_set_header Origin $http_origin;
     proxy_set_header X-Real-IP $remote_addr;
@@ -221,7 +223,7 @@ location / {
 
 | 环境变量 | 默认值 | 说明 |
 | --- | ---: | --- |
-| `ICLOUD_API_PORT` | `8080` | Compose 的宿主机 HTTP 回环端口 |
+| `ICLOUD_API_PORT` | `20017` | Compose 的宿主机 HTTP 回环端口 |
 | `ICLOUD_API_IMAPS_PORT` | `1993` | Compose 的宿主机 IMAPS 回环端口 |
 | `ICLOUD_API_MAIL_CONTENT_LIMIT_BYTES` | `10737418240` | 全局 MIME 内容容量 |
 | `ICLOUD_API_MAX_MESSAGE_BYTES` | `104857600` | 单封邮件硬上限，最大 100 MiB |
@@ -236,7 +238,7 @@ location / {
 | `ICLOUD_API_SYNC_CONCURRENCY` | `3` | 同步并发数，范围 1–16 |
 | `ICLOUD_API_SESSION_TTL` | `8h` | 管理端会话有效期 |
 | `ICLOUD_API_COOKIE_SECURE` | `false` | HTTPS 生产部署应设为 `true` |
-| `ICLOUD_API_TRUSTED_PROXIES` | 私有网段 | 受信反向代理 IP/CIDR，生产环境应收紧 |
+| `ICLOUD_API_TRUSTED_PROXIES` | 空 | 仅填直接上游代理 IP 或精确 CIDR |
 | `ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS` | `false` | 是否接受弱收件人头；保持默认值 |
 | `TZ` | `Asia/Shanghai` | OTP API 输出时间所用时区 |
 
@@ -246,11 +248,13 @@ schema 升级后，服务会先校验主密钥，再按 alias ID 逐条事务补
 
 升级会保留 `latest_messages`、`consumed_messages`、`imap_seen_tasks`、`pending_alias_api_keys` 及 `api_key_prefix`。归档表与旧快照双写，旧邮件路由继续读取兼容快照；安装级 OAuth Token 配置也继续可用于 `/api/v1/aliases`。如果曾部署过 PR2 的前序 v7 版本，应从管理端重新复制 v2 的 OTP 与 recent-mail URL，以换用用途隔离 token；迁移前 legacy alias 已保存的 v1 直达链接不受影响。升级从既有游标建立归档基线，远端历史邮件不会回填。
 
-升级前必须同时备份 PostgreSQL、keys 卷和 mail archive 卷。不要只备份数据库：keys 卷包含主密钥、随机管理路径和本地 IMAPS 证书，mail archive 卷包含数据库所引用的 MIME 文件。使用卷快照时还应把 `postgres_data`、`postgres_config`、`installation_state`、`icloud_api_keys` 和 `icloud_api_mail_archive` 作为同一个恢复点；`postgres_socket` 属于临时通信卷。
+升级前必须同时备份 PostgreSQL、keys 卷、读信状态目录和 mail archive 卷。不要只备份数据库：keys 卷包含主密钥、随机管理路径和本地 IMAPS 证书，mail archive 卷包含数据库所引用的 MIME 文件。使用卷快照时还应把 `postgres_data`、`postgres_config`、`installation_state`、`icloud_api_keys`、`viewer_state`（或绑定的原目录）和 `icloud_api_mail_archive` 作为同一个恢复点；`postgres_socket` 属于临时通信卷。
 
-以下逻辑备份流程先停止应用，避免归档文件与数据库在备份期间继续变化，PostgreSQL 保持运行以完成 `pg_dump`：
+可选的容器原生备份流程如下。先暂停所有写入和清理任务，旧读信进程必须完全退出。PostgreSQL 保持运行。归档目录与状态卷必须一同备份。使用宿主机 Go 工具时请改用[恢复集及校验流程](../../docs/console-v7.7-backup.md)，两个备份格式应分别恢复。
 
 ```bash
+set -eu
+umask 077
 docker compose stop icloud-api
 
 docker compose exec -T postgres \
@@ -263,10 +267,13 @@ docker compose run --rm --no-deps \
 docker compose run --rm --no-deps --entrypoint tar \
   icloud-api -C /app/mail-archive -cf - . > mail-archive.tar
 
+docker compose run --rm --no-deps --entrypoint tar \
+  icloud-api -C /app/viewer -cf - . > viewer-state.tar
+
 docker compose start icloud-api
 ```
 
-恢复或回滚时应停止 HTTP、IMAPS 和同步器，在同一个维护窗口中恢复三份匹配的备份。keys 维护器只接受已知文件，并校验管理路径以及本地 IMAPS 证书/私钥必须成对存在。回滚到 v1 代码时必须同时恢复升级前数据库，不能让 v1 直接读取 v2 schema。
+恢复或回滚时应停止 HTTP、IMAPS 和同步器，在同一个维护窗口中恢复四份匹配的备份。keys 维护器只接受已知文件，并校验管理路径以及本地 IMAPS 证书/私钥必须成对存在。回滚到 v1 代码时必须同时恢复升级前数据库，不能让 v1 直接读取 v2 schema。
 
 不要执行 `docker compose down -v`。主密钥丢失后，Apple 会话与每个 alias 的完整凭证包都不能解密；mail archive 卷与数据库不匹配时，IMAPS 会将缺失内容降级为占位邮件。
 
@@ -275,7 +282,7 @@ docker compose start icloud-api
 ```bash
 docker compose up -d --build --wait
 docker compose ps
-curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:20017/healthz
 docker compose exec -T icloud-api cat /app/keys/admin-path
 ```
 

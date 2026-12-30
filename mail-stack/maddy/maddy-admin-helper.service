@@ -5,9 +5,23 @@ Requires=docker.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /opt/maddy/maddy-admin-helper.py --socket /run/maddy-admin/admin.sock --gid 10001
-Restart=always
+User=root
+Group=10001
+RuntimeDirectory=maddy-admin
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+EnvironmentFile=-/etc/yuond/maddy-admin.env
+ExecStart=/opt/maddy/maddy-admin-helper --socket /run/maddy-admin/admin.sock --gid 10001
+Restart=on-failure
 RestartSec=2
+TimeoutStopSec=90s
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/maddy/data
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

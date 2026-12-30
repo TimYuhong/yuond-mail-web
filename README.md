@@ -41,13 +41,13 @@
 
 ## 部署邮局
 
-首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。完整收件流程需要核心 API、数据库和读信服务。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
+首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。V7.8 由 Go 服务同时负责核心 API 和读信，需配套 PostgreSQL、状态卷和独立的 React 读信静态资源。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
 
 | 你要做的事 | 从这里开始 |
 | --- | --- |
 | 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
-| V7 独立迁移试验与回切 | [V7.3–V7.6 验收、性能和边界](./docs/console-v7.3-7.6.md) · [公开读信入口](./docs/console-v7.6.md) |
-| 配置邮件事件和实时通知 | [事件迁移](./mail-stack/uapi-mail-viewer/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/uapi-mail-viewer/.env.example) |
+| V7 独立迁移、验收与回切 | [V7.7–V7.8 验收](./docs/console-v7.7-7.8.md) · [备份与恢复](./docs/console-v7.7-backup.md) · [邮件清理](./docs/console-v7.7-prune.md) |
+| 配置邮件事件和实时通知 | [事件迁移](./mail-stack/icloud-api/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/icloud-api/.env.example) |
 | 接入自建域名 | [Maddy 配置](./mail-stack/maddy/maddy.conf) · [域名管理助手](./mail-stack/maddy/maddy-admin-helper.service) |
 | 发布管理端和公开短链 | [控制台反向代理](./mail-stack/nginx/console.conf.example) · [短链反向代理](./mail-stack/nginx/links.conf.example) |
 
@@ -81,8 +81,8 @@ npm run preview
 | --- | --- |
 | [`src/`](./src/) | React 管理端，包含总览、邮箱列表、主号管理、读信抽屉和性能监控 |
 | [`mail-stack/icloud-api/`](./mail-stack/icloud-api/) | Go 核心服务，管理主号、同步邮件、归档正文并提供 API 和只读 IMAPS |
-| [`mail-stack/uapi-mail-viewer/`](./mail-stack/uapi-mail-viewer/) | Python 读信服务，处理邮件预览、验证码识别、未读状态、自用隔离和 SSE 推送 |
+| [`mail-reader/`](./mail-reader/) | 独立的公开读信界面，复用管理端组件，由 Go 处理正文、验证码、未读、自用隔离和 SSE |
 | [`mail-stack/maddy/`](./mail-stack/maddy/) | 自建域名收件、中转邮箱管理和归档后清理 |
 | [`mail-stack/nginx/`](./mail-stack/nginx/) | 静态资源、管理 API、实时连接及公开短链的路由模板 |
 
-当前管理界面统一由 React 提供。新部署使用 `mail-stack/` 中的完整源码，`deploy/` 下的历史补丁无需再次应用。
+当前管理界面统一由 React 提供。服务端源码在 `mail-stack/`，历史补丁及旧服务可通过 Git 中的 `81f8040` 查看。

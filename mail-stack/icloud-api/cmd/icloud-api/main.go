@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,6 +34,7 @@ import (
 	"icloud-api/internal/store"
 	"icloud-api/internal/syncer"
 	"icloud-api/internal/viewer"
+	"icloud-api/migrations"
 )
 
 func main() {
@@ -183,37 +185,41 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("初始化 HTTP 服务: %w", err)
 	}
-	var owner *inbox.Owner
 	if cfg.ViewerOwner {
-		if cfg.ViewerOrigin != "" || cfg.InboxStatePath == "" {
-			return errors.New("viewer owner requires a state path and no legacy writer origin")
+		if cfg.InboxStatePath == "" {
+			return errors.New("viewer owner requires ICLOUD_API_INBOX_STATE_PATH")
 		}
-		owner, err = inbox.OpenOwner(cfg.InboxStatePath)
+		if err := httpserver.CheckReaderAssets(); err != nil {
+			return err
+		}
+		if os.Getenv("ICLOUD_API_INIT_EMPTY_STATE") == "true" {
+			if err := inbox.PrepareEmpty(workerContext, db.DB(), cfg.InboxStatePath); err != nil {
+				return err
+			}
+		}
+		owner, err := inbox.OpenOwner(cfg.InboxStatePath)
 		if err != nil {
 			return err
 		}
 		defer owner.Close()
-	}
-	if cfg.InboxStatePath != "" {
+		if enabled, _ := strconv.ParseBool(os.Getenv("ICLOUD_API_EVENTS_ENABLED")); enabled {
+			if err := migrations.InstallEvents(workerContext, db.DB()); err != nil {
+				return fmt.Errorf("初始化邮件事件: %w", err)
+			}
+		}
 		reader, err := inbox.Open(db.DB(), cfg.InboxStatePath)
 		if err != nil {
-			return fmt.Errorf("初始化只读历史收件箱: %w", err)
+			return fmt.Errorf("初始化历史收件箱: %w", err)
 		}
 		defer reader.Close()
 		web.SetInboxReader(reader)
-		if cfg.ViewerOrigin != "" || owner != nil {
-			messages := viewer.New(db.DB(), reader.StateDB(), cfg.MailContentDir)
-			defer messages.Close()
-			if owner != nil {
-				if err := web.SetNext(messages, owner.DB); err != nil {
-					return err
-				}
-			} else if err := web.SetViewer(messages, cfg.ViewerOrigin); err != nil {
-				return err
-			}
+		messages := viewer.New(db.DB(), reader.StateDB(), cfg.MailContentDir)
+		defer messages.Close()
+		if err := web.SetNext(messages, owner.DB); err != nil {
+			return err
 		}
-	} else if cfg.ViewerOrigin != "" {
-		return errors.New("ICLOUD_API_VIEWER_ORIGIN requires ICLOUD_API_INBOX_STATE_PATH")
+	} else if cfg.InboxStatePath != "" {
+		return errors.New("ICLOUD_API_INBOX_STATE_PATH requires ICLOUD_API_VIEWER_OWNER=true")
 	}
 	web.SetIdleSync(func(accountID int64) error {
 		return manager.QueueIdleAccountSync(workerContext, accountID)

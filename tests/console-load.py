@@ -24,7 +24,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.responses import JSONResponse
 
-ROOT = Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer"
+ROOT = Path(__file__).resolve().parents[1] / "tests/.v76-reference/mail-stack/uapi-mail-viewer"
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from test_recent_arrivals import Archive, NOW  # noqa: E402
 from app import inbox, main  # noqa: E402

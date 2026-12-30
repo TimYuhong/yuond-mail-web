@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-viewer = Path(__file__).resolve().parents[1] / "mail-stack/uapi-mail-viewer"
+viewer = Path(__file__).resolve().parents[1] / "tests/.v76-reference/mail-stack/uapi-mail-viewer"
 sys.path[:0] = [str(viewer), str(viewer / "tests")]
 from app import mail_parser
 
