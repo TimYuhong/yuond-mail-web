@@ -60,22 +60,38 @@ export UAPI_ADMIN_PASSWORD
 docker compose -p uapi-mail-viewer -f /opt/uapi-mail-viewer/compose.yaml up -d --wait --no-build --wait-timeout 120
 curl -fsS http://127.0.0.1:20019/healthz | jq -e '.db==true'
 echo 'V6.6 API, Python reader, PG17, original bind and volumes are ready'
-# No DNS, deliveries, external IMAP credentials or live Maddy state. Exercise
-# host integration using a synthetic socket and a healthy, isolated sidecar.
-sudo python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/maddy-admin/admin.sock")'
+# Actual Maddy and V6.6 admin helper. No host port or external relay.
+sudo mkdir -p /opt/maddy/data/tls
+sudo cp "$old/maddy/maddy-admin-helper.py" /opt/maddy/
+{ printf 'state_dir /data\nruntime_dir /tmp\n'; sed -e 's/0.0.0.0:25 /0.0.0.0:2525 /' -e 's/0.0.0.0:993 /0.0.0.0:1993 /' "$old/maddy/maddy.conf"; } | sudo tee /opt/maddy/data/maddy.conf >/dev/null
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=mail.example.test \
+  -keyout /opt/maddy/data/tls/privkey.pem -out /opt/maddy/data/tls/fullchain.pem 2>/dev/null
+sudo chown -R 10001:10001 /opt/maddy/data
 sudo tee /opt/maddy/compose.yaml >/dev/null <<'YML'
 services:
   maddy:
-    image: alpine:3.22
+    image: foxcpp/maddy:0.9.8
     container_name: maddy
-    command: ["sh","-c","trap 'exit 0' TERM; while true; do sleep 1; done"]
+    user: "10001:10001"
+    entrypoint: ["/bin/maddy","--config","/data/maddy.conf"]
+    command: ["run"]
     network_mode: none
     volumes: ["./data:/data"]
     healthcheck:
-      test: ["CMD","test","-d","/data"]
-      interval: 2s
+      test: ["CMD-SHELL","printf 'QUIT\\r\\n' | nc -w 2 127.0.0.1 2525 | grep -q '^220 '"]
+      interval: 3s
+      retries: 12
 YML
-docker compose -f /opt/maddy/compose.yaml up -d --wait
+helper_start() {
+  sudo systemd-run --quiet --unit=maddy-admin-helper --collect /usr/bin/python3 /opt/maddy/maddy-admin-helper.py
+  for _ in {1..20}; do
+    if sudo test -S /run/maddy-admin/admin.sock; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+docker compose -f /opt/maddy/compose.yaml up -d --wait --wait-timeout 60
+helper_start
 sudo mkdir -p /home/web/{conf.d,certs,html/yuond-mail-web/assets}
 echo legacy | sudo tee /home/web/html/yuond-mail-web/index.html >/dev/null
 for site in console links; do
@@ -108,6 +124,7 @@ site stage --admin-file "$keydir/admin-path"
 pgid=$(docker inspect -f '{{.Id}}' "$pg")
 backup="$RUNNER_TEMP/private"
 sudo install -d -m 700 "$backup"
+sudo systemctl stop maddy-admin-helper.service
 docker stop -t 90 uapi-mail-viewer icloud-api maddy
 recover backup "$backup/pre" --maintenance
 pre=$(sudo sha256sum "$backup/pre/SHA256SUMS" | cut -d' ' -f1)
@@ -115,6 +132,22 @@ recover verify "$backup/pre" --host --digest "$pre"
 recover restore "$backup/pre" "$backup/restore" --digest "$pre"
 sudo cmp "$keydir/master.key" "$backup/restore/icloud_api_keys/master.key"
 sudo cmp /opt/icloud-api/runtime/adaptive-1221/icloud-api "$backup/restore/host/opt/icloud-api/runtime/adaptive-1221/icloud-api"
+# Restore the logical export to another, independent instance.
+db=$(docker run --rm -d --network none --tmpfs /docker-entrypoint-initdb.d:ro,mode=0755 \
+   --entrypoint /usr/local/bin/docker-entrypoint.sh -e POSTGRES_HOST_AUTH_METHOD=trust \
+   -e POSTGRES_DB=yuond_drill icloud-api-postgres:local postgres -c listen_addresses=)
+for _ in {1..60}; do
+  if docker exec "$db" sh -c 'test "$(cat /proc/1/comm)" = postgres' &&
+      docker exec "$db" pg_isready -q -U postgres -d yuond_drill; then break; fi
+  sleep 1
+done
+sudo cat "$backup/pre/postgres.dump" | docker exec -i "$db" pg_restore -U postgres \
+   -d yuond_drill --exit-on-error --single-transaction --no-owner --no-acl
+query=$(cd "$run" && python3 -B -c 'import recovery; print(recovery.SQL)')
+docker exec "$db" psql -U postgres -d yuond_drill -XAtq -v ON_ERROR_STOP=1 \
+  -c "$query" | sudo cmp "$backup/pre/inventory.txt" -
+docker stop -t 60 "$db"
+echo "Logical export restored. All five counts and UID inventory match."
 # Start the detached physical copy without the application's inode-bound
 # bootstrap. No shared volumes, external connections or writer on live PGDATA.
 docker run -d --name coldcheck --network none -v "$backup/restore/postgres_data:/var/lib/postgresql/data" \
@@ -134,6 +167,7 @@ echo 'Separate cold copy opened and queried. Bringing the original PG back.'
 docker start "$pg" maddy
 healthy "$pg"
 healthy maddy
+helper_start
 migrate upgrade --maintenance --backup "$backup/pre" --digest "$pre"
 site install
 sudo cmp /home/web/html/yuond-mail-web/index.html "$kit/dist/index.html"
@@ -142,12 +176,14 @@ test "$(docker inspect -f '{{.State.Status}}' uapi-mail-viewer)" = exited
 # An explicit test marker must survive the second backup and in-place rollback.
 sql -c "CREATE TABLE ci_v7_probe(val int); INSERT INTO ci_v7_probe VALUES (7);"
 migrate stop --maintenance
+sudo systemctl stop maddy-admin-helper.service
 docker stop -t 90 maddy
 recover backup "$backup/post" --maintenance --candidate yuond-v7-api
 post=$(sudo sha256sum "$backup/post/SHA256SUMS" | cut -d' ' -f1)
 docker start "$pg" maddy
 healthy "$pg"
 healthy maddy
+helper_start
 migrate rollback --maintenance --backup "$backup/post" --digest "$post"
 site rollback
 sudo grep -qx legacy /home/web/html/yuond-mail-web/index.html

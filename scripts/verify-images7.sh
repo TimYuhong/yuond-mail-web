@@ -6,10 +6,10 @@ set -euo pipefail
 kit="$RUNNER_TEMP/kit"
 src="$RUNNER_TEMP/source"
 assets="$RUNNER_TEMP/assets"
-mkdir "$assets"
+mkdir "$assets" "$RUNNER_TEMP/anonymous"
 bash scripts/source-oci7.sh
 for repo in "$API" "$PG"; do
-  if docker pull "$repo:$TAG" >"$RUNNER_TEMP/probe" 2>&1; then
+  if docker --config "$RUNNER_TEMP/anonymous" pull "$repo:$TAG" >"$RUNNER_TEMP/probe" 2>&1; then
     echo "$repo anonymous pull passed"
   else
     echo "$repo anonymous pull unavailable"

@@ -71,7 +71,11 @@ class TestHandoff(unittest.TestCase):
                     by_target = {v["target"]: v for v in app["volumes"]}
                     self.assertNotIn("/app/icloud-api", by_target)
                     self.assertTrue(by_target["/run/maddy-admin"]["read_only"])
-                    self.assertFalse(by_target["/app/viewer"]["bind"]["create_host_path"])
+                    # Compose v2 may omit a false value in rendered JSON.
+                    raw_mounts = json.loads(body)["services"][m.NEW]["volumes"]
+                    raw = next(v for v in raw_mounts if v["target"] == "/app/viewer")
+                    self.assertIs(raw["bind"]["create_host_path"], False)
+                    self.assertFalse(by_target["/app/viewer"].get("bind", {}).get("create_host_path", False))
                     self.assertEqual(by_target["/app/viewer"]["source"], str(m.DATA))
                     env = app["environment"]
                     self.assertEqual(env["ICLOUD_API_INIT_EMPTY_STATE"], "false")

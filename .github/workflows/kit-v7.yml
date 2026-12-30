@@ -51,18 +51,6 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-images7.sh
-      - name: Validate guard rails, both Nginx baselines and React rollback
-        if: matrix.arch == 'amd64'
-        run: |
-          set -euo pipefail
-          python3 -B scripts/v7-host/tests/test_migrate.py
-          python3 -B scripts/v7-host/tests/test_recovery.py
-          python3 -B scripts/test-host-nginx.py --docker
-      - name: Upgrade V6.6 in Docker, unpack a backup and roll back with the new data
-        if: matrix.arch == 'amd64'
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: bash scripts/rehearse-host7.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: docker-${{ matrix.arch }}
@@ -71,12 +59,61 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+  host:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      (contains(github.event.head_commit.message, '[kit-v7]') ||
+       contains(github.event.head_commit.message, '[host-v7]'))
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [upgrade, safeguards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      ARCH: amd64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate migration and recovery safeguards
+        if: matrix.test == 'safeguards'
+        run: |
+          set -euo pipefail
+          python3 -B scripts/v7-host/tests/test_migrate.py
+          python3 -B scripts/v7-host/tests/test_recovery.py
+      - name: Verify Nginx routing, public reader isolation and static rollback
+        if: matrix.test == 'safeguards'
+        run: python3 -B scripts/test-host-nginx.py --docker
+      - name: Prepare the same host kit and pull the published API by digest
+        if: matrix.test == 'upgrade'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/source-oci7.sh
+          kit="$RUNNER_TEMP/offline"
+          python3 scripts/package-oci7.py --source "$RUNNER_TEMP/source" --out "$kit" \
+            --api "$API@$API_INDEX" --postgres "$PG@$PG_INDEX"
+          bash scripts/web-oci7.sh "$kit"
+          mkdir "$kit/scripts/v7-host"
+          cp scripts/v7-host/*.{py,md} "$kit/scripts/v7-host/"
+          mkdir "$RUNNER_TEMP/empty"
+          docker --config "$RUNNER_TEMP/empty" pull "$API@$API_INDEX"
+          docker tag "$API@$API_INDEX" "$API:$TAG"
+      - name: Upgrade V6.6 in Docker, unpack a backup and roll back with the new data
+        if: matrix.test == 'upgrade'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/rehearse-host7.sh
   publish:
     if: >-
       github.repository == 'TimYuhong/yuond-mail-web' &&
       github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
       contains(github.event.head_commit.message, '[kit-v7]')
-    needs: qualify
+    needs: [qualify, host]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

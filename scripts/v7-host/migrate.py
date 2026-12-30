@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -297,9 +298,29 @@ def stop(c):
     require(stopped_candidate(c), "候选实例退出异常，请保持维护状态")
 
 
+def check_helper():
+    # The original Python helper and its Go replacement implement the same
+    # read-only request. A stale socket file alone does not indicate readiness.
+    for _ in range(10):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(3)
+                client.connect(str(SOCKET))
+                client.sendall(b'{"action":"list_domains"}\n')
+                with client.makefile("rb") as f:
+                    response = json.loads(f.readline(1024 * 1024))
+                require(isinstance(response, dict) and response.get("ok") is True,
+                        "Maddy 管理助手只读请求失败")
+                return
+        except (OSError, ValueError):
+            time.sleep(1)
+    raise SystemExit("Maddy 管理助手未就绪，请检查服务与套接字")
+
+
 def ready_old(old):
     api, pg, viewer, maddy = old
-    require(healthy(pg) and healthy(maddy) and SOCKET.is_socket(), "等待原 PG、Maddy 和管理助手就绪")
+    require(healthy(pg) and healthy(maddy), "等待原 PG 和 Maddy 就绪")
+    check_helper()
     require(stopped(api) and stopped(viewer), "旧 API 与读信服务须先正常停写")
     # Reject any extra running writer sharing the same persistent volumes.
     watch = {"icloud-api_" + v for v in VOLUMES.values()}
@@ -436,6 +457,7 @@ def main():
         layout(old)
         if args.action == "preflight":
             require(all(healthy(c) for c in old), "存在未就绪的旧容器")
+            check_helper()
             render(old, False)
             print("旧部署、原卷、PG17、读信目录、21993 及免编译 Compose 已核对。未写入配置。")
         elif args.action == "prepare":
