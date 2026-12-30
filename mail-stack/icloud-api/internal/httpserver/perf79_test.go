@@ -229,9 +229,9 @@ func perf79Trace(t *testing.T, lab *lab79) func(*perf79Run) {
 	}
 }
 
-func perf79Waves(t *testing.T, lab *lab79, base string, clients []*http.Client, paths []string, expected [][]byte, volatile []string, unique bool, width, bursts int) perf79Run {
+func perf79Waves(t *testing.T, lab *lab79, clients []*http.Client, paths []string, expected [][]byte, width, bursts int) perf79Run {
 	t.Helper()
-	if len(clients) == 0 || len(paths) == 0 || len(paths) != len(expected) || width < 1 || width > 128 || bursts < 1 || unique && len(paths) != (bursts+1)*width {
+	if len(clients) == 0 || len(paths) == 0 || len(paths) != len(expected) || width < 1 || width > 128 || bursts < 1 {
 		t.Fatal("invalid load driver configuration")
 	}
 	var cookies, hashes []string
@@ -242,8 +242,8 @@ func perf79Waves(t *testing.T, lab *lab79, base string, clients []*http.Client, 
 		hashes = append(hashes, fmt.Sprintf("%x", sha256.Sum256(raw)))
 	}
 	payload, err := json.Marshal(map[string]any{
-		"url": base, "cookies": cookies, "width": width, "paths": paths, "bursts": bursts, "headers": map[string]string{"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", "X-Forwarded-Proto": "https"},
-		"trace": os.Getenv("YUOND_DIAGNOSTICS") == "true", "unique": unique, "expected": hashes, "volatile": volatile,
+		"url": lab.base, "cookies": cookies, "width": width, "paths": paths, "bursts": bursts, "headers": map[string]string{"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", "X-Forwarded-Proto": "https"},
+		"trace": os.Getenv("YUOND_DIAGNOSTICS") == "true", "expected": hashes,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -380,9 +380,7 @@ func (r *perf79Run) verify(t *testing.T, lab *lab79, checks, pages int64, width,
 	if os.Getenv("YUOND_SAMPLES") == "true" {
 		t.Logf("samples_ms=%v", r.Reports)
 	}
-	if os.Getenv("YUOND_STRESS_SECONDS") == "" {
-		t.Logf("authenticated=%d warmup=%d page_runs=%d wave_p99_ms=%v", checks, width, r.Pages, p99)
-	}
+	t.Logf("authenticated=%d warmup=%d page_runs=%d wave_p99_ms=%v", checks, width, r.Pages, p99)
 }
 
 func perf79List(t *testing.T, client *http.Client, base, path string, headers http.Header, status int) []byte {

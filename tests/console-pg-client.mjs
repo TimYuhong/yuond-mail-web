@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 
-const { url, cookies, paths, bursts, expected, headers, trace, volatile, unique, width = 128 } = JSON.parse(readFileSync(0, 'utf8'));
+const { url, cookies, paths, bursts, expected, headers, trace, width = 128 } = JSON.parse(readFileSync(0, 'utf8'));
 const origin = new URL(url);
 assert.equal(origin.hostname, '127.0.0.1');
 assert.equal(origin.protocol, 'http:');
@@ -17,7 +17,7 @@ const workers = Array.from({ length: width }, () =>
   new http.Agent({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1 }));
 
 function one(i, start, wave) {
-  const key = unique ? wave * width + i : (i + wave) % paths.length;
+  const key = (i + wave) % paths.length;
   return new Promise((resolve, reject) => {
     const request = http.get({
       hostname: origin.hostname, port: origin.port, path: paths[key], agent: workers[i],
@@ -28,15 +28,7 @@ function one(i, start, wave) {
       response.on('error', reject);
       response.once('end', () => {
         const elapsed = performance.now() - start;
-        let body = Buffer.concat(chunks);
-        if (volatile?.[key]) {
-          // Only the server wall clock may change during a timed wave.
-          const value = JSON.parse(body);
-          const field = volatile[key];
-          assert.ok(Number.isSafeInteger(value[field]));
-          value[field] = 0;
-          body = JSON.stringify(value);
-        }
+        const body = Buffer.concat(chunks);
         const digest = createHash('sha256').update(body).digest('hex');
         if (response.statusCode !== 200 || response.headers['cache-control'] !== 'no-store' ||
             digest !== expected[key]) {
@@ -64,7 +56,7 @@ try {
     if (trace) markers.push(Date.now());
     const start = performance.now();
     if (wave === 0) measuredAt = start;
-    const times = await Promise.all(workers.map((_, i) => one(i, start, unique ? wave + 1 : Math.max(0, wave))));
+    const times = await Promise.all(workers.map((_, i) => one(i, start, Math.max(0, wave))));
     if (wave >= 0) reports.push(times);
   }
   elapsedMs = performance.now() - measuredAt;

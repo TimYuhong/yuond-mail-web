@@ -174,10 +174,6 @@ func main() {
 		light83(os.Args[2])
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "load" {
-		load81(os.Args[2])
-		return
-	}
 
 	afterCrash := len(os.Args) == 3 && os.Args[2] == "after-crash"
 	if (len(os.Args) != 2 && !afterCrash) || !slices.Contains([]string{"current", "fault", "restored", "rollback", "upgraded", "recovered"}, os.Args[1]) {

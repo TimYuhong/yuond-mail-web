@@ -1,4 +1,4 @@
-// Build first. Run with CHROMIUM=/path/to/chromium node tests/v72-browser.mjs.
+// Build first. Run with CHROMIUM=/path/to/chromium npm run test:browser.
 // Playwright is an optional test runner, not an application dependency.
 // --assets-only exercises recovery on browsers with and without timing MIME.
 import assert from 'node:assert/strict';

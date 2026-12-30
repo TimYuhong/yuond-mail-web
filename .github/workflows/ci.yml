@@ -1,16 +1,18 @@
-name: V8 isolated release checks
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
+  workflow_dispatch:  # Verify the historical source archive only.
 
 permissions:
   contents: read
 
 concurrency:
-  group: isolated-v8-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -19,11 +21,14 @@ defaults:
 
 jobs:
   plan:
-    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' &&
+      (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       modes: ${{ steps.select.outputs.modes }}
+      browser: ${{ steps.select.outputs.browser }}
     steps:
       - &checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,6 +44,13 @@ jobs:
           RECOVERY: ${{ contains(github.event.head_commit.message, '[recovery]') }}
         run: |
           # Diff the entire push, including removed paths. Never run text from a commit.
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            # release.yml has already checked the version and main ancestry.
+            echo 'modes=["ci","recovery"]' >> "$GITHUB_OUTPUT"
+            echo 'browser=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "browser=$BROWSER" >> "$GITHUB_OUTPUT"
           mode=ci
           code=false
           if [[ $STABILITY == true ]]; then mode=stability; fi
@@ -46,8 +58,9 @@ jobs:
             git diff -z --no-renames --name-only "$BEFORE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changes"
             while IFS= read -r -d '' path; do
               case "$path" in
-                docs/*|*.md|.github/workflows/archive-v82.yml) continue ;;
-                .github/workflows/v8-isolated.yml|scripts/docker-qualification.sh|scripts/console-release.mjs) RECOVERY=true ;;
+                docs/*|*.md|.github/images/*) continue ;;
+                .github/workflows/*|scripts/docker-qualification.sh|scripts/console-release.mjs) RECOVERY=true ;;
+                scripts/v7-host/*|scripts/test-host-nginx.py|scripts/package-oci7.py) RECOVERY=true ;;
                 mail-stack/maddy/*|mail-stack/ops/*|mail-stack/nginx/*) RECOVERY=true ;;
                 mail-stack/icloud-api/Dockerfile|mail-stack/icloud-api/.dockerignore|mail-stack/icloud-api/.env.example|mail-stack/icloud-api/compose*.yaml) RECOVERY=true ;;
                 mail-stack/icloud-api/cmd/*|mail-stack/icloud-api/docker/*|mail-stack/icloud-api/migrations/*) RECOVERY=true ;;
@@ -104,7 +117,10 @@ jobs:
           npm ci
           npm run build
           npm run build:reader
-          node --test tests/*.test.ts tests/*.test.mjs tests/console-v7-contract.mjs tests/console-v72-model.mjs
+          npm test
+      - name: Check two-site Nginx migration and rollback on loopback
+        if: contains(needs.plan.outputs.modes, 'recovery')
+        run: python3 -B scripts/test-host-nginx.py
       - name: Verify services and operations
         working-directory: mail-stack/icloud-api
         run: |
@@ -144,25 +160,26 @@ jobs:
             grep -q "^--- PASS: Test${test} " "$RUNNER_TEMP/outbox702.log"
           done
       - name: Check delivery through real SMTP, IMAPS, Nginx and Chrome
-        if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[browser-e2e]')
+        if: needs.plan.outputs.browser == 'true'
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: bash scripts/ci-browser84.sh
+        run: bash scripts/ci-browser.sh
       - name: Package the exact static assets served to Chrome
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[browser-e2e]') && contains(github.event.head_commit.message, '[rc702]')
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
-          mkdir "$RUNNER_TEMP/web702"
+          mkdir "$RUNNER_TEMP/web"
           test -s dist/console-release.json && test -s dist-reader/index.html
           test -z "$(find dist dist-reader \( ! -type d ! -type f -o -name '.env*' -o -name '*.key' -o -name '*.map' \) -print -quit)"
           tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner \
-            -czf "$RUNNER_TEMP/web702/yuond-mail-v7.0.2-web.tar.gz" dist dist-reader
-          cd "$RUNNER_TEMP/web702"
-          sha256sum yuond-mail-v7.0.2-web.tar.gz | tee SHA256SUMS
+            -czf "$RUNNER_TEMP/web/yuond-mail-$GITHUB_REF_NAME-web.tar.gz" dist dist-reader
+          cp scripts/v7-host/timing702.py "$RUNNER_TEMP/web/"
+          cd "$RUNNER_TEMP/web"
+          sha256sum "yuond-mail-$GITHUB_REF_NAME-web.tar.gz" timing702.py | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[browser-e2e]') && contains(github.event.head_commit.message, '[rc702]')
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
-          name: web702-${{ github.sha }}
-          path: ${{ runner.temp }}/web702/
+          name: web-${{ github.sha }}
+          path: ${{ runner.temp }}/web/
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -170,8 +187,8 @@ jobs:
   docker:
     name: Docker / ${{ matrix.mode }}
     needs: plan
-    # Only a push to a trusted branch can run the host release wrapper.
-    if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/main' && needs.plan.outputs.modes != ''
+    # plan only runs for main pushes and the validated release caller.
+    if: needs.plan.outputs.modes != ''
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -208,3 +225,19 @@ jobs:
             ${{ runner.temp }}/qualification/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  archive:
+    name: Verify historical source archive
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - name: Verify pinned tags and restore a full-history bundle offline
+        run: bash scripts/verify-history.sh "$RUNNER_TEMP/history"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: yuond-history
+          path: ${{ runner.temp }}/history/
+          if-no-files-found: error
+          retention-days: 30

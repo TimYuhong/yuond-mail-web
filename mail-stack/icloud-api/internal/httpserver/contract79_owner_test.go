@@ -354,7 +354,7 @@ func contract79Handover(t *testing.T, l *lab79, legacy *sql.DB) {
 
 func TestContract79Owner(t *testing.T) {
 	l := newLab79(t, 60000)
-	viewer79Fixtures(t, l, 60000, 0)
+	viewer79Fixtures(t, l, 60000)
 	viewer79SQL(t, l.db, `UPDATE aliases SET api_key_hash=sha256(int8send(id));
  INSERT INTO account_mailbox_settings VALUES(1,'custom','example.test',1,1)`)
 	legacy, e := sql.Open("sqlite", ":memory:")

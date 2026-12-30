@@ -255,33 +255,6 @@ declare module '@/components/ui/table' {
   export const TableCaption: React.ComponentType<React.HTMLAttributes<HTMLTableCaptionElement>>;
 }
 
-declare module '@/components/ui/tabs' {
-  import type * as React from 'react';
-  type TabsVariant = 'default' | 'line';
-  export const Tabs: React.ComponentType<{
-    value?: string;
-    defaultValue?: string;
-    onValueChange?: (value: string) => void;
-    orientation?: 'horizontal' | 'vertical';
-    dir?: 'ltr' | 'rtl';
-    className?: string;
-    children?: React.ReactNode;
-  }>;
-  export const TabsList: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & { variant?: TabsVariant }
-  >;
-  export const TabsTrigger: React.ComponentType<
-    React.ButtonHTMLAttributes<HTMLButtonElement> & { value: string }
-  >;
-  export const TabsContent: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & { value: string }
-  >;
-  export const tabsListVariants: (props?: {
-    variant?: TabsVariant;
-    className?: string;
-  }) => string;
-}
-
 declare module '@/components/ui/scroll-area' {
   import type * as React from 'react';
   export const ScrollArea: React.ComponentType<React.HTMLAttributes<HTMLDivElement> & {
@@ -322,23 +295,6 @@ declare module '@/components/ui/sonner' {
   }>;
 }
 
-declare module '@/components/ui/blur-fade' {
-  import type * as React from 'react';
-  import type { Variants } from 'motion/react';
-  export const BlurFade: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & {
-      duration?: number;
-      delay?: number;
-      offset?: number;
-      direction?: 'up' | 'down' | 'left' | 'right';
-      inView?: boolean;
-      inViewMargin?: string;
-      blur?: string;
-      variant?: Variants;
-    }
-  >;
-}
-
 declare module '@/components/ui/border-beam' {
   import type * as React from 'react';
   import type { Transition } from 'motion/react';
@@ -370,21 +326,6 @@ declare module '@/components/ui/animated-theme-toggler' {
   >;
 }
 
-declare module '@/components/ui/number-ticker' {
-  import type * as React from 'react';
-  export const NumberTicker: React.ComponentType<
-    React.HTMLAttributes<HTMLSpanElement> & {
-      value: number;
-      startValue?: number;
-      direction?: 'up' | 'down';
-      delay?: number;
-      decimalPlaces?: number;
-      damping?: number;
-      stiffness?: number;
-    }
-  >;
-}
-
 declare module '@/components/ui/magic-card' {
   import type * as React from 'react';
   export const MagicCard: React.ComponentType<{
@@ -403,14 +344,6 @@ declare module '@/components/ui/magic-card' {
     glowBlur?: number;
     glowOpacity?: number;
   }>;
-}
-
-declare module '@/components/ui/animated-list' {
-  import type * as React from 'react';
-  export const AnimatedListItem: React.ComponentType<{ children?: React.ReactNode }>;
-  export const AnimatedList: React.ComponentType<
-    React.HTMLAttributes<HTMLDivElement> & { delay?: number }
-  >;
 }
 
 declare module '@/components/JellyRadio' {
@@ -470,24 +403,6 @@ declare module '@/design-system/patterns/CursorFeedbackToast.jsx' {
 
 declare module '@/design-system/patterns' {
   import type * as React from 'react';
-  type PatternTone = 'coral' | 'teal' | 'blue' | 'gold' | 'neutral';
-
-  export const StatKpiCard: React.ComponentType<{
-    icon?: React.ReactNode;
-    tone?: PatternTone;
-    value: number | string;
-    prefix?: string;
-    suffix?: string;
-    decimalPlaces?: number;
-    animated?: boolean;
-    label: string;
-    period?: string;
-    trend?: { text: string; direction?: 'up' | 'down' | 'flat' };
-    spotlight?: boolean;
-    onClick?: () => void;
-    className?: string;
-  }>;
-
   export const SectionCardHeading: React.ComponentType<{
     title: string;
     subtitle?: string;
@@ -501,38 +416,6 @@ declare module '@/design-system/patterns' {
     }>;
     rightSlot?: React.ReactNode;
     className?: string;
-  }>;
-
-  export const MetricListRow: React.ComponentType<{
-    icon?: React.ReactNode;
-    leading?: React.ReactNode;
-    tone?: PatternTone;
-    title: string;
-    subtitle?: string;
-    secondaryValue?: string;
-    value?: string;
-    badge?: string;
-    density?: 'compact' | 'comfortable';
-    onClick?: () => void;
-    className?: string;
-  }>;
-
-  type NotificationItem = {
-    id: string | number;
-    title: string;
-    description: string;
-    time: string;
-    address?: string;
-    color?: string;
-  };
-
-  export const NotificationPopover: React.ComponentType<{
-    items: NotificationItem[];
-    heading?: string;
-    triggerLabel?: string;
-    useAnimatedList?: boolean;
-    onItemSelect?: (item: NotificationItem) => void;
-    onToggleAll?: (action: 'read-all' | 'unread-all') => void;
   }>;
 
   export const CommandCombobox: React.ComponentType<{
@@ -560,43 +443,6 @@ declare module '@/design-system/patterns' {
     emptyText?: string;
     toggleLabel?: string;
     disabled?: boolean;
-    className?: string;
-  }>;
-
-  export const FloatingSidebar: React.ComponentType<{
-    groups: Array<{
-      label: string;
-      items: Array<{
-        id: string;
-        label: string;
-        icon?: React.ComponentType<{
-          className?: string;
-          strokeWidth?: number;
-          style?: React.CSSProperties;
-          'aria-hidden'?: 'true' | boolean;
-        }>;
-        badge?: string;
-      }>;
-    }>;
-    activeId?: string;
-    onSelect?: (id: string) => void;
-    collapsed?: boolean;
-    defaultCollapsed?: boolean;
-    onCollapsedChange?: (collapsed: boolean) => void;
-    collapsible?: boolean;
-    mode?: 'fixed' | 'embedded';
-    offsetTop?: string;
-    layoutScope?: string;
-    ariaLabel?: string;
-    header?:
-      | React.ReactNode
-      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
-    toolbar?:
-      | React.ReactNode
-      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
-    footer?:
-      | React.ReactNode
-      | ((ctx: { collapsed: boolean; toggleCollapsed: () => void }) => React.ReactNode);
     className?: string;
   }>;
 

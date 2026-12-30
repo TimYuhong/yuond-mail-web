@@ -3,7 +3,6 @@ package httpserver
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -31,16 +30,12 @@ func viewer79JSON(t *testing.T, name string, out any) {
 	}
 }
 
-// The same four generated MIME messages serve the route, load and cutover
+// The same four generated MIME messages serve the route and cutover
 // tests. No live inbox is opened. Only alias 233 shares message 59999 with 239.
-func viewer79Fixtures(t *testing.T, l *lab79, size, multipartCount int) time.Time {
+func viewer79Fixtures(t *testing.T, l *lab79, size int) time.Time {
 	t.Helper()
-	return viewer79FixturesAt(t, l, size, multipartCount, time.Now().Truncate(time.Second))
-}
-
-func viewer79FixturesAt(t *testing.T, l *lab79, size, multipartCount int, now time.Time) time.Time {
-	t.Helper()
-	if (size != 60000 && size != 240000) || multipartCount < 0 || multipartCount > 9990 {
+	now := time.Now().Truncate(time.Second)
+	if size != 60000 && size != 240000 {
 		t.Fatal("unexpected viewer lab dimensions")
 	}
 	var mime map[string]string
@@ -56,9 +51,6 @@ func viewer79FixturesAt(t *testing.T, l *lab79, size, multipartCount int, now ti
 	}
 	for name, raw := range mime {
 		write(name, raw)
-	}
-	for i := 59990; i > 59990-multipartCount; i-- {
-		write(fmt.Sprintf("mail-%d.eml", i), fmt.Sprintf("X-Fixture-Id: %d\r\n", i)+mime["alt.eml"])
 	}
 	var got int
 	if err := l.db.QueryRow("SELECT count(*) FROM archived_messages").Scan(&got); err != nil {
@@ -81,11 +73,6 @@ func viewer79FixturesAt(t *testing.T, l *lab79, size, multipartCount int, now ti
  UPDATE alias_messages SET otp='582174' WHERE message_id=59999`)
 	viewer79SQL(t, l.db, `INSERT INTO alias_messages(alias_id,message_id,mailbox_uid,created_at,otp)
  VALUES (233,59999,$1,$2,'582174')`, size/240+1, now.UnixNano())
-	if multipartCount != 0 {
-		viewer79SQL(t, l.db, `UPDATE archived_messages SET content_path='mail-'||id||'.eml',subject='登录验证码'
-   WHERE id>$1 AND id<=59990`, 59990-multipartCount)
-		viewer79SQL(t, l.db, "UPDATE alias_messages SET otp='582174' WHERE message_id>$1 AND message_id<=59990", 59990-multipartCount)
-	}
 	viewer79SQL(t, l.db, "ANALYZE")
 	return now
 }

@@ -113,7 +113,7 @@ func seed82(t *testing.T, l *lab79, db *sql.DB) {
 	seed79(t, db, nil, 60000)
 	src := *l
 	src.db = db
-	viewer79Fixtures(t, &src, 60000, 0)
+	viewer79Fixtures(t, &src, 60000)
 	// The route fixture deliberately contains a missing file. Rebuild the
 	// four MIME variants' complete on-disk metadata for a healthy backup.
 	viewer79SQL(t, db, `UPDATE archived_messages SET content_path='basic.eml' WHERE content_path='missing.eml';

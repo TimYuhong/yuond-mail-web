@@ -10,7 +10,8 @@ case "$mode" in
   *) echo 'expected ci, stability or recovery, and a new absolute evidence directory' >&2; exit 2 ;;
 esac
 [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == push &&
-   ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web && ${GITHUB_REF:-} == refs/heads/main ]] || exit 2
+   ${GITHUB_REPOSITORY:-} == TimYuhong/yuond-mail-web &&
+   ( ${GITHUB_REF:-} == refs/heads/main || ${GITHUB_REF:-} =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ) ]] || exit 2
 out=${2:?missing evidence directory}
 [[ $# = 2 && $out = /* && $EUID != 0 && -S /var/run/docker.sock ]]
 [[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} && -z ${DOCKER_COMPOSE_BIN:-} ]]
@@ -59,7 +60,7 @@ docker compose version >> "$out/engine"
 check_source
 cd mail-stack/icloud-api
 unset YUOND_RELEASE_CLI YUOND_RELEASE_OUT YUOND_DOCKER_STAGE
-unset YUOND_DOCKER_LOAD_SECONDS YUOND_DOCKER_FAULT YUOND_DOCKER_LIGHT_SECONDS YUOND_DOCKER_PROGRESS
+unset YUOND_DOCKER_FAULT YUOND_DOCKER_LIGHT_SECONDS YUOND_DOCKER_PROGRESS
 export YUOND_DOCKER_LAB=true
 if [[ $mode = recovery ]]; then
   export YUOND_DOCKER_FAULT=true

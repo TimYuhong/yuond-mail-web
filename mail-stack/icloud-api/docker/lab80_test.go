@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,22 +117,13 @@ func TestDockerLab80(t *testing.T) {
 		t.Fatal("requires a local Linux daemon")
 	}
 	l := newLab80(t, "")
-	loadArg := os.Getenv("YUOND_DOCKER_LOAD_SECONDS")
 	lightArg := os.Getenv("YUOND_DOCKER_LIGHT_SECONDS")
 	plan, ok := light.Schedule(lightArg)
-	if lightArg != "" && (!ok || loadArg != "" || os.Getenv("YUOND_DOCKER_FAULT") != "" || os.Getenv("YUOND_RELEASE_CLI") != "") {
+	if lightArg != "" && (!ok || os.Getenv("YUOND_DOCKER_FAULT") != "" || os.Getenv("YUOND_RELEASE_CLI") != "") {
 		t.Fatal("use a dedicated light project with 45 or 1800 seconds")
 	}
-	duration := plan.Duration
 	var progress *os.File
-	if loadArg != "" {
-		seconds, err := strconv.Atoi(loadArg)
-		if err != nil || seconds < 1 || seconds > 86400 {
-			t.Fatal("invalid YUOND_DOCKER_LOAD_SECONDS")
-		}
-		duration = time.Duration(seconds) * time.Second
-	}
-	if duration > 0 {
+	if plan.Duration > 0 {
 		var err error
 		progress, err = progress82(os.Getenv("YUOND_DOCKER_PROGRESS"))
 		check80(t, err)
@@ -143,7 +133,7 @@ func TestDockerLab80(t *testing.T) {
 	} else if os.Getenv("YUOND_DOCKER_PROGRESS") != "" {
 		t.Fatal("YUOND_DOCKER_PROGRESS requires a timed test")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute+duration)
+	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute+plan.Duration)
 	defer cancel()
 	// A missing daemon is a failure here, never a silent config-only pass.
 	if err := l.docker(ctx, "version", "--format", "{{.Server.Version}}").Run(); err != nil {
@@ -285,15 +275,6 @@ func TestDockerLab80(t *testing.T) {
 		t.Logf("verified messages=%d archives=%d last_uid=%d insert_events=%d pending=0 retries=0 sync=ok (including setup)", n, n, n, n)
 		t.Log("light delivery passed, remaining_sessions=0")
 		return
-	}
-	if duration > 0 {
-		runLoad82(t, compose(ctx, current, "exec", "-T", api80, "/lab/probe", "load", loadArg), progress, duration)
-		left := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc", "SELECT count(*) FROM admin_sessions")
-		if strings.TrimSpace(string(left)) != "0" {
-			t.Fatal("sessions remained after logout")
-		}
-		checkDelivery(current, "session load", 1)
-		t.Log("independent login load passed, remaining_sessions=0")
 	}
 	if crash {
 		l.crash81(t, ctx, current)

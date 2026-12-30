@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
+	"net/http/cookiejar"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -140,4 +143,52 @@ func light83(seconds string) {
 		leave81(b, api, u)
 	}
 	fmt.Println(light.Done)
+}
+
+// One sealed test installation, one generated admin, separate browser jars.
+// Bind only to loopback in this container. No proxy headers, test-only bypass,
+// configuration changes or external destination.
+func login81(api string, i int) *browser {
+	b := newBrowser(&net.TCPAddr{IP: net.IPv4(127, 81, 0, byte(i+1))})
+	b.login(api)
+	return b
+}
+
+func session81(b *browser, u *url.URL) string {
+	for _, cookie := range b.client.Jar.Cookies(u) {
+		if cookie.Name == "icloud_admin_session" && cookie.Value != "" {
+			return cookie.Value
+		}
+	}
+	panic("missing admin cookie")
+}
+
+func leave81(b *browser, api string, u *url.URL) {
+	saved := b.client.Jar.Cookies(u)
+	b.call(api+"/auth/logout", struct{}{}, 204)
+	// Restore the actual old cookie to test server-side revocation.
+	jar, e := cookiejar.New(nil)
+	must(e)
+	jar.SetCookies(u, saved)
+	b.client.Jar = jar
+	b.call(api+"/mail-box/inbox", nil, 401)
+	b.client.CloseIdleConnections()
+}
+
+// Read process counters from the running API.
+func snapshot81(b *browser, box string) map[string]float64 {
+	var data struct{ Resources map[string]float64 }
+	must(json.Unmarshal(b.call(box+"/performance?window=300", nil, 200), &data))
+	return data.Resources
+}
+
+func validate81(group []*browser, u *url.URL) {
+	cookies, csrf := map[string]bool{}, map[string]bool{}
+	for _, b := range group {
+		id := session81(b, u)
+		if cookies[id] || b.csrf == "" || csrf[b.csrf] {
+			panic("session collision")
+		}
+		cookies[id], csrf[b.csrf] = true, true
+	}
 }

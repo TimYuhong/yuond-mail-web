@@ -1,0 +1,166 @@
+name: Docker and GitHub Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  API: ghcr.io/timyuhong/yuond-mail-api
+
+jobs:
+  validate:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' && github.event.created &&
+      !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag_object: ${{ steps.version.outputs.tag_object }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a new stable tag on main matching both package manifests
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v' package.json
+          jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v and .packages[""].version == $v' package-lock.json
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null; then
+            echo "A release already exists for this tag" >&2
+            exit 1
+          fi
+          echo "tag_object=$(git rev-parse "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
+
+  qualify:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: qualify
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, os: ubuntu-24.04}
+          - {arch: arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build by digest without assigning a version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --driver docker-container --use
+          docker buildx build --platform "linux/$ARCH" --target runtime \
+            --build-arg DOCKER_HUB_MIRROR=docker.io \
+            --build-arg ALPINE_MIRROR=dl-cdn.alpinelinux.org \
+            --build-arg GOPROXY=https://proxy.golang.org,direct \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --provenance=false --sbom=false --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$API,push-by-digest=true,name-canonical=true,push=true" \
+            mail-stack/icloud-api
+      - name: Test the exact native image and both maintenance commands
+        run: |
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          ref="$API@$digest"
+          docker pull "$ref"
+          test "$(docker image inspect -f '{{.Architecture}}' "$ref")" = "$ARCH"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")" = "$GITHUB_SHA"
+          docker run --rm --network none --entrypoint sh "$ref" -ec \
+            'test -x /app/icloud-api && test -x /app/mail-check && test -x /app/mail-prune && test "$(id -u)" = 10001'
+          echo "$digest" > "$RUNNER_TEMP/$ARCH.digest"
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digest-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.digest
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: [validate, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG_OBJECT: ${{ needs.validate.outputs.tag_object }}
+    steps:
+      - name: Verify the browser-tested web bundle and native image digests
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "web-$GITHUB_SHA" -D web
+          test -s "web/yuond-mail-$GITHUB_REF_NAME-web.tar.gz"
+          test -s web/timing702.py
+          (cd web && sha256sum -c SHA256SUMS)
+          for arch in amd64 arm64; do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "digest-$arch-$GITHUB_SHA" -D images
+            grep -Ex 'sha256:[a-f0-9]{64}' "images/$arch.digest"
+          done
+      - name: Publish only the two verified platforms and keep existing tags intact
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)" = "$TAG_OBJECT"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ref="$API:$GITHUB_REF_NAME"
+          x=$(cat images/amd64.digest)
+          y=$(cat images/arm64.digest)
+          if ! docker buildx imagetools inspect "$ref" > /dev/null 2>err; then
+            grep -Eqi 'not found|manifest unknown|does not exist' err || { cat err; exit 1; }
+            docker buildx imagetools create -t "$ref" "$API@$x" "$API@$y"
+          fi
+          docker logout ghcr.io
+          docker pull "$ref"
+          digest=$(docker buildx imagetools inspect "$ref" | awk '$1=="Digest:" {print $2}')
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect --raw "$API@$digest" | jq -e --arg x "$x" --arg y "$y" '
+            (.manifests | length) == 2 and
+            any(.manifests[]; .platform.os=="linux" and .platform.architecture=="amd64" and .digest==$x) and
+            any(.manifests[]; .platform.os=="linux" and .platform.architecture=="arm64" and .digest==$y)'
+          echo "$API@$digest" > web/image.txt
+          (cd web && sha256sum image.txt >> SHA256SUMS)
+      - name: Attach the checked web assets and verify downloads
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)" = "$TAG_OBJECT"
+          cd web
+          # A retry after a download failure must not replace an existing release.
+          if ! gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes "Docker · $(cat image.txt)" \
+              "yuond-mail-$GITHUB_REF_NAME-web.tar.gz" timing702.py image.txt SHA256SUMS
+          fi
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -D verify
+          cmp SHA256SUMS verify/SHA256SUMS
+          (cd verify && sha256sum -c SHA256SUMS)

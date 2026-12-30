@@ -79,7 +79,7 @@ func viewer79Digest(t *testing.T, h http.Header, raw []byte, at time.Time) strin
 func TestViewer79Routes(t *testing.T) {
 	size := viewer79Size(t)
 	l := newLab79(t, size)
-	at := viewer79Fixtures(t, l, size, 0)
+	at := viewer79Fixtures(t, l, size)
 	viewer79SQL(t, l.db, `UPDATE archived_messages SET internal_date=internal_date-$1::bigint+1800000000000000000`, at.UnixNano())
 	var baseline struct {
 		Headers map[string]string
@@ -214,7 +214,7 @@ func TestViewer79Routes(t *testing.T) {
 func TestViewer79ChangingTrend(t *testing.T) {
 	size := viewer79Size(t)
 	l := newLab79(t, size)
-	at := viewer79Fixtures(t, l, size, 0)
+	at := viewer79Fixtures(t, l, size)
 	base := l.base
 	if os.Getenv("YUOND_NGINX") == "true" {
 		base = l.edge(t)

@@ -17,15 +17,16 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./.github/images/overview-dark.png">
-  <img src="./.github/images/overview.png" width="100%" alt="Yuond Mail 控制台总览，展示外部邮箱、自用收藏、未读邮件和收件趋势">
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/images/overview-v7-dark.png">
+  <img src="./.github/images/overview-v7-light.png" width="100%" alt="Yuond Mail V7.0.2 总览，展示收件趋势、邮箱地址分布、最近来信与域名监听状态">
 </picture>
 
-<p align="center"><sub>支持浅色和深色主题 · 截图使用模拟数据</sub></p>
+<p align="center"><sub>V7.0.2 总览 &nbsp;·&nbsp; <a href="./.github/images/overview-v7-light.png">浅色</a> / <a href="./.github/images/overview-v7-dark.png">深色</a> &nbsp;·&nbsp; 截图使用模拟数据</sub></p>
 
 ## 主要功能
 
 - **多邮箱管理**　同步多个 iCloud 主号下的隐藏邮箱，或用自己的域名收件。按用途添加备注和标签，方便找到每个地址对应的账号。
+- **收件总览**　查看最近来信、未读数量和各域名的监听状态，按 24 小时或 7 天查看收件趋势。
 - **实时收件**　新邮件到达时，直接在通知中查看收件地址、用途和验证码。隐私模式会隐藏验证码，仍可一键复制。
 - **独立读信链接**　为指定邮箱生成链接。持有链接的人可以在浏览器里查看该邮箱的来信，无需登录管理端。
 - **自用收藏**　把个人地址单独管理。移入收藏后，外部取码和读信链接无法访问这些邮件，「外部邮箱」中的批量操作也会跳过这些地址。

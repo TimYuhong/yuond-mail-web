@@ -38,7 +38,7 @@ V7.0.2 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信�
 在仓库根目录准备两套前端构建。Go 1.26 的基础测试不需要旧服务。真实数据库测试必须以非 root 用户运行，需要本地 PostgreSQL 17 服务端、客户端、citext 和 Nginx。测试自行初始化临时库，仅使用回环连接。
 
 ```sh
-node --test tests/*.test.ts tests/*.test.mjs tests/console-v72-model.mjs
+npm test
 cd mail-stack/icloud-api
 go vet ./...
 go test -mod=readonly -count=1 ./...

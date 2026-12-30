@@ -1,10 +1,12 @@
 package docker
 
 import (
+	"bufio"
 	"fmt"
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,75 @@ import (
 
 	"icloud-api/docker/internal/light"
 )
+
+// A partial log must stay useful after a host or terminal failure, but must
+// never be reused to complete another run. Keep it outside the build context.
+func progress82(path string) (*os.File, error) {
+	if path == "" {
+		return nil, nil
+	}
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("YUOND_DOCKER_PROGRESS must be an absolute new file")
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+}
+
+// Validate complete records before logging or publishing the evidence. Scanf
+// accepts trailing text, which might otherwise include accidental debug data.
+func metrics82(line, keys string) bool {
+	for key := range strings.FieldsSeq(keys) {
+		field, rest, _ := strings.Cut(line, " ")
+		raw, ok := strings.CutPrefix(field, key+"=")
+		v, err := strconv.ParseFloat(raw, 64)
+		if !ok || err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+		line = rest
+	}
+	return line == ""
+}
+
+func scanProbe(t *testing.T, cmd *exec.Cmd, file *os.File, accept func(string) bool) {
+	t.Helper()
+	stdout, err := cmd.StdoutPipe()
+	check80(t, err)
+	cmd.Stderr = os.Stderr
+	check80(t, cmd.Start())
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !accept(line) {
+			t.Fatal("invalid or interrupted probe stream")
+		}
+		if file != nil {
+			_, err := fmt.Fprintln(file, line)
+			check80(t, err)
+			check80(t, file.Sync())
+		}
+		t.Log(line)
+	}
+	check80(t, scanner.Err())
+	check80(t, cmd.Wait())
+}
+
+func TestProgress82(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "progress")
+	f, err := progress82(name)
+	check80(t, err)
+	check80(t, f.Close())
+	for _, path := range []string{name, "relative.log"} {
+		if g, err := progress82(path); err == nil {
+			g.Close()
+			t.Fatal("accepted unsafe progress file")
+		}
+	}
+}
 
 // Reject partial, reordered or spliced traces. The host computes percentiles
 // from each delivery, rather than trusting a claimed summary from the client.

@@ -259,7 +259,7 @@ func TestPerf79Postgres(t *testing.T) {
 		for _, driver := range drivers {
 			var r perf79Run
 			if driver == "node" {
-				r = perf79Waves(t, l, l.base, clients, c.paths, c.data, nil, false, width, bursts)
+				r = perf79Waves(t, l, clients, c.paths, c.data, width, bursts)
 			} else {
 				r = perf79GoWaves(t, l, clients, c.paths, c.data, width, bursts, false)
 			}
