@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -663,6 +664,27 @@ def _check_same_origin(request: Request) -> None:
             raise HTTPException(status_code=403, detail="cross-site request blocked")
 
 
+# A burst of inbox reads otherwise fills the shared HTTP pool and delays
+# writes and SSE rechecks. Keep one gate per active loop/client, not per cookie.
+_INBOX_AUTH_CONCURRENCY = 4
+_INBOX_AUTH_TIMEOUT_S = 3.0
+_inbox_auth_slots: WeakValueDictionary = WeakValueDictionary()
+
+
+async def _verify_inbox_session(client: httpx.AsyncClient, cookie: str) -> bool:
+    key = (asyncio.get_running_loop(), id(client))
+    slots = _inbox_auth_slots.get(key)
+    if slots is None:
+        slots = _inbox_auth_slots[key] = asyncio.Semaphore(_INBOX_AUTH_CONCURRENCY)
+    try:
+        # Include queue time in the deadline. Never coalesce auth responses:
+        # even two identical cookies must be rechecked after waiting.
+        async with asyncio.timeout(_INBOX_AUTH_TIMEOUT_S), slots:
+            return await _verify_admin_session(client, cookie)
+    except TimeoutError:
+        raise HTTPException(status_code=502, detail="session verification failed") from None
+
+
 async def require_admin_write(request: Request) -> None:
     _check_same_origin(request)
     cookie = request.headers.get("cookie", "")
@@ -670,7 +692,10 @@ async def require_admin_write(request: Request) -> None:
         raise HTTPException(status_code=401, detail="unauthorized")
     cache_key = hashlib.sha256(cookie.encode("utf-8")).hexdigest()
     client: httpx.AsyncClient = _get_proxy_http_client(request)
-    ok = await _verify_admin_session(client, cookie)
+    if request.method == "GET":  # /inbox and /recent-arrivals only
+        ok = await _verify_inbox_session(client, cookie)
+    else:
+        ok = await _verify_admin_session(client, cookie)
     if not ok:
         _auth_cache.pop(cache_key, None)
         raise HTTPException(status_code=401, detail="unauthorized")

@@ -1,5 +1,5 @@
 import { mergeNotificationHistory, sameRecord } from '../lib/notificationHistory';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { copyText, formatShortTime } from '../lib/format';
@@ -573,7 +573,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authenticatedRef.current = false;
         setAuthenticated(false);
       } finally {
-        if (active) setBooting(false);
+        // Let React yield between parts of the first workspace render. Session
+        // updates, revocation and subsequent user actions remain urgent.
+        if (active) startTransition(() => setBooting(false));
       }
     })();
     return () => {

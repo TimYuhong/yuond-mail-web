@@ -49,6 +49,7 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
       animation = undefined;
     };
     let last: Box | undefined;
+    let reveal = true;
     function place(button: HTMLButtonElement, slide = false) {
       // Both elements share a positioned parent. Viewport rects would apply
       // an ancestor's zoom or transform a second time, including inside dialogs.
@@ -65,6 +66,15 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
       last = target;
       const from = painted.current;
       const borderRadius = getComputedStyle(button).borderRadius;
+      // Collect all scroll geometry before updating the plate. Reading it
+      // afterwards would synchronously flush the just-written styles.
+      if (reveal) {
+        reveal = false;
+        const visible = root.clientWidth;
+        const left = root.scrollLeft;
+        if (x < left) root.scrollLeft = x;
+        else if (x + width > left + visible) root.scrollLeft = x + width - visible;
+      }
       indicator.hidden = false;
       Object.assign(indicator.style, {
         left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`,
@@ -77,16 +87,21 @@ export function SlidingSegments({ selection, children, ...props }: Props) {
       })), { duration, easing: 'linear' });
     }
 
-    place(active, !reduced && previous.current !== null && previous.current !== selection);
+    // Each new observation delivers geometry after layout, before paint.
+    // Reading it during React's commit would force the pending table (up
+    // to 50 rows) through layout just to move this one small decoration.
+    const slide = !reduced && previous.current !== null && previous.current !== selection;
     previous.current = selection;
-    // Keyboard navigation can select a tab beyond the clipped toolbar.
-    if (root.scrollWidth > root.clientWidth) {
-      const start = active.offsetLeft;
-      const end = start + active.offsetWidth;
-      if (start < root.scrollLeft) root.scrollLeft = start;
-      else if (end > root.scrollLeft + root.clientWidth) root.scrollLeft = end - root.clientWidth;
+    if (typeof ResizeObserver === 'undefined') {
+      place(active, slide);
+      const resize = () => place(active);
+      window.addEventListener('resize', resize);
+      return () => {
+        window.removeEventListener('resize', resize);
+        interrupt();
+      };
     }
-    const observer = new ResizeObserver(() => place(active));
+    const observer = new ResizeObserver(() => place(active, reveal && slide));
     observer.observe(root);
     root.querySelectorAll(':scope > .op-seg-tab').forEach(button => observer.observe(button));
     return () => {

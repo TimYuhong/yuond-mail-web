@@ -2,7 +2,7 @@ import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { useListTransition } from '@/hooks/useListTransition';
 import { StatusPill } from '../components/MailBadges';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ListFilter, RefreshCw, RotateCcw, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
@@ -39,6 +39,26 @@ const LEVEL_OPTIONS = [
   { value: 'info', label: '信息' },
   { value: 'debug', label: '调试' },
 ] as const;
+
+function logRequest(level: string, account: string, query: string, page: number, pendingQuery = false) {
+  return {
+    scope: JSON.stringify([level, account, query, page]),
+    pendingQuery,
+    params: {
+      level: level === 'all' ? undefined : level,
+      accountId: account === 'all' ? null : Number(account),
+      query,
+      offset: page * PAGE_SIZE,
+      limit: PAGE_SIZE,
+    },
+  };
+}
+
+function startLogRead(request: ReturnType<typeof logRequest>) {
+  const controller = new AbortController();
+  const result = api.listLogs({ ...request.params, signal: controller.signal });
+  return { scope: request.scope, controller, result };
+}
 
 function levelInfo(level?: string) {
   const raw = (level || '').trim();
@@ -174,8 +194,8 @@ const LogRow = memo(function LogRow({ row, accountMap, showRequest, setDetailTar
         {formatShortTime(row.created_at)}
       </TableCell>
 
-      <TableCell className="logs-col-level py-2.5 whitespace-nowrap">
-        <span title={row.level}><StatusPill tone={info.tone} className="console-level">{info.label}</StatusPill></span>
+      <TableCell className="logs-col-level py-2.5 whitespace-nowrap" title={row.level}>
+        <StatusPill tone={info.tone} className="console-level">{info.label}</StatusPill>
       </TableCell>
 
       <TableCell
@@ -214,15 +234,11 @@ const LogRow = memo(function LogRow({ row, accountMap, showRequest, setDetailTar
       <TableCell className="logs-col-msg py-2.5 whitespace-normal">
         <button
           type="button"
-          className="block w-full min-w-0 max-w-full cursor-pointer text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)]"
+          className="line-clamp-2 w-full min-w-0 max-w-full cursor-pointer text-left text-[12.5px] leading-snug font-medium text-[var(--op-text-1)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-border-focus)]"
+          style={{ overflowWrap: 'anywhere' }}
           onClick={() => setDetailTarget(row)}
         >
-          <span
-            className="line-clamp-2 break-words"
-            style={{ overflowWrap: 'anywhere' }}
-          >
-            {row.message || '—'}
-          </span>
+          {row.message || '—'}
         </button>
         {attrSummary ? (
           <span
@@ -296,10 +312,9 @@ export function LogsPage() {
   const reqSeq = useRef(0);
   const loadedRef = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
+  const nextRead = useRef<ReturnType<typeof startLogRead> | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [committed, setCommitted] = useState<string | null>(null);
-  const scope = JSON.stringify([level, accountId, activeQuery, page]);
-  const retaining = items.length > 0 && (pendingQuery || scope !== committed);
   useListTransition(panel, committed, 'tbody');
   const accountsReqRef = useRef<AbortController | null>(null);
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
@@ -307,14 +322,9 @@ export function LogsPage() {
   // Derive the pending state in the filter render itself. Resetting loading
   // in a layout effect forced a second synchronous render before first paint.
   // A new request identity also distinguishes A → B → A before B has settled.
-  const request = useMemo(() => ({
-    level: level === 'all' ? undefined : level,
-    query: activeQuery,
-    accountId: accountId === 'all' ? null : Number(accountId),
-    offset: page * PAGE_SIZE,
-    pendingQuery,
-    scope,
-  }), [level, activeQuery, accountId, page, pendingQuery, scope]);
+  const request = useMemo(() => logRequest(level, accountId, activeQuery, page, pendingQuery),
+    [level, accountId, activeQuery, page, pendingQuery]);
+  const retaining = items.length > 0 && (pendingQuery || request.scope !== committed);
   const [settled, setSettled] = useState<typeof request | null>(null);
   const loading = settled !== request;
   const loadError = !loading && failedLoad;
@@ -337,8 +347,32 @@ export function LogsPage() {
     [searchParams, setSearchParams]
   );
 
-  const setLevel = (value: string) =>
+  const setLevel = (value: string) => {
+    const previous = nextRead.current;
+    if (value === level) {
+      // A → B → A before the router has committed B. Keep the current
+      // results and page, and supersede B's pending URL replacement.
+      if (previous) {
+        previous.controller.abort();
+        nextRead.current = null;
+        setSearchParams(searchParams, { replace: true });
+      }
+      return;
+    }
+    // Start the single intended read on activation, in parallel with the
+    // router update, segment measurement and pending table styles.
+    if (!pendingQuery) {
+      const target = logRequest(value, accountId, activeQuery, 0);
+      if (previous?.scope === target.scope) return;
+      previous?.controller.abort();
+      const read = startLogRead(target);
+      nextRead.current = read;
+      // A fast failure can precede the URL commit. The matching loadLogs
+      // awaits the original promise and reports it through the normal UI.
+      void read.result.catch(() => undefined);
+    }
     updateParams({ level: value === 'all' ? null : value, page: null });
+  };
 
   const setAccountId = (value: string) =>
     updateParams({ account: value === 'all' ? null : value, page: null });
@@ -382,32 +416,31 @@ export function LogsPage() {
   }, [activeQuery]);
 
   const loadLogs = useCallback(
-    async (silent = false) => {
+    async (silent = false, started?: ReturnType<typeof startLogRead>) => {
       if (request.pendingQuery) return;
       const seq = ++reqSeq.current;
       activeRequest.current?.abort();
-      const controller = new AbortController();
-      activeRequest.current = controller;
       try {
-        const res = await api.listLogs({
-          level: request.level,
-          query: request.query,
-          accountId: request.accountId,
-          limit: PAGE_SIZE,
-          offset: request.offset,
-          signal: controller.signal,
-        });
+        const read = started ?? startLogRead(request);
+        activeRequest.current = read.controller;
+        const res = await read.result;
         if (seq !== reqSeq.current) return;
         loadedRef.current = true;
-        setLoadError(null);
-        setRefreshError(null);
-        setLastSuccessAt(new Date().toISOString());
-        setCommitted(request.scope);
-        setItems(previous => reconcileAliasItems(previous, res.items));
-        setTotal(res.pagination.total || res.items.length);
-        setHasMore(Boolean(res.pagination.has_more));
+        // Commit rows, their scope and the interaction lock together. Let
+        // the next keystroke or click interrupt rendering a full wide page.
+        startTransition(() => {
+          setLoadError(null);
+          setRefreshError(null);
+          setLastSuccessAt(new Date().toISOString());
+          setCommitted(request.scope);
+          setItems(previous => reconcileAliasItems(previous, res.items));
+          setTotal(res.pagination.total || res.items.length);
+          setHasMore(Boolean(res.pagination.has_more));
+          if (!silent) setSettled(request);
+        });
       } catch (err) {
         if (seq !== reqSeq.current) return;
+        if (!silent) setSettled(request);
         const error = err instanceof Error && err.message ? err.message : '加载日志失败';
         if (silent) {
           if (loadedRef.current) setRefreshError(error);
@@ -426,19 +459,26 @@ export function LogsPage() {
         setHasMore(false);
         setTotal(0);
         toast.error(error);
-      } finally {
-        if (!silent && seq === reqSeq.current) setSettled(request);
       }
     },
     [request]
   );
 
+  useLayoutEffect(() => () => {
+    nextRead.current?.controller.abort();
+    nextRead.current = null;
+  }, []);
+
   useLayoutEffect(() => {
+    const read = nextRead.current;
+    nextRead.current = null;
+    const matches = read && read.scope === request.scope && !request.pendingQuery;
+    if (!matches) read?.controller.abort();
     loadedRef.current = false;
     setDetailTarget(null);
-    void loadLogs(false);
+    void loadLogs(false, matches ? read : undefined);
     return () => { reqSeq.current++; activeRequest.current?.abort(); };
-  }, [loadLogs]);
+  }, [loadLogs, request]);
 
   useLayoutEffect(() => {
     if (!autoRefresh || loading) return;
@@ -538,7 +578,7 @@ export function LogsPage() {
 
       <div className="op-toolbar-strip flex flex-wrap items-center gap-2">
         <ConsoleFilter label="按日志级别筛选" controls={LOGS_TABLE_ID} className="console-fill"
-          options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
+          options={LEVEL_OPTIONS} value={level} onChange={setLevel} onReselect={setLevel} />
         <div className="flex min-w-0 flex-auto items-center gap-2">
           <ConsoleSearch className="flex-1 @3xl:max-w-[340px]" value={queryInput} onChange={setQueryInput}
             placeholder="搜索消息或来源…" label="搜索日志消息或来源"

@@ -11,13 +11,20 @@ interface ConsoleFilterProps<T extends string | number> {
   options: readonly { value: T; label: ReactNode; name?: string }[];
   value: T;
   onChange: (value: T) => void;
+  /** A page with pending navigation can cancel it by reselecting the visible value. */
+  onReselect?: (value: T) => void;
 }
 
 // Shared roving focus and selection for the console's single-choice table filters.
 export function ConsoleFilter<T extends string | number>({
-  label, controls, tabs, options, value, onChange, className = '', buttonClassName = '',
+  label, controls, tabs, options, value, onChange, onReselect, className = '', buttonClassName = '',
 }: ConsoleFilterProps<T>) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function activate(next: T) {
+    if (next === value) onReselect?.(next);
+    else onChange(next);
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const count = options.length;
@@ -32,7 +39,7 @@ export function ConsoleFilter<T extends string | number>({
       default: return;
     }
     event.preventDefault();
-    if (options[next].value !== value) onChange(options[next].value);
+    activate(options[next].value);
     buttons.current[next]?.focus();
   }
 
@@ -59,7 +66,7 @@ export function ConsoleFilter<T extends string | number>({
             data-active={active}
             aria-label={option.name}
             className={`op-seg-tab ${buttonClassName}`}
-            onClick={() => { if (!active) onChange(option.value); }}
+            onClick={() => activate(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >
             {option.label}

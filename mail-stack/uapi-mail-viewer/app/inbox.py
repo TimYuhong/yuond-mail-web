@@ -64,20 +64,34 @@ async def _candidates(app, remaining, cursor, after, account_id, scope, state, q
 
     # Small positive sets can be pushed down to PostgreSQL. Never send a partial
     # list: for larger sets, seek through bounded batches and check SQLite below.
+    aliases = None
     if scope == "vault":
         aliases = await app.reads.alist_vault_alias_ids_after(0, _SMALL_SET + 1)
         if not aliases:
             return
-        if len(aliases) <= _SMALL_SET:
-            sql += " AND am.alias_id IN (" + ",".join(["%s"] * len(aliases)) + ")"
-            params += tuple(aliases)
+        if len(aliases) > _SMALL_SET:
+            aliases = None
     if state == "read":
         pairs = await app.reads.alist_read_pairs_after(limit=_SMALL_SET + 1)
         if not pairs:
             return
         if len(pairs) <= _SMALL_SET:
-            sql += " AND (am.alias_id, am.message_id) IN (" + ",".join(["(%s,%s)"] * len(pairs)) + ")"
+            # Intersect only complete positive sets. Pushing two separate
+            # predicates can make PostgreSQL scan the entire vault first.
+            if aliases is not None:
+                allowed = set(aliases)
+                pairs = [pair for pair in pairs if pair[0] in allowed]
+                if not pairs:
+                    return
+                aliases = None
+            # VALUES allows a semi-join on the pair index instead of expanding
+            # a row IN list into hundreds of OR branches. Always recheck flags.
+            values = ",".join(["(%s,%s)"] * len(pairs))
+            sql += f" AND (am.alias_id, am.message_id) IN (VALUES {values})"
             params += tuple(n for pair in pairs for n in pair)
+    if aliases is not None:
+        sql += " AND am.alias_id IN (" + ",".join(["%s"] * len(aliases)) + ")"
+        params += tuple(aliases)
 
     # Keep spaces in multiword searches and escape LIKE metacharacters. Split
     # only at sender formatting boundaries. Escaped JSON still needs rendering

@@ -76,6 +76,33 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.page(after=pin, scope="vault"))["items"], second["items"])
         self.assertEqual([r["id"] for r in (await self.page(after=pin, q="Message 2"))["items"]], [2])
 
+    async def test_small_read_and_vault_sets_intersect_only_exact_recipients(self):
+        self.deliver_twice(1)
+        self.deliver_twice(2)
+        self.reads.mark_read(1, [1, 2])
+        self.assertFalse((await self.page(scope="vault", state="read"))["items"])
+        self.assertFalse(self.pool.calls)
+        self.reads.mark_read(2, [2])
+        result = await self.page(scope="vault", state="read")
+        self.assertEqual([(row["alias_id"], row["id"]) for row in result["items"]], [(2, 2)])
+        sql, args = self.pool.calls[-1]
+        self.assertIn("IN (VALUES", sql)
+        self.assertEqual(args[:-1], (2, 2))
+        # SQLite can change between the set lookup and the final membership check.
+        with mock.patch.object(self.reads, "ainbox_flags", return_value=(set(), {})):
+            self.assertFalse((await self.page(scope="vault", state="read"))["items"])
+
+    async def test_partial_sets_cannot_exclude_reads_or_vault_members_beyond_the_limit(self):
+        for aid in range(4, 304):
+            self.reads.add_vault_alias(aid, f"mail{aid}", 11)
+        self.pool.db.execute("INSERT INTO aliases VALUES (303, 11, 'mail303', '', 1)")
+        self.pool.add(500, aid=303)
+        self.reads.mark_read(303, [500])
+        for previous in (0, 255, 256):
+            self.reads.mark_read(1, range(1, previous + 1))
+            items = (await self.page(scope="vault", state="read"))["items"]
+            self.assertEqual([(row["alias_id"], row["id"]) for row in items], [(303, 500)])
+
     async def test_after_sparse_probes_skip_the_entire_old_archive(self):
         for mid in range(1, 1002):
             self.pool.add(mid)
