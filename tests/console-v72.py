@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sqlite3
+from contextlib import closing
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -234,10 +236,18 @@ async def verify(clients, comp, pool):
     )
 
 
+def owner_flags(comp):
+    with closing(sqlite3.connect(comp.state.as_uri() + "?mode=ro", uri=True)) as db:
+        return set(db.execute("SELECT alias_id,message_id FROM read_messages"))
+
+
 async def measure(clients, comp, cookies, checks, args):
     # The normal mixed run includes repeated opens. Fresh runs use a
     # different unread pair for EVERY request, including each warm-up.
-    (await clients[0].get(prefix + detail)).raise_for_status()
+    for client in clients:
+        (await client.get(prefix + detail)).raise_for_status()
+    if args.owner:
+        assert owner_flags(comp) == comp.reads.get_all_read_pairs()
     for group in args.groups:
         fresh = group.startswith("first-")
         names = list(paths) if group == "mixed" else [group.removeprefix("first-")]
@@ -256,14 +266,23 @@ async def measure(clients, comp, cookies, checks, args):
                 f"{prefix}/messages/{mid}{suffix}?address=box{aid}@example.test" for aid, mid in pairs
             ]
 
-        def clear_new_marks():
+        async def clear_new_marks(side):
+            if args.owner and side:
+                assert owner_flags(comp) == before | set(pairs)
+                for aid, mid in pairs:
+                    reset = await clients[1].post(
+                        f"{prefix}/messages/{mid}/unread?address=box{aid}@example.test"
+                    )
+                    assert reset.status_code == 204
+                assert owner_flags(comp) == before
+                return
             assert comp.reads.get_all_read_pairs() == before | set(pairs)
             for pair in pairs:
                 comp.reads.unmark_read(*pair)
             assert comp.reads.get_all_read_pairs() == before
 
         expected = []
-        for client in clients:
+        for side, client in enumerate(clients):
             expected.append(
                 [
                     encoded((await client.get(path)).raise_for_status(), names[i % len(names)])
@@ -271,7 +290,7 @@ async def measure(clients, comp, cookies, checks, args):
                 ]
             )
             if fresh:
-                clear_new_marks()
+                await clear_new_marks(side)
         if fresh:
             for a, b in zip(*expected, strict=True):
                 assert a == b if names[0] == "html" else json.loads(a) == json.loads(b)
@@ -303,10 +322,10 @@ async def measure(clients, comp, cookies, checks, args):
             assert n == args.bursts * width
             go_checks, py_checks = comp.counts()[0] - prior[0], checks[0] - prior[1]
             if fresh:
-                clear_new_marks()
+                await clear_new_marks(side)
             if side:
                 assert go_checks == n + width
-                opens = n + width if fresh else 0
+                opens = n + width if fresh and not args.owner else 0
                 assert py_checks == opens, (opens, py_checks)
             elif not args.default_auth_cache:
                 assert py_checks == n + width and not go_checks, (n + width, py_checks, go_checks)
@@ -385,7 +404,9 @@ async def changing_trend(clients, pool, comp, checks):
 async def run(dsn, pg, args):
     async with AsyncExitStack() as stack:
         options = await stack.enter_async_context(lab["shared"]["endpoint"](True, standard=True, viewer=True))
-        comp = SimpleNamespace(viewer_port=urlsplit(options["base_url"]).port)
+        comp = SimpleNamespace(
+            viewer_port=urlsplit(options["base_url"]).port, owner=args.owner, prepare=lab["seed_state"]
+        )
         session, cookies = stack.enter_context(login(pg=pg, sessions=args.sessions, comparison=comp))
         lab["seed"](dsn, comp.reads, args.sessions)
         comp.size = args.archives
@@ -434,7 +455,7 @@ async def run(dsn, pg, args):
                         os.environ["NGINX_BIN"], comp.viewer_port, urlsplit(session).port, pilot=pilot
                     )
                 )
-                for pilot in (False, True)
+                for pilot in (False, "owner" if args.owner else True)
             ]
         clients = [
             await stack.enter_async_context(
@@ -442,7 +463,16 @@ async def run(dsn, pg, args):
             )
             for url in endpoints
         ]
-        await verify(clients, comp, pool)
+        if args.owner:
+            assert owner_flags(comp) == comp.reads.get_all_read_pairs()
+            for name in ("preview", "text", "list", "recent", "unread", "trend"):
+                a, b = [
+                    comparable((await client.get(prefix + paths[name])).raise_for_status(), name)
+                    for client in clients
+                ]
+                assert a == b, name
+        else:
+            await verify(clients, comp, pool)
         if args.changing_trend:
             await changing_trend(clients, pool, comp, checks)
         if args.bursts:
@@ -461,6 +491,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--multipart", action="store_true", help="independent multipart files for first opens"
+    )
+    parser.add_argument(
+        "--owner", action="store_true", help="compare independent, identically seeded WAL owners"
     )
     parser.add_argument("--changing-trend", action="store_true")
     parser.add_argument("--nginx", action="store_true")

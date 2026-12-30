@@ -1,0 +1,47 @@
+# Standalone optional overlay for an isolated V7 stack using compose.yaml.
+# Never combine with the read-only V7.1 or Python-backed V7.2 overlays.
+# Stop Python (including its IDLE and event consumers) before mounting this directory.
+services:
+  icloud-api:
+    environment:
+      ICLOUD_API_VIEWER_OWNER: "true"
+      ICLOUD_API_VIEWER_ORIGIN: ""
+      ICLOUD_API_INBOX_STATE_PATH: /run/inbox-state/mail-viewer-reads.db
+      # For the offline legacy entry, also bind the exported template directory read-only.
+      ICLOUD_API_PUBLIC_LEGACY_DIR: ${ICLOUD_API_PUBLIC_LEGACY_DIR:-}
+      ICLOUD_API_PUBLIC_DIR: /app/reader
+      ICLOUD_API_SWAGGER_DIR: /app/swagger-ui
+      ICLOUD_API_EVENTS_ENABLED: "true"
+      # Enable only on an isolated test mail server, once the old IDLE process has stopped.
+      ICLOUD_API_IDLE_ENABLED: ${ICLOUD_API_IDLE_ENABLED:-false}
+      PUBLIC_SHORT_ORIGIN: ${PUBLIC_SHORT_ORIGIN:-}
+      MADDY_ADMIN_SOCKET: /run/maddy-admin/admin.sock
+      MADDY_IMAP_HOST: ${MADDY_IMAP_HOST:-192.0.2.10}
+      MADDY_IMAP_PORT: ${MADDY_IMAP_PORT:-993}
+      MADDY_IMAP_SNI: ${MADDY_IMAP_SNI:-mail.example.org}
+      MADDY_IMAP_USER: ${MADDY_IMAP_USER:-}
+      MADDY_IMAP_PASSWORD: ${MADDY_IMAP_PASSWORD:-}
+    volumes:
+      - type: bind
+        source: ${ICLOUD_API_INBOX_TEST_DIR:?set isolated writable WAL directory}
+        target: /run/inbox-state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../dist-reader
+        target: /app/reader
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../uapi-mail-viewer/app/static/swagger-ui
+        target: /app/swagger-ui
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MADDY_ADMIN_TEST_DIR:?set isolated socket directory or empty test directory}
+        target: /run/maddy-admin
+        read_only: true
+        bind:
+          create_host_path: false

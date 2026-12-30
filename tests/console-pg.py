@@ -111,6 +111,11 @@ def seed(dsn, reads, sessions):
                 conn.execute(statement)
         conn.execute("ANALYZE")
         print(json.dumps({"server": conn.info.server_version, "deliveries": 60000}), flush=True)
+    if reads is not None:
+        seed_state(reads)
+
+
+def seed_state(reads):
     for aid in range(5, 241, 5):
         reads.add_vault_alias(aid, f"box{aid}@example.test", 1 + (aid - 1) % 6, "private")
     # Only 152 widely separated messages are marked read across all six accounts.

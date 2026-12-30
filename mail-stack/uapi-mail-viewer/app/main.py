@@ -414,6 +414,23 @@ class DomainCreateResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Linux deployment. The lock lives beside the WAL and is also taken by
+    # the optional Go owner. An older image must be stopped before handover.
+    from contextlib import ExitStack
+    with ExitStack() as resources:
+        if READS_DB_PATH != ":memory:" and os.name == "posix":
+            import fcntl
+            directory = os.path.dirname(READS_DB_PATH)
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            lease = resources.enter_context(open(os.fspath(READS_DB_PATH) + ".writer.lock", "a+b"))
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        async with _viewer_lifespan(app):
+            yield
+
+
+@asynccontextmanager
+async def _viewer_lifespan(app: FastAPI):
     conninfo = await asyncio.to_thread(discover_pg_conninfo, PG_SOCKET_DIR, PG_CREDENTIALS_FILE)
     pool = create_pg_pool(conninfo)
     await pool.open(wait=True)

@@ -46,6 +46,7 @@
 | 你要做的事 | 从这里开始 |
 | --- | --- |
 | 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
+| V7 独立迁移试验与回切 | [V7.3–V7.6 验收、性能和边界](./docs/console-v7.3-7.6.md) · [公开读信入口](./docs/console-v7.6.md) |
 | 配置邮件事件和实时通知 | [事件迁移](./mail-stack/uapi-mail-viewer/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/uapi-mail-viewer/.env.example) |
 | 接入自建域名 | [Maddy 配置](./mail-stack/maddy/maddy.conf) · [域名管理助手](./mail-stack/maddy/maddy-admin-helper.service) |
 | 发布管理端和公开短链 | [控制台反向代理](./mail-stack/nginx/console.conf.example) · [短链反向代理](./mail-stack/nginx/links.conf.example) |

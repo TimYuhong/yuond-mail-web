@@ -82,6 +82,8 @@ def inbox_proxy(binary, python_port, go_port, *, pilot=None):
         viewer_template = (templates / "viewer-go.location.example").read_text(encoding="utf-8")
         viewer = (viewer_template.replace("/__ADMIN_PATH__/admin", "/admin") if pilot
                   else viewer.replace("/console-test/admin", "/admin"))
+    if pilot == "owner":
+        viewer = viewer.replace("backend_mail_viewer", "backend_icloud_api")
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]

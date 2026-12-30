@@ -49,7 +49,26 @@ def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
             comparison.reads = resources.enter_context(closing(ReadStateStore(str(Path(temp) / "reads.db"))))
             comparison.reads.seed_old_reads([])
             bootstrap["Inbox"] = True
-            if getattr(comparison, "viewer_port", None):
+            if getattr(comparison, "owner", False):
+                # Python prepares the historical WAL and relinquishes it before
+                # Go starts. The reference service gets its own, separate copy.
+                comparison.state = Path(temp) / "reads.db"
+                if hasattr(comparison, "prepare"):
+                    comparison.prepare(comparison.reads)
+                comparison.reads.close()
+                comparison.reads = resources.enter_context(closing(ReadStateStore(str(Path(temp) / "reference.db"))))
+                comparison.reads.seed_old_reads([])
+                comparison.archive = Path(temp) / "archive"
+                comparison.archive.mkdir()
+                bootstrap["Owner"] = True
+                comparison.test_key = secrets.token_hex(16)
+                bootstrap["OwnerKey"] = comparison.test_key
+                if hasattr(comparison, "before_events"):
+                    env["ICLOUD_API_EVENTS_ENABLED"] = "true"
+                env.update(ICLOUD_API_PUBLIC_DIR=str(module.parents[1] / "dist-reader"),
+                           ICLOUD_API_SWAGGER_DIR=str(module.parent / "uapi-mail-viewer/app/static/swagger-ui"),
+                           SSE_AUTH_RECHECK_S="0.25", SSE_HEARTBEAT_S="0.1")
+            elif getattr(comparison, "viewer_port", None):
                 comparison.archive = Path(temp) / "archive"
                 comparison.archive.mkdir()
                 bootstrap["ViewerPort"] = comparison.viewer_port
@@ -59,6 +78,11 @@ def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
                 service.stdin.write(json.dumps(bootstrap) + "\n")
                 service.stdin.flush()
                 port = service.stdout.readline().strip()
+                if port == "pre-events" and getattr(comparison, "before_events", None):
+                    comparison.before_events()
+                    service.stdin.write("ready\n")
+                    service.stdin.flush()
+                    port = service.stdout.readline().strip()
                 if not port.isdecimal() or not 1 <= int(port) <= 65535:
                     raise RuntimeError("temporary Go auth server failed to start")
                 origin = "http://127.0.0.1:" + port
@@ -89,6 +113,8 @@ def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
                     raise
             if service.returncode:
                 raise RuntimeError("Go auth server failed during the test")
+            if getattr(comparison, "after_stop", None):
+                comparison.after_stop()
 
 
 @contextmanager

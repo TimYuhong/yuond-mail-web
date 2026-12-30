@@ -48,6 +48,9 @@ func (s *Server) registerAdminAPIRoutes(api *gin.RouterGroup) {
 
 	protected := api.Group("")
 	protected.Use(s.adminAPIAuth(), s.adminAPICSRF())
+	if s.next != nil {
+		protected.Use(s.guardNext)
+	}
 	protected.GET("/auth/session", s.adminAPISession)
 	protected.POST("/auth/logout", s.adminAPILogout(basePath))
 	protected.PUT("/auth/password", s.adminAPIChangePassword(basePath))
@@ -163,11 +166,12 @@ type adminAPIAuditLogDTO struct {
 }
 
 type adminAPIAccountDetailDTO struct {
-	Account      adminAPIAccountDTO       `json:"account"`
-	Aliases      []adminAPIAliasDTO       `json:"aliases"`
-	AppleSession *adminAPIAppleSessionDTO `json:"apple_session"`
-	AutoCreation *adminAPIAutoCreationDTO `json:"auto_creation"`
-	SyncPending  bool                     `json:"sync_pending,omitempty"`
+	AccountVaultCount *int                     `json:"account_vault_count,omitempty"`
+	Account           adminAPIAccountDTO       `json:"account"`
+	Aliases           []adminAPIAliasDTO       `json:"aliases"`
+	AppleSession      *adminAPIAppleSessionDTO `json:"apple_session"`
+	AutoCreation      *adminAPIAutoCreationDTO `json:"auto_creation"`
+	SyncPending       bool                     `json:"sync_pending,omitempty"`
 }
 
 type adminAPIAutoCreationDTO struct {
@@ -1191,6 +1195,17 @@ func (s *Server) adminAPIAccountDetail(ctx context.Context, id int64) (adminAPIA
 	if err != nil {
 		return adminAPIAccountDetailDTO{}, err
 	}
+	var hidden *int
+	if s.next != nil {
+		count := len(aliases)
+		aliases, err = s.next.outsideVault(ctx, aliases)
+		if err != nil {
+			return adminAPIAccountDetailDTO{}, err
+		}
+		count -= len(aliases)
+		hidden = &count
+		account.AliasCount = max(len(aliases), account.AliasCount-count)
+	}
 	aliasDTOs, err := s.adminAPIAliasesFromDomain(aliases)
 	if err != nil {
 		return adminAPIAccountDetailDTO{}, err
@@ -1204,10 +1219,11 @@ func (s *Server) adminAPIAccountDetail(ctx context.Context, id int64) (adminAPIA
 		return adminAPIAccountDetailDTO{}, err
 	}
 	return adminAPIAccountDetailDTO{
-		Account:      s.adminAPIAccountFromDomain(account),
-		Aliases:      aliasDTOs,
-		AppleSession: appleSession,
-		AutoCreation: autoCreation,
+		AccountVaultCount: hidden,
+		Account:           s.adminAPIAccountFromDomain(account),
+		Aliases:           aliasDTOs,
+		AppleSession:      appleSession,
+		AutoCreation:      autoCreation,
 	}, nil
 }
 
@@ -1604,6 +1620,10 @@ func (s *Server) adminAPIListAliases(c *gin.Context) {
 			return
 		}
 		accountID = &parsedID
+	}
+	if s.next != nil {
+		s.listExternal(c, accountID, query, limit, offset)
+		return
 	}
 	page, err := s.store.ListAliasesPage(c.Request.Context(), store.AliasListFilter{
 		AccountID: accountID,

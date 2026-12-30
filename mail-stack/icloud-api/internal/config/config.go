@@ -22,6 +22,7 @@ type Config struct {
 	LegacySQLitePath string
 	InboxStatePath   string
 	ViewerOrigin     string
+	ViewerOwner      bool
 	MasterKeyFile    string
 	// OAuthToken authenticates the legacy external alias-registration API.
 	// It is hashed into the HTTP server at startup and never retained in cfg.
@@ -55,6 +56,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		Addr:                  env("ICLOUD_API_ADDR", "127.0.0.1:8080"),
 		DatabaseURL:           env("ICLOUD_API_DATABASE_URL", "postgres://icloud_api@/icloud_api?host=/var/run/postgresql&sslmode=disable"),
+		ViewerOwner:           strings.EqualFold(strings.TrimSpace(os.Getenv("ICLOUD_API_VIEWER_OWNER")), "true"),
 		ViewerOrigin:          strings.TrimSpace(os.Getenv("ICLOUD_API_VIEWER_ORIGIN")),
 		InboxStatePath:        strings.TrimSpace(os.Getenv("ICLOUD_API_INBOX_STATE_PATH")),
 		LegacySQLitePath:      strings.TrimSpace(os.Getenv("ICLOUD_API_LEGACY_SQLITE")),

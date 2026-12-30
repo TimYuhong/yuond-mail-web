@@ -183,6 +183,17 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("初始化 HTTP 服务: %w", err)
 	}
+	var owner *inbox.Owner
+	if cfg.ViewerOwner {
+		if cfg.ViewerOrigin != "" || cfg.InboxStatePath == "" {
+			return errors.New("viewer owner requires a state path and no legacy writer origin")
+		}
+		owner, err = inbox.OpenOwner(cfg.InboxStatePath)
+		if err != nil {
+			return err
+		}
+		defer owner.Close()
+	}
 	if cfg.InboxStatePath != "" {
 		reader, err := inbox.Open(db.DB(), cfg.InboxStatePath)
 		if err != nil {
@@ -190,10 +201,14 @@ func run() error {
 		}
 		defer reader.Close()
 		web.SetInboxReader(reader)
-		if cfg.ViewerOrigin != "" {
+		if cfg.ViewerOrigin != "" || owner != nil {
 			messages := viewer.New(db.DB(), reader.StateDB(), cfg.MailContentDir)
 			defer messages.Close()
-			if err := web.SetViewer(messages, cfg.ViewerOrigin); err != nil {
+			if owner != nil {
+				if err := web.SetNext(messages, owner.DB); err != nil {
+					return err
+				}
+			} else if err := web.SetViewer(messages, cfg.ViewerOrigin); err != nil {
 				return err
 			}
 		}
@@ -214,6 +229,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	stopEvents, err := web.StartEvents(workerContext)
+	if err != nil {
+		return err
+	}
+	defer stopEvents()
 	drainingRouter := newDrainingHandler(router)
 	httpService := &http.Server{
 		Addr:              cfg.Addr,

@@ -38,10 +38,12 @@ func TestConsoleAuthLoopback(t *testing.T) {
 	line, err := input.ReadBytes('\n')
 	var credentials struct {
 		Username, Password string
+		OwnerKey           string
 		PGPort             int
 		PGPassword         string
 		Inbox              bool
 		ViewerPort         int
+		Owner              bool
 	}
 	if err != nil || json.Unmarshal(line, &credentials) != nil ||
 		len(credentials.Username) < 16 || len(credentials.Password) < 32 {
@@ -71,6 +73,12 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		key := make([]byte, 32)
 		rand.Read(key)
+		if credentials.Owner {
+			if len(credentials.OwnerKey) != 32 {
+				t.Fatal("missing isolated viewer key")
+			}
+			copy(key, credentials.OwnerKey)
+		}
 		cipher, err := secure.NewCipher(key)
 		if err != nil {
 			t.Fatal("temporary cipher setup failed")
@@ -83,13 +91,31 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		}
 		app.cfg.AdminPath = "/admin"
 		if credentials.Inbox {
+			var owner *inbox.Owner
+			if credentials.Owner {
+				owner, err = inbox.OpenOwner(filepath.Join(os.TempDir(), "reads.db"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = owner.Close() })
+			}
 			reader, err := inbox.Open(db.DB(), filepath.Join(os.TempDir(), "reads.db"))
 			if err != nil {
 				t.Fatal("open temporary inbox state")
 			}
 			t.Cleanup(func() { _ = reader.Close() })
 			app.SetInboxReader(reader)
-			if port := credentials.ViewerPort; port != 0 {
+			if port := credentials.ViewerPort; owner != nil {
+				root := filepath.Join(os.TempDir(), "archive")
+				if err := db.ConfigureMailArchive(root, 1<<30); err != nil {
+					t.Fatal(err)
+				}
+				messages := viewer.New(db.DB(), reader.StateDB(), root)
+				t.Cleanup(func() { _ = messages.Close() })
+				if err := app.SetNext(messages, owner.DB); err != nil {
+					t.Fatal(err)
+				}
+			} else if port != 0 {
 				if port < 1024 || port > 65535 {
 					t.Fatal("expected temporary local writer")
 				}
@@ -117,6 +143,21 @@ func TestConsoleAuthLoopback(t *testing.T) {
 
 	// Expose only the auth handlers and, when requested, the inbox GET.
 	auth := http.NewServeMux()
+	if credentials.Owner {
+		auth.Handle("/", router)
+		if eventEnabled("ICLOUD_API_EVENTS_ENABLED") {
+			// The fixture installs the real trigger after importing historical mail.
+			fmt.Println("pre-events")
+			if line, err := input.ReadString('\n'); err != nil || line != "ready\n" {
+				t.Fatal("missing event fixtures")
+			}
+		}
+		stop, e := app.StartEvents(context.Background())
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(stop)
+	}
 	if credentials.Inbox {
 		auth.Handle("/admin/api/v1/mail-box/inbox", router)
 		if credentials.ViewerPort != 0 {

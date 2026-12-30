@@ -1,0 +1,8 @@
+@import "../src/index.css";
+@import "../src/components/mail-notification-popover.css";
+@import "../src/pages/inbox-history.css";
+
+/* Vite's public root is deliberately outside src. Include utilities used by
+   shared primitives without pulling in app routes or the console client. */
+@source "../src/components/ui/{input,button,skeleton,scroll-area}.jsx";
+@source "../src/components/{AccountMark,MorphIcon,HoverPill,ListHoverPill,HistoryDivider,InlineCopyButton,ConsoleRefresh,ConsoleEmptyState,SenderMark,MailCode,InboxReader,ConsoleFilter,SlidingSegments}.tsx";

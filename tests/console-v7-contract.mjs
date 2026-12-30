@@ -1,5 +1,6 @@
 // Offline migration gate. The Markdown table is the reviewed contract, not
 // output generated from the same FastAPI instance that we are testing.
+import { ownerTemplate } from '../scripts/console-viewer-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -73,7 +74,7 @@ test('54 routes, FastAPI dependencies, anonymous responses and side-effect class
 });
 
 function locations(file, start, end) {
-  const template = read('mail-stack/nginx/' + file);
+  const template = file.startsWith('owner-') ? ownerTemplate(file.slice(6)) : read('mail-stack/nginx/' + file);
   const from = start ? template.indexOf(start) : 0;
   const to = end ? template.indexOf(end, from) : template.length;
   assert.ok(from >= 0 && to > from, file);
@@ -95,6 +96,8 @@ test('Nginx resolves default, opt-in and public hosts independently', {
   const reads = new Set(['messages', 'messages/7', 'messages/7/html',
     'recent-arrivals', 'arrival-trend', 'unread'].map(part => box + '/' + part));
   const links = locations('links.conf.example', '# Root paste/code entry page', '    add_header Strict-Transport');
+  const owner = locations('owner-console', '# Public client SSE', '# React TimYu');
+  const publicOwner = locations('owner-links', '# Root paste/code entry page', '    add_header Strict-Transport');
   const loopback = '127.0.0.1';
   const probe = createServer().listen(0, loopback);
   await once(probe, 'listening');
@@ -106,6 +109,7 @@ test('Nginx resolves default, opt-in and public hosts independently', {
     'daemon off; master_process off; error_log stderr crit; pid test.pid; events {}',
     'http { access_log off; client_body_temp_path client_temp; proxy_temp_path proxy_temp;',
     'fastcgi_temp_path fastcgi_temp; uwsgi_temp_path uwsgi_temp; scgi_temp_path scgi_temp;',
+    server('owner.test', owner), server('public-owner.test', publicOwner),
     server('viewer.test', pilot), server('default.test', standard), server('go.test', standard + '\n' + extra), server('links.test', links), '}',
   ].join('\n');
   const dir = mkdtempSync(join(tmpdir(), 'yuond-v7-'));
@@ -144,6 +148,13 @@ test('Nginx resolves default, opt-in and public hosts independently', {
         await check('go.test', r.sample, r.path === box + '/inbox' ? 'icloud_api' : 'mail_viewer', r.method);
       }
       await check('links.test', r.sample, isAdmin ? 404 : 'mail_viewer', r.method);
+      await check('public-owner.test', r.sample, isAdmin ? 404 : 'icloud_api', r.method);
+      if (r.path !== '/') await check('owner.test', r.sample, 'icloud_api', r.method);
+    }
+    for (const host of ['owner.test', 'public-owner.test'])
+      await check(host, '/viewer-assets/reader-abcdef12.js', 'icloud_api');
+    for (const path of ['/api/v1/viewer', '/api/v1/otp', '/healthz', api + '/auth/login']) {
+      await check('public-owner.test', path, 404);
     }
     for (const path of reads) {
       await check('viewer.test', path + '?preview=1', 'backend_icloud_api');

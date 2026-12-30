@@ -40,6 +40,7 @@ type Server struct {
 	ready           func() bool
 	inbox           *inboxService
 	viewer          *viewerService
+	next            *nextService
 
 	createNowMu    sync.Mutex
 	createNowUntil map[int64]time.Time // Zero while creation is in flight.
@@ -208,10 +209,19 @@ func (s *Server) Router() (*gin.Engine, error) {
 		return nil, fmt.Errorf("配置受信代理: %w", err)
 	}
 	router.Use(s.requestContext(), s.securityHeaders(), s.recovery())
+	if s.next != nil {
+		router.Use(s.eventTiming)
+	}
 
 	router.GET("/healthz", s.health)
 	rootRedirect := func(c *gin.Context) { c.Redirect(http.StatusFound, "/docs/") }
-	router.GET("/", rootRedirect)
+	router.GET("/", func(c *gin.Context) {
+		if s.next != nil && s.publicNextEnabled() {
+			s.publicNextEntry(c)
+			return
+		}
+		rootRedirect(c)
+	})
 	router.HEAD("/", rootRedirect)
 	router.GET("/docs", func(c *gin.Context) { c.Redirect(http.StatusPermanentRedirect, "/docs/") })
 	router.HEAD("/docs", func(c *gin.Context) { c.Redirect(http.StatusPermanentRedirect, "/docs/") })
@@ -231,6 +241,13 @@ func (s *Server) Router() (*gin.Engine, error) {
 
 	adminAPI := router.Group(s.cfg.AdminPath + "/api/v1")
 	s.registerAdminAPIRoutes(adminAPI)
+	if s.next != nil {
+		s.registerNext(adminAPI.Group("/mail-box"))
+		s.registerRelay(adminAPI)
+		s.registerEvents(router, adminAPI)
+		s.registerPublicNext(router)
+		router.GET("/json/:code", s.shortOTP)
+	}
 	if s.inbox != nil {
 		adminAPI.GET("/mail-box/inbox", s.historyInbox)
 		if s.viewer != nil {
@@ -277,8 +294,19 @@ func pathWithin(requestPath, prefix string) bool {
 }
 
 func (s *Server) redactedRequestPath(requestPath string) string {
+	for _, scope := range []string{"/html", "/json", publicTokenPrefix} {
+		if pathWithin(requestPath, scope) {
+			return scope + "/<redacted>"
+		}
+	}
 	if s != nil && s.cfg.AdminPath != "" && pathWithin(requestPath, s.cfg.AdminPath) {
-		return "/<admin-prefix>/admin" + strings.TrimPrefix(requestPath, s.cfg.AdminPath)
+		suffix := strings.TrimPrefix(requestPath, s.cfg.AdminPath)
+		for _, scope := range []string{"/api/v1/auth", "/api/v1/mail-box", "/login"} {
+			if pathWithin(suffix, scope) {
+				return "/<admin-prefix>/admin" + scope + "/<redacted>"
+			}
+		}
+		return "/<admin-prefix>/admin" + suffix
 	}
 	if pathWithin(requestPath, legacyAdminAPIBasePath) {
 		return "/<legacy-admin-api>" + strings.TrimPrefix(requestPath, legacyAdminAPIBasePath)
@@ -305,5 +333,9 @@ func (s *Server) health(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if s.next != nil {
+		s.eventHealth(c)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }

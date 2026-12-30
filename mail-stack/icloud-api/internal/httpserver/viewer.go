@@ -178,8 +178,12 @@ func (s *Server) viewMail(c *gin.Context, path string) {
 			c.JSON(401, gin.H{"detail": "unauthorized"})
 			return
 		}
+		mark := v.markRead(cookie)
+		if s.next != nil {
+			mark = s.nextMarkRead
+		}
 		if path == "/messages/:id/html" {
-			doc, err := v.HTML(ctx, address, id, v.markRead(cookie))
+			doc, err := v.HTML(ctx, address, id, mark)
 			if err != nil {
 				sendMailboxJSON(c, nil, err)
 				return
@@ -190,7 +194,7 @@ func (s *Server) viewMail(c *gin.Context, path string) {
 			c.Data(200, "text/html; charset=utf-8", []byte(doc))
 			return
 		}
-		detail, err := v.Detail(ctx, address, id, prefix, false, v.markRead(cookie))
+		detail, err := v.Detail(ctx, address, id, prefix, false, mark)
 		sendViewerResult(c, detail, err)
 		return
 	}
