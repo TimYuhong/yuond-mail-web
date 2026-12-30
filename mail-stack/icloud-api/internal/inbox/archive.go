@@ -117,7 +117,7 @@ func statement(q Query, s selection, before, after *cursor, size int) (string, [
 	return sqlText, args
 }
 
-func (r *Reader) candidates(ctx context.Context, sqlText string, args []any) ([]delivery, error) {
+func (r *Reader) candidates(ctx context.Context, sqlText string, args []any, size int) ([]delivery, error) {
 	rows, err := r.archive.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
@@ -125,11 +125,15 @@ func (r *Reader) candidates(ctx context.Context, sqlText string, args []any) ([]
 	defer rows.Close()
 	var batch []delivery
 	for rows.Next() {
-		var d delivery
+		if batch == nil {
+			// Allocate only on the first hit and cap the initial buffer for sparse scans.
+			batch = make([]delivery, 0, min(size, 32))
+		}
+		batch = append(batch, delivery{})
+		d := &batch[len(batch)-1]
 		if err := rows.Scan(&d.aliasID, &d.accountID, &d.address, &d.id, &d.created, &d.received, &d.subject, &d.from); err != nil {
 			return nil, err
 		}
-		batch = append(batch, d)
 	}
 	return batch, rows.Err()
 }

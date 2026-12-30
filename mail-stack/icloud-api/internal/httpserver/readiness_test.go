@@ -156,7 +156,7 @@ func TestReadinessMetrics(t *testing.T) {
 	}
 	var body struct{ Resources map[string]float64 }
 	labMust79(t, json.Unmarshal(w.Body.Bytes(), &body))
-	keys := []string{"pg_pool_max", "pg_pool_wait_count", "pg_pool_wait_ms", "pg_pool_in_use", "state_pool_in_use", "heap_alloc_bytes", "heap_goal_bytes", "gc_cycles", "readiness_checks", "readiness_failures"}
+	keys := []string{"pg_pool_max", "pg_pool_closed_idle", "pg_pool_closed_idle_time", "pg_pool_closed_lifetime", "heap_live_bytes", "pg_pool_wait_count", "pg_pool_wait_ms", "pg_pool_in_use", "state_pool_in_use", "heap_alloc_bytes", "heap_goal_bytes", "gc_cycles", "readiness_checks", "readiness_failures"}
 	if runtime.GOOS == "linux" {
 		keys = append(keys, "process_cpu_s", "rss_mb", "open_fds")
 	}

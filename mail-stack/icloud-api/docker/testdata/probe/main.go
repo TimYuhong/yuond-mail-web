@@ -78,40 +78,90 @@ type message struct {
 	Vault   bool `json:"is_vaulted"`
 }
 
+type browser struct {
+	client *http.Client
+	csrf   string
+}
+
+func newBrowser(local *net.TCPAddr) *browser {
+	jar, e := cookiejar.New(nil)
+	must(e)
+	tr := &http.Transport{}
+	if local != nil {
+		tr.DialContext = (&net.Dialer{LocalAddr: local}).DialContext
+	}
+	c := &http.Client{Jar: jar, Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &browser{client: c}
+}
+
+func (b *browser) call(path string, payload any, status ...int) []byte {
+	var e error
+
+	method := "GET"
+	var body []byte
+	if payload != nil {
+		method = "POST"
+		body, e = json.Marshal(payload)
+		must(e)
+	}
+	r, e := http.NewRequest(method, origin+path, bytes.NewReader(body))
+	must(e)
+	r.Header.Set("Origin", origin)
+	if payload != nil {
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", b.csrf)
+	}
+	resp, e := b.client.Do(r)
+	must(e)
+	defer resp.Body.Close()
+	if strings.HasSuffix(r.URL.Path, "/mail-box/inbox") && resp.Header.Get("Cache-Control") != "no-store" {
+		panic("missing inbox no-store")
+	}
+	if !slices.Contains(status, resp.StatusCode) {
+		panic(fmt.Sprintf("%s status %d, expected %v", method, resp.StatusCode, status))
+	}
+	result, e := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	must(e)
+	return result
+}
+
+func token(b []byte) string {
+	var v struct {
+		Data struct {
+			Token string `json:"csrf_token"`
+		}
+	}
+	must(json.Unmarshal(b, &v))
+	if v.Data.Token == "" {
+		panic("session lacks CSRF")
+	}
+	return v.Data.Token
+}
+
+func (b *browser) login(api string) {
+	call := b.call
+	box := api + "/mail-box"
+	call(box+"/inbox", nil, 401)
+	b.csrf = token(call(api+"/auth/csrf", nil, 200))
+	b.csrf = token(call(api+"/auth/login", map[string]string{"username": "admin", "password": read("admin-password")}, 200))
+	if b.csrf != token(call(api+"/auth/session", nil, 200)) {
+		panic("login session mismatch")
+	}
+}
+
 func main() {
-	if len(os.Args) != 2 || !slices.Contains([]string{"current", "restored", "rollback", "upgraded", "recovered"}, os.Args[1]) {
+	if len(os.Args) == 3 && os.Args[1] == "load" {
+		load81(os.Args[2])
+		return
+	}
+
+	afterCrash := len(os.Args) == 3 && os.Args[2] == "after-crash"
+	if (len(os.Args) != 2 && !afterCrash) || !slices.Contains([]string{"current", "fault", "restored", "rollback", "upgraded", "recovered"}, os.Args[1]) {
 		panic("invalid test phase")
 	}
 	step := os.Args[1]
-	jar, e := cookiejar.New(nil)
-	must(e)
-	c := http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	csrf := ""
-	call := func(path string, payload any, status ...int) []byte {
-		method := "GET"
-		var body []byte
-		if payload != nil {
-			method = "POST"
-			body, e = json.Marshal(payload)
-			must(e)
-		}
-		r, e := http.NewRequest(method, origin+path, bytes.NewReader(body))
-		must(e)
-		r.Header.Set("Origin", origin)
-		if payload != nil {
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("X-CSRF-Token", csrf)
-		}
-		resp, e := c.Do(r)
-		must(e)
-		defer resp.Body.Close()
-		if !slices.Contains(status, resp.StatusCode) {
-			panic(fmt.Sprintf("%s status %d, expected %v", method, resp.StatusCode, status))
-		}
-		result, e := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		must(e)
-		return result
-	}
+	user := newBrowser(nil)
+	call := user.call
 	if !bytes.Contains(call("/healthz", nil, 200), []byte(`"mail_events":true`)) {
 		panic("events offline")
 	}
@@ -132,26 +182,10 @@ func main() {
 		panic("reader script invalid")
 	}
 	call("/viewer-assets/reader-00000000.js", nil, 404)
-	token := func(b []byte) string {
-		var v struct {
-			Data struct {
-				Token string `json:"csrf_token"`
-			}
-		}
-		must(json.Unmarshal(b, &v))
-		if v.Data.Token == "" {
-			panic("session lacks CSRF")
-		}
-		return v.Data.Token
-	}
 	api := strings.TrimSuffix(read("admin-path"), "/") + "/api/v1"
 	box := api + "/mail-box"
-	call(box+"/inbox", nil, 401)
-	csrf = token(call(api+"/auth/csrf", nil, 200))
-	csrf = token(call(api+"/auth/login", map[string]string{"username": "admin", "password": read("admin-password")}, 200))
-	if csrf != token(call(api+"/auth/session", nil, 200)) {
-		panic("login session mismatch")
-	}
+	user.login(api)
+	csrf := user.csrf
 	sync := func() { call(api+"/accounts/1/sync", struct{}{}, 200, 202) }
 	inbox := func() []message {
 		var page struct{ Items []message }
@@ -167,8 +201,7 @@ func main() {
 			panic("wrong body or code")
 		}
 	}
-	deliver := func(subject, code string, n int) {
-		send(subject, code)
+	collect := func(subject, code string, n int) {
 		sync()
 		wait(func() bool {
 			items := inbox()
@@ -208,7 +241,8 @@ func main() {
 			must(json.Unmarshal(call(api+"/accounts/1", nil, 200), &r))
 			return r.Data.Account.Status == "ok"
 		})
-		deliver("Container A", "571832", 1)
+		send("Container A", "571832")
+		collect("Container A", "571832", 1)
 		call(box+"/vault", map[string]any{"alias_id": 1, "note": "恢复检查"}, 200)
 	}
 	items := inbox()
@@ -219,21 +253,70 @@ func main() {
 	if step == "recovered" {
 		want = 3
 	}
-	if len(items) != want || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
+	names := []string{"Container A", "Container B", "Container C"}[:want]
+	codes := []string{"571832", "942531", "173548"}[:want]
+	if afterCrash {
+		names = append(names, "During outage")
+		codes = append(codes, "731649")
+	}
+	if len(items) != len(names) || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
 		panic("archive or vault changed")
 	}
-	for i, name := range []string{"Container A", "Container B", "Container C"}[:want] {
+	for i, name := range names {
 		idx := slices.IndexFunc(items, func(m message) bool { return m.Subject == name })
 		if idx < 0 || items[idx].Unread || !items[idx].Vault {
 			panic("mail, read receipt or vault changed")
 		}
-		detail(items[idx], []string{"571832", "942531", "173548"}[i])
+		detail(items[idx], codes[i])
 	}
 	switch step {
+	case "fault":
+		// Keep the same cookie jar and token in memory across the entire
+		// crash. Never write credentials to a file or send them to the host.
+		barrier := func(signal, expected string) {
+			fmt.Println(signal)
+			var got string
+			if _, err := fmt.Fscanln(os.Stdin, &got); err != nil || got != expected {
+				panic("crash coordination failed")
+			}
+		}
+		barrier("session prepared", "offline")
+		call("/livez", nil, 200)
+		call("/readyz", nil, 503)
+		call("/healthz", nil, 503)
+		send("During outage", "731649")
+		call("/readyz", nil, 503)
+		barrier("offline accepted", "restart")
+		wait(func() bool {
+			return bytes.Contains(call("/readyz", nil, 200, 503), []byte(`"status":"ok"`))
+		})
+		if !bytes.Contains(call("/healthz", nil, 200), []byte(`"mail_events":true`)) {
+			panic("event consumer did not reconnect")
+		}
+		if csrf != token(call(api+"/auth/session", nil, 200)) {
+			panic("lost pre-crash session")
+		}
+		fmt.Println("session recovered")
+		collect("During outage", "731649", 2)
+		resumed := inbox()
+		if len(resumed) != 2 || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
+			panic("duplicate delivery or lost vault")
+		}
+		for _, m := range resumed {
+			if m.Unread || !m.Vault {
+				panic("lost read or vault state")
+			}
+		}
+		if !slices.Contains(resumed, items[0]) {
+			panic("original delivery changed")
+		}
+		detail(items[0], "571832")
 	case "rollback":
-		deliver("Container B", "942531", 2)
+		send("Container B", "942531")
+		collect("Container B", "942531", len(names)+1)
 	case "upgraded":
-		deliver("Container C", "173548", 3)
+		send("Container C", "173548")
+		collect("Container C", "173548", len(names)+1)
 	}
 	call(api+"/auth/logout", struct{}{}, 204)
 	call(box+"/inbox", nil, 401)

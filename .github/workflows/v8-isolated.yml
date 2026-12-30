@@ -46,6 +46,8 @@ jobs:
         working-directory: mail-stack/icloud-api
         env:
           YUOND_DOCKER_LAB: 'true'
+          YUOND_DOCKER_FAULT: 'true'
+          YUOND_DOCKER_LOAD_SECONDS: '120'
         run: |
           docker version
           docker compose version
@@ -65,6 +67,8 @@ jobs:
           chmod 700 "$YUOND_RELEASE_CLI"
           go test -mod=readonly -count=1 -timeout=30m -v -run '^TestDocker(Plan|Lab)80$' ./docker | tee "$RUNNER_TEMP/docker-lab.log"
           grep -q '^--- PASS: TestDockerLab80 ' "$RUNNER_TEMP/docker-lab.log"
+          grep -q 'independent login load passed, remaining_sessions=0' "$RUNNER_TEMP/docker-lab.log"
+          grep -q 'postgres crash recovery passed' "$RUNNER_TEMP/docker-lab.log"
           grep -q 'authenticated state and delivery checks passed recovered' "$RUNNER_TEMP/docker-lab.log"
         shell: bash
 
@@ -89,7 +93,7 @@ jobs:
           npm ci
           npm run build
           npm run build:reader
-          node --test tests/*.test.ts tests/*.test.mjs tests/console-v72-model.mjs
+          node --test tests/*.test.ts tests/*.test.mjs tests/console-v7-contract.mjs tests/console-v72-model.mjs
       - name: Verify services and operations
         working-directory: mail-stack/icloud-api
         run: |

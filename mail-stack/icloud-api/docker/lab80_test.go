@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,16 @@ func TestDockerLab80(t *testing.T) {
 		t.Fatal("requires a local Linux daemon")
 	}
 	l := newLab80(t, "")
-	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute)
+	loadArg := os.Getenv("YUOND_DOCKER_LOAD_SECONDS")
+	var duration time.Duration
+	if loadArg != "" {
+		seconds, err := strconv.Atoi(loadArg)
+		if err != nil || seconds < 1 || seconds > 86400 {
+			t.Fatal("invalid YUOND_DOCKER_LOAD_SECONDS")
+		}
+		duration = time.Duration(seconds) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Minute+duration)
 	defer cancel()
 	// A missing daemon is a failure here, never a silent config-only pass.
 	if err := l.docker(ctx, "version", "--format", "{{.Server.Version}}").Run(); err != nil {
@@ -190,6 +200,15 @@ func TestDockerLab80(t *testing.T) {
 	up := func(file string) {
 		run(file, nil, "up", "--detach", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", "postgres", "maddy", api80)
 	}
+	crash := os.Getenv("YUOND_DOCKER_FAULT") == "true"
+	checkDelivery := func(file, step string, n int) {
+		t.Helper()
+		got := run(file, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",
+			"SELECT (SELECT count(*) FROM alias_messages),(SELECT count(*) FROM archived_messages),last_uid FROM imap_sync_states WHERE account_id=1")
+		if strings.TrimSpace(string(got)) != fmt.Sprintf("%d|%d|%d", n, n, n) {
+			t.Fatal("unexpected delivery count, archive count or UID after", step)
+		}
+	}
 	inspect := func(file, step string) {
 		if step != "rollback" {
 			run(file, nil, "exec", "-T", api80, "/app/mail-check")
@@ -198,25 +217,47 @@ func TestDockerLab80(t *testing.T) {
 		if step == "current" {
 			input = password
 		}
-		b := run(file, input, "exec", "-T", api80, "/lab/probe", step)
+		args := []string{"exec", "-T", api80, "/lab/probe", step}
+		if crash && step != "current" {
+			args = append(args, "after-crash")
+		}
+		b := run(file, input, args...)
 		if !bytes.Contains(b, []byte("probe passed "+step)) {
 			t.Fatal("container probe did not complete")
 		}
-		want := "1|1|1"
+		want := 1
 		if step == "rollback" {
-			want = "2|2|2"
+			want = 2
 		} else if step == "upgraded" || step == "recovered" {
-			want = "3|3|3"
+			want = 3
 		}
-		got := run(file, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",
-			"SELECT (SELECT count(*) FROM alias_messages),(SELECT count(*) FROM archived_messages),last_uid FROM imap_sync_states WHERE account_id=1")
-		if strings.TrimSpace(string(got)) != want {
-			t.Fatal("unexpected delivery count, archive count or UID after", step)
+		if crash && step != "current" {
+			want++
 		}
+		checkDelivery(file, step, want)
 		t.Log("authenticated state and delivery checks passed", step)
 	}
 	up(current)
 	inspect(current, "current")
+	if duration > 0 {
+		b := run(current, nil, "exec", "-T", api80, "/lab/probe", "load", loadArg)
+		if !bytes.Contains(b, []byte("all 128 sessions revoked")) {
+			t.Fatal("incomplete session test")
+		}
+		t.Log(strings.TrimSpace(string(b)))
+		left := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc", "SELECT count(*) FROM admin_sessions")
+		if strings.TrimSpace(string(left)) != "0" {
+			t.Fatal("sessions remained after logout")
+		}
+		checkDelivery(current, "session load", 1)
+		t.Log("independent login load passed, remaining_sessions=0")
+	}
+	if crash {
+		l.crash81(t, ctx, current)
+		run(current, nil, "exec", "-T", api80, "/app/mail-check")
+		checkDelivery(current, "crash recovery", 2)
+		t.Log("postgres crash recovery passed")
+	}
 	run(current, nil, "stop", api80)
 	dump := run(current, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "backup")
 	if !bytes.HasPrefix(dump, []byte("PGDMP")) {

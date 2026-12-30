@@ -87,7 +87,9 @@ func openPostgres(ctx context.Context, dataSource string) (*Store, error) {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
 	db.SetMaxOpenConns(16)
-	db.SetMaxIdleConns(4)
+	// A burst can use four session lookups and four page reads at once.
+	// Keep both sets warm instead of dropping and redialing one every wave.
+	db.SetMaxIdleConns(8)
 	db.SetConnMaxLifetime(30 * time.Minute)
 	db.SetConnMaxIdleTime(5 * time.Minute)
 

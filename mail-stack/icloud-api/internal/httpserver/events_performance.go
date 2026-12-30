@@ -69,6 +69,9 @@ func poolResources(r map[string]any, prefix string, pool *sql.DB) {
 	r[prefix+"available"] = db.Idle
 	r[prefix+"max"] = db.MaxOpenConnections
 	r[prefix+"in_use"] = db.InUse
+	r[prefix+"closed_idle"] = db.MaxIdleClosed
+	r[prefix+"closed_idle_time"] = db.MaxIdleTimeClosed
+	r[prefix+"closed_lifetime"] = db.MaxLifetimeClosed
 	r[prefix+"wait_count"] = db.WaitCount
 	r[prefix+"wait_ms"] = float64(db.WaitDuration) / float64(time.Millisecond)
 }
@@ -79,10 +82,11 @@ func (s *Server) systemResources(r map[string]any) {
 	samples := []metrics.Sample{
 		{Name: "/memory/classes/heap/objects:bytes"},
 		{Name: "/gc/heap/goal:bytes"},
+		{Name: "/gc/heap/live:bytes"},
 		{Name: "/gc/cycles/total:gc-cycles"},
 	}
 	metrics.Read(samples)
-	for i, key := range []string{"heap_alloc_bytes", "heap_goal_bytes", "gc_cycles"} {
+	for i, key := range []string{"heap_alloc_bytes", "heap_goal_bytes", "heap_live_bytes", "gc_cycles"} {
 		if v := samples[i].Value; v.Kind() == metrics.KindUint64 {
 			r[key] = v.Uint64()
 		}

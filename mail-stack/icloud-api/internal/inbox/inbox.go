@@ -122,9 +122,12 @@ func (r *Reader) Page(ctx context.Context, q Query) (Page, error) {
 
 	size := q.Limit + 1
 	var last key
+	// Consecutive notifications often share the exact sender JSON. Reuse only
+	// the immediately preceding rendering within this request.
+	var previousFrom, sender string
 	for {
 		sqlText, args := statement(q, hints, before, after, size)
-		rows, err := r.candidates(ctx, sqlText, args)
+		rows, err := r.candidates(ctx, sqlText, args, size)
 		if err != nil {
 			return Page{}, err
 		}
@@ -145,7 +148,9 @@ func (r *Reader) Page(ctx context.Context, q Query) (Page, error) {
 			if row.vaulted && (row.vaultAccount != row.accountID || row.vaultAddress != lower.String(strings.TrimSpace(row.address))) {
 				return Page{}, &Error{409, "vault membership changed"}
 			}
-			sender := senderText(row.from)
+			if sender == "" || previousFrom != row.from {
+				previousFrom, sender = row.from, senderText(row.from)
+			}
 			if row.subject == "" {
 				row.subject = unknownSubject
 			}
