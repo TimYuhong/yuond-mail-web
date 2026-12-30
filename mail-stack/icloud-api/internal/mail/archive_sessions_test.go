@@ -204,3 +204,31 @@ func TestReaderDisconnectRetriesFromCommittedUID(t *testing.T) {
 		}
 	}
 }
+
+// Model the interval after EXAMINE.Wait has delivered a fresh UIDNEXT, but
+// before go-imap has published its SelectedMailbox pointer. Consuming UID 1
+// without performing SEARCH would strand that first delivery permanently.
+func TestArchiveFirstUIDBeforeMailboxCache702(t *testing.T) {
+	for _, exists := range []uint32{0, 1} {
+		r, peer := syntheticReader(t, 1)
+		if r.client.Mailbox() != nil {
+			t.Fatal("expected an unpublished mailbox")
+		}
+		if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			line, err := bufio.NewReader(peer).ReadString('\n')
+			tag, verb, ok := strings.Cut(line, " ")
+			if err != nil || !ok || !strings.HasPrefix(verb, "UID SEARCH ") {
+				peer.Close()
+				return
+			}
+			fmt.Fprintf(peer, "* SEARCH 1\r\n%s OK searched\r\n", tag)
+		}()
+		found, more, through, err := discoverArchiveUIDs(r.client, 0, 1, exists, 64)
+		if err != nil || len(found) != 1 || found[0] != 1 || through != 1 || more {
+			t.Fatalf("initial discovery exists=%d found=%v through=%d more=%v err=%v", exists, found, through, more, err)
+		}
+	}
+}

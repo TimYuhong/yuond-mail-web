@@ -169,7 +169,7 @@ func readArchiveWindow(ctx context.Context, client *imapclientv2.Client, mailbox
 		return publish()
 	}
 
-	uids, hasMore, processedThrough, err := discoverArchiveUIDs(client, previous.LastUID, upperUID, settings.maxIncrementalCandidates)
+	uids, hasMore, processedThrough, err := discoverArchiveUIDs(client, previous.LastUID, upperUID, mailbox.NumMessages, settings.maxIncrementalCandidates)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return failure, ctxErr
@@ -345,7 +345,7 @@ func dialArchiveIMAP(ctx context.Context, address, serverName string, settings f
 // committed UID. It returns every UID in that window, including messages that
 // are already \Seen upstream. Sequence probes keep the response bounded for
 // sparse UID spaces; the leading/trailing sentinels detect EXPUNGE races.
-func discoverArchiveUIDs(client *imapclientv2.Client, lastUID, upperUID uint32, limit int) ([]uint32, bool, uint32, error) {
+func discoverArchiveUIDs(client *imapclientv2.Client, lastUID, upperUID, numMessages uint32, limit int) ([]uint32, bool, uint32, error) {
 	if limit < 1 {
 		return nil, false, lastUID, errors.New("incremental UID limit must be positive")
 	}
@@ -356,11 +356,9 @@ func discoverArchiveUIDs(client *imapclientv2.Client, lastUID, upperUID uint32, 
 		return nil, false, upperUID, nil
 	}
 
-	mailbox := client.Mailbox()
-	if mailbox == nil || mailbox.NumMessages == 0 {
-		return nil, false, upperUID, nil
-	}
-	numMessages := mailbox.NumMessages
+	// EXAMINE.Wait may unblock before go-imap updates Client.Mailbox.
+	// Never combine the newly selected UIDNEXT with a previous empty cache.
+	// Probe a bounded UID interval even when the server reported zero EXISTS.
 	// A small numeric interval can be searched directly. SEARCH is only used
 	// for range discovery here; unlike the legacy path, it deliberately has no
 	// \Seen predicate because v2 archives both read and unread mail.
@@ -378,6 +376,11 @@ func discoverArchiveUIDs(client *imapclientv2.Client, lastUID, upperUID uint32, 
 		return uids, false, upperUID, nil
 	}
 
+	// Large sparse ranges are only walked within this EXAMINE's sequence
+	// snapshot. Zero EXISTS here is authoritative for that same UIDNEXT.
+	if numMessages == 0 {
+		return nil, false, upperUID, nil
+	}
 	firstSequence, err := findArchiveFirstSequenceAfterUID(client, numMessages, lastUID, upperUID)
 	if err != nil {
 		return nil, false, lastUID, err

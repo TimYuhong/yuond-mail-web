@@ -198,6 +198,17 @@ func TestDockerLab80(t *testing.T) {
 			// The probe and check use fixed labels and never emit secrets.
 			if args[0] == "exec" && args[2] == api80 {
 				t.Log(string(out))
+				// No log dumps, addresses, subjects or credentials. Distinguish a
+				// stalled mailbox from a skipped UID or a missing projection.
+				if file == current && len(args) > 3 && args[3] == "/lab/probe" {
+					diag, stop := context.WithTimeout(ctx, 5*time.Second)
+					defer stop()
+					counts, err := compose(diag, current, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",
+						"SELECT (SELECT max(last_uid) FROM imap_sync_states),(SELECT count(*) FROM archived_messages),(SELECT count(*) FROM alias_messages),(SELECT count(*) FROM mail_delivery_gaps),(SELECT count(*) FROM mail_events WHERE NOT processed)").Output()
+					if err == nil {
+						t.Logf("last_uid|archives|links|gaps|pending: %s", bytes.TrimSpace(counts))
+					}
+				}
 			}
 			t.Fatalf("Docker %s failed: %v", args[0], e)
 		}
