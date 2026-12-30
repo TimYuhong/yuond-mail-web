@@ -31,7 +31,9 @@ printf '%s\n' "$API@$API_INDEX" "$PG@$PG_INDEX" >"$kit/images.lock"
 bash scripts/web-oci7.sh "$kit"
 unset GH_TOKEN
 mkdir -p "$kit/docs" "$kit/bin" "$kit/scripts/v7-host"
-cp "$src"/docs/v7.0.0-{docker,migration}.md docs/v7.0.0-images.md "$kit/docs/"
+cp "$src"/docs/v7.0.0-{docker,migration}.md "$kit/docs/"
+# Use the kit guide published after v7.0.0, frozen in the v7.0.1 tree.
+git show 67917d756cc5ba0ab7e5df488362bc2f77cc0564:docs/v7.0.0-images.md > "$kit/docs/v7.0.0-images.md"
 cp scripts/v7-host/*.{py,md} "$kit/scripts/v7-host/"
 (
   cd "$src/mail-stack/icloud-api"

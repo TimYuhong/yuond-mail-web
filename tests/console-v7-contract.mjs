@@ -20,7 +20,7 @@ const deps = {
   local: [], entry: [], token: ['require_alias_token'], short: ['require_short_code'],
   admin: ['require_admin'], strict: ['require_admin_write'], csrf: ['require_admin_write_csrf'],
 };
-const rows = [...read('docs/console-v7-contract.md').matchAll(
+const rows = [...read('mail-stack/icloud-api/internal/httpserver/testdata/contract79-routes.md').matchAll(
   /^\| (GET|POST|DELETE|PUT|PATCH) \| (\S+) \| (\w+) \| (\S+) \| .+ \|$/gm
 )].map(([, method, name, auth, effect]) => {
   const path = name.replace(/^M\//, box + '/').replace(/^A\//, api + '/');

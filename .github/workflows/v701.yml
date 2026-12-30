@@ -109,8 +109,8 @@ jobs:
           if [[ -n "$DIGEST" ]]; then
             echo "SOURCE=$GITHUB_SHA" >> "$GITHUB_ENV"
           else
-            src=$(sed -n 's/^SOURCE=//p' docs/v7.0.1.lock)
-            d=$(sed -n 's/^DIGEST=//p' docs/v7.0.1.lock)
+            src=$(sed -n 's/^SOURCE=//p' .github/releases/v7.0.1.lock)
+            d=$(sed -n 's/^DIGEST=//p' .github/releases/v7.0.1.lock)
             [[ "$src" =~ ^[0-9a-f]{40}$ && "$d" =~ ^sha256:[0-9a-f]{64}$ ]]
             git merge-base --is-ancestor "$src" HEAD
             git diff --exit-code "$src" HEAD -- mail-stack src mail-reader
@@ -148,13 +148,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          source_sha=$(sed -n 's/^SOURCE=//p' docs/v7.0.1.lock)
-          d=$(sed -n 's/^DIGEST=//p' docs/v7.0.1.lock)
+          source_sha=$(sed -n 's/^SOURCE=//p' .github/releases/v7.0.1.lock)
+          d=$(sed -n 's/^DIGEST=//p' .github/releases/v7.0.1.lock)
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$d" =~ ^sha256:[0-9a-f]{64}$ ]]
           git merge-base --is-ancestor "$source_sha" HEAD
           host_sha=$(git rev-parse HEAD^)
           git diff --exit-code "$source_sha" HEAD -- mail-stack src mail-reader
-          git diff --exit-code "$host_sha" HEAD -- . ':!docs/v7.0.1-results.md' ':!docs/v7.0.1.lock'
+          git diff --exit-code "$host_sha" HEAD -- . ':!.github/releases/v7.0.1.lock'
+          # Keep the original release notes tied to the verified publication commit.
+          git show fe34cfa923336c0d5648df63cb898e94e29777ba:docs/v7.0.1-results.md > "$RUNNER_TEMP/v7.0.1-notes.md"
           for flow in v701.yml v8-isolated.yml; do
             sha="$source_sha"
             if [[ "$flow" == v701.yml ]]; then sha="$host_sha"; fi
@@ -181,7 +183,7 @@ jobs:
           echo "PUBLISHED=$API@$d"
           cd "$RUNNER_TEMP"
           gh release create v7.0.1 --repo "$GITHUB_REPOSITORY" --target "$host_sha" --latest=false \
-            --title 'V7.0.1 · 收件归属、漏信检测和安全清理' --notes-file "$GITHUB_WORKSPACE/docs/v7.0.1-results.md" \
+            --title 'V7.0.1 · 收件归属、漏信检测和安全清理' --notes-file "$RUNNER_TEMP/v7.0.1-notes.md" \
             yuond-v7.0.1-host.tar.gz SHA256SUMS
           gh release download v7.0.1 -R "$GITHUB_REPOSITORY" -D verify
           (cd verify; sha256sum -c SHA256SUMS)

@@ -48,7 +48,9 @@ jobs:
           test -z "$(find dist dist-reader \( ! -type d ! -type f -o -name '.env*' -o -name '*.key' -o -name '*.map' \) -print -quit)"
           tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner \
             -czf "$out/yuond-mail-v7.0.0-web.tar.gz" dist dist-reader
-          cp docs/v7.0.0-{docker,migration}.md docs/release-v7.0.0.md "$out/"
+          for guide in v7.0.0-docker.md v7.0.0-migration.md release-v7.0.0.md; do
+            git show "19528c60277eadc054e959d9228c98c60b4580d8:docs/$guide" > "$out/$guide"
+          done
           cd "$out"
           sha256sum yuond-mail-v7.0.0-web.tar.gz v7.0.0-docker.md v7.0.0-migration.md > SHA256SUMS
           sha256sum -c SHA256SUMS

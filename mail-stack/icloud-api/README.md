@@ -30,7 +30,7 @@ iCloud 主号 INBOX
 
 ## 快速启动
 
-V7.8 先从仓库根目录执行 `npm ci && npm run build:reader`，再进入本目录。容器内 HTTP 仍使用 8080。已有实例须先阅读[状态卷交接与回滚](../README.md#新环境准备)，保留原端口覆盖和项目名。下面的单文件组合适用于全新且不启用 Maddy 管理助手的隔离环境。
+V7.0.2 预构建镜像请参阅[部署指南](../../docs/deployment.md)。从源码安装时，先从仓库根目录执行 `npm ci && npm run build:reader`，再进入本目录。容器内 HTTP 仍使用 8080。已有实例须先阅读[状态卷交接与回滚](../README.md#新环境准备)，保留原端口覆盖和项目名。下面的单文件组合适用于全新且不启用 Maddy 管理助手的隔离环境。
 
 要求 Docker Engine、Docker Compose v2。使用 iCloud 模式时，还需要可用的 iCloud 主号 App 专用密码；仅使用自定义邮箱模式时不需要。
 
@@ -250,7 +250,7 @@ schema 升级后，服务会先校验主密钥，再按 alias ID 逐条事务补
 
 升级前必须同时备份 PostgreSQL、keys 卷、读信状态目录和 mail archive 卷。不要只备份数据库：keys 卷包含主密钥、随机管理路径和本地 IMAPS 证书，mail archive 卷包含数据库所引用的 MIME 文件。使用卷快照时还应把 `postgres_data`、`postgres_config`、`installation_state`、`icloud_api_keys`、`viewer_state`（或绑定的原目录）和 `icloud_api_mail_archive` 作为同一个恢复点；`postgres_socket` 属于临时通信卷。
 
-可选的容器原生备份流程如下。先暂停所有写入和清理任务，旧读信进程必须完全退出。PostgreSQL 保持运行。归档目录与状态卷必须一同备份。使用宿主机 Go 工具时请改用[恢复集及校验流程](../../docs/console-v7.7-backup.md)，两个备份格式应分别恢复。
+可选的容器原生备份流程如下。先暂停所有写入和清理任务，旧读信进程必须完全退出。PostgreSQL 保持运行。归档目录与状态卷必须一同备份。跨服务迁移请参阅[停写与冷备份](../../docs/migration.md#停写与冷备份)。不同备份格式应按各自的方法恢复。
 
 ```bash
 set -eu

@@ -64,7 +64,7 @@ func historic79(t *testing.T) baseline79 {
 // unregistered endpoint must not pass the anonymous response contract.
 func contract79Routes(t *testing.T, r http.Handler, api string) {
 	t.Helper()
-	table := contract79Read(t, "../../../../docs/console-v7-contract.md")
+	table := contract79Read(t, "testdata/contract79-routes.md")
 	routes := regexp.MustCompile(`(?m)^\| (GET|POST|DELETE|PUT|PATCH) \| (\S+) \| (\w+) \|`).FindAllStringSubmatch(string(table), -1)
 	if len(routes) != 54 {
 		t.Fatalf("route count %d", len(routes))

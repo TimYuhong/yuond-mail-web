@@ -7,7 +7,7 @@ mkdir "$kit"
 mkdir -p "$kit/scripts/v7-host"
 printf 'SOURCE=%s\nAPI_IMAGE=ghcr.io/timyuhong/yuond-mail-api@%s\n' "$1" "$2" > "$kit/release.env"
 cp scripts/v7-host/{migrate,upgrade701,check-prune}.py "$kit/scripts/v7-host/"
-cp docs/v7.0.1.md "$kit/README.md"
+git show 67917d756cc5ba0ab7e5df488362bc2f77cc0564:docs/v7.0.1.md > "$kit/README.md"
 python3 -B "$kit/scripts/v7-host/upgrade701.py" --help >/dev/null
 python3 -B "$kit/scripts/v7-host/check-prune.py" --help >/dev/null
 epoch=$(git show -s --format=%ct "$1")

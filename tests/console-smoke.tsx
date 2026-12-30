@@ -1,4 +1,4 @@
-// Run via the esbuild command in docs/console-v4.md. All requests stay in memory.
+// Run with esbuild. All requests stay in memory.
 import assert from 'node:assert/strict';
 import { createBaseChartOption } from '../src/design-system/tokens/chart.js';
 import type { ReactElement } from 'react';

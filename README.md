@@ -11,13 +11,14 @@
 
 <p align="center">
   <a href="https://github.com/TimYuhong/yuond-mail-web/releases/tag/v7.0.2">下载 v7.0.2</a> &nbsp;·&nbsp;
+  <a href="./docs/usage.md">使用指南</a> &nbsp;·&nbsp;
   <a href="#部署与升级">部署与升级</a> &nbsp;·&nbsp;
   <a href="./mail-stack/icloud-api/docs/openapi.yaml">API 文档</a>
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/overview-dark.png">
-  <img src="./docs/images/overview.png" width="100%" alt="Yuond Mail 控制台总览，展示外部邮箱、自用收藏、未读邮件和收件趋势">
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/images/overview-dark.png">
+  <img src="./.github/images/overview.png" width="100%" alt="Yuond Mail 控制台总览，展示外部邮箱、自用收藏、未读邮件和收件趋势">
 </picture>
 
 <p align="center"><sub>支持浅色和深色主题 · 截图使用模拟数据</sub></p>
@@ -38,9 +39,10 @@
 docker pull ghcr.io/timyuhong/yuond-mail-api:v7.0.2
 ```
 
-- [首次部署](./docs/v7.0.0-docker.md)　指南以 v7.0.0 源码部署为例，介绍 Docker Compose、PostgreSQL 和 Nginx 的配置。自建域名收件还需要 Maddy、DNS 记录和 TLS 证书。
-- [升级与回退](./docs/v7.0.2.md#版本配套与回退)　已有 V7 实例可保留数据库和邮件归档，配套更新后端镜像与两个前端目录。
-- [旧版数据迁移](./docs/v7.0.0-migration.md)　从早期版本迁移时，先确认原有密钥、数据卷和邮件归档可以一起恢复。
+- [首次部署](./docs/deployment.md)　通过 Docker Compose 安装 V7.0.2，配置管理站、公开读信页和可选的自建域名收件。
+- [版本升级](./docs/upgrade.md)　已有 V7 实例可保留数据库和邮件归档，配套更新后端镜像与两个前端目录。
+- [数据迁移](./docs/migration.md)　从旧版迁移前，确认密钥、邮件、数据库和读信状态能一起恢复。
+- [故障回滚](./docs/rollback.md)　根据故障范围选择退回原程序或从完整备份恢复。
 
 > [!NOTE]
 > iCloud 接入使用非官方接口，可能受 Apple 服务变更影响。请妥善保管读信链接和访问凭据，并为重要邮件保留独立备份。

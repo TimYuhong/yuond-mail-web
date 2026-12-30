@@ -177,6 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Download all public kits without credentials and check the published bytes
         run: |
@@ -189,7 +190,7 @@ jobs:
           done
           echo "50c179ad9858dc5583695948d5ddb096e121d0e66aaecfaa97fa94ce5be4ee1c  SHA256SUMS-docker" | sha256sum -c -
           sha256sum -c SHA256SUMS-docker
-          cmp v7.0.0-images.md "$GITHUB_WORKSPACE/docs/v7.0.0-images.md"
+          git -C "$GITHUB_WORKSPACE" show 67917d756cc5ba0ab7e5df488362bc2f77cc0564:docs/v7.0.0-images.md | cmp - v7.0.0-images.md
           for arch in amd64 arm64; do
             mkdir "$arch"
             tar -xzf "yuond-mail-$TAG-compose-linux-$arch.tar.gz" -C "$arch"
@@ -211,9 +212,10 @@ jobs:
             gh api "$repo/releases/tags/$TAG" | jq -ej '
               select(.id == 504011203 and .tag_name == "v7.0.0" and .draft == false and .prerelease == false) | .body'
           }
+          git show 67917d756cc5ba0ab7e5df488362bc2f77cc0564:docs/release-v7.0.0.md > "$RUNNER_TEMP/release-v7.0.0.md"
           inspect_release > "$RUNNER_TEMP/body.md"
-          if ! cmp -s "$RUNNER_TEMP/body.md" docs/release-v7.0.0.md; then
+          if ! cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/release-v7.0.0.md"; then
             echo "c4c66991c745584998354c610385b01f5042b2e1ed7ee7d25a10abb6f5c7fb09  $RUNNER_TEMP/body.md" | sha256sum -c -
-            gh api -X PATCH "$repo/releases/504011203" -F body=@docs/release-v7.0.0.md --silent
+            gh api -X PATCH "$repo/releases/504011203" -F body=@"$RUNNER_TEMP/release-v7.0.0.md" --silent
           fi
-          inspect_release | cmp - docs/release-v7.0.0.md
+          inspect_release | cmp - "$RUNNER_TEMP/release-v7.0.0.md"

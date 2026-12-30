@@ -105,11 +105,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          source_sha=$(sed -n 's/^SOURCE=//p' docs/v7.0.2.lock)
-          d=$(sed -n 's/^DIGEST=//p' docs/v7.0.2.lock)
+          source_sha=$(sed -n 's/^SOURCE=//p' .github/releases/v7.0.2.lock)
+          d=$(sed -n 's/^DIGEST=//p' .github/releases/v7.0.2.lock)
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$d" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$(git rev-parse HEAD^)" = "$source_sha"
-          git diff --exit-code "$source_sha" HEAD -- . ':!docs/v7.0.2-results.md' ':!docs/v7.0.2.lock'
+          git diff --exit-code "$source_sha" HEAD -- . ':!.github/releases/v7.0.2.lock'
+          # Keep the original release notes tied to the verified publication commit.
+          git show c60aa4558d659763695e68b63795b202e75336ef:docs/v7.0.2-results.md > "$RUNNER_TEMP/v7.0.2-notes.md"
           for flow in v702.yml v8-isolated.yml; do
             run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$source_sha" \
               | jq -er --arg sha "$source_sha" --arg path ".github/workflows/$flow" '
@@ -143,7 +145,7 @@ jobs:
           echo "PUBLISHED=$API@$d"
           cd "$RUNNER_TEMP/web702"
           gh release create v7.0.2 --repo "$GITHUB_REPOSITORY" --target "$source_sha" --latest=false \
-            --title 'V7.0.2 · 收件提速与逐封计时' --notes-file "$GITHUB_WORKSPACE/docs/v7.0.2-results.md" \
+            --title 'V7.0.2 · 收件提速与逐封计时' --notes-file "$RUNNER_TEMP/v7.0.2-notes.md" \
             yuond-mail-v7.0.2-web.tar.gz timing702.py SHA256SUMS
           gh release download v7.0.2 -R "$GITHUB_REPOSITORY" -D verify
           (cd verify; sha256sum -c SHA256SUMS)
