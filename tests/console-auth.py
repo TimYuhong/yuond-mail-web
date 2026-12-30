@@ -4,11 +4,11 @@
     python tests/console-auth.py --viewer  # with mail viewer dependencies
 
 The Go dependencies in mail-stack/icloud-api must already be available.
-The child exposes only test-loopback auth routes, using a disposable SQLite
-database. console-pg.py can instead provision a new PostgreSQL test database
-and pass its temporary port and password. No external host or DSN is accepted.
+The child exposes only test-loopback auth routes by default, using disposable
+SQLite. console-pg.py can provision a new PostgreSQL test database and enable
+one inbox route for comparison. No external host or DSN is accepted.
 """
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -20,12 +20,12 @@ import httpx
 
 
 @contextmanager
-def go_login(*, check_viewer=False, pg=None, sessions=1):
+def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
     """Yield (session verification URL, Cookie headers) for a disposable user."""
     if not 1 <= sessions <= 8:
         raise ValueError("expected 1–8 local sessions")
     module = Path(__file__).resolve().parents[1] / "mail-stack/icloud-api"
-    with TemporaryDirectory(prefix="yuond-console-auth-") as temp:
+    with TemporaryDirectory(prefix="yuond-console-auth-") as temp, ExitStack() as resources:
         binary = Path(temp) / "auth.test"
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PG")}
         env.update(GOPROXY="off", GOTOOLCHAIN="local", GOMAXPROCS="3")
@@ -42,6 +42,13 @@ def go_login(*, check_viewer=False, pg=None, sessions=1):
                 raise ValueError("invalid temporary database configuration")
             # Keep the database secret in the private stdin pipe, never login JSON.
             bootstrap.update(PGPort=port, PGPassword=password)
+        if comparison is not None:
+            if pg is None:
+                raise ValueError("the inbox comparison requires a disposable PostgreSQL cluster")
+            from app.db import ReadStateStore
+            comparison.reads = resources.enter_context(closing(ReadStateStore(str(Path(temp) / "reads.db"))))
+            comparison.reads.seed_old_reads([])
+            bootstrap["Inbox"] = True
         with Popen([str(binary), "-test.run=^TestConsoleAuthLoopback$", "-test.timeout=30m"],
                    cwd=temp, env=env, stdin=PIPE, stdout=PIPE, text=True) as service:
             try:
@@ -52,6 +59,16 @@ def go_login(*, check_viewer=False, pg=None, sessions=1):
                     raise RuntimeError("temporary Go auth server failed to start")
                 origin = "http://127.0.0.1:" + port
                 auth = origin + "/admin/api/v1/auth/"
+                if comparison is not None:
+                    def counts():
+                        service.stdin.write("counts\n")
+                        service.stdin.flush()
+                        checks, pages = map(int, service.stdout.readline().split())
+                        return checks, pages
+
+                    comparison.counts = counts
+                    with _session(origin, credentials, check_viewer) as expired:
+                        comparison.revoked = expired
                 with ExitStack() as stack:
                     cookies = [stack.enter_context(_session(origin, credentials, check_viewer))
                                for _ in range(sessions)]

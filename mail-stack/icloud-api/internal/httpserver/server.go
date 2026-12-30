@@ -38,6 +38,7 @@ type Server struct {
 	lockAccount     func(context.Context, int64, func() error) error
 	seenNotify      func()
 	ready           func() bool
+	inbox           *inboxService
 
 	createNowMu    sync.Mutex
 	createNowUntil map[int64]time.Time // Zero while creation is in flight.
@@ -229,6 +230,9 @@ func (s *Server) Router() (*gin.Engine, error) {
 
 	adminAPI := router.Group(s.cfg.AdminPath + "/api/v1")
 	s.registerAdminAPIRoutes(adminAPI)
+	if s.inbox != nil {
+		adminAPI.GET("/mail-box/inbox", s.historyInbox)
+	}
 	if adminAPI.BasePath() != legacyAdminAPIBasePath {
 		s.registerAdminAPIRoutes(router.Group(legacyAdminAPIBasePath))
 	}

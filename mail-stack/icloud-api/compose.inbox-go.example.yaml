@@ -1,0 +1,13 @@
+# Optional overlay for an isolated stack. The viewer owns this live directory.
+# Mount it read-only so SQLite sees the same WAL and shared-memory sidecars.
+services:
+  icloud-api:
+    environment:
+      ICLOUD_API_INBOX_STATE_PATH: /run/inbox-state/mail-viewer-reads.db
+    volumes:
+      - type: bind
+        source: ${ICLOUD_API_INBOX_TEST_DIR:?set an absolute path to the isolated viewer data directory}
+        target: /run/inbox-state
+        read_only: true
+        bind:
+          create_host_path: false

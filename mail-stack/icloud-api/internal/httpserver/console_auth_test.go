@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"icloud-api/internal/config"
+	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
 )
@@ -36,13 +39,18 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		Username, Password string
 		PGPort             int
 		PGPassword         string
+		Inbox              bool
 	}
 	if err != nil || json.Unmarshal(line, &credentials) != nil ||
 		len(credentials.Username) < 16 || len(credentials.Password) < 32 {
 		t.Fatal("temporary account not configured")
 	}
 	var app *Server
+	var checks, pages atomic.Int64
 	if credentials.PGPort == 0 && credentials.PGPassword == "" {
+		if credentials.Inbox {
+			t.Fatal("inbox comparison requires PostgreSQL")
+		}
 		app = newAdminAPITestEnv(t).server
 	} else {
 		if credentials.PGPort < 1024 || credentials.PGPort > 65535 || len(credentials.PGPassword) < 32 {
@@ -71,6 +79,17 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		if err != nil {
 			t.Fatal("temporary router setup failed")
 		}
+		app.cfg.AdminPath = "/admin"
+		if credentials.Inbox {
+			reader, err := inbox.Open(db.DB(), filepath.Join(os.TempDir(), "reads.db"))
+			if err != nil {
+				t.Fatal("open temporary inbox state")
+			}
+			t.Cleanup(func() { _ = reader.Close() })
+			app.SetInboxReader(reader)
+			app.inbox.afterAuth = func() { checks.Add(1) }
+			app.inbox.onRead = func() { pages.Add(1) }
+		}
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(credentials.Password), 12)
 	if err != nil {
@@ -84,8 +103,11 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		t.Fatal("build admin router")
 	}
 
-	// Only expose the four auth handlers, even on this ephemeral loopback port.
+	// Expose only the auth handlers and, when requested, the inbox GET.
 	auth := http.NewServeMux()
+	if credentials.Inbox {
+		auth.Handle("/admin/api/v1/mail-box/inbox", router)
+	}
 	for _, path := range []string{"csrf", "login", "session", "logout"} {
 		auth.Handle("/admin/api/v1/auth/"+path, router)
 	}
@@ -98,7 +120,15 @@ func TestConsoleAuthLoopback(t *testing.T) {
 	go func() { done <- server.Serve(listener) }()
 	fmt.Println(listener.Addr().(*net.TCPAddr).Port)
 	// The parent keeps stdin open for the lifetime of the benchmark.
-	_, _ = io.Copy(io.Discard, input)
+	scanner := bufio.NewScanner(input)
+	for scanner.Scan() {
+		if credentials.Inbox && scanner.Text() == "counts" {
+			fmt.Println(checks.Load(), pages.Load())
+		}
+	}
+	if scanner.Err() != nil {
+		t.Fatal("read console benchmark pipe")
+	}
 	if err := server.Close(); err != nil {
 		t.Fatal("close auth server")
 	}

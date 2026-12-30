@@ -26,6 +26,7 @@ import (
 	"icloud-api/internal/domain"
 	"icloud-api/internal/hmesync"
 	"icloud-api/internal/httpserver"
+	"icloud-api/internal/inbox"
 	mailfetch "icloud-api/internal/mail"
 	"icloud-api/internal/publicimap"
 	"icloud-api/internal/secure"
@@ -180,6 +181,14 @@ func run() error {
 	})
 	if err != nil {
 		return fmt.Errorf("初始化 HTTP 服务: %w", err)
+	}
+	if cfg.InboxStatePath != "" {
+		reader, err := inbox.Open(db.DB(), cfg.InboxStatePath)
+		if err != nil {
+			return fmt.Errorf("初始化只读历史收件箱: %w", err)
+		}
+		defer reader.Close()
+		web.SetInboxReader(reader)
 	}
 	web.SetIdleSync(func(accountID int64) error {
 		return manager.QueueIdleAccountSync(workerContext, accountID)

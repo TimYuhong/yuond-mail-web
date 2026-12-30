@@ -63,6 +63,52 @@ def server(binary, work):
             }}
         }}
     """
+    with local_server(binary, work, port, config):
+        yield port
+
+
+@contextmanager
+def inbox_proxy(binary, python_port, go_port):
+    """Both real upstreams, only their test-only admin prefixes differ."""
+    templates = REPO / "mail-stack/nginx"
+    template = (templates / "console.conf.example").read_text(encoding="utf-8")
+    start = template.index("    location ^~ /__ADMIN_PATH__/admin/api/v1/mail-box/ {")
+    viewer = template[start:template.index("\n    }", start) + 6].replace("__ADMIN_PATH__", "console-test")
+    history = (templates / "inbox-go.location.example").read_text(encoding="utf-8")
+    history = history.replace("/__ADMIN_PATH__/admin", "/admin")
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        port = sock.getsockname()[1]
+    config = f"""
+        daemon off;
+        master_process off;
+        error_log stderr crit;
+        pid test.pid;
+        events {{ worker_connections 1024; }}
+        http {{
+            access_log off;
+            client_body_temp_path client_temp;
+            proxy_temp_path proxy_temp;
+            fastcgi_temp_path fastcgi_temp;
+            uwsgi_temp_path uwsgi_temp;
+            scgi_temp_path scgi_temp;
+            upstream backend_mail_viewer {{ server {HOST}:{int(python_port)}; keepalive 32; }}
+            upstream backend_icloud_api {{ server {HOST}:{int(go_port)}; keepalive 64; }}
+            server {{
+                listen {HOST}:{port};
+                {viewer}
+                {history}
+                location / {{ return 404; }}
+            }}
+        }}
+    """
+    with tempfile.TemporaryDirectory(prefix="yuond-pg-edge-") as temp:
+        with local_server(binary, Path(temp), port, config):
+            yield f"http://{HOST}:{port}"
+
+
+@contextmanager
+def local_server(binary, work, port, config):
     (work / "test.conf").write_text(config, encoding="utf-8")
     command = [binary, "-e", "stderr", "-p", str(work) + "/", "-c", "test.conf"]
     with subprocess.Popen(command) as process:

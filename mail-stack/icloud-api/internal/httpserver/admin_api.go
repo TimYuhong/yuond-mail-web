@@ -542,15 +542,22 @@ func (s *Server) adminAPILoginRequestGate() gin.HandlerFunc {
 	}
 }
 
+func (s *Server) lookupAdminSession(ctx context.Context, c *gin.Context) (domain.Session, error) {
+	raw, err := c.Cookie(sessionCookie)
+	if err != nil || raw == "" {
+		return domain.Session{}, http.ErrNoCookie
+	}
+	return s.store.GetSessionByHash(ctx, secure.HashToken(raw))
+}
+
 func (s *Server) adminAPIAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw, err := c.Cookie(sessionCookie)
-		if err != nil || raw == "" {
+		session, err := s.lookupAdminSession(c.Request.Context(), c)
+		if errors.Is(err, http.ErrNoCookie) {
 			writeAdminAPIError(c, http.StatusUnauthorized, "AUTH_REQUIRED", "请先登录")
 			c.Abort()
 			return
 		}
-		session, err := s.store.GetSessionByHash(c.Request.Context(), secure.HashToken(raw))
 		if errors.Is(err, store.ErrNotFound) {
 			s.clearSessionCookies(c)
 			writeAdminAPIError(c, http.StatusUnauthorized, "SESSION_EXPIRED", "登录会话已过期")
