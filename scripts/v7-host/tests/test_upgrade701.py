@@ -69,6 +69,21 @@ class Policy(unittest.TestCase):
         self.assertEqual(svc["ports"], original["ports"])
         self.assertEqual(svc["environment"]["MADDY_IMAP_PASSWORD"], "p@$$$$$$HOME#test")
 
+    def test_compose_map_order_does_not_change_resolver(self):
+        dns = ["192.0.2.1", "192.0.2.2"]
+        hosts = ["mx:127.0.0.1", "host.docker.internal:host-gateway", "mx:::1"]
+        before = dict(Dns=dns, ExtraHosts=hosts)
+        u.check_resolver(before, dict(Dns=dns, ExtraHosts=[
+            "host.docker.internal=host-gateway", "mx:127.0.0.1", "mx:::1"]))
+        u.check_resolver({}, dict(Dns=[], ExtraHosts=[]))
+        for after in (dict(Dns=dns[::-1], ExtraHosts=hosts),
+                      dict(Dns=dns, ExtraHosts=hosts[::-1]),
+                      dict(Dns=dns, ExtraHosts=hosts[:2]),
+                      dict(Dns=dns, ExtraHosts=hosts + [hosts[0]]),
+                      dict(Dns=dns, ExtraHosts=hosts[:2] + ["mx:::2"])):
+            with self.assertRaises(SystemExit):
+                u.check_resolver(before, after)
+
     def test_compose_null_defaults(self):
         old, spec = service()
         spec["services"][u.NAME].update(entrypoint=None, command=None)

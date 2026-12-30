@@ -335,6 +335,23 @@ def rollback(state):
     print("V7.0.0 原容器已恢复，共用卷中的新数据保留。")
 
 
+def host_entries(values):
+    # Compose emits a map of host names in arbitrary order. Preserve address
+    # preference and duplicates for each name, including IPv6 and host-gateway.
+    entries = {}
+    for entry in values or []:
+        name, sep, address = entry.replace("=", ":", 1).partition(":")
+        require(name and sep and address, "主机映射格式异常")
+        entries.setdefault(name, []).append(address)
+    return entries
+
+
+def check_resolver(before, after):
+    require((before.get("Dns") or []) == (after.get("Dns") or []), "DNS 地址或顺序发生变化")
+    require(host_entries(before.get("ExtraHosts")) == host_entries(after.get("ExtraHosts")),
+            "额外主机地址或同一主机的映射顺序发生变化")
+
+
 def handoff(state):
     old, new = inventory(state)
     require(not new and m.healthy(old), "原服务状态在准备期间发生变化")
@@ -351,8 +368,7 @@ def handoff(state):
         state["new"] = new["Id"]
         save(state, "created")
         require(layout(old) == layout(new), "候选挂载路径不一致")
-        for k in ("Dns", "ExtraHosts"):
-            require(old["HostConfig"].get(k) == new["HostConfig"].get(k), "DNS 或主机映射发生变化")
+        check_resolver(old["HostConfig"], new["HostConfig"])
         settings = json.loads(regular(PLAN))["services"][NAME]["environment"]
         env = m.environment(new)
         require(all(env.get(k) == v.replace("$$", "$") for k, v in settings.items()),
