@@ -69,12 +69,20 @@ class Policy(unittest.TestCase):
         self.assertEqual(svc["ports"], original["ports"])
         self.assertEqual(svc["environment"]["MADDY_IMAP_PASSWORD"], "p@$$$$$$HOME#test")
 
+    def test_compose_null_defaults(self):
+        old, spec = service()
+        spec["services"][u.NAME].update(entrypoint=None, command=None)
+        app = json.loads(u.render(json.dumps(spec), old, REF, "token"))["services"][u.NAME]
+        self.assertNotIn("entrypoint", app)
+        self.assertNotIn("command", app)
+
     def test_refuse_changed_site(self):
         old, spec = service()
         for change in (lambda s: s["networks"]["default"].update(external=False),
                        lambda s: s["services"][u.NAME]["environment"].update(MADDY_IMAP_SNI="other"),
                        lambda s: s["services"][u.NAME]["volumes"][0].update(source="/other"),
                        lambda s: s["services"][u.NAME].update(entrypoint=["custom"]),
+                       lambda s: s["services"][u.NAME].update(command=[]),
                        lambda s: s["services"][u.NAME].update(ports=["0.0.0.0:20017:8080"])):
             changed = deepcopy(spec)
             change(changed)

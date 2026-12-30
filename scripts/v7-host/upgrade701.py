@@ -191,6 +191,11 @@ def render(raw, old, ref, run):
             and spec["volumes"] == {v: {"external": True, "name": "icloud-api_" + v}
                                     for v in VOLUMES.values()}, "原项目、网络或外部卷已变化")
     svc = spec["services"][NAME]
+    # Compose config JSON can retain null defaults. Only null is equivalent
+    # to inheriting the image defaults. Empty lists also override the image.
+    for key in ("entrypoint", "command"):
+        if svc.get(key) is None:
+            svc.pop(key, None)
     allowed = set(("container_name image restart environment cap_drop deploy dns extra_hosts healthcheck "
                    "logging mem_limit memswap_limit networks ports read_only security_opt stop_grace_period "
                    "tmpfs volumes").split())

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,8 @@ type account struct {
 	id                    int64
 	user, host, encrypted string
 }
+
+var errUnmapped = errors.New("no configured IMAP account")
 
 const healthy = `a.enabled AND a.last_sync_status='ok' AND a.last_synced_at IS NOT NULL`
 
@@ -36,20 +39,23 @@ func discover(ctx context.Context, conn *pgx.Conn, cfg relay.Config, users []str
 	if err != nil {
 		return nil, errors.New("invalid master key")
 	}
-	rows, err := conn.Query(ctx, `SELECT a.id,lower(a.imap_username),a.imap_host,a.password_ciphertext
- FROM accounts a WHERE `+healthy+` AND a.imap_port=$1 AND lower(a.imap_username)=ANY($2::text[])`, cfg.Port, users)
+	rows, err := conn.Query(ctx, `SELECT a.id,lower(btrim(a.imap_username)),a.imap_host,a.password_ciphertext,
+ (`+healthy+` AND a.imap_port=$1)
+ FROM accounts a WHERE lower(btrim(a.imap_username))=ANY($2::text[])`, cfg.Port, users)
 	if err != nil {
 		return nil, errors.New("account lookup failed")
 	}
 	local := map[string]account{}
 	var a account
-	_, err = pgx.ForEachRow(rows, []any{&a.id, &a.user, &a.host, &a.encrypted}, func() error {
-		if cfg.Local(a.host) {
-			if _, ambiguous := local[a.user]; ambiguous {
-				local[a.user] = account{}
-			} else {
-				local[a.user] = a
-			}
+	var eligible bool
+	_, err = pgx.ForEachRow(rows, []any{&a.id, &a.user, &a.host, &a.encrypted, &eligible}, func() error {
+		// Only absence of any configured account is an unmapped mailbox.
+		// Count duplicate identities before filtering disabled or remote rows.
+		_, duplicate := local[a.user]
+		if duplicate || !eligible || a.host == "" || (!strings.EqualFold(a.host, cfg.Host) && !strings.EqualFold(a.host, cfg.SNI)) {
+			local[a.user] = account{}
+		} else {
+			local[a.user] = a
 		}
 		return nil
 	})
@@ -57,7 +63,10 @@ func discover(ctx context.Context, conn *pgx.Conn, cfg relay.Config, users []str
 		return nil, errors.New("account lookup interrupted")
 	}
 	return func(user string) (string, evidence, error) {
-		a := local[user]
+		a, found := local[user]
+		if !found {
+			return "", nil, errUnmapped
+		}
 		if a.id <= 0 {
 			return "", nil, nil
 		}
@@ -97,7 +106,9 @@ func (a account) check(conn *pgx.Conn, port int) evidence {
    AND NOT EXISTS (SELECT 1 FROM mail_delivery_gaps g WHERE g.account_id=m.account_id
                    AND g.uid_validity=m.uid_validity AND g.upstream_uid=m.upstream_uid)
  WHERE a.id=$1 AND lower(a.imap_username)=$4 AND a.password_ciphertext=$5
-   AND a.imap_host=$6 AND a.imap_port=$7 AND `+healthy,
+   AND a.imap_host=$6 AND a.imap_port=$7
+   AND NOT EXISTS (SELECT 1 FROM accounts other WHERE other.id<>a.id AND lower(btrim(other.imap_username))=$4)
+   AND `+healthy,
 			a.id, int64(validity), ids, a.user, a.encrypted, a.host, port)
 		if err != nil {
 			return proof{}, errProof

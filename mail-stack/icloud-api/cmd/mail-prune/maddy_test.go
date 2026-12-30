@@ -206,6 +206,12 @@ func TestMaddyPruneScheduled(t *testing.T) {
 	ctx := t.Context()
 	c, cert, port, pass := localMaddy(t)
 	uv, messages := seedMaddy(t, c)
+	// testpg isolates HOME. Build first so the Go module cache remains outside the database sandbox.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "mail-prune")
+	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
 	dsn := testpg.Start(t) + "postgres?sslmode=disable"
 	db, err := store.OpenContext(ctx, dsn)
 	if err != nil {
@@ -224,7 +230,6 @@ func TestMaddyPruneScheduled(t *testing.T) {
 	sql(`INSERT INTO imap_sync_states VALUES(1,$1,5,1)`, int64(uv))
 	sql(`INSERT INTO aliases(id,account_id,address,api_key_hash,api_key_prefix,created_at,updated_at)
  VALUES(1,1,'test@example.test',decode(repeat('cd',32),'hex'),'a',1,1)`)
-	dir := t.TempDir()
 	for _, uid := range []int{2, 4, 5} {
 		path := fmt.Sprintf("account-1/uidv-%d/uid-%d.eml", uv, uid)
 		full := filepath.Join(dir, path)
@@ -239,10 +244,6 @@ func TestMaddyPruneScheduled(t *testing.T) {
 	sql(`INSERT INTO alias_messages(alias_id,message_id,mailbox_uid,created_at)
  SELECT 1,id,upstream_uid,1 FROM archived_messages`)
 	sql(`INSERT INTO mail_delivery_gaps VALUES(1,$1,4,'recipient_conflict',1)`, int64(uv))
-	bin := filepath.Join(dir, "mail-prune")
-	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
 	run := func(dry bool, expect, want string) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bin, "--inventory-stdin", "--days", "3")
@@ -252,13 +253,13 @@ func TestMaddyPruneScheduled(t *testing.T) {
 		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MAIL_CONTENT_DIR=" + dir,
 			"ICLOUD_API_MASTER_KEY=" + strings.Repeat("00", 32), "SSL_CERT_FILE=" + cert,
 			"MADDY_IMAP_HOST=127.0.0.1", "MADDY_IMAP_SNI=127.0.0.1", "MADDY_IMAP_PORT=" + port, "MADDY_IMAP_PASSWORD=" + pass}
-		cmd.Stdin = strings.NewReader(user + "\n")
+		cmd.Stdin = strings.NewReader(user + "\nunconfigured@yuond.test\n")
 		out, err := cmd.CombinedOutput()
 		log := string(out)
 		if strings.Contains(log, user) || strings.Contains(log, pass) {
 			t.Fatal("credentials in output")
 		}
-		if err != nil || !strings.Contains(log, "protected: retained=3 staged=0") || !strings.Contains(log, "total: "+expect) ||
+		if err != nil || !strings.Contains(log, "protected: retained=3 staged=0 unmapped=1 authenticated=1") || !strings.Contains(log, "total: "+expect) ||
 			!strings.Contains(log, "skipped=0 failed=0") {
 			t.Fatalf("unexpected result %v %s", err, out)
 		}

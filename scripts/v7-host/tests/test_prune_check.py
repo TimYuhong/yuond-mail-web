@@ -17,10 +17,10 @@ spec.loader.exec_module(check)
 
 
 class TestRetention(unittest.TestCase):
-    def run_sample(self, *, apply=False, phase="active", enable=True, skipped=0, staged=0,
+    def run_sample(self, *, apply=False, phase="active", enable=True, skipped=0, staged=0, unmapped=0, authenticated=1,
                    healthy=True, expect_run=True, expect_success=True, days=3, locked=False):
         state = {"phase": phase, "enable": enable, "dependencies": ["pg", "maddy", "network"]}
-        msg = (f"user@example.test\nprotected: retained=7 staged={staged}\n"
+        msg = (f"user@example.test\nprotected: retained=7 staged={staged} unmapped={unmapped} authenticated={authenticated}\n"
                f"total: matched=23 deleted={23 if apply else 0} elapsed=0.1s "
                f"skipped={skipped} failed=0 dry-run={str(not apply).lower()}\n")
         c = {"Id": "test"}
@@ -34,7 +34,7 @@ class TestRetention(unittest.TestCase):
                 patch.object(check.os, "open", return_value=1000), patch.object(check.os, "close"), \
                 patch.object(check.os, "fstat", return_value=SimpleNamespace(st_uid=0, st_mode=0o700)), \
                 patch.object(check.fcntl, "flock", side_effect=BlockingIOError if locked else None) as lock, \
-                patch.object(check.m, "docker", return_value="user@example.test"), redirect_stdout(out), \
+                patch.object(check.m, "docker", return_value="\n".join(f"user{i}@example.test" for i in range(unmapped+authenticated))), redirect_stdout(out), \
                 patch.object(check.subprocess, "run", return_value=SimpleNamespace(stdout=msg, returncode=0)) as call:
             if expect_success:
                 check.main()
@@ -60,6 +60,11 @@ class TestRetention(unittest.TestCase):
         for options in ({"phase": "created"}, {"phase": "restored"}, {"enable": False},
                         {"healthy": False}, {"days": 2}, {"locked": True}):
             self.run_sample(apply=True, expect_success=False, expect_run=False, **options)
+
+    def test_unmapped_mailboxes_are_not_authenticated(self):
+        self.run_sample(unmapped=2)
+        self.run_sample(unmapped=2, authenticated=0, expect_success=False)
+        self.run_sample(unmapped=1, skipped=1, expect_success=False)
 
     def test_skips_and_outstanding_stages_require_review(self):
         self.run_sample(skipped=1, expect_success=False)

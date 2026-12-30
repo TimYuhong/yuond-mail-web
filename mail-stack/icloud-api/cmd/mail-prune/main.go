@@ -56,7 +56,7 @@ func inventory(stdin io.Reader, filter string) ([]string, error) {
 
 func execute(ctx context.Context, w io.Writer, cfg relay.Config, p policy, users []string, skip map[string]bool, lookup source, run runner) error {
 	started := time.Now()
-	var matched, deleted, skipped, failed, retained, staged int
+	var matched, deleted, skipped, failed, retained, staged, unmapped, authenticated int
 	for i, u := range users {
 		label := fmt.Sprintf("mailbox #%d", i+1)
 		if err := ctx.Err(); err != nil {
@@ -70,6 +70,9 @@ func execute(ctx context.Context, w io.Writer, cfg relay.Config, p policy, users
 		pass, verify, err := lookup(u)
 		var result outcome
 		switch {
+		case errors.Is(err, errUnmapped):
+			unmapped++
+			continue
 		case err != nil:
 		case verify == nil:
 			result.skipped = "unverified or unhealthy"
@@ -99,10 +102,11 @@ func execute(ctx context.Context, w io.Writer, cfg relay.Config, p policy, users
 			skipped++
 			fmt.Fprintf(w, "%s: skipped (%s) deleted=%d\n", label, result.skipped, result.deleted)
 		} else {
+			authenticated++
 			fmt.Fprintf(w, "%s: UIDVALIDITY=%d matched=%d deleted=%d\n", label, result.validity, result.matched, result.deleted)
 		}
 	}
-	fmt.Fprintf(w, "protected: retained=%d staged=%d\n", retained, staged)
+	fmt.Fprintf(w, "protected: retained=%d staged=%d unmapped=%d authenticated=%d\n", retained, staged, unmapped, authenticated)
 	fmt.Fprintf(w, "total: matched=%d deleted=%d elapsed=%.1fs skipped=%d failed=%d dry-run=%t\n", matched, deleted, time.Since(started).Seconds(), skipped, failed, p.dry)
 	if failed != 0 {
 		return errors.New("prune incomplete")

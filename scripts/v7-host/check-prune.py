@@ -37,13 +37,15 @@ def run(days, apply):
     # Only emit numeric totals. Neither raw command output nor addresses belong
     # in a cron log, even on partial failures.
     summary = re.search(
-        r"(?m)^protected: retained=(\d+) staged=(\d+)\n"
+        r"(?m)^protected: retained=(\d+) staged=(\d+) unmapped=(\d+) authenticated=(\d+)\n"
         r"total: matched=(\d+) deleted=(\d+) elapsed=[0-9.]+s skipped=(\d+) failed=(\d+) dry-run=(true|false)\n?\Z",
         check.stdout)
     m.require(summary, "未获得完整汇总，请检查 Maddy、容器权限及任务锁")
     print(summary.group().rstrip())
-    _, staged, matched, deleted, skipped, failed, dry = summary.groups()
+    _, staged, unmapped, authenticated, matched, deleted, skipped, failed, dry = summary.groups()
     m.require(staged == "0", "发现待复核的 YuondPrune- 临时邮箱，请暂停清理并检查原信")
+    m.require(int(authenticated) > 0 and int(authenticated) + int(unmapped) == len(listing.splitlines()),
+              "没有已认证的受管邮箱或邮箱清单不一致")
     m.require(check.returncode == 0 and skipped == failed == "0"
               and dry == str(not apply).lower() and deleted == (matched if apply else "0"),
               "清理存在跳过或失败，请核对任务和已处理数量")

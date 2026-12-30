@@ -161,7 +161,8 @@ func TestPostgresProof(t *testing.T) {
  (4,'dave','127.0.0.1',993,'',true,'error',1),
  (5,'eli','127.0.0.1',993,'invalid',true,'ok',1),
  (6,'frank','127.0.0.1',993,'',true,'ok',1),
- (7,'frank','127.0.0.1',993,'',true,'ok',1)) AS a(n,user_name,host,port,pass,enabled,status,synced);
+ (7,'frank','127.0.0.1',993,'',false,'ok',1),
+ (8,'grace','192.0.2.10',993,'',true,'ok',1)) AS a(n,user_name,host,port,pass,enabled,status,synced);
  INSERT INTO imap_sync_states VALUES(1,42,4294967295,1);
  INSERT INTO aliases(id,account_id,address,api_key_hash,api_key_prefix,created_at,updated_at)
  VALUES(1,1,'test@example.test',decode(repeat('cd',32),'hex'),'a',1,1),
@@ -188,14 +189,26 @@ func TestPostgresProof(t *testing.T) {
 	}
 	exec("UPDATE accounts SET password_ciphertext=$1 WHERE id=1", enc)
 
-	cfg := relay.Config{Port: 993, Password: "unused"}
-	lookup, err := discover(ctx, conn, cfg, []string{"alice", "bob", "carol", "dave", "eli", "frank"})
+	cfg := relay.Config{Host: "127.0.0.1", SNI: "mail.example.org", Port: 993, Password: "unused"}
+	lookup, err := discover(ctx, conn, cfg, []string{"alice", "bob", "carol", "dave", "eli", "frank", "grace", "unknown"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, user := range []string{"bob", "carol", "dave", "frank", "unknown"} {
-		if _, verify, _ := lookup(user); verify != nil {
+	for _, user := range []string{"bob", "carol", "dave", "frank", "grace"} {
+		if _, verify, err := lookup(user); verify != nil || err != nil {
 			t.Fatal("permitted ineligible", user)
+		}
+	}
+	if _, verify, err := lookup("unknown"); verify != nil || !errors.Is(err, errUnmapped) {
+		t.Fatal("unknown mailbox misclassified")
+	}
+	other, err := discover(ctx, conn, relay.Config{Host: "other.local", SNI: "custom.local", Port: 993}, []string{"alice", "eli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"alice", "eli"} {
+		if _, verify, err := other(user); verify != nil || err != nil {
+			t.Fatal("accepted unconfigured host", user)
 		}
 	}
 	if _, _, err := lookup("eli"); err == nil {
