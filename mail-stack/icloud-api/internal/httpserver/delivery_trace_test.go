@@ -69,6 +69,7 @@ func TestOptedInDelivery702(t *testing.T) {
 		}
 	}
 	post(valid, other, 422)
+	post(valid[:len(valid)-1]+`,"transit_upper_ms":5}`, cookie, 422)
 	post(strings.Replace(valid, "25.4", "-1", 1), cookie, 422)
 	post(strings.Replace(valid, "25.4", "1", 1), cookie, 422)
 	post(valid+"{}", cookie, 422)
@@ -79,6 +80,8 @@ func TestOptedInDelivery702(t *testing.T) {
 	if v := w.Body.String(); w.Code != 200 || !strings.Contains(v, "25.4") || !strings.Contains(v, "commit_ack_ms") || !strings.Contains(v, "hub_publish_ms") || strings.Contains(v, "@") || strings.Contains(v, cookie.Value) {
 		t.Fatal("invalid timing snapshot")
 	}
+	upper := book.begin(c, sig, false, now)
+	post(fmt.Sprintf(`{"id":"%s","ready_ms":12,"render_ms":10,"transit_upper_ms":2.34}`, upper.ID), cookie, 200)
 	public := book.begin(c, sig, true, now)
 	post(strings.Replace(valid, ticket.ID, public.ID, 1), cookie, 422)
 }

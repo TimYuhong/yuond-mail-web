@@ -120,7 +120,12 @@ def stream_report(stream, origin):
     result["browser_ready_ms"] = ready
     transit = duration(client.get("transit_ms"), 30000)
     uncertainty = duration(client.get("uncertainty_ms"), 3000)
-    if transit is not None and uncertainty is not None:
+    upper = duration(client.get("transit_upper_ms"), 3000)
+    if upper and transit is None and uncertainty is None:
+        result["transit_upper_ms"] = upper
+        if sent is not None:
+            result["to_visible_upper_ms"] = round(sent + upper + ready, 2)
+    elif transit is not None and uncertainty is not None:
         result.update(transit_estimate_ms=transit, uncertainty_ms=uncertainty)
         if sent is not None:
             # Transit starts at sent_ms. The flush is not another serial hop.

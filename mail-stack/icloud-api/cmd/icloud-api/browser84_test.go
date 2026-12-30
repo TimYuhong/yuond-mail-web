@@ -182,6 +182,7 @@ func (m *maddy79) browser84(t *testing.T, root, console, links, api, password st
 				Client *struct {
 					Ready   float64  `json:"ready_ms"`
 					Transit *float64 `json:"transit_ms"`
+					Upper   *float64 `json:"transit_upper_ms"`
 				}
 			}
 		}
@@ -190,7 +191,7 @@ func (m *maddy79) browser84(t *testing.T, root, console, links, api, password st
 	if len(traces.Traces) != n {
 		t.Fatalf("invalid delivery sample count: %d/%d", len(traces.Traces), n)
 	}
-	shown, calibrated, wakes := 0, 0, 0
+	shown, calibrated, bounded, wakes := 0, 0, 0, 0
 	seen := map[int]bool{}
 	for _, tr := range traces.Traces {
 		if tr.UID <= 0 || seen[tr.UID] || tr.Observed <= 0 || tr.Observed > tr.Fetched || tr.Fetched > tr.Staged || tr.Staged > tr.Linked || tr.Linked > tr.Ack || tr.Linked > tr.Event || tr.Event > tr.Hub {
@@ -208,6 +209,8 @@ func (m *maddy79) browser84(t *testing.T, root, console, links, api, password st
 				shown++
 				if stream.Client.Transit != nil {
 					calibrated++
+				} else if stream.Client.Upper != nil && *stream.Client.Upper > 0 && *stream.Client.Upper <= 3000 {
+					bounded++
 				}
 				if latency {
 					t.Logf("metric uid=%d imap_to_commit_ms=%d commit_to_hub_ms=%d hub_to_emit_ms=%d client_ms=%.2f", tr.UID, tr.Ack-tr.Observed, tr.Hub-tr.Ack, stream.Sent-tr.Hub, stream.Client.Ready)
@@ -215,8 +218,8 @@ func (m *maddy79) browser84(t *testing.T, root, console, links, api, password st
 			}
 		}
 	}
-	t.Logf("metric traces=%d wake=%d visible=%d calibrated=%d", n, wakes, shown, calibrated)
-	if latency && (shown != n || wakes == 0 || calibrated == 0) {
+	t.Logf("metric traces=%d wake=%d visible=%d calibrated=%d upper_bounds=%d", n, wakes, shown, calibrated, bounded)
+	if latency && (shown != n || wakes == 0 || calibrated+bounded != n) {
 		t.Fatal("missing real browser timing")
 	}
 	after := performance()

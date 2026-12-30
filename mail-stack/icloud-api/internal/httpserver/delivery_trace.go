@@ -40,6 +40,7 @@ type streamTrace struct {
 	Report  *clientTrace `json:"client,omitempty"`
 }
 type clientTrace struct {
+	Upper       *float64 `json:"transit_upper_ms,omitempty"`
 	ID          string   `json:"id"`
 	Ready       *float64 `json:"ready_ms"`
 	Render      *float64 `json:"render_ms"`
@@ -146,6 +147,8 @@ func (b *traceBook) snapshot() []deliveryTrace {
 
 func (b *traceBook) report(p clientTrace, owner [32]byte) bool {
 	if b == nil || len(p.ID) != 32 || p.Ready == nil || p.Render == nil || *p.Render < 0 || *p.Ready < *p.Render || *p.Ready > 120000 ||
+		(p.Upper != nil && (p.Transit != nil || p.Uncertainty != nil || *p.Upper <= 0 || *p.Upper > 3000)) ||
+		(p.Transit == nil) != (p.Uncertainty == nil) ||
 		(p.Transit != nil && (*p.Transit < 0 || *p.Transit > 30000)) ||
 		(p.Uncertainty != nil && (*p.Uncertainty < 0 || *p.Uncertainty > 3000)) {
 		return false

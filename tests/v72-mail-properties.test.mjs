@@ -579,6 +579,9 @@ test('P18 · trace keys require exact delivery identity and never export address
   const report = (ref, id = '9:9', ready = 50) => effects.arrivalTraceReport(ref, id, ready, 40);
   assert.deepEqual(report(parse()), { id: trace.id, ready_ms: 50, render_ms: 40,
     transit_ms: 26, uncertainty_ms: 10.01 });
+  assert.deepEqual(report(parse(trace, { ...at.clock, offsetMs: -34 })), {
+    id: trace.id, ready_ms: 50, render_ms: 40, transit_upper_ms: 6.01,
+  });
   assert.equal(report(parse(), '7:9'), null);
   assert.equal(report(parse(), '9:9', 39), null);
   for (const clock of [null, { ...at.clock, rttMs: 3001 }, { ...at.clock, sampledAtMonoMs: -400000 },

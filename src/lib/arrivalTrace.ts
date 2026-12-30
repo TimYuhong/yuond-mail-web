@@ -1,4 +1,4 @@
-import { estimateSseTransitMs, type ClockEstimate } from './sseTiming';
+import { estimateSseTransitMs, MAX_TRUSTED_CLOCK_RTT_MS, type ClockEstimate } from './sseTiming';
 
 export interface ArrivalSignalTime {
   startedAtMonoMs: number;
@@ -10,6 +10,7 @@ export interface ArrivalTrace {
   targetId: string;
   id: string;
   transitMs?: number;
+  transitUpperMs?: number;
   uncertaintyMs?: number;
 }
 
@@ -31,10 +32,17 @@ export function parseArrivalTrace(raw: unknown, targetId: string, at: ArrivalSig
   const age = startedAtMonoMs - clock.sampledAtMonoMs;
   if (!(age >= 0 && age <= TRACE_CLOCK_MAX_AGE)) return trace;
   const transit = estimateSseTransitMs(sent_ms, receivedUtcMs, clock);
+  // A midpoint calibration can put a loopback receipt just before its
+  // emission. Preserve a feasible upper bound, never a negative or fake zero.
+  const error = clock.rttMs / 2 + 1 + age * 0.0001;
   if (transit !== null && transit <= 30_000) {
     trace.transitMs = transit;
     // Midpoint estimate. Include timestamp quantisation and a drift allowance.
-    trace.uncertaintyMs = clock.rttMs / 2 + 1 + age * 0.0001;
+    trace.uncertaintyMs = error;
+  } else if (transit === null && clock.rttMs >= 0 && clock.rttMs <= MAX_TRUSTED_CLOCK_RTT_MS &&
+             Number.isFinite(receivedUtcMs) && receivedUtcMs > 0) {
+    const delta = receivedUtcMs + clock.offsetMs - sent_ms;
+    if (delta < 0 && delta + error > 0) trace.transitUpperMs = delta + error;
   }
   return trace;
 }
@@ -48,6 +56,9 @@ export function arrivalTraceReport(trace: ArrivalTrace, targetId: string, readyM
     id: trace.id,
     ready_ms: rounded(readyMs),
     render_ms: rounded(renderMs),
+    ...(trace.transitUpperMs !== undefined
+      ? { transit_upper_ms: Math.ceil(trace.transitUpperMs * 100) / 100 }
+      : {}),
     ...(trace.transitMs !== undefined && trace.uncertaintyMs !== undefined
       ? { transit_ms: rounded(trace.transitMs), uncertainty_ms: rounded(trace.uncertaintyMs) }
       : {}),

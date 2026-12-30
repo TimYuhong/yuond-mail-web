@@ -81,6 +81,13 @@ class Timing(unittest.TestCase):
         self.assertEqual(before, self.db.read_bytes())
         self.assertEqual(list(self.root.glob("imapsql.db*")), [self.db])
 
+    def test_calibration_bound(self):
+        del self.client["transit_ms"], self.client["uncertainty_ms"]
+        self.client["transit_upper_ms"] = 4.5
+        report = self.read()["streams"][0]
+        self.assertIsNone(report["to_visible_estimate_ms"])
+        self.assertEqual(report["to_visible_upper_ms"], 194.5)
+
     def test_identity(self):
         self.assertEqual(self.read("other@example.test")["status"], "missing_link")
         for key, value, reason in (("uid", 3, "missing_link"), ("uid_validity", 7, "missing_link"),
