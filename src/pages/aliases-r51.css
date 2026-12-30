@@ -44,15 +44,30 @@
   color: var(--op-status-warn-text);
 }
 .aliases-page .mail-actions button svg { width: 15px; height: 15px; }
-/* Keep the address flexible and reserve a stable footprint for row actions. */
+/* Match the vault: allocate the remainder explicitly. Offscreen table rows
+   can still contribute their full column count during partial layout. */
 @media (min-width: 768px) {
-  #aliases-table-panel .mail-table { table-layout: fixed; }
-  #aliases-table-panel .mail-table .mail-col-check { width: 45px; padding: 0 4px 0 17px; }
-  #aliases-table-panel .mail-table .mail-col-account { display: table-cell; width: 18%; padding-right: 14px; }
-  #aliases-table-panel .mail-table .mail-col-latest { width: max(112px, 12cqi); }
-  #aliases-table-panel .mail-table .mail-col-status { display: table-cell; width: max(98px, 10cqi); }
-  #aliases-table-panel .mail-table .mail-col-actions { width: 194px; padding-right: 12px; }
-  #aliases-table-panel .mail-table[data-imap] .mail-col-actions { width: 257px; }
+  #aliases-table-panel .mail-table {
+    table-layout: fixed;
+    --alias-check-col: 45px;
+    --alias-account-col: 18cqi;
+    --alias-time-col: max(112px, 12cqi);
+    --alias-time-count: 1;
+    --alias-status-col: max(98px, 10cqi);
+    --alias-actions-col: 194px;
+  }
+  #aliases-table-panel .mail-table[data-imap] { --alias-actions-col: 257px; }
+  #aliases-table-panel .mail-col-check { width: var(--alias-check-col); padding: 0 4px 0 17px; }
+  #aliases-table-panel .mail-col-address {
+    width: calc(
+      100cqi - var(--alias-check-col) - var(--alias-account-col) - var(--alias-time-count) * var(--alias-time-col)
+      - var(--alias-status-col) - var(--alias-actions-col)
+    );
+  }
+  #aliases-table-panel .mail-col-account { display: table-cell; width: var(--alias-account-col); padding-right: 14px; }
+  #aliases-table-panel :is(.mail-col-created, .mail-col-accessed, .mail-col-latest) { width: var(--alias-time-col); }
+  #aliases-table-panel .mail-col-status { display: table-cell; width: var(--alias-status-col); }
+  #aliases-table-panel .mail-col-actions { width: var(--alias-actions-col); padding-right: 12px; }
   /* The label shares its line with the count before the address is truncated. */
   @container alias-panel (width < 1060px) {
     .aliases-page .mail-address-cell:has(.op-unread-pill) {
@@ -67,19 +82,25 @@
     .aliases-page .mail-address-label { margin-top: 0; }
   }
   @container alias-panel (width < 890px) {
-    #aliases-table-panel .mail-table .mail-col-actions { width: 179px; padding-inline: 4px 9px; }
-    #aliases-table-panel .mail-table[data-imap] .mail-col-actions { width: 244px; }
-    #aliases-table-panel .mail-table .mail-col-status { width: 76px; padding-inline: 5px; }
-    #aliases-table-panel .mail-table .mail-col-latest { display: none; }
+    #aliases-table-panel .mail-table {
+      --alias-time-count: 0;
+      --alias-actions-col: 179px;
+      --alias-status-col: 76px;
+    }
+    #aliases-table-panel .mail-table[data-imap] { --alias-actions-col: 244px; }
+    #aliases-table-panel .mail-col-actions { padding-inline: 4px 9px; }
+    #aliases-table-panel .mail-col-status { padding-inline: 5px; }
+    #aliases-table-panel .mail-col-latest { display: none; }
     #aliases-table-panel .mail-actions { gap: 3px; }
     #aliases-table-panel .mail-table .alias-inline-time { display: block; line-height: 1.35; }
   }
 }
 @media (min-width: 1620px) {
-  #aliases-table-panel .mail-table .mail-col-account { width: 15%; }
-  #aliases-table-panel .mail-table .mail-col-status { width: 108px; }
-  #aliases-table-panel .mail-table :is(.mail-col-created, .mail-col-accessed, .mail-col-latest) {
-    width: clamp(110px, 8.5cqi, 168px);
+  #aliases-table-panel .mail-table {
+    --alias-account-col: 15cqi;
+    --alias-status-col: 108px;
+    --alias-time-col: clamp(110px, 8.5cqi, 168px);
+    --alias-time-count: 3;
   }
 }
 @media (max-width: 767px) {

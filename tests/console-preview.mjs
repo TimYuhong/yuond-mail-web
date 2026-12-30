@@ -84,6 +84,14 @@ function checkPreview() {
       }
       if (table.parentElement.scrollWidth > table.parentElement.clientWidth + 1) throw Error('Horizontal overflow');
     }
+    // Model a partial paint where a skipped row contributes the full DOM
+    // column count. Header bounds must still match the normal visible rows.
+    if (headers.length) {
+      const extra = table.tBodies[0].insertRow();
+      extra.insertCell().colSpan = table.tHead.rows[0].cells.length;
+      check('full-span placeholder');
+      extra.remove();
+    }
     button(1).click();
     await wait(() => select('.latest-mail-otp'), 'delayed code');
     await wait(() => {
