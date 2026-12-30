@@ -81,8 +81,10 @@ jobs:
           npm ci
           npm run build:reader
       - name: Run full Docker, SMTP, IMAPS, fault recovery and host CLI drill
+        id: drill
         run: bash scripts/docker-qualification.sh ci "$RUNNER_TEMP/qualification"
       - name: Retain only the non-secret metrics and run identity
+        if: ${{ !cancelled() && (steps.drill.outcome == 'success' || steps.drill.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: docker-qualification-${{ github.sha }}
@@ -93,5 +95,6 @@ jobs:
             ${{ runner.temp }}/qualification/end
             ${{ runner.temp }}/qualification/exit-code
             ${{ runner.temp }}/qualification/windows.log
+            ${{ runner.temp }}/qualification/SHA256SUMS
           if-no-files-found: error
           retention-days: 14

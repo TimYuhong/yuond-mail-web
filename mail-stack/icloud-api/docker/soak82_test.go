@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,23 @@ type trace82 struct {
 
 const sessions82 = "sessions=128 unique_cookies=128 unique_csrf=128 csrf_isolation=403 replay=401"
 
+// Validate complete records before logging or publishing the evidence. Scanf
+// accepts trailing text, which might otherwise include accidental debug data.
+const counters82 = "uptime_s rss_mb heap_live_bytes gc_cycles open_fds goroutines pg_pool_size pg_pool_wait_count pg_pool_wait_ms pg_pool_closed_idle pg_pool_closed_lifetime readiness_failures state_wal_bytes process_cpu_s disk_free_mb"
+
+func metrics82(line, keys string) bool {
+	for key := range strings.FieldsSeq(keys) {
+		field, rest, _ := strings.Cut(line, " ")
+		raw, ok := strings.CutPrefix(field, key+"=")
+		v, err := strconv.ParseFloat(raw, 64)
+		if !ok || err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+		line = rest
+	}
+	return line == ""
+}
+
 func (r *trace82) accept(line string) bool {
 	switch {
 	case !r.ready:
@@ -42,7 +60,7 @@ func (r *trace82) accept(line string) bool {
 		return r.ready
 	case r.uptime == 0:
 		_, err := fmt.Sscanf(line, "api_before uptime_s=%f", &r.uptime)
-		return err == nil && r.uptime > 0
+		return err == nil && r.uptime > 0 && metrics82(strings.TrimPrefix(line, "api_before "), counters82)
 	case r.elapsed < r.target:
 		var elapsed, n, p99, requests, rotations, wall int64
 		var uptime, rss, live float64
@@ -51,7 +69,8 @@ func (r *trace82) accept(line string) bool {
 		// One wave is 128 validated responses. Require a read sample every
 		// 30 seconds plus at most one client timeout. The last can be shorter.
 		delta := elapsed - r.elapsed
-		if err != nil || delta <= 0 || delta > 45000 || (delta < 30000 && elapsed < r.target) ||
+		if err != nil || !metrics82(line, "load_ms window_n window_p99_ms requests rotations at_ms "+counters82) ||
+			delta <= 0 || delta > 45000 || (delta < 30000 && elapsed < r.target) ||
 			n <= 0 || n%128 != 0 || r.requests+n != requests || p99 < 1 ||
 			!(uptime > r.uptime && rss > 0 && live > 0) || wall <= r.wall ||
 			(r.wall != 0 && wall-r.wall > 45000) {
@@ -70,13 +89,14 @@ func (r *trace82) accept(line string) bool {
 		var seconds float64
 		var rotations, requests, worst int64
 		_, err := fmt.Sscanf(line, "docker_s=%f rotations=%d requests=%d worst_window_p99_ms=%d", &seconds, &rotations, &requests, &worst)
-		r.summary = err == nil && math.Abs(seconds*1000-float64(r.elapsed)) < 1.1 &&
+		r.summary = err == nil && metrics82(line, "docker_s rotations requests worst_window_p99_ms rps p50_ms p95_ms p99_ms max_ms") &&
+			math.Abs(seconds*1000-float64(r.elapsed)) < 1.1 &&
 			requests == r.requests && rotations == r.rotations && worst == r.worst
 		return r.summary
 	case !r.idle:
 		var uptime float64
 		_, err := fmt.Sscanf(line, "api_after uptime_s=%f", &uptime)
-		r.idle = err == nil && uptime > r.uptime
+		r.idle = err == nil && uptime > r.uptime && metrics82(strings.TrimPrefix(line, "api_after "), counters82)
 		return r.idle
 	case !r.revoked:
 		r.revoked = line == "all 128 sessions revoked"
@@ -150,10 +170,13 @@ func TestLoadContinuity82(t *testing.T) {
 		}
 	}
 	check(sessions82)
-	check("api_before uptime_s=2")
+	const rest = " rss_mb=50 heap_live_bytes=8000000 gc_cycles=5 open_fds=25 goroutines=24 pg_pool_size=8 pg_pool_wait_count=0 pg_pool_wait_ms=0 pg_pool_closed_idle=0 pg_pool_closed_lifetime=0 readiness_failures=0 state_wal_bytes=128 process_cpu_s=4 disk_free_mb=4100"
+	reject("api_before uptime_s=2" + rest + " token=12")
+	reject("api_before uptime_s=NaN" + rest)
+	check("api_before uptime_s=2" + rest)
 	for i := int64(1); r.elapsed < r.target; i++ {
 		ms := min(i*30001, r.target)
-		line := fmt.Sprintf("load_ms=%d window_n=128 window_p99_ms=22 requests=%d rotations=%d at_ms=%d uptime_s=%g rss_mb=50 heap_live_bytes=8000000",
+		line := fmt.Sprintf("load_ms=%d window_n=128 window_p99_ms=22 requests=%d rotations=%d at_ms=%d uptime_s=%g"+rest,
 			ms, i*128, ms*128/1800000, 1000000+ms, 2+float64(ms)/1000)
 		if i == 1 {
 			reject(strings.Replace(line, "n=128", "n=127", 1))
@@ -166,11 +189,11 @@ func TestLoadContinuity82(t *testing.T) {
 		reject(line)
 	}
 	reject("all 128 sessions revoked")
-	last := "docker_s=86400.000 rotations=6144 requests=368640 worst_window_p99_ms=22"
+	last := "docker_s=86400.000 rotations=6144 requests=368640 worst_window_p99_ms=22 rps=4.27 p50_ms=10 p95_ms=18 p99_ms=22 max_ms=50.0"
 	reject(strings.Replace(last, "86400", "86399", 1))
 	reject(strings.Replace(last, "368640", "368512", 1))
 	check(last)
-	check("api_after uptime_s=86410")
+	check("api_after uptime_s=86410" + rest)
 	check("all 128 sessions revoked")
 	reject(sessions82)
 }
