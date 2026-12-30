@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { useListTransition } from '@/hooks/useListTransition';
 import { StatusPill } from '../components/MailBadges';
@@ -805,6 +806,7 @@ const LogDetails = memo(function LogDetails({ detailTarget, setDetailTarget, acc
       {detailTarget ? (
         <div className="space-y-3">
           <dl className="console-detail-list text-[12px]">
+          <ListHoverPill tag="div" selector=".console-detail-row" />
             {detailMeta.map((meta) => (
               <div key={meta.label} className="console-detail-row">
                 <dt className="console-detail-key">{meta.label}</dt>

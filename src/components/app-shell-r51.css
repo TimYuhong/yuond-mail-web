@@ -406,7 +406,6 @@ a[aria-current='page'] .op-nav-icon {
 @media (hover: hover) and (pointer: fine) {
   .op-sidebar-tool:hover,
   .op-accent-trigger:hover:not([data-state='open']),
-  .op-accent-picker button:hover:not([aria-pressed='true']),
   .op-theme-modes button:hover:not([aria-checked='true']) {
     background: var(--op-hover);
     color: var(--op-text-1);

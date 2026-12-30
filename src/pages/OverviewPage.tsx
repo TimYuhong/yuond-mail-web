@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { modalLoaders } from '../lib/modalLoaders';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -1099,6 +1100,7 @@ export function OverviewPage() {
               aria-label="域名监听列表"
               tabIndex={activeDomains.length > 5 ? 0 : undefined}
             >
+              <ListHoverPill selector="tbody tr" />
               <table aria-labelledby="r51-listeners">
                 <thead>
                   <tr><th>域名 / 中转邮箱</th><th>邮箱数量</th><th>通道状态</th></tr>

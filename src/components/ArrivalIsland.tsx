@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import {
   useEffect,
   useId,
@@ -478,6 +479,7 @@ export function ArrivalIsland({
               >
                 <div ref={listRef} className="arrival-list" role="list" aria-label="最近验证码">
                   {groups.length === 0 && <div className="arrival-empty">暂无可用验证码</div>}
+                  <ListHoverPill selector=".op-code-row" />
                   {groups.map(([first, ...older]) => {
                     const shown = unfolded.has(first);
                     return (

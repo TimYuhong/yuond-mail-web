@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 
 /**
@@ -114,9 +115,10 @@ export default function SearchableSelect({
   };
 
   useEffect(() => {
-    if (!open || activeIndex < 0) return;
-    listRef.current?.children[activeIndex]?.scrollIntoView({ block: 'nearest' });
-  }, [open, activeIndex]);
+    const list = listRef.current;
+    if (!open || activeIndex < 0 || !list || list.hasAttribute('data-hovering-row')) return;
+    list.ownerDocument.getElementById(`${baseId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, baseId]);
 
   const isActive = open || focused;
 
@@ -236,21 +238,19 @@ export default function SearchableSelect({
                   key={option.value}
                   id={`${baseId}-option-${index}`}
                   role="option"
+                  data-focused={index === activeIndex || undefined}
                   aria-selected={option.value === selectedValue}
                   onMouseEnter={() => setActiveIndex(index)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => selectOption(option)}
                   className="flex h-[36px] shrink-0 cursor-pointer items-center rounded-[var(--ds-radius-pill)] px-3 text-[16px] transition-colors motion-reduce:transition-none"
-                  style={{
-                    backgroundColor:
-                      index === activeIndex ? 'var(--ds-surface-option-active)' : 'transparent',
-                    color: 'var(--ds-text-primary)',
-                  }}
+                  style={{ color: 'var(--ds-text-primary)' }}
                 >
                   {option.label}
                 </div>
               ))
             )}
+            <ListHoverPill selector='[role="option"]' />
           </div>
         </PopoverContent>
       </Popover>

@@ -1,3 +1,4 @@
+import { ListHoverPill } from './ListHoverPill';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ChevronDown, Palette } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -103,6 +104,7 @@ export function AppearancePicker({ collapsed, showName }: Props) {
             {current.id === id && <Check size={15} className="ml-auto" aria-hidden="true" />}
           </button>
         ))}
+        <ListHoverPill selector="button" />
       </PopoverContent>
     </Popover>
   );

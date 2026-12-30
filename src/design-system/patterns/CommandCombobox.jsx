@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 
 /**
@@ -134,11 +135,10 @@ export default function CommandCombobox({
   };
 
   useEffect(() => {
-    if (!open || activeIndex < 0) return;
-    listRef.current
-      ?.querySelector(`[data-index="${activeIndex}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [open, activeIndex]);
+    const list = listRef.current;
+    if (!open || activeIndex < 0 || !list || list.hasAttribute('data-hovering-row')) return;
+    list.ownerDocument.getElementById(`${baseId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, baseId]);
 
   useEffect(() => {
     if (!enableShortcut) return undefined;
@@ -260,16 +260,13 @@ export default function CommandCombobox({
                       id={`${baseId}-option-${index}`}
                       data-index={index}
                       role="option"
+                      data-focused={index === activeIndex || undefined}
                       aria-selected={index === activeIndex}
                       onMouseEnter={() => setActiveIndex(index)}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => selectItem(item)}
                       className="flex h-[36px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--ds-radius-pill)] px-3 text-[14px] transition-colors motion-reduce:transition-none"
-                      style={{
-                        backgroundColor:
-                          index === activeIndex ? 'var(--ds-surface-option-active)' : 'transparent',
-                        color: 'var(--ds-text-primary)',
-                      }}
+                      style={{ color: 'var(--ds-text-primary)' }}
                     >
                       <span className="truncate">{item.label}</span>
                       {item.meta ? (
@@ -282,6 +279,7 @@ export default function CommandCombobox({
                 </div>
               ))
             )}
+            <ListHoverPill selector='[role="option"]' />
           </div>
         </PopoverContent>
       </Popover>

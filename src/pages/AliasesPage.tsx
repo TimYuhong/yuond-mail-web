@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { reconcileAliasItems } from '@/lib/aliasReconcile';
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
@@ -1239,6 +1240,7 @@ export function AliasesPage() {
                           </dd>
                         </div>
                       ))}
+                      <ListHoverPill tag="div" selector=".aliases-shortcuts-pop-row" />
                     </dl>
                   </div>
                 </PopoverContent>

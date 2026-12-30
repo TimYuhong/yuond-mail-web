@@ -2,6 +2,9 @@ import * as React from "react"
 import { cn } from "cn"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
+import { ListHoverPill } from "@/components/ListHoverPill"
+
+const menuItemSelector = '[role^="menuitem"]:not([data-variant="destructive"], [data-disabled], [aria-disabled="true"])'
 
 function DropdownMenu({
   ...props
@@ -30,6 +33,7 @@ function DropdownMenuTrigger({
 
 function DropdownMenuContent({
   className,
+  children,
   sideOffset = 4,
   ...props
 }) {
@@ -44,7 +48,9 @@ function DropdownMenuContent({
           className
         )}
         {...props}
-      />
+      >
+        {props.asChild ? children : <>{children}<ListHoverPill selector={menuItemSelector} /></>}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   )
 }
@@ -215,18 +221,21 @@ function DropdownMenuSubTrigger({
 
 function DropdownMenuSubContent({
   className,
+  children,
   ...props
 }) {
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
-        collisionPadding={8}
+      collisionPadding={8}
       className={cn(
-          "ds-overlay-surface ds-overlay-zoom z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-(--ds-radius-inner) border p-1",
+        "ds-overlay-surface ds-overlay-zoom z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-(--ds-radius-inner) border p-1",
         className
       )}
       {...props}
-    />
+    >
+      {props.asChild ? children : <>{children}<ListHoverPill selector={menuItemSelector} /></>}
+    </DropdownMenuPrimitive.SubContent>
   )
 }
 

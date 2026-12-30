@@ -9,6 +9,7 @@ import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { MailStatLink } from '@/components/MailArtwork';
 import { MailRowContent, useNoticeHistory } from '@/components/MailNotificationPopover';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { MailActiveBackground } from '@/components/MailActiveBackground';
 import { HistoryReader } from '@/components/HistoryReader';
 import { SearchableSelect } from '@/design-system/patterns';
@@ -281,6 +282,7 @@ function History() {
                 <ConsoleEmptyState icon={<Inbox />} title={filtered ? '没有符合条件的邮件' : '暂无邮件'}
                   actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
               )}
+              {rows.length > 0 && <ListHoverPill selector=".op-notice" />}
             </div>
           </ScrollArea>
           <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">

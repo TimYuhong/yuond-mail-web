@@ -1,3 +1,4 @@
+import { ListHoverPill } from './ListHoverPill';
 import { memo, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { StatValue } from './StatValue';
@@ -187,6 +188,7 @@ export const OverviewDistribution = memo(function OverviewDistribution({
 
         <div className="ov-dist-side">
           <div ref={legend} className="ov-dist-rows" aria-live="polite">
+            <ListHoverPill selector=".ov-dist-row:enabled" />
             {rows.map((row) => {
               const isEmpty = initialLoading || row.value === null;
               const selectable = firstShare !== null && Boolean(row.value);

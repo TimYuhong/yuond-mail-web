@@ -226,7 +226,7 @@
   outline-offset: -2px;
 }
 
-.op-notice:focus-within,
+.op-notice:has(:focus-visible),
 .op-notice:has(.op-notice-open:enabled:active) { background: var(--op-recessed); }
 
 .op-notices-bulk:active,
@@ -304,7 +304,6 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .op-notice:has(button:enabled:hover) { background: var(--op-hover); }
   .op-notices-bulk:hover,
   .op-notice-toggle:hover,
   .op-codes-refresh:hover { color: var(--op-text-1); background: var(--op-hover); }

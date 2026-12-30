@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { Suspense, lazy, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -215,6 +216,7 @@ function ExactMetricList({
             </div>
           );
         })}
+        <ListHoverPill selector=".dt-exact-row" />
       </div>
     </div>
   );
@@ -388,6 +390,7 @@ export function DeliveryTimingPanel({
                 <div className="dt-sec">
                   <h4 className="dt-sec-title">事件与精确流细分</h4>
                   <div className="dt-sub-grid">
+                    <ListHoverPill selector=".dt-sub-item" />
                     {activeServerSubs.map(({ key, label, stats }) => (
                       <div key={key} className="dt-sub-item">
                         <span>
@@ -461,6 +464,7 @@ export function DeliveryTimingPanel({
                     </span>
                   </div>
                 ))}
+                <ListHoverPill selector=".dt-slow-row" />
               </div>
             )}
           </div>

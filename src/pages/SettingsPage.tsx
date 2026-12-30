@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { DesignPreferences } from '../components/DesignPreferences';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { ConsoleRefresh } from '@/components/ConsoleRefresh';
@@ -349,6 +350,7 @@ export function SettingsPage() {
             </div>
 
             <div className="console-settings-panel console-kv-list overflow-hidden">
+              <ListHoverPill selector=".console-kv-row" />
               <div className="console-kv-row">
                 <span className="console-kv-key">当前站点</span>
                 <span className="console-kv-val console-mono">{window.location.origin}</span>
@@ -590,6 +592,7 @@ export function SettingsPage() {
               </div>
             ) : (
               <div className="console-domain-list flex-1">
+                <ListHoverPill selector=".console-domain-row" />
                 {activeDomains.map((d) => {
                   const idleState =
                     d.idle?.connected === true
@@ -894,6 +897,7 @@ export function SettingsPage() {
                 borderColor: 'var(--op-border-subtle)',
               }}
             >
+              <ListHoverPill selector=".console-kv-row" />
               <div className="console-kv-row">
                 <span className="console-kv-key">管理员</span>
                 <span className="console-kv-val">{session?.admin?.username || 'admin'}</span>

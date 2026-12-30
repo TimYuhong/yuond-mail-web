@@ -145,6 +145,20 @@
   }
 }
 
+/* Only mask native highlights while the shared pointer surface is visible.
+   The current value's indicator and destructive menu feedback stay intact. */
+[data-slot="popover-content"] [role="listbox"]:not([data-hovering-row]) [role="option"][data-focused] {
+  background-color: var(--ds-surface-option-active);
+}
+[data-slot="popover-content"] [role="listbox"][data-hovering-row] [role="option"],
+[role="menu"][data-hovering-row] [role^="menuitem"]:not([data-variant="destructive"], [data-disabled]) {
+  transition-property: color;
+  background-color: transparent;
+}
+:is([role="menu"], [role="listbox"]) > .list-hover-pill {
+  border-radius: var(--console-action-radius);
+}
+
 .op-navigation-sheet[data-slot="sheet-content"] {
   top: var(--overlay-top, 0px);
   height: var(--overlay-height, 100dvh);

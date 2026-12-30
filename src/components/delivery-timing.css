@@ -599,6 +599,8 @@
   font-size: 11px;
 }
 
+[data-hover-list] .dt-sub-item { background: transparent; }
+
 .dt-sub-val {
   font-family: var(--ds-font-mono);
   font-weight: 550;
@@ -622,7 +624,7 @@
   border-top: 1px solid var(--op-border-subtle);
 }
 
-.dt-slow-row:first-child {
+.dt-slow-head + .dt-slow-row {
   padding-top: 2px;
   border-top: 0;
 }
@@ -705,7 +707,7 @@
     justify-self: start;
   }
 
-  .dt-slow-row:first-child {
+  .dt-slow-head + .dt-slow-row {
     padding-top: 6px;
   }
 }

@@ -213,7 +213,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .op-code-open:enabled:hover,
+  .op-code-open:enabled:hover:not([data-hovering-row] *),
   .op-code-copy:enabled:hover {
     background: var(--op-hover);
   }

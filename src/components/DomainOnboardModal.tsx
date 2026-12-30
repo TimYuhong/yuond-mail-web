@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { startTask } from '../lib/tasks';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Globe, Loader2, RefreshCw, Search } from 'lucide-react';
@@ -426,6 +427,7 @@ export function DomainOnboardModal({
               >
                 <ul className="domain-checklist" aria-busy={submitting || checking}>
                   {rows}
+                  <ListHoverPill tag="li" selector=".domain-check-row" />
                 </ul>
                 {createResult?.already_existed ? (
                   <p className="domain-check-note">该域名与主号已存在，未重复创建。</p>

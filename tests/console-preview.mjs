@@ -115,6 +115,13 @@ function checkPreview() {
       extra.remove();
     }
     button(1).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
+    const hover = table.parentElement.querySelector(':scope > .list-hover-pill');
+    if (!hover) throw Error('Missing shared hover feedback');
+    const enter = (n, pointerType) => button(n).dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType }));
+    enter(2, 'mouse');
+    await wait(() => !hover.hidden, 'hover started');
+    enter(1, 'mouse');
+    await wait(() => Math.abs(hover.getBoundingClientRect().top - button(1).closest('tr').getBoundingClientRect().top) < 1.5, 'hover aligned');
     button(1).click();
     await wait(() => select('.latest-preview-motion'), 'first frame');
     check('first frame');
@@ -126,6 +133,15 @@ function checkPreview() {
     check('open');
     const active = button(1).closest('tr');
     const highlight = active.querySelector('.inbox-message-active-bg');
+    enter(1, 'mouse');
+    if (!hover.hidden) throw Error('Stacked hover and expanded highlights');
+    enter(2, 'mouse');
+    if (hover.hidden) throw Error('Cannot hover a different row while expanded');
+    enter(2, 'touch');
+    if (!hover.hidden) throw Error('Mouse feedback persisted after touch');
+    if (parseFloat(getComputedStyle(select('.latest-mail-preview')).paddingBlockStart) < 8) {
+      throw Error('Preview has insufficient vertical spacing');
+    }
     if (!highlight || Math.abs(highlight.offsetWidth - active.offsetWidth) > 2 ||
         Math.abs(highlight.offsetHeight - active.offsetHeight) > 2) throw Error('Active background clipped');
     const otp = select('.latest-mail-otp');

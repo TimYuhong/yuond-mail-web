@@ -1,3 +1,4 @@
+import { ListHoverPill } from './ListHoverPill';
 import { ConsoleFilter } from './ConsoleFilter';
 import { ConsoleRefresh } from './ConsoleRefresh';
 import {
@@ -1265,13 +1266,14 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
                 </p>
               ) : (
                 <div className="console-perf-resources">
+                  <ListHoverPill selector=".console-resource-row" />
                   {resourceEntries.map(([key, value]) => {
                     const meta = getResourceMeta(key, value);
                     const formattedVal = formatResourceValue(key, value);
                     return (
                       <div
                         key={key}
-                        className="flex min-w-0 items-center justify-between gap-2 border-b py-2 last:border-b-0"
+                        className="console-resource-row flex min-w-0 items-center justify-between gap-2 border-b py-2 last:border-b-0"
                         style={{ borderColor: 'var(--op-border-subtle)' }}
                       >
                         <div className="flex min-w-0 items-center gap-2">

@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { useState } from 'react';
 import { AppearancePicker } from './AppearancePicker';
 import { InlineCopyButton } from './InlineCopyButton';
@@ -38,6 +39,7 @@ export function DesignPreferences() {
   const quiet = useQuietMotion();
   return (
     <div className="console-settings-panel console-kv-list pt-2">
+      <ListHoverPill selector=".console-kv-row" />
       <div className="console-kv-row">
         <span className="console-kv-key">外观高亮</span>
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -59,6 +61,7 @@ export function DesignPreferences() {
             <DialogDescription>点击复制当前色值，导出的 JSON 仅包含颜色变量和色值。</DialogDescription>
           </DialogHeader>
           <div className="console-kv-list">
+            <ListHoverPill selector=".console-kv-row" />
             {Object.entries(tokens).map(([key, label]) => (
               <div key={key} className="console-kv-row">
                 <span className="console-kv-key flex items-center gap-2">

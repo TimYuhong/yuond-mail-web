@@ -87,11 +87,6 @@
   border-bottom-color: var(--op-border-subtle);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .console-flush-table [data-slot="table-body"] [data-slot="table-row"]:hover {
-    background-color: var(--op-hover);
-  }
-}
 .console-flush-table [data-slot="table-body"] [data-slot="table-row"]:has(:focus-visible),
 .console-flush-table .console-task-row:active {
   background-color: var(--op-hover);
@@ -710,13 +705,6 @@
   gap: 12px;
   padding: 13px 4px;
   min-width: 0;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .console-domain-row:hover,
-  .console-settings-panel .console-kv-row:hover {
-    background-color: var(--op-hover);
-  }
 }
 
 /* Performance asymmetric telemetry deck */

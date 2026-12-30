@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
-import { animate, motion, useMotionValue } from 'motion/react';
+import { motion } from 'motion/react';
+import { useHoverPill, type PillBox } from './HoverPill';
 import {
   FileText,
   Inbox,
@@ -51,7 +52,6 @@ function matchInboxTrigger(target: EventTarget | null): Element | null {
 }
 
 const SIDEBAR_STORAGE_KEY = 'yuond_mail_sidebar_collapsed';
-const NAV_HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
 const NAV_ACTIVE_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.45 };
 const THEME_THUMB_SPRING = { type: 'spring' as const, stiffness: 480, damping: 34, mass: 0.45 };
 
@@ -134,13 +134,6 @@ interface SidebarNavProps {
   onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }
 
-interface NavPillGeometry {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 // Keep the previous buttons' Space shortcut alongside native link activation.
 function handleSidebarLinkKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>) {
   if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -159,12 +152,10 @@ const SidebarNav = React.memo(function SidebarNav({
   const isMobile = variant === 'mobile';
   const isCollapsed = !isMobile && collapsed;
   const navRef = useRef<HTMLElement | null>(null);
-  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const { pill, place, hide } = useHoverPill();
   const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
-  const geometryRef = useRef(new Map<string, NavPillGeometry>());
+  const geometryRef = useRef(new Map<string, PillBox>());
   const hoveredIdRef = useRef<string | null>(null);
-  const hoverX = useMotionValue(0);
-  const hoverY = useMotionValue(0);
   const navScope = isMobile ? 'op-mobile-nav' : 'op-desktop-nav';
   const navPreload = useIntentPreloader();
 
@@ -172,7 +163,7 @@ const SidebarNav = React.memo(function SidebarNav({
     const nav = navRef.current;
     if (!nav) return;
     const navRect = nav.getBoundingClientRect();
-    const next = new Map<string, NavPillGeometry>();
+    const next = new Map<string, PillBox>();
     itemRefs.current.forEach((el, id) => {
       const rect = el.getBoundingClientRect();
       next.set(id, {
@@ -185,17 +176,10 @@ const SidebarNav = React.memo(function SidebarNav({
     geometryRef.current = next;
 
     const hoveredId = hoveredIdRef.current;
-    const pill = pillRef.current;
-    if (!hoveredId || !pill || pill.hidden) return;
+    if (!hoveredId) return;
     const geometry = next.get(hoveredId);
-    if (!geometry) return;
-    const width = `${geometry.width}px`;
-    const height = `${geometry.height}px`;
-    if (pill.style.width !== width) pill.style.width = width;
-    if (pill.style.height !== height) pill.style.height = height;
-    hoverX.jump(geometry.x);
-    hoverY.jump(geometry.y);
-  }, [hoverX, hoverY]);
+    if (geometry) place(geometry, true);
+  }, [place]);
 
   useLayoutEffect(() => {
     geometryRef.current.clear();
@@ -231,11 +215,8 @@ const SidebarNav = React.memo(function SidebarNav({
 
   const hideHover = useCallback(() => {
     hoveredIdRef.current = null;
-    hoverX.stop();
-    hoverY.stop();
-    // A transparent full-width pill still widens the scroll area after collapse.
-    if (pillRef.current) pillRef.current.hidden = true;
-  }, [hoverX, hoverY]);
+    hide();
+  }, [hide]);
 
   useLayoutEffect(() => {
     if (hoveredIdRef.current === activeId) hideHover();
@@ -247,9 +228,8 @@ const SidebarNav = React.memo(function SidebarNav({
     if (!hoveredId) return;
     const geometry = geometryRef.current.get(hoveredId);
     if (!geometry) return;
-    hoverX.jump(geometry.x);
-    hoverY.jump(geometry.y);
-  }, [reducedMotion, hoverX, hoverY]);
+    place(geometry, true);
+  }, [reducedMotion, place]);
 
   const showHover = (id: string) => {
     if (isMobile || id === activeId) {
@@ -263,24 +243,9 @@ const SidebarNav = React.memo(function SidebarNav({
       measureGeometry();
       geometry = geometryRef.current.get(id);
     }
-    const pill = pillRef.current;
-    if (!geometry || !pill) return;
-
-    const wasVisible = !pill.hidden;
+    if (!geometry) return;
     hoveredIdRef.current = id;
-    const width = `${geometry.width}px`;
-    const height = `${geometry.height}px`;
-    if (pill.style.width !== width) pill.style.width = width;
-    if (pill.style.height !== height) pill.style.height = height;
-
-    if (!wasVisible || reducedMotion) {
-      hoverX.jump(geometry.x);
-      hoverY.jump(geometry.y);
-    } else {
-      animate(hoverX, geometry.x, NAV_HOVER_SPRING);
-      animate(hoverY, geometry.y, NAV_HOVER_SPRING);
-    }
-    pill.hidden = false;
+    place(geometry, reducedMotion);
   };
 
   return (
@@ -299,19 +264,7 @@ const SidebarNav = React.memo(function SidebarNav({
         }
       }}
     >
-      {!isMobile ? (
-        <motion.span
-          ref={pillRef}
-          hidden
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[8px] will-change-transform"
-          style={{
-            backgroundColor: 'var(--op-nav-hover-bg)',
-            x: hoverX,
-            y: hoverY,
-          }}
-        />
-      ) : null}
+      {!isMobile && pill}
 
       <div className={isMobile ? 'space-y-3.5' : 'op-nav-groups'}>
       {navGroups.map((group, groupIndex) => (

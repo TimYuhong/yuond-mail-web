@@ -1,0 +1,14 @@
+[data-hover-list] {
+  position: relative;
+  isolation: isolate;
+}
+
+.list-hover-pill {
+  z-index: -1;
+  border-radius: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-slot="table-container"] > .list-hover-pill { border-radius: 7px; }

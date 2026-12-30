@@ -28,12 +28,6 @@
   pointer-events: none;
 }
 
-@media (hover: hover) {
-  .inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='false']:hover {
-    background-color: var(--in-hover);
-  }
-}
-
 .inbox-drawer-r51 .inbox-message-row.inbox-mail-card[data-active='true'] {
   z-index: 2;
   transition: none;
@@ -270,6 +264,6 @@
   }
 }
 
-.inbox-drawer-r51 .inbox-message-row[data-active='false']:is(:focus-within, :active) {
+.inbox-drawer-r51 .inbox-message-row[data-active='false']:is(:has(:focus-visible), :active) {
   background-color: var(--in-hover);
 }

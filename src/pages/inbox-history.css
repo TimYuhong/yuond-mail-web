@@ -111,9 +111,7 @@
 .inbox-history .op-notice + .op-notice::before { inset-inline: 13px; }
 .inbox-history .op-notice-toggle { border-radius: 9px; }
 .inbox-history .op-notice-toggle[aria-busy] { opacity: .55; cursor: wait; }
-@media (hover: hover) {
-  .inbox-history .op-notice:hover { background: var(--op-hover); }
-}
+.history-panel .inbox-history .op-notice { background: transparent; }
 .history-panel .op-notice[data-selected] {
   isolation: isolate;
   background: transparent;

@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { MailboxListToolbar } from '@/components/MailboxListToolbar';
@@ -2088,6 +2089,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
 
           {/* Date-Grouped Collapsible Table Directories Inside Single Card */}
           <div id="alias-date-directories" ref={directoryPanel}>
+            <ListHoverPill selector=".acct-group-head" />
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-4 py-10 text-center sm:py-12">
                 <span className="grid size-12 place-items-center rounded-[14px] border border-[var(--op-border)] bg-[var(--op-recessed)] text-[var(--op-text-2)]" aria-hidden="true">

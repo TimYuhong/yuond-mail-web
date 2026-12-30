@@ -1,4 +1,5 @@
 import * as React from "react"
+import { ListHoverPill } from "../ListHoverPill"
 import { cn } from "cn"
 
 function Table({
@@ -15,6 +16,7 @@ function Table({
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}
       />
+      <ListHoverPill selector="tbody > tr:not(:has(> [colspan]:only-child))" />
     </div>
   )
 }
@@ -69,7 +71,7 @@ function TableRow({
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        "border-b transition-colors data-[state=selected]:bg-muted",
         className
       )}
       {...props}

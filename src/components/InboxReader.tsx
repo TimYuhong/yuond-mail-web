@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { useId, useMemo, useState } from 'react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { Check, Copy } from 'lucide';
@@ -123,6 +124,7 @@ export function InboxReader(props: InboxReaderProps) {
                   <span>{formatBytes(file.size)}</span>
                 </li>
               ))}
+              <ListHoverPill tag="li" selector="li:not([aria-hidden])" />
             </ul>
           </details>
         )}

@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
 import { memo, useEffect, useRef, useState } from 'react';
@@ -56,6 +57,7 @@ function TaskDetails({ task }: { task: Task }) {
   return (
     <>
       <dl className="console-detail-list text-xs">
+        <ListHoverPill tag="div" selector=".console-detail-row" />
         <div className="console-detail-row">
           <dt className="console-detail-key">开始时间</dt>
           <dd className="console-detail-val console-mono">{new Date(started).toLocaleString('zh-CN')}</dd>

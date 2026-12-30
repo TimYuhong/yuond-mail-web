@@ -8,6 +8,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InboxMessageRow } from './InboxMessageRow';
+import { ListHoverPill } from './ListHoverPill';
 import { InboxReader } from './InboxReader';
 import { InboxToolbar } from './InboxToolbar';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuthCore, type InboxListPrefetch } from '../context/AuthContext';
@@ -1983,6 +1984,7 @@ export function InboxDrawer() {
                   ) : (
                     <>
                       {messageRows}
+                      <ListHoverPill selector=".inbox-message-row" />
 
                       {nextCursor ? (
                         <div className="pt-1">

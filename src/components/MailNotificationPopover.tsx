@@ -1,3 +1,4 @@
+import { ListHoverPill } from '@/components/ListHoverPill';
 import { createContext, useCallback, useContext, useLayoutEffect, type ReactNode, type Ref, memo, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCheck, EyeOff, Inbox, Mail, MailOpen, Undo2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -74,6 +75,7 @@ export function NotificationList({ firstRow, onOpen, limit, rows }: {
           rowRef={index === 0 ? firstRow : undefined} hideDetails={hideDetails}
           mark={mark} onOpen={onOpen} openInbox={openInbox} />
       ))}
+      <ListHoverPill tag="li" selector=".op-notice" />
     </ul>
   );
 }
@@ -276,6 +278,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
                     </li>
                   );
                 })}
+                <ListHoverPill tag="li" selector=".op-code-row" />
               </ul>
             )}
           </section>
