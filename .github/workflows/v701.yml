@@ -59,7 +59,7 @@ jobs:
             remote=$(docker buildx imagetools inspect --raw "$ref" | jq -er .config.digest)
             test "$remote" = "$(docker image inspect -f '{{.Id}}' "$ref")"
           else
-            grep -Eqi 'not found|unknown|does not exist' err || { cat err; exit 1; }
+            grep -Eqi 'not found|unknown|does not exist|denied|unauthorized|403 forbidden' err || { cat err; exit 1; }
             docker push "$ref"
           fi
   index:
@@ -97,7 +97,6 @@ jobs:
     timeout-minutes: 25
     env:
       ARCH: amd64
-      RUNNER_ENVIRONMENT: ${{ runner.environment }}
       DIGEST: ${{ needs.index.outputs.digest }}
     steps:
       - *checkout
@@ -114,6 +113,8 @@ jobs:
           bash scripts/package701.sh "$GITHUB_SHA" "$DIGEST"
           docker pull "$API@$DIGEST"
       - name: Exercise the original Compose layout, upgrade and failed-container recovery
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash scripts/rehearse-host7.sh v701
   promote:
     if: github.repository == 'TimYuhong/yuond-mail-web' && contains(github.event.head_commit.message, '[publish701]')

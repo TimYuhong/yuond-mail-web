@@ -151,12 +151,12 @@ def writers(rows, protected):
             path = Path(item["Source"]).resolve()
             for key, other in protected.items():
                 # Even a read-only mount of a Unix socket can open a DB session.
-                if item["RW"] or key == "/var/run/postgresql":
+                if item["RW"] or key in ("/var/run/postgresql", "/run/maddy-admin"):
                     require(not (other.is_relative_to(path) or path.is_relative_to(other)),
                             "发现其他实例可访问写入路径或数据库套接字")
 
 
-def guard(old, new=None, known=None):
+def guard(old, new=None, known=None, *, recovery=False):
     sources = layout(old)
     pg, maddy = m.inspect(m.PG, m.MADDY)
     net, = json.loads(m.docker("network", "inspect", NET))
@@ -164,7 +164,9 @@ def guard(old, new=None, known=None):
     require((not known or identities == known) and net["Driver"] == "bridge"
             and pg["HostConfig"]["NetworkMode"] == "none" and m.healthy(pg),
             "原网络、数据库或邮件依赖已变化")
-    targets = {k: Path(v) for k, v in sources.items() if k != "/app/reader"}
+    require(recovery or m.healthy(maddy), "邮件服务未就绪")
+    targets = {k: Path(v) for k, v in sources.items()}
+    writers([maddy], targets)
     targets["maddy"] = Path("/opt/maddy/data")
     m.check_bind(maddy, "/data", targets["maddy"])
     targets["pg"] = m.volume_path(pg, "/var/lib/postgresql/data")
@@ -310,7 +312,7 @@ def rollback(state):
     # Accept an unhealthy, OOM-killed, restarting or already removed target.
     # Neither a pull nor Compose nor a healthy target is required here.
     old, new = inventory(state)
-    guard(old, new, state["dependencies"])
+    guard(old, new, state["dependencies"], recovery=True)
     save(state, "restoring")
     if new:
         stop(new)
@@ -319,7 +321,7 @@ def rollback(state):
     require(not current, "候选容器仍存在")
     if old["Name"] == "/" + STANDBY:
         m.docker("rename", old["Id"], NAME)
-    guard(old, known=state["dependencies"])
+    guard(old, known=state["dependencies"], recovery=True)
     if not old["State"]["Running"]:
         m.docker("start", old["Id"])
     wait(old["Id"])
