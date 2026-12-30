@@ -1,0 +1,36 @@
+name: Archive three verified Yuond milestones
+on:
+  push:
+    branches: [migration/yuond-v7-inbox]
+    paths: ['.github/workflows/archive-v82.yml']
+permissions: {}
+jobs:
+  milestones:
+    if: github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox' && github.event.before == 'bedfc255a54ba4257b35dc7e3ec991aea07a38ce'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Pin historical commits in a single non-forced transaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=7befaf45a44f58c0cd32a4c5c550284f8ac072a2
+          ui=15ccb5787447d29b28faea86909957d18323be30
+          rc=bedfc255a54ba4257b35dc7e3ec991aea07a38ce
+          test "$(git rev-parse HEAD^)" = "$rc"
+          test "$(git rev-parse origin/main)" = "$old"
+          test "$(git rev-parse origin/ui/yuond-v1-v4)" = "$ui"
+          git merge-base --is-ancestor "$old" "$ui"
+          git merge-base --is-ancestor "$ui" "$rc"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a archive/pre-ui "$old" -m 'Yuond Mail before console changes'
+          git tag -a v6.6.0 "$ui" -m 'Yuond Mail V6.6 console and Python baseline'
+          git tag -a v8.1.0-rc.1 "$rc" -m 'Yuond Mail V8.1 Go candidate (24-hour qualification pending)'
+          git push --atomic origin refs/tags/archive/pre-ui refs/tags/v6.6.0 refs/tags/v8.1.0-rc.1
+          git ls-remote --tags origin 'refs/tags/archive/pre-ui*' 'refs/tags/v6.6.0*' 'refs/tags/v8.1.0-rc.1*'
