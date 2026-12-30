@@ -1,0 +1,98 @@
+// Inlined after bundling so even the entry's static imports pass through the
+// same checks as lazy routes. No request is made for an unused chunk.
+(() => {
+  const hashes = __CONSOLE_INTEGRITY__;
+  const requests = new Map();
+  const failures = new Map();
+  const meta = document.querySelector('meta[property=csp-nonce]');
+  const nonce = document.currentScript.nonce || meta?.nonce || meta?.getAttribute('nonce');
+
+  function prepare(url) {
+    if (requests.has(url)) return requests.get(url);
+    const name = url.slice(url.lastIndexOf('/') + 1);
+    const style = name.endsWith('.css');
+    const integrity = hashes[name];
+    if (typeof integrity !== 'string') throw new Error('Unknown console asset');
+
+    const loading = new Promise((resolve, reject) => {
+      function attempt(previous) {
+        const link = document.createElement('link');
+        // modulepreload/import would commit a failed descendant to the module
+        // map. A regular preload can fail integrity and be retried before that.
+        link.rel = style ? 'stylesheet' : 'preload';
+        if (!style) link.as = 'script';
+        link.crossOrigin = 'anonymous';
+        link.integrity = 'sha256-' + integrity;
+        if (nonce) link.nonce = nonce;
+        const attemptNumber = failures.get(url) || 0;
+        link.href = attemptNumber ? url + '?retry=' + attemptNumber : url;
+        const failed = () => {
+          failures.set(url, attemptNumber + 1);
+          const record = performance.getEntriesByName(link.href).at(-1);
+          // Never include the private admin prefix, URL parameters or mail.
+          console.warn('[console asset]', name, record?.responseStatus || 'unknown',
+            record?.contentType || 'unknown', record?.decodedBodySize ?? 'unknown');
+          if (!previous && navigator.onLine !== false) {
+            setTimeout(() => attempt(link), 150);
+          } else {
+            link.remove();
+            reject(new Error('Unable to preload ' + (style ? 'CSS' : 'JS') + ' for ' + name));
+          }
+        };
+        link.onerror = failed;
+        link.onload = () => {
+          const mime = performance.getEntriesByName(link.href).at(-1)?.contentType;
+          if (!style && mime && !/javascript|ecmascript/i.test(mime)) return failed();
+          // Chromium can hand the first failed preload to import() even
+          // after a second link loaded successfully at the same URL. Remap
+          // only this not-yet-imported dependency, never its healthy parents.
+          if (!style && attemptNumber) {
+            const map = document.createElement('script');
+            map.type = 'importmap';
+            if (nonce) map.nonce = nonce;
+            map.textContent = JSON.stringify({ imports: { [url]: link.href } });
+            document.head.appendChild(map);
+          }
+          failures.delete(url);
+          resolve();
+        };
+        // Preserve the cascade order when a shared stylesheet fails.
+        if (previous) previous.replaceWith(link);
+        else document.head.appendChild(link);
+      }
+      attempt();
+    }).catch(error => {
+      requests.delete(url);
+      throw error;
+    });
+    requests.set(url, loading);
+    return loading;
+  }
+
+  window.__yuondPreload = async (load, paths = [], base = document.baseURI) => {
+    try {
+      await Promise.all(paths.map(path => prepare(new URL(path, base).href)));
+      return await load();
+    } catch (error) {
+      const event = new Event('vite:preloadError', { cancelable: true });
+      event.payload = error;
+      if (window.dispatchEvent(event)) throw error;
+    }
+  };
+
+  const entry = document.getElementById('console-entry').content;
+  const src = entry.querySelector('script').getAttribute('src');
+  const paths = [src, ...Array.from(entry.querySelectorAll('link'), link => link.getAttribute('href'))];
+  const status = document.getElementById('console-boot');
+  const retry = status.querySelector('button');
+  function start() {
+    retry.hidden = true;
+    status.querySelector('span').textContent = '正在加载邮箱…';
+    window.__yuondPreload(() => import(src), paths).catch(() => {
+      status.querySelector('span').textContent = '邮箱未能启动，请检查网络后重试。';
+      retry.hidden = false;
+    });
+  }
+  retry.onclick = start;
+  start();
+})();

@@ -26,6 +26,41 @@ const overlaySelector =
 // The two native animations share a timeline so switching rows does not
 // bounce the table. Only the fold changes height, never the text or code.
 const previewFold = { duration: 240, easing: 'cubic-bezier(.24,.8,.25,1)' };
+const mailIcon = <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />;
+
+// The vault has a nested, flex-sized scrollport. Without an upper bound
+// Chromium measures the entire table twice per height change. Only cap an
+// already overflowing list, and only while a fold is actually moving.
+const movingPorts = new WeakMap<HTMLElement, Animation>();
+function boundScrollport(element: HTMLElement, animation: Animation) {
+  const port = element.closest<HTMLElement>('.vault-table-panel > [data-slot="table-container"]');
+  if (!port) return;
+  if (!movingPorts.has(port)) {
+    if (port.scrollHeight <= port.clientHeight + 1) return;
+    port.style.setProperty('--vault-fold-limit', port.getBoundingClientRect().height + 'px');
+  }
+  movingPorts.set(port, animation);
+  const release = () => {
+    if (movingPorts.get(port) !== animation) return;
+    movingPorts.delete(port);
+    port.style.removeProperty('--vault-fold-limit');
+  };
+  animation.finished.then(release, release);
+}
+
+function animateFold(element: HTMLElement, from: number, to: number) {
+  const closing = to === 0;
+  const animation = element.animate([
+    { height: from + 'px', ...(closing && { opacity: 1 }) },
+    { height: to + 'px', ...(closing && { opacity: 0 }) },
+  ], { ...previewFold, fill: closing ? 'forwards' : 'none' });
+  // ResizeObserver already runs in the rendering phase. Anchor both sides
+  // here, rather than waiting for another animation frame to start them.
+  const now = element.ownerDocument.timeline.currentTime;
+  if (now !== null) animation.startTime = now;
+  boundScrollport(element, animation);
+  return animation;
+}
 
 function MailPreviewFold({
   openingHeight, reducedMotion, children,
@@ -46,7 +81,7 @@ function MailPreviewFold({
       target = next;
       animation?.cancel();
       fold.style.height = next + 'px';
-      animation = fold.animate([{ height: from + 'px' }, { height: next + 'px' }], previewFold);
+      animation = animateFold(fold, from, next);
     });
     observer.observe(panel);
     return () => {
@@ -162,7 +197,7 @@ export function MailPreviewPanel({
 
   return (
     <div className="latest-mail-preview" ref={panel} data-loading={loading || undefined}>
-      <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />
+      {mailIcon}
       {mail ? (
         <div className="latest-mail-info" aria-live="polite" aria-atomic="true">
           {children}
@@ -276,14 +311,22 @@ export function ClosingPreviewRow({
       onFinish(rowId);
       return;
     }
-    const animation = fold.current!.animate([
-      { height: height + 'px', opacity: 1 },
-      { height: '0px', opacity: 0 },
-    ], { ...previewFold, fill: 'forwards' });
-    animation.onfinish = () => onFinish(rowId);
+    // Start in the same ResizeObserver delivery as the incoming row. Starting
+    // at commit instead could shrink the old fold a frame before the new one.
+    const element = fold.current!;
+    let animation: Animation | undefined;
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      animation = animateFold(element, height, 0);
+      animation.onfinish = () => onFinish(rowId);
+    });
+    observer.observe(element);
     return () => {
-      animation.onfinish = null;
-      animation.cancel();
+      observer.disconnect();
+      if (animation) {
+        animation.onfinish = null;
+        animation.cancel();
+      }
     };
   }, [height, reducedMotion, onFinish, rowId]);
 
@@ -296,7 +339,12 @@ export function ClosingPreviewRow({
           className="latest-preview-motion overflow-hidden"
           style={{ height }}
         >
-          <div className="latest-mail-preview latest-mail-fold" />
+          <div
+            className="latest-mail-preview latest-mail-fold"
+            style={{ height: `calc(${height}px - 2 * var(--preview-gap))` }}
+          >
+            {mailIcon}
+          </div>
         </div>
       </TableCell>
     </TableRow>

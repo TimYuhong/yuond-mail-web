@@ -64,5 +64,6 @@ node scripts/console-release.mjs publish ./dist /var/www/html/yuond-mail-web
 
 - **多节点**。先在所有节点运行同一命令，将 `publish` 换为 `stage`。确认每个节点都有新分块后，再逐节点运行 `publish`。同一站点的发布任务应串行执行。
 - **缓存**。两个 HTML 入口都需要 `no-store`。带哈希的 JS 和 CSS 应返回正确类型及长期缓存头。缺失文件应返回 404 和 `no-store`。反向代理和 CDN 也要遵循这些规则，关闭静态目录的错误缓存和 HTML 回退。迁移时清除已有的过期入口和缓存的 404。
+- **资源校验与重试**。构建会把当前版本 JS、CSS 的完整性摘要写进入口。浏览器只准备当前页面及其依赖，校验成功后才执行模块。共享样式会等待同一次加载。短暂失败时只补取失败文件一次，持续失败或离线时可在原页面重试。请勿在 CDN 上二次压缩改写源码、注入脚本或更改字符编码，正常的 gzip 和 Brotli 传输压缩不受影响。代理应透传资源查询参数。定向恢复 JS 依赖需要支持动态导入映射的浏览器。若额外设置 CSP，需允许构建入口脚本及重试用的导入映射。
 - **旧标签与回滚**。旧标签页可能在数天后首次打开某个按需加载的页面。不要清空站点目录、直接覆盖构建或使用 `rsync --delete`。回滚时在旧版本目录执行同一条 `publish` 命令。脚本保留所有旧分块，定期检查磁盘容量，只在旧会话和回滚窗口结束后清理不再引用的文件。
 - **隔离验证**。构建后在仓库根目录运行 `node --test tests/console-release.test.mjs` 和 `NGINX_BIN=/path/to/nginx python3 tests/console-nginx.py dist`。后者仅启动临时回环服务。浏览器故障注入见 [console-asset-recovery.mjs](../tests/console-asset-recovery.mjs)。

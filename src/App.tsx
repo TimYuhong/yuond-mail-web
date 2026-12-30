@@ -16,7 +16,7 @@ import {
 import { HashRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { AlertTriangle, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -25,7 +25,7 @@ import './components/inbox-drawer-r51.css';
 import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
 import { sharedImport } from './lib/lazyStyles';
-import { isAssetFailure, recoverInitialRoute } from './lib/routeRecovery';
+import { isAssetFailure } from './lib/routeRecovery';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import {
@@ -84,7 +84,7 @@ function RouteLoadingFallback() {
 
 interface RouteErrorBoundaryProps {
   resetKey: string;
-  renderError?: (retry: () => void, reload: () => void) => ReactNode;
+  renderError?: (retry: () => void) => ReactNode;
   children: ReactNode;
 }
 
@@ -114,21 +114,13 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
   }
 
   handleRetry = () => {
-    if (isAssetFailure(this.state.error)) {
-      this.handleReload();
-      return;
-    }
     this.setState((prev) => ({ error: null, retryNonce: prev.retryNonce + 1 }));
-  };
-
-  handleReload = () => {
-    window.location.reload();
   };
 
   render() {
     if (this.state.error) {
       if (this.props.renderError) {
-        return this.props.renderError(this.handleRetry, this.handleReload);
+        return this.props.renderError(this.handleRetry);
       }
       const failedAsset = isAssetFailure(this.state.error);
       return (
@@ -154,7 +146,7 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
                 className="text-xs leading-relaxed"
                 style={{ color: 'var(--ds-text-muted)' }}
               >
-                {failedAsset ? '请检查网络连接后重新加载页面。' : '请重试，若问题仍然存在，请刷新页面。'}
+                {failedAsset ? '请检查网络连接后重试。' : '请重试，或稍后再试。'}
               </p>
             </div>
           </div>
@@ -164,12 +156,6 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
               <RotateCcw className="size-3.5" strokeWidth={1.7} />
               {failedAsset ? '重试加载页面' : '重试'}
             </Button>
-            {!failedAsset && (
-              <Button type="button" variant="outline" size="sm" onClick={this.handleReload}>
-                <RefreshCw className="size-3.5" strokeWidth={1.7} />
-                刷新页面
-              </Button>
-            )}
           </div>
         </Card>
       );
@@ -221,28 +207,11 @@ function InitialRoute({ loader, fallback }: { loader: ComponentLoader; fallback?
   useLayoutEffect(() => {
     if (result.page) return;
     let current = true;
-    let timer: number | undefined;
-    const url = window.location.href;
     loader().then(
       ({ default: page }) => { if (current) setResult({ page }); },
-      error => {
-        if (!current) return;
-        if (!isAssetFailure(error)) {
-          setResult({ error });
-          return;
-        }
-        // Keep the loading surface while the static host finishes a release.
-        // Navigating away cancels this recovery, including StrictMode replays.
-        timer = window.setTimeout(() => {
-          if (current && url === window.location.href && recoverInitialRoute()) return;
-          if (current) setResult({ error });
-        }, 450);
-      }
+      error => { if (current) setResult({ error }); }
     );
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
+    return () => { current = false; };
   }, [loader, result.page]);
   if ('error' in result) throw result.error;
   const Page = result.page;
@@ -281,7 +250,7 @@ const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
   );
 });
 
-function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => void }) {
+function InboxFallback({ retry }: { retry?: () => void }) {
   const { inboxTarget, closeInbox } = useAuthCore();
   return (
     <Sheet open={Boolean(inboxTarget)} onOpenChange={(open) => !open && closeInbox()}>
@@ -289,13 +258,12 @@ function InboxFallback({ retry, reload }: { retry?: () => void; reload?: () => v
         <SheetHeader>
           <SheetTitle>{retry ? '收件箱资源加载失败' : '正在加载收件箱…'}</SheetTitle>
           <SheetDescription>
-            {retry ? '请重试加载或刷新页面。' : '加载完成后将自动打开。'}
+            {retry ? '请检查网络连接后重试。' : '加载完成后将自动打开。'}
           </SheetDescription>
         </SheetHeader>
         {retry ? (
           <div className="flex flex-wrap gap-2 px-4">
             <Button type="button" size="sm" onClick={retry}>重试加载</Button>
-            <Button type="button" size="sm" variant="outline" onClick={reload}>刷新页面</Button>
           </div>
         ) : (
           <Loader2 className="mx-4 size-4 animate-spin" strokeWidth={1.7} />
@@ -315,7 +283,7 @@ function LazyInboxDrawer() {
     <InboxFocusContext.Provider value={trigger}>
       <RouteErrorBoundary
         resetKey={inboxTarget ? 'open' : 'closed'}
-        renderError={(retry, reload) => <InboxFallback retry={retry} reload={reload} />}
+        renderError={retry => <InboxFallback retry={retry} />}
       >
         <Suspense fallback={<InboxFallback />}>
           <InboxDrawerScope>

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
+import { consolePreload } from './scripts/console-preload';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -8,7 +9,7 @@ export default defineConfig(({ mode }) => {
   const devTarget = env.VITE_DEV_PROXY_TARGET || '';
   return {
     base: './',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), consolePreload()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -16,6 +17,12 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: 'dist',
+      modulePreload: {
+        polyfill: false,
+        // Vite normally omits a single JS leaf from the preload array.
+        resolveDependencies: (url, deps, { hostType }) =>
+          hostType === 'js' && !deps.length && url.endsWith('.js') ? [url] : deps,
+      },
       sourcemap: false,
       target: 'es2020',
       // Keep the React runtime cacheable across changes to console pages.

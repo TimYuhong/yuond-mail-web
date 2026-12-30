@@ -377,12 +377,21 @@
   .mail-page .mail-table .latest-mail-open { gap: 3px; padding-inline: 1px; }
 }
 
-/* A departing row only draws its surface. It contains no stale mail or actions. */
+/* Keep the icon and a fading outline of the two text lines while the fold
+   clips shut. No stale sender, subject, code or control remains in the DOM. */
 .mail-page .latest-mail-fold {
-  min-height: 0;
-  padding: 0;
-  display: block;
-  height: calc(100% - 2 * var(--preview-gap));
+  display: flex;
+  align-items: flex-start;
+}
+.mail-page .latest-mail-fold .latest-mail-icon { margin-top: 9px; }
+.mail-page .latest-mail-fold::after {
+  content: "";
+  margin-top: 6px;
+  width: min(36%, 136px);
+  height: 5px;
+  border-radius: 4px;
+  background: var(--op-border);
+  box-shadow: 0 19px var(--op-border-subtle);
 }
 
 @media (prefers-reduced-motion: no-preference) {

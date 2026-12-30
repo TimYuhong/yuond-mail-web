@@ -112,6 +112,7 @@
 .vault-table-panel > [data-slot="table-container"] {
   container-type: inline-size;
   min-height: 128px;
+  max-height: var(--vault-fold-limit, none);
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;

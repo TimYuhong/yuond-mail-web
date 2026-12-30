@@ -15,15 +15,22 @@ const loadMorph = sharedImport(() => import('@/components/MorphIcon'));
 function CodeCopyIcon({ copied }: { copied: boolean }) {
   const [MorphIcon, setIcon] = useState<typeof import('@/components/MorphIcon').default>();
   useEffect(() => {
+    // A late import would mount directly on Check and interrupt the fallback.
+    // Let this copy finish before upgrading the icon for the next one.
+    if (MorphIcon || copied) return;
     let current = true;
     void loadMorph().then(module => {
       if (current) setIcon(() => module.default);
     }, () => { /* Clipboard and status feedback remain usable offline. */ });
     return () => { current = false; };
-  }, []);
+  }, [MorphIcon, copied]);
   if (MorphIcon) return <MorphIcon icon={copied ? Check : Copy} size={15} />;
-  const Outline = copied ? CheckOutline : CopyOutline;
-  return <Outline size={15} strokeWidth={1.75} />;
+  return (
+    <>
+      <CopyOutline size={15} strokeWidth={1.75} />
+      <CheckOutline size={15} strokeWidth={1.75} />
+    </>
+  );
 }
 
 type CodeRowProps = {

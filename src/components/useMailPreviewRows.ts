@@ -149,15 +149,20 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
   }, [panelId, closingHeight, instant]);
 }
 
+type PreviewState = {
+  expandedAliasId: number | null;
+  trigger: HTMLElement | null;
+  openingHeight: number;
+  exits: { id: number; height: number }[];
+};
+
+const closed: PreviewState = { expandedAliasId: null, trigger: null, openingHeight: 0, exits: [] };
+
 export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {
   const { colSpan, headerRef, prepareSpan } = useTableSpan();
-  const [expandedAliasId, setExpandedAliasId] = useState<number | null>(null);
-  // Rapid A → B → C switches can have more than one fold in flight. Retain
-  // only geometry until each exit finishes, never the old messages.
-  const [exits, setExits] = useState<{ id: number; height: number }[]>([]);
+  const [preview, setPreview] = useState(closed);
+  const { expandedAliasId, openingHeight, exits } = preview;
   const closingPreview = exits.at(-1);
-  const [openingHeight, setOpeningHeight] = useState(0);
-  const previewTrigger = useRef<HTMLElement | null>(null);
 
   // Selection and the trigger belong to the table row. The preview belongs to the mailbox.
   const expandedItem = expandedAliasId === null ? null : visibleItems.find(item => item.id === expandedAliasId);
@@ -169,47 +174,46 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   );
 
   const finishClosing = useCallback((id: number) => {
-    setExits(rows => rows.filter(row => row.id !== id));
+    setPreview(state => ({ ...state, exits: state.exits.filter(row => row.id !== id) }));
   }, []);
 
-  const closeLatestPreview = useCallback(() => {
-    previewTrigger.current = null;
-    setExpandedAliasId(null);
-    setExits(rows => rows.length ? [] : rows);
-  }, []);
+  const closeLatestPreview = useCallback(() => setPreview(closed), []);
 
-  const collapsePreview = useCallback((restoreFocus: boolean) => {
-    if (expandedAliasId === null) return;
+  const toggle = useCallback((item?: PreviewItem, trigger?: HTMLElement) => {
+    // Measure committed geometry once, before dispatch. Multiple clicks can
+    // be batched into a single render, so the logical selection is resolved
+    // in the updater. An intermediate row that never mounted must not exit.
     const row = !reducedMotion && panelId ? document.getElementById(panelId) : null;
     const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
-    if (height) {
-      setExits(rows => [...rows, { id: expandedAliasId, height }]);
-    }
-    setExpandedAliasId(null);
-    if (restoreFocus) previewTrigger.current?.focus({ preventScroll: true });
-    previewTrigger.current = null;
-  }, [expandedAliasId, panelId, reducedMotion]);
-
-  const dismissPreview = useCallback(() => collapsePreview(true), [collapsePreview]);
-
-  const toggle = useCallback((item: PreviewItem, trigger: HTMLElement) => {
-    // An interrupted close should reverse from the current height, not start over at zero.
-    const reopening = exits.some(row => row.id === item.id);
-    const height = reopening
+    const departing = expandedAliasId !== null && height ? { id: expandedAliasId, height } : null;
+    const reversing = item && exits.some(exit => exit.id === item.id)
       ? document.getElementById(`closing-preview-${item.id}`)?.getBoundingClientRect().height
       : 0;
-    collapsePreview(false);
-    if (expandedAliasId === item.id) return;
-    prepareSpan(trigger);
-    if (reopening) finishClosing(item.id);
-    setOpeningHeight(height ?? 0);
-    previewTrigger.current = trigger;
-    setExpandedAliasId(item.id);
-  }, [exits, collapsePreview, expandedAliasId, finishClosing, prepareSpan]);
+    if (trigger) prepareSpan(trigger);
+
+    setPreview(state => {
+      const next = item && item.id !== state.expandedAliasId ? item.id : null;
+      const remaining = state.exits.filter(exit => exit.id !== next);
+      const leaving = state.expandedAliasId === expandedAliasId
+        ? departing
+        : exits.find(exit => exit.id === state.expandedAliasId);
+      if (leaving && !reducedMotion) remaining.push(leaving);
+      return {
+        expandedAliasId: next,
+        trigger: next !== null && trigger ? trigger : null,
+        openingHeight: next !== null && next === expandedAliasId ? openingHeight : reversing ?? 0,
+        exits: remaining,
+      };
+    });
+  }, [expandedAliasId, exits, openingHeight, panelId, prepareSpan, reducedMotion]);
 
   // Changing the open row should only repaint that row and the previous one.
   const currentToggle = useRef(toggle);
   useLayoutEffect(() => { currentToggle.current = toggle; }, [toggle]);
+  const dismissPreview = useCallback(() => {
+    currentToggle.current();
+    preview.trigger?.focus({ preventScroll: true });
+  }, [preview.trigger]);
   const toggleLatestPreview = useCallback((item: PreviewItem, trigger: HTMLElement) => {
     currentToggle.current(item, trigger);
   }, []);

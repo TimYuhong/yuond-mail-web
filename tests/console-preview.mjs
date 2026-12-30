@@ -1,8 +1,10 @@
 // node tests/console-preview.mjs [dist] → serve the printed directory on loopback.
 // Run at 320 / 390 / 1024 / 1512 / 1920 px, optionally with ?noimap,
 // ?page=vault, ?page=account or ?page=island. Append &lateheader to defer table measurement.
-// Only synthetic mail is used.
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+// ?page=island&slowicon holds the icon module until the first successful copy.
+// The list report includes wall-clock animation timings and rAF intervals.
+// Full measurements are in output.dataset.metrics. Only synthetic mail is used.
+import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,26 +13,51 @@ const out = mkdtempSync(join(tmpdir(), 'yuond-preview-'));
 const html = readFileSync(join(source, 'index.html'), 'utf8');
 if (!html.includes('<meta charset="UTF-8" />') || !html.includes('src="./assets/index-')) throw Error('Expected a Vite production build');
 cpSync(join(source, 'assets'), join(out, 'assets'), { recursive: true });
+// Only the slow-icon fixture maps a module. Do not rewrite any production JS
+// or its integrity metadata. The real exports stay behind a promise gate.
+const icon = readdirSync(join(out, 'assets')).find(file => /^MorphIcon-[\w-]+\.js$/.test(file));
+if (icon) writeFileSync(join(out, 'held-icon.js'), `
+  export * from './assets/${icon}?real';
+  window.iconRequested = true;
+  await window.holdIcon;
+  window.iconReleased = true;
+`);
 writeFileSync(join(out, 'index.html'), html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
-  <script>(${checkPreview.toString()})();</script>`));
+  <script>(${checkPreview.toString()})(${JSON.stringify(icon)});</script>`));
 console.log(out);
 
-function checkPreview() {
+function checkPreview(icon) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) throw Error('Use a loopback origin');
-  const page = new URLSearchParams(location.search).get('page');
+  const params = new URLSearchParams(location.search);
+  const page = params.get('page');
   const island = page === 'island';
+  const slowIcon = island && params.has('slowicon');
+  let releaseIcon;
+  if (slowIcon && icon) {
+    window.holdIcon = new Promise(resolve => { releaseIcon = resolve; });
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: { ['./assets/' + icon]: './held-icon.js' } });
+    document.head.appendChild(map);
+  }
   const issues = [];
   window.addEventListener('error', e => { if (/ResizeObserver/.test(e.message)) issues.push(e.message); });
   let arrival;
-  let written;
+  let written, verification;
+  let writes = 0;
+  let denyWrite = false;
   const otp = innerWidth < 360 ? 'AB123456' : '582174';
   if (island) Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: async text => { written = text; } },
+    value: { writeText: async text => {
+      writes++;
+      if (denyWrite) throw new DOMException('Fixture clipboard denied', 'NotAllowedError');
+      written = text;
+    } },
   });
   const accountPage = page === 'account';
   const vault = page === 'vault';
-  history.replaceState(null, '', accountPage ? '#/accounts/1' : vault ? '#/vault' : '#/aliases?filter=icloud');
+  history.replaceState(null, '', slowIcon ? '#/forwarding' : accountPage ? '#/accounts/1' : vault ? '#/vault' : '#/aliases?filter=icloud');
   // Simulate a slow initial header observation without delaying the
   // preview's own measurements. Clicks must still use the full row.
   if (location.search.includes('lateheader')) {
@@ -78,7 +105,10 @@ function checkPreview() {
               archived_ms: Date.now(), received_ms: Date.now() };
             window.dispatchEvent(new Event('yuond:mail-updated'));
           }, 300);
-        } else if (island) await delay(100);
+        } else if (island && url.searchParams.has('message_id')) {
+          await verification;
+          await delay(100);
+        }
         return Response.json({ server_ms: Date.now(), items: arrival ? [arrival] : [], more: false });
       case 'clock': return Response.json({ server_ms: Date.now() });
       case 'messages': {
@@ -104,8 +134,12 @@ function checkPreview() {
   const button = n => select('#alias-preview-trigger-' + (vault ? n + 100 : n));
   async function copyArrival() {
     const selector = '.arrival-code-slot .op-code-copy';
-    await wait(() => select(selector + ' svg path'), 'code ready');
+    if (slowIcon && !icon) throw Error('Missing standalone MorphIcon chunk');
+    const path = () => select(selector + ' svg:not(.lucide) path')?.getAttribute('d');
+    await wait(() => slowIcon ? window.iconRequested && select(selector + ' .lucide-check') : path(), 'code ready');
     const copy = select(selector);
+    // Keep the island open even if focus-visible is off and rAF is throttled.
+    copy.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
     copy.focus();
     await delay(350);
     const row = copy.closest('.op-code-row');
@@ -113,24 +147,130 @@ function checkPreview() {
         copy.getBoundingClientRect().right > innerWidth || copy.scrollWidth > copy.clientWidth + 1) {
       throw Error('Island overflow or undersized target');
     }
-    const initial = copy.querySelector('path').getAttribute('d');
+    async function attempt() {
+      let finish;
+      verification = new Promise(resolve => { finish = resolve; });
+      const before = writes;
+      copy.click();
+      await wait(() => copy.getAttribute('aria-busy') === 'true', 'copy verification');
+      if (copy.dataset.copied || writes !== before) throw Error('Acknowledged before verification');
+      finish();
+      await wait(() => writes > before && !copy.hasAttribute('aria-busy'), 'clipboard response');
+      if (writes !== before + 1) throw Error('Repeated clipboard write');
+      if (denyWrite) {
+        if (copy.dataset.copied || written || copy.querySelector('[role=status]').textContent) {
+          throw Error('Clipboard denial reported success');
+        }
+      } else if (!copy.dataset.copied || written !== otp) throw Error('Missing copy feedback');
+    }
+    if (slowIcon) {
+      await attempt();
+      const fallback = copy.querySelector('.lucide-check');
+      if (!fallback || !copy.querySelector('.lucide-copy')) throw Error('Missing fallback feedback');
+      const transitions = getComputedStyle(fallback).transitionProperty;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches &&
+          !document.documentElement.hasAttribute('data-quiet') &&
+          !transitions.includes('stroke-dashoffset')) throw Error('Missing check drawing transition');
+      releaseIcon();
+      await wait(() => window.iconReleased, 'release icon');
+      await delay(50);
+      if (copy.dataset.copied && !fallback.isConnected) throw Error('Icon changed during feedback');
+      await wait(() => !copy.dataset.copied && path(), 'upgrade after reset');
+      written = undefined;
+    }
+    denyWrite = true;
+    await attempt();
+    denyWrite = false;
+    const initial = path();
     const paths = new Set([initial]);
-    const observer = new MutationObserver(() => paths.add(copy.querySelector('path').getAttribute('d')));
+    const observer = new MutationObserver(() => paths.add(path()));
     observer.observe(copy, { attributes: true, subtree: true, attributeFilter: ['d'] });
-    copy.click();
-    await wait(() => copy.getAttribute('aria-busy') === 'true', 'copy verification');
-    if (copy.dataset.copied || written) throw Error('Acknowledged before verification');
-    await wait(() => copy.dataset.copied && written === otp, 'copy completion');
-    // The browser may throttle rAF to one frame per second in the background.
-    // Check the whole transition, including the reverse flight.
+    let frame, count = 0, successFrames = 0;
+    const sample = () => {
+      if (copy.dataset.copied) successFrames++;
+      count++;
+      frame = requestAnimationFrame(sample);
+    };
+    frame = requestAnimationFrame(sample);
+    try {
+      await attempt();
+      await wait(() => !copy.dataset.copied && path() === initial, 'reset');
+    } finally {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    }
+    // The browser can deliver only one rAF per second in the background.
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches ||
       document.documentElement.hasAttribute('data-quiet');
-    await wait(() => !copy.dataset.copied && copy.querySelector('path').getAttribute('d') === initial, 'reset');
-    observer.disconnect();
-    if (!reduced && paths.size < 3) throw Error('Static copy icon');
-    return 'PASS island ' + innerWidth + 'px · verified, morphed and reset';
+    // Only count frames delivered while the success state is active. A tab
+    // can get dozens during verification but none during the actual morph.
+    if (!reduced && successFrames >= 4 && paths.size < 3) throw Error('Static copy icon');
+    return 'PASS island ' + innerWidth + 'px · ' + (slowIcon ? 'fallback → ' : '') +
+      'denied, retried, reset · paths ' + paths.size + ' · success frames ' + successFrames + '/' + count;
   }
 
+  // Capture native launches, even if the browser only delivers one rAF during
+  // an entire animation. A cancelled fold is not a completed timing sample.
+  function measureFolds() {
+    const launched = [];
+    const intervals = [];
+    const tasks = [];
+    let previous, frame, clicked, observer;
+    const start = performance.now();
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const motion = animate.apply(this, args);
+      if (this.classList.contains('latest-preview-motion')) {
+        const at = performance.now();
+        const row = {
+          kind: this.id.startsWith('closing-preview-') ? 'close' : 'open',
+          id: this.id || this.closest('tr')?.id,
+          duration: motion.effect.getTiming().duration, start: at - start,
+          clickToStart: at - clicked,
+        };
+        launched.push(row);
+        queueMicrotask(() => { row.timelineStart = motion.startTime; });
+        motion.finished.then(() => {
+          row.elapsed = performance.now() - at;
+          row.clickToFinish = row.clickToStart + row.elapsed;
+        }, () => { row.cancelled = true; });
+      }
+      return motion;
+    };
+    function sample(t) {
+      if (previous !== undefined && t > previous) intervals.push(t - previous);
+      previous = t;
+      frame = requestAnimationFrame(sample);
+    }
+    frame = requestAnimationFrame(sample);
+    if (window.PerformanceObserver?.supportedEntryTypes.includes('longtask')) {
+      observer = new PerformanceObserver(list => tasks.push(...list.getEntries()));
+      observer.observe({ type: 'longtask' });
+    }
+    return {
+      click(...ids) {
+        clicked = performance.now();
+        for (const id of ids) button(id).click();
+      },
+      stop() {
+        cancelAnimationFrame(frame);
+        Element.prototype.animate = animate;
+        if (observer) {
+          tasks.push(...observer.takeRecords());
+          observer.disconnect();
+        }
+        const sorted = intervals.slice().sort((a, b) => a - b);
+        const percentile = p => sorted[Math.ceil(p * sorted.length) - 1] ?? null;
+        return {
+          measuredMs: performance.now() - start, launched,
+          raf: { samples: sorted.length, p50: percentile(.5), p95: percentile(.95), max: percentile(1) },
+          longTasks: observer ? tasks.map(t => ({ start: t.startTime - start, duration: t.duration })) : null,
+        };
+      },
+    };
+  }
+
+  let metrics, timeline;
   async function run() {
     if (island) return copyArrival();
     await wait(() => button(3), 'list');
@@ -181,7 +321,8 @@ function checkPreview() {
     await wait(() => !hover.hidden, 'hover started');
     enter(1, 'mouse');
     await wait(() => Math.abs(hover.getBoundingClientRect().top - button(1).closest('tr').getBoundingClientRect().top) < 1.5, 'hover aligned');
-    button(1).click();
+    timeline = measureFolds();
+    timeline.click(1);
     await wait(() => select('.latest-preview-motion'), 'first frame');
     check('first frame');
     await wait(() => select('.latest-mail-otp'), 'delayed code');
@@ -189,6 +330,9 @@ function checkPreview() {
       const fold = select('.latest-preview-motion');
       return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
     }, 'unclipped content');
+    // A clipped height rounded to a full pixel can precede animation.finished.
+    await wait(() => !select('.latest-preview-motion').getAnimations()
+      .some(animation => animation.playState === 'running'), 'first animation complete');
     check('open');
     const panelStyle = getComputedStyle(select('.latest-mail-preview'));
     if (parseFloat(panelStyle.borderTopLeftRadius) < 8 || parseFloat(panelStyle.marginBlockStart) < 2) {
@@ -213,8 +357,25 @@ function checkPreview() {
     }
     if (otp.querySelector('code')?.textContent !== '123456' ||
         otp.querySelector('.latest-mail-otp-action')?.textContent !== '复制') throw Error('Missing copy action');
+    function checkSelection(id) {
+      const activeRows = table.querySelectorAll('tr[id^="latest-preview-"]');
+      if (activeRows.length !== (id ? 1 : 0) ||
+          (id && (activeRows[0].id !== 'latest-preview-' + id ||
+            button(id).getAttribute('aria-expanded') !== 'true'))) throw Error('Wrong active preview ' + id);
+      const stale = table.querySelector('[id^="closing-preview-"] :is(button,code,.latest-mail-info)');
+      if (stale || (id !== 1 && select('.latest-mail-otp'))) throw Error('Retained departing mail or action');
+      const subject = select('.latest-mail-subject');
+      if (subject && subject.textContent !== '预览 ' + id) throw Error('Wrong preview subject');
+    }
+    // No timers between clicks. All state updaters can run before one commit.
+    for (const ids of [[2, 1], [1, 1]]) {
+      timeline.click(...ids);
+      await delay(0);
+      checkSelection(1);
+      if (select('[id^="closing-preview-"]') || !select('.latest-mail-otp')) throw Error('Batch left a ghost row');
+    }
     for (const id of [2, 3, 3, 3]) {
-      button(id).click();
+      timeline.click(id);
       await delay(80);
       check('switch ' + id);
     }
@@ -224,11 +385,37 @@ function checkPreview() {
     if (select('.latest-preview-motion').clientHeight > button(3).closest('tr').offsetHeight + 1) {
       throw Error('Preview taller than mailbox');
     }
-    button(3).click();
+    checkSelection(3);
+    timeline.click(3);
     await delay(40);
     check('closing');
+    checkSelection(null);
     await wait(() => !select('.aliases-r51-preview-cell'), 'collapse');
     check('closed');
+    timeline.click(2, 2);
+    await delay(0);
+    checkSelection(null);
+    for (const [id, expected] of [[1, 1], [1, null], [1, 1], [2, 2], [3, 3], [2, 2]]) {
+      timeline.click(id);
+      await delay(24);
+      checkSelection(expected);
+    }
+    await wait(() => select('.latest-mail-subject')?.textContent === '预览 2' &&
+      !select('[id^="closing-preview-"]') && select('.latest-preview-motion')?.clientHeight >= 39, 'rapid reversal');
+    checkSelection(2);
+    check('rapid reversal');
+    timeline.click(2);
+    await wait(() => !select('.aliases-r51-preview-cell'), 'rapid collapse');
+    metrics = timeline.stop();
+    // If a switch mounts both folds, their native timelines must coincide.
+    for (const row of metrics.launched) {
+      if (row.kind !== 'close') continue;
+      const partner = metrics.launched.find(other => other.kind === 'open' &&
+        Math.abs((other.start - other.clickToStart) - (row.start - row.clickToStart)) < .01);
+      if (partner && partner.timelineStart !== row.timelineStart) throw Error('Fold timelines differ');
+    }
+    check('closed after reversal');
+    if (table.parentElement.style.getPropertyValue('--vault-fold-limit')) throw Error('Scrollport remained locked');
     // A preview opened at the bottom must scroll into view as it grows.
     if (!button(30)) {
       button(10).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -257,8 +444,20 @@ function checkPreview() {
     return 'PASS ' + (page || 'aliases') + ' ' + innerWidth + 'px · ' + layout + ' · IMAP ' + imap;
   }
   function report(result) {
+    if (!metrics && timeline) metrics = timeline.stop();
     const output = document.createElement('output');
     output.style.cssText = 'position:fixed;inset:0 auto auto 0;background:white;color:black;z-index:9999';
+    if (metrics) {
+      output.dataset.metrics = JSON.stringify(metrics);
+      const elapsed = kind => {
+        const row = metrics.launched.find(r => r.kind === kind && r.elapsed != null);
+        return row ? Math.round(row.elapsed) + 'ms' : 'n/a';
+      };
+      const { samples, p50, p95 } = metrics.raf;
+      const raf = samples ? p50.toFixed(1) + '/' + p95.toFixed(1) + 'ms' : 'n/a';
+      result += ' · open/close ' + elapsed('open') + '/' + elapsed('close') +
+        ' · rAF p50/p95 ' + raf + ' (n=' + samples + ') · long tasks ' + (metrics.longTasks?.length ?? 'n/a');
+    }
     output.textContent = result;
     document.body.append(output);
   }

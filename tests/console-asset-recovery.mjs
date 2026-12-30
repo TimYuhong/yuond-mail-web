@@ -1,6 +1,6 @@
 // node tests/console-asset-recovery.mjs [dist] → serve the printed directory
 // on a fresh loopback origin. Open index.html, optionally with ?case=css.
-// One frame at a time so reloads use the actual tab's sessionStorage guard.
+// Each case boots exactly one production document. No timers or storage guards reload it.
 import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,14 +18,11 @@ if (!page || !login || !runtime || !html.includes(charset) || !html.includes('sr
 const out = mkdtempSync(join(tmpdir(), 'yuond-recovery-'));
 cpSync(assets, join(out, 'assets'), { recursive: true });
 const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'">`;
-// On the first attempt only, break the actual entry stylesheet before React.
-const shell = html.replace(/<link rel="stylesheet"[^>]+>/, tag =>
-  `<script>document.write(parent.probe.scenario === 'entry-css' && parent.probe.boots.length === 1
-    ? ${JSON.stringify(tag.replace(/href="[^"]+"/, 'href="./assets/shell-missing.css"'))}
-    : ${JSON.stringify(tag)})</script>`);
-writeFileSync(join(out, 'case.html'), shell.replace(charset, `${charset}
+writeFileSync(join(out, 'assets/wrong.html'), '<!doctype html><title>Wrong response</title>');
+writeFileSync(join(out, 'assets/truncated.js'), 'export const partial = ');
+writeFileSync(join(out, 'case.html'), html.replace(charset, `${charset}
   ${policy}
-  <script>(${bootstrap.toString()})(${JSON.stringify('./assets/' + page)}, ${JSON.stringify('./assets/' + runtime)}, ${JSON.stringify('./assets/' + login)});</script>`));
+  <script>(${bootstrap.toString()})(${JSON.stringify(page)}, ${JSON.stringify(runtime)}, ${JSON.stringify(login)});</script>`));
 writeFileSync(join(out, 'business.js'), `export function InboxPage() {
   parent.probe.rendered = true;
   throw new Error('Synthetic rendering error');
@@ -40,43 +37,68 @@ function bootstrap(chunk, runtime, login) {
     throw Error('Open the runner on loopback');
   }
   const { scenario } = probe;
-  probe.boots.push({ url: location.href, guard: sessionStorage.getItem(probe.key) });
-  const first = probe.boots.length === 1;
-  if (probe.boots.length > 2) return;
+  probe.boots.push(location.href);
   window.addEventListener('vite:preloadError', event => {
     probe.failures.push(String(event.payload?.message ?? event.payload));
   });
+  if (scenario === 'business') {
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: { ['./assets/' + chunk]: './business.js' } });
+    document.head.appendChild(map);
+  }
 
-  // Do not fake import() rejection or the preload event. The browser must
-  // actually fetch a missing module, or a valid module whose render throws.
-  if ((scenario === 'entry' && first) || scenario === 'entry-persistent') {
-    // Break a static import before React or the route boundary can start.
-    const map = document.createElement('script');
-    map.type = 'importmap';
-    map.textContent = JSON.stringify({ imports: { [runtime]: './assets/runtime-missing.js' } });
-    document.head.appendChild(map);
+  // Keep real network requests, integrity checks and the browser module map.
+  // Introduce a bad response only before the first load (both attempts for
+  // persistent cases). Check a digest failure on the unchanged URL as well.
+  function inspect(link) {
+    if (!(link instanceof HTMLLinkElement)) return;
+    const name = new URL(link.href).pathname.split('/').pop();
+    const target = {
+      entry: name === runtime, 'entry-persistent': name === runtime,
+      'entry-css': /^index-.*\.css$/.test(name), login: name === login,
+      js: name === chunk, shared: /^mail-styles-.*\.css$/.test(name),
+      child: /^MailCode-.*\.js$/.test(name), css: /^mail-styles-.*\.css$/.test(name),
+      persistent: name === chunk, digest: name === chunk, offline: name === chunk,
+      html: name === chunk, truncated: name === chunk,
+    }[scenario];
+    if (!target) return;
+    probe.attempts++;
+    const persistent = scenario.includes('persistent');
+    if (probe.attempts > (persistent ? 2 : 1)) return;
+    if (scenario === 'shared') {
+      const url = link.href;
+      // A second consumer arrives during a failed speculative preload.
+      queueMicrotask(() => {
+        probe.second = window.__yuondPreload(async () => {
+          const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
+          return links.filter(el => el.href.split('?')[0] === url && el.sheet).length;
+        }, [url]);
+      });
+    }
+    link.addEventListener('error', () => {
+      probe.assetErrors++;
+      const timing = performance.getEntriesByName(link.href).at(-1);
+      if (timing) probe.status = timing.responseStatus;
+    }, { once: true });
+    if (scenario === 'digest') link.integrity = 'sha256-' + 'A'.repeat(43) + '=';
+    else if (scenario === 'html') link.href = './assets/wrong.html';
+    else if (scenario === 'truncated') link.href = './assets/truncated.js';
+    else link.href = './assets/missing.' + (name.endsWith('.css') ? 'css' : 'js');
   }
-  if (scenario === 'login' && first) chunk = login;
-  if ((['js', 'login'].includes(scenario) && first) || scenario === 'persistent' || scenario === 'business') {
-    const map = document.createElement('script');
-    map.type = 'importmap';
-    map.textContent = JSON.stringify({ imports: {
-      [chunk]: scenario === 'business' ? './business.js' : './assets/InboxPage-missing.js',
-    } });
-    document.head.appendChild(map);
-  }
-  if (scenario === 'css' && first) {
-    // Only redirect a dynamic stylesheet. Leave the HTML shell untouched.
-    const append = document.head.appendChild;
-    document.head.appendChild = function (node) {
-      if (node.rel === 'stylesheet' && node.href.includes('/assets/')) {
-        delete this.appendChild;
-        node.addEventListener('error', () => { probe.cssFailed = true; }, { once: true });
-        node.href = './assets/InboxPage-missing.css';
-      }
-      return append.call(this, node);
-    };
-  }
+  if (scenario === 'offline') Object.defineProperty(navigator, 'onLine', {
+    get: () => probe.online,
+  });
+  const append = document.head.appendChild;
+  document.head.appendChild = function (node) {
+    inspect(node);
+    return append.call(this, node);
+  };
+  const replace = HTMLLinkElement.prototype.replaceWith;
+  HTMLLinkElement.prototype.replaceWith = function (node) {
+    inspect(node);
+    return replace.call(this, node);
+  };
 
   const nativeFetch = window.fetch.bind(window);
   window.EventSource = class extends EventTarget { close() {} };
@@ -107,9 +129,9 @@ function bootstrap(chunk, runtime, login) {
 }
 
 function run() {
-  const scenarios = ['entry', 'entry-persistent', 'entry-css', 'login', 'js', 'css', 'persistent', 'business', 'api'];
+  const scenarios = ['clean', 'entry', 'entry-persistent', 'entry-css', 'login', 'js', 'html',
+    'truncated', 'digest', 'child', 'css', 'shared', 'persistent', 'offline', 'business', 'api'];
   const single = new URLSearchParams(location.search).get('case');
-  const key = 'yuond:route-recovery';
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const log = document.querySelector('pre');
   const assert = (ok, message) => { if (!ok) throw Error(message); };
@@ -119,48 +141,51 @@ function run() {
     frame.width = 1024;
     frame.height = 660;
     frame.src = './case.html?case=' + scenario + '&v=42#/inbox?source=fixture';
-    const expected = ['business', 'api'].includes(scenario) ? 1 : 2;
-    const probe = window.probe = { scenario, key, boots: [], failures: [], rendered: false, queries: 0 };
-    sessionStorage.removeItem(key);
+    const manual = scenario.includes('persistent') || scenario === 'offline';
+    const expected = ['clean', 'business', 'api'].includes(scenario) ? 0 : scenario.includes('persistent') ? 2 : 1;
+    const probe = window.probe = { scenario, boots: [], failures: [], rendered: false, queries: 0,
+      assetErrors: 0, attempts: 0, online: false };
     const started = Date.now();
     document.body.append(frame);
     try {
       while (true) {
-        assert(probe.boots.length <= expected, 'Unexpected reload');
+        assert(probe.boots.length <= 1, 'Unexpected reload');
         const doc = frame.contentDocument;
         const list = doc?.querySelector('#inbox-history');
-        const retry = Array.from(doc?.querySelectorAll('#root button') ?? []).some(b => /重试/.test(b.textContent));
-        if (probe.boots.length === expected) {
+        const retry = Array.from(doc?.querySelectorAll('#root button') ?? []).find(b => !b.hidden && /重试/.test(b.textContent));
+        if (probe.boots.length === 1) {
           if (scenario === 'api' && probe.queries && list && retry) break;
           if (scenario === 'business' && probe.rendered && retry) break;
-          if (scenario === 'persistent' && retry && probe.failures.length >= 2) break;
-          if (scenario === 'entry-persistent' && doc?.querySelector('#console-boot a') &&
-              doc.querySelector('#console-boot').textContent.includes('未能启动')) break;
+          if (manual && retry && !probe.online) {
+            assert(probe.attempts === expected, 'Unexpected automatic retry count');
+            probe.online = true;
+            retry.click();
+          }
           if (scenario === 'login' && doc?.querySelector('form.ym-form')) break;
-          if (['entry', 'entry-css', 'js', 'css'].includes(scenario) && probe.queries && list?.textContent.includes('暂无邮件')) {
+          if (probe.queries && list?.textContent.includes('暂无邮件')) {
             assert(frame.contentWindow.getComputedStyle(doc.querySelector('.history-workspace')).display === 'grid',
               'Reader stylesheet missing');
             break;
           }
         }
-        assert(Date.now() - started < 12000, 'Timeout after ' + probe.boots.length + ' loads');
+        assert(Date.now() - started < 14000, 'Timeout, attempts ' + probe.attempts + ' ' + doc?.body?.innerText.slice(-90));
         await delay(40);
       }
-      await delay(550);
-      assert(probe.boots.length === expected, 'Reload loop');
-      assert(probe.boots.every(boot => boot.url === frame.src) && frame.contentWindow.location.href === frame.src,
-        'Query or hash changed');
-      if (expected === 2) {
-        assert(+probe.boots[1].guard >= started, 'Missing reload guard');
-        // Vite reports the original CSS URL even when the link is redirected.
-        const failed = scenario.startsWith('entry') ? !probe.failures.length : scenario === 'css'
-          ? probe.cssFailed && probe.failures.some(message => /preload CSS/i.test(message))
-          : probe.failures.some(message => message.includes('InboxPage-missing.js'));
-        assert(failed, 'Missing injected asset failure');
-      } else {
-        assert(!probe.failures.length && !sessionStorage.getItem(key), 'Misclassified application error');
+      assert(probe.boots.length === 1 && probe.boots[0] === frame.src && frame.contentWindow.location.href === frame.src,
+        'Reload or navigation');
+      assert(probe.assetErrors === expected && probe.attempts === (expected ? expected + 1 : 0), 'Asset attempts');
+      assert(probe.failures.length === (manual ? 1 : 0), 'Misclassified application error');
+      if (['html', 'truncated', 'digest'].includes(scenario) && probe.status != null) {
+        assert(probe.status === 200, 'Expected a broken HTTP 200, got ' + probe.status);
       }
-      log.textContent += scenario + ': ' + (expected - 1) + ' reloads\n';
+      if (scenario === 'shared') assert(await probe.second === 1, 'Shared CSS missing or duplicated');
+      if (scenario === 'clean') {
+        const entries = frame.contentWindow.performance.getEntriesByType('resource')
+          .filter(e => /\/assets\/.*\.(js|css)$/.test(e.name));
+        assert(entries.length > 4 && !entries.some(e => /LoginPage|AliasesPage|EChartCard/.test(e.name)), 'Unexpected eager route');
+        assert(entries.length === new Set(entries.map(e => e.name)).size, 'Duplicate fetch');
+      }
+      log.textContent += scenario + ': ' + probe.assetErrors + ' failures, 0 reloads\n';
     } catch (error) {
       throw Error(scenario + ' ' + error.message + ' · ' + probe.failures.join(' / '));
     } finally {
@@ -172,14 +197,8 @@ function run() {
   (async () => {
     assert(['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname), 'Use a loopback origin');
     assert(!single || scenarios.includes(single), 'Unknown scenario');
-    const prior = sessionStorage.getItem(key);
     const cases = single ? [single] : scenarios;
-    try {
-      for (const scenario of cases) await exercise(scenario);
-    } finally {
-      if (prior === null) sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, prior);
-    }
+    for (const scenario of cases) await exercise(scenario);
     return 'PASS asset recovery ' + cases.join(' / ');
   })().catch(error => 'FAIL ' + log.textContent + error.message)
     .then(result => {

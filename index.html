@@ -3,21 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <script>
-      // The entry stylesheet can fail before the module starts. Mark only
-      // the failed link, leaving icons and optional styles independent.
-      window.addEventListener('error', event => {
-        const link = event.target
-        if (link instanceof HTMLLinkElement && link.rel === 'stylesheet' &&
-            link.getAttribute('href')?.startsWith('./assets/')) link.dataset.loadFailed = 'true'
-        // Never log the private admin prefix, query, hash or message URLs.
-        const file = link instanceof HTMLLinkElement ? link.href
-          : link instanceof HTMLScriptElement ? link.src : ''
-        const name = /\/assets\/([\w.-]+\.(?:css|js))$/.exec(file)?.[1]
-        if (name && file.startsWith(location.origin + '/')) {
-          const record = performance.getEntriesByName(file).at(-1)
-          console.warn('[console asset]', name, record?.responseStatus || 'unknown status')
-        }
-      }, true)
       try {
         const accent = localStorage.getItem('yuond_mail_accent')
         if (['teal', 'coral', 'amber', 'forest', 'iris', 'rose', 'carbon'].includes(accent)) {
@@ -37,41 +22,9 @@
     <div id="root">
       <div id="console-boot" role="status" style="padding:18vh 1rem;text-align:center;font:14px/2 system-ui;color:var(--op-text-2,inherit)">
         <span>正在加载邮箱…</span>
-        <a href="" style="margin-inline-start:8px;color:var(--op-action,#00796b)">重新加载</a>
+        <button type="button" hidden style="margin-inline-start:8px">重试加载</button>
       </div>
     </div>
-    <script>
-      // A failed static import prevents even the route boundary from starting.
-      // React replaces this status on its first commit. Wait for window.load
-      // so an ordinary slow download never consumes a recovery attempt.
-      (() => {
-        const status = document.getElementById('console-boot')
-        const url = location.href
-        status.querySelector('a').onclick = event => {
-          event.preventDefault()
-          location.reload()
-        }
-        window.addEventListener('load', () => {
-          if (!status.isConnected) return
-          setTimeout(() => {
-            if (!status.isConnected) return
-            status.querySelector('span').textContent = document.querySelector('link[data-load-failed]')
-              ? '样式加载失败，请重新加载。' : '邮箱未能启动，请重新加载。'
-            if (document.hidden || navigator.onLine === false || location.href !== url) return
-            try {
-              // Share the route recovery budget even if we cannot import it.
-              const key = 'yuond:route-recovery'
-              const now = Date.now()
-              if (now - Number(sessionStorage.getItem(key)) < 60000) return
-              sessionStorage.setItem(key, String(now))
-              if (sessionStorage.getItem(key) === String(now)) location.reload()
-            } catch {
-              // Manual recovery remains available if session storage is blocked.
-            }
-          }, 650)
-        }, { once: true })
-      })()
-    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

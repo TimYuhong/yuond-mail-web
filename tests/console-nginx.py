@@ -99,8 +99,8 @@ def check(port, web):
         assert "no-store" in cache and "immutable" not in cache, (path, cache)
         assert headers.get_content_type() != "text/html" and b"<html" not in body.lower(), path
 
-    def asset(file):
-        path = "/" + file.relative_to(web).as_posix()
+    def asset(file, query=""):
+        path = "/" + file.relative_to(web).as_posix() + query
         headers, cache, body = get(path)
         mime = headers.get_content_type()
         allowed = ("text/javascript", "application/javascript") if file.suffix == ".js" else ("text/css",)
@@ -115,6 +115,7 @@ def check(port, web):
     files = sorted(f for f in (web / "assets").iterdir() if f.suffix in (".js", ".css"))
     for file in files:
         asset(file)
+        asset(file, "?retry=1")
 
     index = web / "index.html"
     html = index.read_bytes()
@@ -139,7 +140,7 @@ def check(port, web):
                 assert "no-store" in cache, (path, cache)
 
     for suffix in (".js", ".css"):
-        file = next(f for f in files if f.suffix == suffix and f.name.encode() not in html)
+        file = next(f for f in files if f.suffix == suffix and b"./assets/" + f.name.encode() not in html)
         pending = file.with_name("pending-" + file.name)
         missing("/assets/" + pending.name)
         shutil.copyfile(file, pending)

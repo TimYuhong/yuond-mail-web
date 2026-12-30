@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
 const dist = process.argv[2] ?? 'dist';
@@ -26,6 +27,25 @@ for (const script of scripts) {
     assert.ok(assets.has(name), `${script} references missing asset ./${name}`);
   }
 }
+// Current entry, not retained files from an earlier release. Verify every
+// declared integrity value against the final output (after all Vite hooks).
+const digestTags = [...html.matchAll(/"([\w.-]+\.(?:css|js))":"([A-Za-z0-9+/]{43}=)"/g)];
+assert.ok(digestTags.length > entry.length && html.includes('id="console-entry"'));
+const sealed = new Set(digestTags.map(([, file]) => file));
+for (const [, file, hash] of digestTags) {
+  const contents = readFileSync(join(dist, 'assets', file));
+  assert.equal(createHash('sha256').update(contents).digest('base64'), hash, 'Integrity mismatch for ' + file);
+  if (file.endsWith('.js')) {
+    for (const [, name] of contents.toString().matchAll(/["'`]\.\/([\w.-]+\.(?:js|css))["'`]/g)) {
+      assert.ok(sealed.has(name), file + ' imports unverified asset ' + name);
+    }
+  }
+}
+for (const { file } of entry) assert.ok(sealed.has(file.slice(7)), 'Missing integrity for ' + file);
+// An optional preview adapter may reset its sandbox after explicit logout.
+const boot = html.slice(html.indexOf('<template id="console-entry">'));
+assert.ok(boot.includes('window.__yuondPreload') && !boot.includes('location.reload('),
+  'Boot must load the verified entry without reloading the document');
 const largest = Math.max(...scripts.map(name => statSync(join(dist, 'assets', name)).size));
 const gzip = entry.reduce((sum, file) => sum + file.gzip, 0);
 console.table(entry);

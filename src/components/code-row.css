@@ -188,6 +188,22 @@
   color: var(--op-text-2);
 }
 
+/* Until MorphIcon is available, cross-fade in the same grid cell and
+   draw the check. Neither the clipboard write nor its feedback waits. */
+.op-code-action > .lucide {
+  grid-area: 1 / 1;
+}
+.op-code-action > .lucide-check {
+  opacity: 0;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+.op-code-copy[data-copied] .lucide-copy { opacity: 0; }
+.op-code-copy[data-copied] .lucide-check {
+  opacity: 1;
+  stroke-dashoffset: 0;
+}
+
 .op-code-copy[data-copied="true"] .op-code-action {
   color: var(--op-status-ok-text);
 }
@@ -232,6 +248,9 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .op-code-action > .lucide {
+    transition: opacity 140ms ease, stroke-dashoffset 180ms ease-out;
+  }
   .op-code-open,
   .op-code-copy,
   .op-code-copy::before,
