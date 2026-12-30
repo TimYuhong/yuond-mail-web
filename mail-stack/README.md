@@ -1,6 +1,8 @@
 # Yuond Mail 服务端部署与交接
 
-V7.8 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、验证码、未读统计、短链、SSE 和 IMAPS。PostgreSQL 保存邮件索引与事件，本地 SQLite WAL 保存已读、收藏、短链和暂存转发。React 管理端和独立读信页分开构建。运行容器和宿主机助手均无需安装 Python。
+V8.0 的默认 Compose 由一个 Go 服务负责管理 API、同步、读信、验证码、未读统计、短链、SSE 和 IMAPS。PostgreSQL 保存邮件索引与事件，本地 SQLite WAL 保存已读、收藏、短链和暂存转发。React 管理端和独立读信页分开构建。运行容器和宿主机助手均无需安装 Python。
+
+已有单实例升级前，请先读 [V8.0 发布与回退手册](../docs/console-v8.0.md)，检查[就绪与性能指标](../docs/console-v8.0-monitor.md)和[数据库状态](../docs/console-v8.0-database.md)。独立验证见 [Docker 部署演练](../docs/console-v8.0-docker.md)。下文保留从旧架构首次切换的步骤。
 
 ## 新环境准备
 

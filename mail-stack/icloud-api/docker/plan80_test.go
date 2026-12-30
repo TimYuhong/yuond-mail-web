@@ -78,7 +78,7 @@ var durable80 = []string{"postgres_data", "postgres_config", "installation_state
 // propagate, including fixed container names, DNS, device access and binds.
 func (l lab80) plan(t *testing.T, step string) string {
 	prod := l.config(t, "../compose.yaml", "../compose.production.yaml", "../../maddy/compose.yaml")["services"].(fields)
-	volumes := fields{"maddy_data": fields{}, "postgres_socket": fields{}, "restored_postgres_socket": fields{}}
+	volumes := fields{"maddy_data": fields{}, "reader": fields{}, "restored_reader": fields{}, "postgres_socket": fields{}, "restored_postgres_socket": fields{}}
 	var snapshots []string
 	for _, v := range durable80 {
 		volumes[v] = fields{}
@@ -134,6 +134,15 @@ func (l lab80) plan(t *testing.T, step string) string {
 			}
 			ro, _ := v["read_only"].(bool)
 			mounts = append(mounts, fields{"source": name, "target": v["target"], "type": "volume", "read_only": ro})
+		}
+		if key == api80 {
+			// Like production, the reader is a separate read-only mount. A fresh
+			// volume is populated once from the isolated image, never from a bind.
+			name := "reader"
+			if step != "current" {
+				name = "restored_reader"
+			}
+			mounts = append(mounts, fields{"source": name, "target": "/app/reader", "type": "volume", "read_only": true})
 		}
 		s["volumes"] = mounts
 		if key == "postgres" {

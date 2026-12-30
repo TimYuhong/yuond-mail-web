@@ -49,8 +49,23 @@ jobs:
         run: |
           docker version
           docker compose version
+          # Only this temporary host CLI needs to read the root-owned Docker volumes.
+          # No socket or credentials are mounted inside any application container.
+          work="$(mktemp -d "$RUNNER_TEMP/yuond-release.XXXXXXXX")"
+          export YUOND_RELEASE_CLI="$work/release" YUOND_RELEASE_OUT="$work/sets"
+          mkdir -m 700 "$YUOND_RELEASE_OUT"
+          trap 'sudo -n rm -rf -- "$work/sets"' EXIT
+          go build -trimpath -mod=readonly -o "$work/" ./cmd/mail-release ./cmd/mail-backup
+          cat > "$YUOND_RELEASE_CLI" <<'SCRIPT'
+          #!/bin/sh
+          set -eu
+          bin="$(dirname "$0")"
+          exec sudo -n env -i HOME="$bin" PATH="$bin:/usr/local/bin:/usr/bin:/bin" "$bin/mail-release" "$@"
+          SCRIPT
+          chmod 700 "$YUOND_RELEASE_CLI"
           go test -mod=readonly -count=1 -timeout=30m -v -run '^TestDocker(Plan|Lab)80$' ./docker | tee "$RUNNER_TEMP/docker-lab.log"
           grep -q '^--- PASS: TestDockerLab80 ' "$RUNNER_TEMP/docker-lab.log"
+          grep -q 'authenticated state and delivery checks passed recovered' "$RUNNER_TEMP/docker-lab.log"
         shell: bash
 
   checks:
@@ -79,4 +94,6 @@ jobs:
         working-directory: mail-stack/icloud-api
         run: |
           go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 -v -run '^TestRelayHelperSocket$' ./cmd/maddy-admin-helper | tee "$RUNNER_TEMP/helper.log"
+          grep -q '^--- PASS: TestRelayHelperSocket ' "$RUNNER_TEMP/helper.log"
           go test -mod=readonly -count=1 -timeout=10m ./...

@@ -205,6 +205,8 @@ func TestDockerLab80(t *testing.T) {
 		want := "1|1|1"
 		if step == "rollback" {
 			want = "2|2|2"
+		} else if step == "upgraded" || step == "recovered" {
+			want = "3|3|3"
 		}
 		got := run(file, nil, "exec", "-T", "postgres", "/usr/local/bin/icloud-api-postgres-entrypoint", "psql", "-XAtqc",
 			"SELECT (SELECT count(*) FROM alias_messages),(SELECT count(*) FROM archived_messages),last_uid FROM imap_sync_states WHERE account_id=1")
@@ -245,4 +247,7 @@ func TestDockerLab80(t *testing.T) {
 	run(restored, nil, "rm", "-f", api80)
 	up(rollback)
 	inspect(rollback, "rollback")
+	if cli := os.Getenv("YUOND_RELEASE_CLI"); cli != "" {
+		l.release(t, ctx, rollback, cli, inspect)
+	}
 }

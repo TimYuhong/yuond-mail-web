@@ -41,11 +41,12 @@
 
 ## 部署邮局
 
-首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。V7.9 由 Go 服务同时负责核心 API 和读信，需配套 PostgreSQL、状态卷和独立的 React 读信静态资源。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
+首次部署请从 **[服务端部署指南](./mail-stack/README.md#新环境准备)** 开始。V8.0 由 Go 服务同时负责核心 API 和读信，需配套 PostgreSQL、状态卷和独立的 React 读信静态资源。使用自建域名时，还需配置 Maddy、DNS 和 TLS。
 
 | 你要做的事 | 从这里开始 |
 | --- | --- |
 | 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
+| V8.0 稳定性与发布 | [实测结果与发布手册](./docs/console-v8.0.md) · [监控](./docs/console-v8.0-monitor.md) · [数据库](./docs/console-v8.0-database.md) · [Docker 演练](./docs/console-v8.0-docker.md) |
 | V7 独立迁移、验收与回切 | [V7.9 实库验收与测试工具](./docs/console-v7.9.md) · [V7.7–V7.8 切换](./docs/console-v7.7-7.8.md) · [备份与恢复](./docs/console-v7.7-backup.md) · [邮件清理](./docs/console-v7.7-prune.md) |
 | 配置邮件事件和实时通知 | [事件迁移](./mail-stack/icloud-api/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/icloud-api/.env.example) |
 | 接入自建域名 | [Maddy 配置](./mail-stack/maddy/maddy.conf) · [域名管理助手](./mail-stack/maddy/maddy-admin-helper.service) |

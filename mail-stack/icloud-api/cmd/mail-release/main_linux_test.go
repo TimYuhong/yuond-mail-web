@@ -49,7 +49,7 @@ func TestReleaseCompose(t *testing.T) {
 func TestReleaseBoundaries(t *testing.T) {
 	// Fail before stopping on drift, restart on failed backup, and only
 	// switch images after verification. All commands here are simulated.
-	for _, fail := range []string{"plan", "drift", "mount", "stage", "overlap", "config", "stop", "forced", "backup", "verify", "pin", "start", "events", "ready", "check", "rollback", "ok"} {
+	for _, fail := range []string{"plan", "drift", "mount", "stage", "overlap", "config", "admin", "oauth", "stop", "forced", "backup", "verify", "pin", "start", "events", "ready", "check", "rollback", "ok"} {
 		t.Run(fail, func(t *testing.T) {
 			old := "sha256:" + strings.Repeat("1", 64)
 			next := "sha256:" + strings.Repeat("2", 64)
@@ -64,6 +64,12 @@ func TestReleaseBoundaries(t *testing.T) {
 			}
 			if fail == "config" {
 				config["ICLOUD_API_DATABASE_CONFIG_DIR"] = "/other"
+			}
+			if fail == "admin" {
+				config["ICLOUD_API_ADMIN_PASSWORD"] = "synthetic-private-marker"
+			}
+			if fail == "oauth" {
+				config["ICLOUD_API_OAUTH_TOKEN"] = "synthetic-private-marker"
 			}
 			var env []string
 			for k, v := range config {
@@ -184,7 +190,7 @@ func TestReleaseBoundaries(t *testing.T) {
 				t.Fatalf("unexpected result: %v", err)
 			}
 			switch fail {
-			case "plan", "drift", "mount", "stage", "pin", "overlap", "config":
+			case "plan", "drift", "mount", "stage", "pin", "overlap", "config", "admin", "oauth":
 				if len(changes) != 0 {
 					t.Fatal(changes)
 				}

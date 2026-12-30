@@ -79,7 +79,7 @@ type message struct {
 }
 
 func main() {
-	if len(os.Args) != 2 || !slices.Contains([]string{"current", "restored", "rollback"}, os.Args[1]) {
+	if len(os.Args) != 2 || !slices.Contains([]string{"current", "restored", "rollback", "upgraded", "recovered"}, os.Args[1]) {
 		panic("invalid test phase")
 	}
 	step := os.Args[1]
@@ -212,12 +212,28 @@ func main() {
 		call(box+"/vault", map[string]any{"alias_id": 1, "note": "恢复检查"}, 200)
 	}
 	items := inbox()
-	if len(items) != 1 || items[0].Subject != "Container A" || items[0].Unread || !items[0].Vault || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
-		panic("archive, read receipt or vault changed")
+	want := 1
+	if step == "upgraded" {
+		want = 2
 	}
-	detail(items[0], "571832")
-	if step == "rollback" {
+	if step == "recovered" {
+		want = 3
+	}
+	if len(items) != want || !bytes.Contains(call(box+"/vault", nil, 200), []byte("恢复检查")) {
+		panic("archive or vault changed")
+	}
+	for i, name := range []string{"Container A", "Container B", "Container C"}[:want] {
+		idx := slices.IndexFunc(items, func(m message) bool { return m.Subject == name })
+		if idx < 0 || items[idx].Unread || !items[idx].Vault {
+			panic("mail, read receipt or vault changed")
+		}
+		detail(items[idx], []string{"571832", "942531", "173548"}[i])
+	}
+	switch step {
+	case "rollback":
 		deliver("Container B", "942531", 2)
+	case "upgraded":
+		deliver("Container C", "173548", 3)
 	}
 	call(api+"/auth/logout", struct{}{}, 204)
 	call(box+"/inbox", nil, 401)

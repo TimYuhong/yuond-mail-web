@@ -209,7 +209,8 @@ func (r release) inspect(ctx context.Context) (snapshot, error) {
 	}
 	vars := p.Services[api].Environment
 	if vars["ICLOUD_API_INBOX_STATE_PATH"] != "/app/viewer/mail-viewer-reads.db" || vars["ICLOUD_API_MAIL_CONTENT_DIR"] != "/app/mail-archive" ||
-		vars["ICLOUD_API_MASTER_KEY_FILE"] != "/app/keys/master.key" || vars["ICLOUD_API_DATABASE_URL"] != "" || vars["ICLOUD_API_MASTER_KEY"] != "" {
+		vars["ICLOUD_API_MASTER_KEY_FILE"] != "/app/keys/master.key" || vars["ICLOUD_API_DATABASE_URL"] != "" || vars["ICLOUD_API_MASTER_KEY"] != "" ||
+		vars["ICLOUD_API_ADMIN_PASSWORD"] != "" || vars["ICLOUD_API_OAUTH_TOKEN"] != "" {
 		return s, errors.New("automatic backup requires standard volumes and self-contained keys")
 	}
 	if s.API.Image == r.image {
