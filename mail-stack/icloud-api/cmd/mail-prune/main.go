@@ -56,14 +56,15 @@ func inventory(stdin io.Reader, filter string) ([]string, error) {
 
 func execute(ctx context.Context, w io.Writer, cfg relay.Config, p policy, users []string, skip map[string]bool, lookup source, run runner) error {
 	started := time.Now()
-	var matched, deleted, skipped, failed int
-	for _, u := range users {
+	var matched, deleted, skipped, failed, retained, staged int
+	for i, u := range users {
+		label := fmt.Sprintf("mailbox #%d", i+1)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if skip[u] {
 			skipped++
-			fmt.Fprintf(w, "%s: skipped by policy\n", u)
+			fmt.Fprintf(w, "%s: skipped by policy\n", label)
 			continue
 		}
 		pass, verify, err := lookup(u)
@@ -79,25 +80,29 @@ func execute(ctx context.Context, w io.Writer, cfg relay.Config, p policy, users
 			result, err = run(session, cfg, u, pass, p, verify)
 			cancel()
 		}
-		if errors.Is(err, errChanged) {
+		if errors.Is(err, errStage) {
+			staged++
+		} else if errors.Is(err, errChanged) {
 			result.skipped = errChanged.Error()
 			err = nil
 		}
 		matched += result.matched
 		deleted += result.deleted
+		retained += result.retained
 		if err != nil {
 			failed++
-			fmt.Fprintf(w, "%s: %v\n", u, err)
+			fmt.Fprintf(w, "%s: %v\n", label, err)
 			if errors.Is(err, errProof) {
 				break
 			}
 		} else if result.skipped != "" {
 			skipped++
-			fmt.Fprintf(w, "%s: skipped (%s) deleted=%d\n", u, result.skipped, result.deleted)
+			fmt.Fprintf(w, "%s: skipped (%s) deleted=%d\n", label, result.skipped, result.deleted)
 		} else {
-			fmt.Fprintf(w, "%s: UIDVALIDITY=%d matched=%d deleted=%d\n", u, result.validity, result.matched, result.deleted)
+			fmt.Fprintf(w, "%s: UIDVALIDITY=%d matched=%d deleted=%d\n", label, result.validity, result.matched, result.deleted)
 		}
 	}
+	fmt.Fprintf(w, "protected: retained=%d staged=%d\n", retained, staged)
 	fmt.Fprintf(w, "total: matched=%d deleted=%d elapsed=%.1fs skipped=%d failed=%d dry-run=%t\n", matched, deleted, time.Since(started).Seconds(), skipped, failed, p.dry)
 	if failed != 0 {
 		return errors.New("prune incomplete")
@@ -118,9 +123,9 @@ func cli(ctx context.Context, args []string, stdin io.Reader, w io.Writer) error
 	users := flags.String("users", "", "comma separated mailboxes")
 	skip := flags.String("skip-users", "", "comma separated exclusions")
 	lock := flags.String("lock-file", defaultLock, "direct mode lock file")
-	require := flags.Bool("require-uidplus", false, "require exact UID expunge (always on for scheduled runs)")
-	manifest := flags.String("archived-uids-json", "", "direct mode archive and sync proof")
-	passwords := flags.String("passwords-json", "", "direct mode mailbox passwords")
+	require := flags.Bool("require-uidplus", false, "require UIDPLUS instead of allowing native UID MOVE")
+	manifest := flags.String("archived-uids-json", "", "direct mode allowlist, also checked against live archive for writes")
+	passwords := flags.String("passwords-json", "", "direct preview passwords (writes use the local account database)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -141,7 +146,7 @@ func cli(ctx context.Context, args []string, stdin io.Reader, w io.Writer) error
 	defer file.Close()
 
 	cfg := relay.FromEnv()
-	p := policy{before: time.Now().UTC().AddDate(0, 0, -*days), batch: *batch, dry: *dry, requirePlus: scheduled || *require}
+	p := policy{before: time.Now().UTC().AddDate(0, 0, -*days), batch: *batch, dry: *dry, requirePlus: *require}
 	var target []string
 	var lookup source
 	if scheduled {
@@ -152,15 +157,6 @@ func cli(ctx context.Context, args []string, stdin io.Reader, w io.Writer) error
 		if len(target) == 0 {
 			fmt.Fprintln(w, "No Maddy mailboxes found, skipping prune.")
 			return nil
-		}
-		conn, err := opsdb.Connect(ctx)
-		if err != nil {
-			return err
-		}
-		defer conn.Close(context.Background())
-		lookup, err = discover(ctx, conn, cfg, target)
-		if err != nil {
-			return err
 		}
 	} else {
 		if strings.TrimSpace(os.Getenv("MADDY_IMAP_HOST")) == "" {
@@ -179,6 +175,22 @@ func cli(ctx context.Context, args []string, stdin io.Reader, w io.Writer) error
 		lookup, err = fromFiles(*manifest, *passwords, cfg.Password, p.dry)
 		if err != nil {
 			return err
+		}
+	}
+	if scheduled || !p.dry {
+		conn, err := opsdb.Connect(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Close(context.Background())
+		live, err := discover(ctx, conn, cfg, target)
+		if err != nil {
+			return err
+		}
+		if scheduled {
+			lookup = live
+		} else {
+			lookup = restrictToManifest(live, lookup)
 		}
 	}
 	return execute(ctx, w, cfg, p, target, names(*skip), lookup, runMailbox)

@@ -24,30 +24,35 @@ import (
 
 type options struct {
 	storageLimits
-	rows, maxPending                        int
-	events, requireIndexes, requireComplete bool
-	timeout                                 time.Duration
+	rows, maxPending                                       int
+	events, requireIndexes, requireComplete, requireNoGaps bool
+	timeout                                                time.Duration
 }
 
 type report struct {
-	OK                bool     `json:"ok"`
-	Failure           string   `json:"failure,omitempty"`
-	DurationMS        int64    `json:"duration_ms"`
-	Schema            int      `json:"postgres_schema"`
-	MissingIndexes    []string `json:"missing_or_invalid_indexes,omitempty"`
-	OptionalIndexes   []string `json:"optional_indexes_unavailable,omitempty"`
-	Queue             *queue   `json:"events,omitempty"`
-	Storage           *storage `json:"storage,omitempty"`
-	Rows              int      `json:"sample_limit"`
-	SampledAliases    int      `json:"sampled_aliases"`
-	UIDConflicts      int      `json:"uid_conflicts"`
-	DeliveryConflicts int      `json:"delivery_owner_conflicts"`
-	SampledReads      int      `json:"sampled_reads"`
-	HistoricalReads   int      `json:"unmatched_reads"`
-	SampledVault      int      `json:"sampled_vault"`
-	HistoricalVault   int      `json:"unmatched_vault"`
-	VaultConflicts    int      `json:"vault_owner_conflicts"`
-	Limited           []string `json:"partial_samples,omitempty"`
+	DeliveryGaps        int64    `json:"delivery_gaps"`
+	InvalidHeaders      int64    `json:"invalid_headers"`
+	InvalidMIME         int64    `json:"invalid_mime"`
+	RoutingConflicts    int64    `json:"routing_conflicts"`
+	UnmatchedRecipients int64    `json:"unmatched_recipients"`
+	OK                  bool     `json:"ok"`
+	Failure             string   `json:"failure,omitempty"`
+	DurationMS          int64    `json:"duration_ms"`
+	Schema              int      `json:"postgres_schema"`
+	MissingIndexes      []string `json:"missing_or_invalid_indexes,omitempty"`
+	OptionalIndexes     []string `json:"optional_indexes_unavailable,omitempty"`
+	Queue               *queue   `json:"events,omitempty"`
+	Storage             *storage `json:"storage,omitempty"`
+	Rows                int      `json:"sample_limit"`
+	SampledAliases      int      `json:"sampled_aliases"`
+	UIDConflicts        int      `json:"uid_conflicts"`
+	DeliveryConflicts   int      `json:"delivery_owner_conflicts"`
+	SampledReads        int      `json:"sampled_reads"`
+	HistoricalReads     int      `json:"unmatched_reads"`
+	SampledVault        int      `json:"sampled_vault"`
+	HistoricalVault     int      `json:"unmatched_vault"`
+	VaultConflicts      int      `json:"vault_owner_conflicts"`
+	Limited             []string `json:"partial_samples,omitempty"`
 }
 
 // After a check fails, later zero-valued counts must not be interpreted as
@@ -92,6 +97,14 @@ func (r *report) inspect(ctx context.Context, o options) string {
 	if e = tx.QueryRow(ctx, schemaSQL).Scan(&r.Schema); e != nil || r.Schema != store.SchemaVersion {
 		return "postgres_schema"
 	}
+	if e = tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE reason='invalid_header'),count(*) FILTER(WHERE reason='invalid_mime'),
+ count(*) FILTER(WHERE reason='recipient_conflict'),count(*) FILTER(WHERE reason='unmatched')
+ FROM public.mail_delivery_gaps`).Scan(&r.DeliveryGaps, &r.InvalidHeaders, &r.InvalidMIME, &r.RoutingConflicts, &r.UnmatchedRecipients); e != nil {
+		return "delivery_audit"
+	}
+	if o.requireNoGaps && r.DeliveryGaps > 0 {
+		return "delivery_gaps"
+	}
 	if e = checkIndexes(ctx, tx, o, r); e != nil {
 		return "index_catalog"
 	}
@@ -126,6 +139,7 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 	fs.Uint64Var(&o.minArchiveFree, "min-archive-free-mib", 0, "minimum free MiB on the mail archive volume (0 disables)")
 	fs.Uint64Var(&o.maxWAL, "max-wal-mib", 0, "maximum SQLite WAL file size in MiB, including reusable space (0 disables)")
 	fs.DurationVar(&o.timeout, "timeout", 10*time.Second, "total deadline (1s..2m)")
+	fs.BoolVar(&o.requireNoGaps, "require-no-gaps", false, "fail on retained unresolved IMAP delivery diagnostics")
 	fs.BoolVar(&o.requireComplete, "require-complete", false, "fail if any sampled relation has more rows than --rows")
 	fs.BoolVar(&o.requireIndexes, "require-inbox-indexes", false, "require migration 002 inbox indexes")
 	if err := fs.Parse(args); err == flag.ErrHelp {

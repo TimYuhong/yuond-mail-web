@@ -72,6 +72,9 @@ func fromFiles(manifest, passwords, defaultPass string, dry bool) (source, error
 			}
 			if generation != uv {
 				p = proof{cursor: entry.Cursors[uv], archived: map[imap.UID]bool{}, blocked: map[imap.UID]bool{}}
+				if _, hasCursor := entry.Cursors[uv]; !hasCursor {
+					p.cursor = ^imap.UID(0)
+				}
 				for _, id := range entry.Archived[uv] {
 					p.archived[id] = true
 				}
@@ -83,4 +86,35 @@ func fromFiles(manifest, passwords, defaultPass string, dry bool) (source, error
 			return p, nil
 		}, nil
 	}, nil
+}
+
+// A supplied inventory may narrow permissions. It cannot grant permission
+// to remove a message without live, current archive and account evidence.
+func restrictToManifest(live, files source) source {
+	return func(user string) (string, evidence, error) {
+		_, allow, err := files(user)
+		if err != nil || allow == nil {
+			return "", nil, err
+		}
+		password, check, err := live(user)
+		if err != nil || check == nil {
+			return "", nil, err
+		}
+		return password, func(ctx context.Context, validity uint32, ids []imap.UID) (proof, error) {
+			p, err := check(ctx, validity, ids)
+			if err != nil {
+				return proof{}, err
+			}
+			limit, err := allow(ctx, validity, ids)
+			if err != nil {
+				return proof{}, err
+			}
+			for id := range p.archived {
+				if !limit.permits(id) {
+					delete(p.archived, id)
+				}
+			}
+			return p, nil
+		}, nil
+	}
 }

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -89,7 +91,7 @@ func TestPerMailbox(t *testing.T) {
 	if err != nil || strings.Join(users, ",") != "alice,bob,carol,dave" {
 		t.Fatal(users, err)
 	}
-	lookup, err := fromFiles(fixture(t, filepath.Join(dir, "proof"), `{"Alice":{"sync_cursors":{"42":3},"uid_validities":{"42":[4]},"unsafe_uids":{"42":[1,4]}},"bob":{},"carol":{}}`), fixture(t, filepath.Join(dir, "pass"), `{"ALICE":"secret1"}`), "secret2", false)
+	lookup, err := fromFiles(fixture(t, filepath.Join(dir, "proof"), `{"Alice":{"sync_cursors":{"42":3},"uid_validities":{"42":[2,4]},"unsafe_uids":{"42":[1,4]}},"bob":{},"carol":{}}`), fixture(t, filepath.Join(dir, "pass"), `{"ALICE":"secret1"}`), "secret2", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +101,7 @@ func TestPerMailbox(t *testing.T) {
 		switch user {
 		case "alice":
 			p, err := verify(ctx, 42, nil)
-			if err != nil || p.permits(1) || !p.permits(2) || p.permits(4) || p.permits(5) || pass != "secret1" {
+			if err != nil || p.permits(1) || !p.permits(2) || p.permits(3) || p.permits(4) || p.permits(5) || pass != "secret1" {
 				t.Fatal("wrong proof or mailbox credential")
 			}
 			p, err = verify(ctx, 43, nil)
@@ -160,10 +162,25 @@ func TestPostgresProof(t *testing.T) {
  (5,'eli','127.0.0.1',993,'invalid',true,'ok',1),
  (6,'frank','127.0.0.1',993,'',true,'ok',1),
  (7,'frank','127.0.0.1',993,'',true,'ok',1)) AS a(n,user_name,host,port,pass,enabled,status,synced);
- INSERT INTO imap_sync_states VALUES(1,42,5,1);
+ INSERT INTO imap_sync_states VALUES(1,42,4294967295,1);
+ INSERT INTO aliases(id,account_id,address,api_key_hash,api_key_prefix,created_at,updated_at)
+ VALUES(1,1,'test@example.test',decode(repeat('cd',32),'hex'),'a',1,1),
+ (2,2,'other@example.test',decode(repeat('ab',32),'hex'),'b',1,1);
  INSERT INTO archived_messages(account_id,uid_validity,upstream_uid,content_state,created_at,internal_date,synced_at)
  SELECT a.*,1,1,1 FROM (VALUES(1,42,2,'failed'),(1,42,3,'missing'),(1,42,4,'unknown'),
- (1,42,6,'available'),(1,41,7,'available'),(2,42,8,'available'),(1,42,4294967295,'metadata_only')) AS a;`)
+ (1,42,5,'evicted'),(1,42,6,'available'),(1,41,7,'available'),(2,42,8,'available'),(1,42,4294967295,'metadata_only')) AS a;
+ INSERT INTO alias_messages(alias_id,message_id,mailbox_uid,created_at)
+ SELECT 1,id,6,1 FROM archived_messages WHERE account_id=1 AND uid_validity=42 AND upstream_uid=6;`)
+	dir := t.TempDir()
+	t.Setenv("ICLOUD_API_MAIL_CONTENT_DIR", dir)
+	path := "account-1/uidv-42/uid-6.eml"
+	full := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+		t.Fatal(err)
+	}
+	msg := "Subject: test\r\n\r\nhello\r\n"
+	fixture(t, full, msg)
+	exec("UPDATE archived_messages SET content_path=$1,content_bytes=$2,content_sha256=$3 WHERE upstream_uid=6", path, len(msg), fmt.Sprintf("%x", sha256.Sum256([]byte(msg))))
 	cipher, _ := secure.NewCipher(make([]byte, 32))
 	enc, err := cipher.Encrypt("synthetic-account")
 	if err != nil {
@@ -194,7 +211,7 @@ func TestPostgresProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range ids {
-		if p.permits(id) != (id == 1 || id == 5 || id == 6 || id == 4294967295) {
+		if p.permits(id) != (id == 6) {
 			t.Fatal("misclassified UID", id)
 		}
 	}
@@ -202,9 +219,38 @@ func TestPostgresProof(t *testing.T) {
 		t.Fatal("generation mismatch ignored")
 	}
 	result, err, wire := (peer{matches: " 1 2 3 4 5 6 7 8"}).run(t, sample, check)
-	if err != nil || result.deleted != 3 {
+	if err != nil || result.deleted != 1 || result.retained != 7 {
 		t.Fatalf("wire mismatch %+v %v %s", result, err, wire)
 	}
+	assertProtected := func(why string) {
+		t.Helper()
+		p, err := check(ctx, 42, ids)
+		if err != nil || p.permits(6) {
+			t.Fatalf("failed to protect %s: %+v %v", why, p, err)
+		}
+	}
+	exec("INSERT INTO mail_delivery_gaps VALUES(1,42,6,'recipient_conflict',1)")
+	assertProtected("conflict")
+	exec("DELETE FROM mail_delivery_gaps")
+	exec("UPDATE archived_messages SET body_truncated=true WHERE upstream_uid=6")
+	assertProtected("truncated body")
+	exec("UPDATE archived_messages SET body_truncated=false WHERE upstream_uid=6")
+	fixture(t, full, strings.Replace(msg, "hello", "wrong", 1))
+	assertProtected("tampered archive")
+	if err := os.Remove(full); err != nil {
+		t.Fatal(err)
+	}
+	assertProtected("missing archive")
+	fixture(t, full, msg)
+	exec("INSERT INTO alias_messages(alias_id,message_id,mailbox_uid,created_at) SELECT 2,id,6,1 FROM archived_messages WHERE upstream_uid=6")
+	assertProtected("cross-account alias")
+	exec("DELETE FROM alias_messages")
+	assertProtected("missing alias")
+	exec("DELETE FROM imap_sync_states")
+	if _, err = check(ctx, 42, ids); !errors.Is(err, errChanged) {
+		t.Fatal("no sync generation")
+	}
+	exec("INSERT INTO imap_sync_states VALUES(1,42,5,1)")
 	exec("UPDATE accounts SET enabled=false WHERE id=1")
 	if _, err = check(ctx, 42, ids); !errors.Is(err, errChanged) {
 		t.Fatal("health change ignored")

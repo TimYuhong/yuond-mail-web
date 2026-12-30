@@ -114,6 +114,7 @@ func run() error {
 	fetcher.MaxMessageBytes = int(cfg.MaxMessageBytes)
 	fetcher.MaxBodyBytes = int(cfg.MaxBodyBytes)
 	fetcher.AllowWeakRecipientHeaders = cfg.AllowWeakRecipientHeaders
+	fetcher.MaddyCatchall = cfg.MaddyCatchall
 	fetcher.ArchiveTempDir = db.MailArchiveTempDir()
 
 	signalContext, stopSignal := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

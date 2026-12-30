@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,10 @@ func (l lab80) plan(t *testing.T, step string) string {
 			s["healthcheck"] = orig["healthcheck"]
 		} else {
 			env := s["environment"].(fields)
+			env["MADDY_IMAP_HOST"], env["MADDY_IMAP_SNI"], env["MADDY_IMAP_PORT"] = "maddy", "maddy", "1993"
+			// The historical rollback binary predates scoped matching.
+			env["ICLOUD_API_MADDY_CATCHALL"] = strconv.FormatBool(step != "rollback")
+			env["ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS"] = strconv.FormatBool(step == "rollback")
 			env["ICLOUD_API_IDLE_ENABLED"] = "false"
 			if seconds := os.Getenv("YUOND_DOCKER_LIGHT_SECONDS"); seconds != "" && step == "current" {
 				env["ICLOUD_API_IDLE_ENABLED"] = "true"

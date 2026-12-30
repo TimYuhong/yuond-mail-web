@@ -140,7 +140,7 @@ func (m *maddy79) deliver(t *testing.T, subject, code string) {
 	body, e := client.Data()
 	must79(t, e)
 	doc := []string{
-		"From: Lab <sender@example.test>", "To: " + address79, "X-Original-To: " + address79,
+		"From: Lab <sender@example.test>", "To: " + address79,
 		"Subject: " + subject, "Message-ID: <" + rand.Text() + "@example.test>", "Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="yuond-lab"`, "",
 		"--yuond-lab", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", "登录验证码 " + code,

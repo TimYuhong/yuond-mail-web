@@ -52,7 +52,7 @@ func send(message, code string) {
 	w, e := c.Data()
 	must(e)
 	_, e = io.WriteString(w, strings.Join([]string{
-		"From: sender@example.test", "To: " + recipient, "X-Original-To: " + recipient,
+		"From: sender@example.test", "To: " + recipient,
 		"Subject: " + message, "Message-ID: <" + rand.Text() + "@example.test>",
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z), "MIME-Version: 1.0",
 		"Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "",

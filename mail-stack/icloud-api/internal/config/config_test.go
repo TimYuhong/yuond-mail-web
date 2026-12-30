@@ -28,6 +28,10 @@ var configEnvironment = []string{
 	"ICLOUD_API_MAX_MESSAGE_BYTES",
 	"ICLOUD_API_MAX_BODY_BYTES",
 	"ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS",
+	"ICLOUD_API_MADDY_CATCHALL",
+	"MADDY_IMAP_HOST",
+	"MADDY_IMAP_PORT",
+	"MADDY_IMAP_SNI",
 	"ICLOUD_API_TRUSTED_PROXIES",
 	"GIN_MODE",
 	"TZ",
@@ -317,5 +321,34 @@ func TestCutoverDefaults(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Fatal("accepted retired writer")
 		}
+	}
+}
+
+func TestMaddyCatchallOptIn(t *testing.T) {
+	clearConfigEnvironment(t)
+	t.Setenv("MADDY_IMAP_HOST", "Maddy")
+	t.Setenv("MADDY_IMAP_SNI", "Mail.Example.Test.")
+	cfg, err := Load()
+	if err != nil || cfg.MaddyCatchall.Host != "" || cfg.AllowWeakRecipientHeaders {
+		t.Fatal("relay inference and global weak matching should be disabled by default")
+	}
+	t.Setenv("ICLOUD_API_MADDY_CATCHALL", "true")
+	cfg, err = Load()
+	if err != nil || cfg.MaddyCatchall.Host != "maddy" || cfg.MaddyCatchall.ServerName != "mail.example.test" || cfg.MaddyCatchall.Port != 993 || cfg.AllowWeakRecipientHeaders {
+		t.Fatalf("invalid relay settings: %+v, %v", cfg.MaddyCatchall, err)
+	}
+	for key, value := range map[string]string{
+		"ICLOUD_API_MADDY_CATCHALL":               "unknown",
+		"ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS": "true",
+		"MADDY_IMAP_HOST":                         "",
+		"MADDY_IMAP_SNI":                          "http://mail",
+		"MADDY_IMAP_PORT":                         "65536",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := Load(); err == nil {
+				t.Fatalf("accepted invalid %s", key)
+			}
+		})
 	}
 }

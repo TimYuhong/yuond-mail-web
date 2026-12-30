@@ -195,6 +195,9 @@ func (s *Store) ApplyMailboxSync(
 	if err := s.persistArchivedMessagesTx(ctx, tx, result.ArchivedMessages, stagedArchive, syncedAt); err != nil {
 		return fmt.Errorf("persist mailbox archive: %w", err)
 	}
+	if err := s.persistDeliveryGaps(ctx, tx, result, syncedAt); err != nil {
+		return fmt.Errorf("persist delivery diagnostics: %w", err)
+	}
 	// Keep the v1 one-row snapshot in sync while the archive API uses the new
 	// normalized tables. This is intentionally a dual write: legacy aliases
 	// retain their old routes and consumption state, while v2 aliases can read
@@ -539,6 +542,20 @@ func validateMailboxSync(
 				return fmt.Errorf("apply mailbox sync: archived message alias %d is duplicated", aliasID)
 			}
 			messageAliases[aliasID] = struct{}{}
+		}
+	}
+	for _, gap := range result.DeliveryGaps {
+		if gap.UID == 0 || gap.UID > result.State.LastUID {
+			return fmt.Errorf("delivery gap UID outside committed range")
+		}
+		if _, found := upstreamUIDs[gap.UID]; found {
+			return fmt.Errorf("duplicate delivery disposition")
+		}
+		upstreamUIDs[gap.UID] = struct{}{}
+		switch gap.Reason {
+		case domain.GapHeader, domain.GapMIME, domain.GapConflict, domain.GapUnmatched:
+		default:
+			return fmt.Errorf("invalid delivery gap reason")
 		}
 	}
 	return nil

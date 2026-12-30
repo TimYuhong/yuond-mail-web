@@ -125,6 +125,14 @@ func runCutover(t *testing.T, mode cutoverMode) {
 		cmd.Dir = tmp
 		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + dsn, "ICLOUD_API_MASTER_KEY_FILE=" + home + "/keys/master.key", "ICLOUD_API_MAIL_CONTENT_DIR=" + home + "/archive", "ICLOUD_API_ADMIN_PATH_FILE=" + home + "/keys/admin-path", "ICLOUD_API_ADMIN_PATH=/" + prefix + "/admin", "ICLOUD_API_ADMIN_USER=test-admin", "ICLOUD_API_ADDR=" + backend, "ICLOUD_API_PUBLIC_IMAP_ADDR=" + imap, "ICLOUD_API_PUBLIC_IMAP_SERVER_NAME=localhost", "ICLOUD_API_VIEWER_OWNER=true", "ICLOUD_API_INIT_EMPTY_STATE=true", "ICLOUD_API_INBOX_STATE_PATH=" + path, "ICLOUD_API_PUBLIC_DIR=" + root + "/dist-reader", "ICLOUD_API_SWAGGER_DIR=" + root + "/mail-stack/icloud-api/swagger-ui", "ICLOUD_API_EVENTS_ENABLED=true", "ICLOUD_API_IDLE_ENABLED=" + strconv.FormatBool(browser), "SSE_AUTH_RECHECK_S=0.2", "TMPDIR=" + tmp}
 		if maddy != nil {
+			// Exercise Maddy's real catch-all rewrite. No test-only delivery headers.
+			_, port, found := strings.Cut(maddy.imap, ":")
+			if !found {
+				t.Fatal("missing local IMAP port")
+			}
+			legacy := bin == tmp+"/rollback"
+			cmd.Env = append(cmd.Env, "ICLOUD_API_MADDY_CATCHALL="+strconv.FormatBool(!legacy), "ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS="+strconv.FormatBool(legacy),
+				"MADDY_IMAP_HOST=127.0.0.1", "MADDY_IMAP_SNI=127.0.0.1", "MADDY_IMAP_PORT="+port)
 			cmd.Path = "/bin/sh"
 			cmd.Args = []string{"/bin/sh", root + "/mail-stack/icloud-api/docker/icloud-api-entrypoint.sh"}
 			cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin", "ICLOUD_API_BINARY="+bin, "ICLOUD_API_KEYS_DIR="+home+"/keys", "SSL_CERT_FILE="+maddy.cert, "ICLOUD_API_POLL_INTERVAL=10s")

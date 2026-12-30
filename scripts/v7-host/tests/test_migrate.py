@@ -30,8 +30,13 @@ class TestHandoff(unittest.TestCase):
     def test_real_compose_variants(self):
         with tempfile.TemporaryDirectory() as base:
             kit = Path(base) / "kit"
+            # Exercise the immutable v7.0.0 template set, even on a newer checkout.
+            templates = Path(base) / "v700"
+            templates.mkdir()
+            archive = subprocess.check_output(["git","-C",str(SRC),"archive","19528c60277eadc054e959d9228c98c60b4580d8","mail-stack","scripts/console-release.mjs"])
+            subprocess.run(["tar","-xf","-","-C",str(templates)],input=archive,check=True)
             subprocess.check_call([sys.executable, str(SRC / "scripts/package-oci7.py"),
-                                   "--source", str(SRC), "--out", str(kit),
+                                   "--source", str(templates), "--out", str(kit),
                                    "--api", m.IMAGE + "@sha256:" + "1" * 64,
                                    "--postgres", m.IMAGE.replace("-api", "-postgres") +
                                    "@sha256:" + "2" * 64])

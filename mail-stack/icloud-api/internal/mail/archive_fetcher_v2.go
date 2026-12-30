@@ -22,6 +22,8 @@ import (
 	"icloud-api/internal/domain"
 )
 
+var errInvalidArchiveMIME = errors.New("invalid staged MIME")
+
 type archiveCandidate struct {
 	uid          uint32
 	internalDate time.Time
@@ -179,7 +181,7 @@ func (f *Fetcher) fetchArchiveIncremental(
 	}
 
 	candidates, err := fetchArchiveCandidateHeaders(
-		client, uids, aliasAddresses, account, settings,
+		client, uids, aliasAddresses, account, settings, &result.DeliveryGaps,
 	)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -203,6 +205,10 @@ func (f *Fetcher) fetchArchiveIncremental(
 			return failure, err
 		}
 		archived, err := fetchArchivedMessage(client, candidate, account.ID, mailbox.UIDValidity, syncedAt, settings)
+		if errors.Is(err, errInvalidArchiveMIME) {
+			result.DeliveryGaps = append(result.DeliveryGaps, domain.DeliveryGap{UID: candidate.uid, Reason: domain.GapMIME})
+			continue
+		}
 		if err != nil {
 			return failure, err
 		}
@@ -674,6 +680,7 @@ func fetchArchiveCandidateHeaders(
 	aliases map[string][]int64,
 	account domain.Account,
 	settings fetchSettings,
+	gaps *[]domain.DeliveryGap,
 ) ([]archiveCandidate, error) {
 	fields := recipientHeaderFieldsForFetch()
 	fields = append(fields, "Message-ID", "Date", "From", "Subject")
@@ -733,7 +740,12 @@ func fetchArchiveCandidateHeaders(
 				if readErr != nil {
 					return nil, fmt.Errorf("read candidate header: %w", readErr)
 				}
-				_, _ = io.Copy(io.Discard, item.Literal)
+				if _, err := io.Copy(io.Discard, item.Literal); err != nil {
+					return nil, fmt.Errorf("drain candidate header: %w", err)
+				}
+				if !headerTruncated && int64(len(header)) != item.Literal.Size() {
+					return nil, fmt.Errorf("short candidate header: %w", io.ErrUnexpectedEOF)
+				}
 				if len(header) > settings.maxHeaderBytes {
 					header = header[:settings.maxHeaderBytes]
 					headerTruncated = true
@@ -747,23 +759,16 @@ func fetchArchiveCandidateHeaders(
 			return nil, fmt.Errorf("fetch candidate headers returned duplicate UID %d", candidate.uid)
 		}
 		seen[candidate.uid] = struct{}{}
-		if headerTruncated || len(header) == 0 {
-			continue
+		if len(header) == 0 {
+			// A successful tagged FETCH with no literal must not acknowledge
+			// this UID. Retry through the normal bounded transport policy.
+			return nil, fmt.Errorf("missing candidate header: %w", io.ErrUnexpectedEOF)
 		}
-		parsedHeader, err := stdmail.ReadMessage(bytes.NewReader(header))
-		if err != nil {
-			continue
+		reason := assignArchiveHeader(&candidate, header, headerTruncated, aliases, account, settings)
+		if reason != "" {
+			*gaps = append(*gaps, domain.DeliveryGap{UID: candidate.uid, Reason: reason})
 		}
-		candidate.aliasIDs, _ = classifyArchiveRecipientAliases(parsedHeader.Header, aliases, account, settings.allowWeakRecipientHeaders)
 		if len(candidate.aliasIDs) == 0 {
-			continue
-		}
-		candidate.parsed, err = parseMIMEMessageWithOptions(
-			header,
-			defaultMIMELimits(0, defaultMetadataResultBytes),
-			true,
-		)
-		if err != nil {
 			continue
 		}
 		if candidate.internalDate.IsZero() {
@@ -774,8 +779,35 @@ func fetchArchiveCandidateHeaders(
 	if err := command.Close(); err != nil {
 		return nil, fmt.Errorf("fetch candidate headers: %w", err)
 	}
+	// SEARCH and FETCH can race with EXPUNGE. Rediscover the window
+	// before moving the cursor, even when FETCH returned tagged OK.
+	if len(seen) != len(requested) {
+		return nil, fmt.Errorf("incomplete candidate header response: %w", io.ErrUnexpectedEOF)
+	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].uid < candidates[j].uid })
 	return candidates, nil
+}
+
+// Deterministic parse or routing failures belong in the same transaction as
+// the cursor. They must neither stall the mailbox nor disappear silently.
+func assignArchiveHeader(candidate *archiveCandidate, header []byte, truncated bool, aliases map[string][]int64, account domain.Account, settings fetchSettings) string {
+	if truncated {
+		return domain.GapHeader
+	}
+	h, err := stdmail.ReadMessage(bytes.NewReader(header))
+	if err != nil {
+		return domain.GapHeader
+	}
+	ids, reason := routeArchiveHeader(h.Header, aliases, account, settings)
+	if len(ids) == 0 {
+		return reason
+	}
+	parsed, err := parseMIMEMessageWithOptions(header, defaultMIMELimits(0, defaultMetadataResultBytes), true)
+	if err != nil {
+		return domain.GapHeader
+	}
+	candidate.parsed, candidate.aliasIDs = parsed, ids
+	return ""
 }
 
 func classifyArchiveRecipientAliases(
@@ -900,6 +932,12 @@ func fetchArchivedMessage(
 				if item.Literal == nil {
 					continue
 				}
+				if found {
+					if temporaryPath != "" {
+						_ = os.Remove(temporaryPath)
+					}
+					return domain.ArchivedMessage{}, fmt.Errorf("duplicate archived MIME literal for UID %d", candidate.uid)
+				}
 				found = true
 				literalSize = item.Literal.Size()
 				if messageExceedsArchiveLimit(literalSize, settings.maxMessageBytes) {
@@ -927,8 +965,11 @@ func fetchArchivedMessage(
 		}
 		return domain.ArchivedMessage{}, fmt.Errorf("fetch archived message UID %d: %w", candidate.uid, err)
 	}
-	if !found {
-		return domain.ArchivedMessage{}, fmt.Errorf("fetch archived message UID %d returned no literal", candidate.uid)
+	if !found || literalSize <= 0 {
+		if temporaryPath != "" {
+			_ = os.Remove(temporaryPath)
+		}
+		return domain.ArchivedMessage{}, fmt.Errorf("fetch archived message UID %d returned no literal: %w", candidate.uid, io.ErrUnexpectedEOF)
 	}
 	if archived.ContentState == domain.ArchiveContentOversized {
 		if temporaryPath != "" {
@@ -950,13 +991,22 @@ func fetchArchivedMessage(
 	limits := defaultMIMELimits(int64(settings.maxBodyBytes), int64(settings.maxParsedMessageBytes))
 	parsed, parseErr := parseMIMEMessageReader(file, literalSize, limits)
 	closeErr := file.Close()
-	if parseErr != nil {
-		_ = os.Remove(temporaryPath)
-		return domain.ArchivedMessage{}, parseErr
-	}
 	if closeErr != nil {
 		_ = os.Remove(temporaryPath)
 		return domain.ArchivedMessage{}, closeErr
+	}
+	if parseErr != nil {
+		_ = os.Remove(temporaryPath)
+		// Only a complete, successfully staged literal can have a permanent
+		// MIME failure. Preserve the cursor on any disk or transfer fault.
+		var diskErr *os.PathError
+		if errors.As(parseErr, &diskErr) {
+			return domain.ArchivedMessage{}, diskErr
+		}
+		if candidate.rawSize > 0 && candidate.rawSize != literalSize {
+			return domain.ArchivedMessage{}, fmt.Errorf("inconsistent MIME size: %w", io.ErrUnexpectedEOF)
+		}
+		return domain.ArchivedMessage{}, errInvalidArchiveMIME
 	}
 	projectParsedArchiveContent(&archived, parsed)
 	archived.OTP = ExtractOTP(parsed.subject, parsed.textBody, parsed.htmlBody)
@@ -999,7 +1049,7 @@ func writeArchiveLiteral(directory string, literal imapv2.LiteralReader, expecte
 	digest := sha256.New()
 	written, err := io.Copy(io.MultiWriter(file, digest), literal)
 	if err == nil && written != expected {
-		err = fmt.Errorf("MIME literal size changed: wrote %d of %d bytes", written, expected)
+		err = fmt.Errorf("MIME literal size changed: wrote %d of %d bytes: %w", written, expected, io.ErrUnexpectedEOF)
 	}
 	if err == nil {
 		err = file.Sync()

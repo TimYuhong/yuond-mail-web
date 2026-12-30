@@ -2,6 +2,7 @@
 # Disposable hosted AMD64 runner ONLY. Never package this file or its data.
 set +x
 set -euo pipefail
+[[ $# == 0 || ( $# == 1 && $1 == v701 ) ]] || exit 2
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted &&
    $GITHUB_REPOSITORY == TimYuhong/yuond-mail-web && $GITHUB_EVENT_NAME == push &&
    $GITHUB_REF == refs/heads/migration/yuond-v7-inbox && $RUNNER_OS == Linux && $ARCH == amd64 &&
@@ -117,8 +118,94 @@ services:
 YML
 docker compose -f /home/web/docker-compose.yml up -d
 migrate preflight
-migrate prepare --offline
+if [[ ${1:-} == v701 ]]; then migrate prepare; else migrate prepare --offline; fi
 migrate pull
+if [[ ${1:-} == v701 ]]; then
+  # This disposable host models the deployed V7.0.0. Boot the issued digest
+  # on its original volumes, including the legacy weak-header override.
+  plan=/etc/yuond/v7-host/compose.json
+  wrapper=/opt/maddy/run-prune.sh
+  api=yuond-v7-api
+  patchdir=$RUNNER_TEMP/patch/scripts/v7-host
+  change() { sudo python3 -B "$patchdir/upgrade701.py" "$@"; }
+  identity() { docker inspect -f '{{.Id}} {{.Image}}' "$@"; }
+  assert_prune_refused() {
+    local message
+    if message=$(change "$@" 2>&1); then echo "Unsafe retention activation" >&2; exit 1; fi
+    printf '%s\n' "$message" | grep -F '三天清理只读验收失败'
+  }
+  static_site=/home/web/html/yuond-mail-web
+  sudo cp -a "$kit/dist/." "$static_site/"
+  config_hashes() {
+    sudo sha256sum "$plan" "$wrapper" /home/web/conf.d/*.conf
+    sudo find "$static_site" -type f -exec sha256sum {} + | LC_ALL=C sort
+  }
+  sudo python3 -B - "$plan" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+spec = json.loads(path.read_text())
+spec["services"]["yuond-v7-api"]["environment"]["ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS"] = "true"
+path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n")
+PY
+  sudo tee "$wrapper" >/dev/null <<'SH'
+#!/bin/bash
+set -eu
+umask 077
+exec /usr/bin/python3 -B /opt/yuond/v7.0.0/scripts/v7-host/check-prune.py --days 3
+SH
+  sudo chmod 0755 "$wrapper"
+  docker stop -t 60 uapi-mail-viewer icloud-api >/dev/null
+  sudo docker compose --env-file /dev/null -p yuond-v7 -f "$plan" up -d \
+    --no-deps --no-build --pull never --wait --wait-timeout 120 "$api"
+  migrate status
+  original=$(identity "$api")
+  dependencies=$(identity "$pg" maddy nginx icloud-api uapi-mail-viewer)
+  config=$(config_hashes)
+  assert_restored() {
+    test "$original" = "$(identity "$api")"
+    test "$dependencies" = "$(identity "$pg" maddy nginx icloud-api uapi-mail-viewer)"
+    test "$config" = "$(config_hashes)"
+    test "$(docker inspect -f '{{.State.Health.Status}}' "$api")" = healthy
+    docker exec "$api" sh -ec 'test "$ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS" = true'
+    docker exec "$api" /app/mail-check --timeout=30s | jq -e .ok
+    curl -fsS http://127.0.0.1:20017/html -o /dev/null
+  }
+  assert_restored
+  change check
+  change upgrade --maintenance
+  change upgrade --maintenance
+  change status
+  test "$original" = "$(identity yuond-v700-standby)"
+  test "$(docker inspect -f '{{.State.Status}}' yuond-v700-standby)" = exited
+  test "$dependencies" = "$(identity "$pg" maddy nginx icloud-api uapi-mail-viewer)"
+  test "$(docker inspect -f '{{.Image}}' "$api")" = "$(docker image inspect -f '{{.Id}}' "$API@$DIGEST")"
+  docker exec "$api" sh -ec '
+    test "$ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS" = false
+    test "$ICLOUD_API_MADDY_CATCHALL" = true
+    test "$MADDY_IMAP_HOST" = 127.0.0.1
+    test "$MADDY_IMAP_SNI" = mail.example.test
+    test "$MADDY_IMAP_PORT" = 993
+    printf "701\n" >/app/mail-archive/.ci_v701'
+  sql -c 'CREATE TABLE ci_v701_probe(val int); INSERT INTO ci_v701_probe VALUES (701);'
+  # An empty Maddy inventory must never arm deletion. Exercise this both as
+  # an operator after the cut and as a required automatic release gate.
+  change disable-prune
+  assert_prune_refused enable-prune
+  sudo grep -Fqx "exec /usr/bin/python3 -B $patchdir/check-prune.py --days 3" "$wrapper"
+  echo 'Removing the active API to simulate a lost candidate'
+  docker rm -f "$api" >/dev/null
+  change rollback --maintenance
+  change rollback --maintenance
+  assert_restored
+  test "$(sql -c 'SELECT val FROM ci_v701_probe')" = 701
+  test "$(docker exec "$api" cat /app/mail-archive/.ci_v701)" = 701
+  assert_prune_refused upgrade --maintenance --enable-prune
+  change status | grep -Fx 'phase restored'
+  assert_restored
+  test "$(sql -c 'SELECT val FROM ci_v701_probe')" = 701
+  echo 'V7.0.0 -> V7.0.1 -> V7.0.0 passed. Same PG, image, container, new data and cron. Failed gate recovered.'
+  exit 0
+fi
 keydir=$(docker volume inspect -f '{{.Mountpoint}}' icloud-api_icloud_api_keys)
 site stage --admin-file "$keydir/admin-path"
 pgid=$(docker inspect -f '{{.Id}}' "$pg")

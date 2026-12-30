@@ -1,13 +1,15 @@
-// Command mail-prune removes old Maddy INBOX mail with a positive archive
-// or sync proof. The scheduled path requires exact UID expunge support.
+// Command mail-prune removes only old, positively archived Maddy messages.
+// It never expunges the entire INBOX.
 package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -23,20 +25,21 @@ type policy struct {
 	dry, requirePlus bool
 }
 type outcome struct {
-	matched, deleted int
-	validity         uint32
-	skipped          string
+	matched, deleted, retained int
+	validity                   uint32
+	skipped                    string
 }
 
 // A proof belongs to a single already authenticated local account. It only
-// covers UIDs in this mailbox generation. Explicit denials outrank the cursor.
+// covers UIDs in this mailbox generation. A cursor is an upper bound, never
+// evidence of a successful delivery. Unmatched mail advances cursors too.
 type proof struct {
 	cursor            imap.UID
 	archived, blocked map[imap.UID]bool
 }
 
 func (p proof) permits(id imap.UID) bool {
-	return id != 0 && !p.blocked[id] && (p.archived[id] || id <= p.cursor)
+	return id != 0 && id <= p.cursor && !p.blocked[id] && p.archived[id]
 }
 
 func (p proof) selectBatch(batch []imap.UID) (imap.UIDSet, int) {
@@ -83,22 +86,50 @@ func uidSearch(c *imapclient.Client, criteria *imap.SearchCriteria) (imap.UIDSet
 	return ids, nil
 }
 
-// A mailbox-wide EXPUNGE is available only to the legacy direct CLI. Even
-// there, refuse if *any* previously deleted UID is outside the verified set.
-func checkDeleted(c *imapclient.Client, allowed imap.UIDSet, afterStore bool) error {
-	set, err := uidSearch(c, &imap.SearchCriteria{Flag: []imap.Flag{imap.FlagDeleted}})
-	if err != nil {
-		return err
+const stagingPrefix = "YuondPrune-"
+
+var errStage = errors.New("prune staging folder needs inspection")
+
+// MOVE is an IMAP server operation on a UID set, not a client-side COPY plus
+// mailbox-wide EXPUNGE. Only discard a new, empty, randomly named folder after
+// its generation, UID allocation, count and source disappearance all agree.
+// On interruption leave the folder as evidence; never reuse or sweep it.
+func moveVerified(ctx context.Context, c *imapclient.Client, selected imap.UIDSet, count int, recheck func() error) error {
+	if len(selected) == 0 || selected.Dynamic() || !c.Caps().Has(imap.CapMove) {
+		return errors.New("native UID MOVE unavailable")
 	}
-	if afterStore && set.String() != allowed.String() {
-		return errors.New("deleted UIDs changed, inspect marked mail")
+	box := stagingPrefix + rand.Text()
+	if err := c.Create(box, nil).Wait(); err != nil {
+		return errors.New("cannot create prune staging folder")
 	}
-	return walk(set, func(id imap.UID) error {
-		if !allowed.Contains(id) {
-			return errors.New("unrelated deleted mail")
-		}
-		return nil
-	})
+	stats := &imap.StatusOptions{NumMessages: true, UIDNext: true, UIDValidity: true}
+	initial, err := c.Status(box, stats).Wait()
+	if err != nil || initial.UIDValidity == 0 || initial.NumMessages == nil || *initial.NumMessages != 0 || initial.UIDNext != 1 {
+		return errStage
+	}
+	// go-imap synthesizes unsafe fallback operations when MOVE isn't advertised.
+	// Check the active client's negotiated capabilities immediately before use.
+	if ctx.Err() != nil || !c.Caps().Has(imap.CapMove) {
+		return errStage
+	}
+	if _, err := c.Move(selected, box).Wait(); err != nil {
+		return errStage
+	}
+	remaining, err := uidSearch(c, &imap.SearchCriteria{UID: []imap.UIDSet{selected}})
+	if err != nil || len(remaining) != 0 {
+		return errStage
+	}
+	if err := recheck(); err != nil {
+		return errors.Join(errStage, err)
+	}
+	post, err := c.Status(box, stats).Wait()
+	if err != nil || post.UIDValidity != initial.UIDValidity || post.NumMessages == nil || int(*post.NumMessages) != count || post.UIDNext != imap.UID(count+1) || ctx.Err() != nil {
+		return errStage
+	}
+	if err := c.Delete(box).Wait(); err != nil {
+		return errStage
+	}
+	return nil
 }
 
 func prune(ctx context.Context, c *imapclient.Client, p policy, verify evidence) (outcome, error) {
@@ -124,12 +155,24 @@ func prune(ctx context.Context, c *imapclient.Client, p policy, verify evidence)
 		result.skipped = "UIDPLUS required"
 		return result, nil
 	}
+	if !plus && !caps.Has(imap.CapMove) {
+		result.skipped = "no exact UID removal available"
+		return result, nil
+	}
+	// A previous interrupted MOVE may have put the only accessible copy there.
+	// Never combine it with this run, even if this run has no candidates.
+	folders, err := c.List("", stagingPrefix+"*", nil).Collect()
+	if err != nil {
+		return result, errors.New("cannot check prune staging folders")
+	}
+	if len(folders) != 0 {
+		return result, errStage
+	}
 	candidates, err := uidSearch(c, &imap.SearchCriteria{Before: p.before})
 	if err != nil {
 		return result, err
 	}
 	var batch []imap.UID
-	var fallback imap.UIDSet
 	flush := func() error {
 		if len(batch) == 0 {
 			return nil
@@ -137,25 +180,47 @@ func prune(ctx context.Context, c *imapclient.Client, p policy, verify evidence)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		proof, err := verify(ctx, box.UIDValidity, batch)
+		evidence, err := verify(ctx, box.UIDValidity, batch)
 		if err != nil {
 			return err
 		}
-		selected, count := proof.selectBatch(batch)
+		selected, count := evidence.selectBatch(batch)
+		result.retained += len(batch) - count
+		checked := batch
 		batch = batch[:0]
 		result.matched += count
 		if count == 0 || p.dry {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if !plus {
-			fallback.AddSet(selected)
-			return nil
-		}
-		if err := mark(c, selected); err != nil {
-			return err
-		}
-		if err := c.UIDExpunge(selected).Close(); err != nil {
-			return errors.New("UID EXPUNGE failed, inspect marked mail")
+			err := moveVerified(ctx, c, selected, count, func() error {
+				current, err := verify(ctx, box.UIDValidity, checked)
+				if err != nil {
+					return err
+				}
+				again, _ := current.selectBatch(checked)
+				if again.String() != selected.String() {
+					return errChanged
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		} else {
+			if err := mark(c, selected); err != nil {
+				return err
+			}
+			if err := c.UIDExpunge(selected).Close(); err != nil {
+				return errors.New("UID EXPUNGE failed, inspect marked mail")
+			}
+			remaining, err := uidSearch(c, &imap.SearchCriteria{UID: []imap.UIDSet{selected}})
+			if err != nil || len(remaining) != 0 {
+				return errors.New("UID removal unconfirmed")
+			}
 		}
 		result.deleted += count
 		return nil
@@ -173,35 +238,7 @@ func prune(ctx context.Context, c *imapclient.Client, p policy, verify evidence)
 	if err == nil {
 		err = flush()
 	}
-	if err != nil || len(fallback) == 0 {
-		return result, err
-	}
-	if err = checkDeleted(c, fallback, false); err != nil {
-		return result, err
-	}
-	err = walk(fallback, func(id imap.UID) error {
-		batch = append(batch, id)
-		if len(batch) < size {
-			return nil
-		}
-		err := mark(c, imap.UIDSetNum(batch...))
-		batch = batch[:0]
-		return err
-	})
-	if err == nil && len(batch) > 0 {
-		err = mark(c, imap.UIDSetNum(batch...))
-	}
-	if err != nil {
-		return result, err
-	}
-	if err = checkDeleted(c, fallback, true); err != nil {
-		return result, err
-	}
-	if err = c.Expunge().Close(); err != nil {
-		return result, errors.New("EXPUNGE failed, inspect marked mail")
-	}
-	result.deleted = result.matched
-	return result, nil
+	return result, err
 }
 
 func mark(c *imapclient.Client, set imap.UIDSet) error {
@@ -213,6 +250,22 @@ func mark(c *imapclient.Client, set imap.UIDSet) error {
 		return errors.New("UID STORE failed")
 	}
 	return nil
+}
+
+// A server can asynchronously change capabilities between a capability check
+// and go-imap's own MOVE implementation. Fail the connection before go-imap
+// can emit its fallback UID COPY, or a mailbox-wide EXPUNGE or CLOSE.
+// go-imap starts every command on a fresh buffer and flushes at command end.
+type exactConn struct{ net.Conn }
+
+var forbidden = regexp.MustCompile(`(?im)^[^ \r\n]+ (?:EXPUNGE|CLOSE|(?:UID )?COPY)(?:[ \r\n]|$)`)
+
+func (c exactConn) Write(p []byte) (int, error) {
+	if forbidden.Match(p) {
+		c.Close()
+		return 0, errors.New("unsafe IMAP fallback blocked")
+	}
+	return c.Conn.Write(p)
 }
 
 func runMailbox(ctx context.Context, cfg relay.Config, user, pass string, p policy, verify evidence) (outcome, error) {
@@ -227,7 +280,7 @@ func runMailbox(ctx context.Context, cfg relay.Config, user, pass string, p poli
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	c := imapclient.New(conn, nil)
+	c := imapclient.New(exactConn{conn}, nil)
 	defer c.Close()
 	if err = c.Login(user, pass).Wait(); err != nil {
 		return outcome{}, errors.New("IMAP authentication failed")

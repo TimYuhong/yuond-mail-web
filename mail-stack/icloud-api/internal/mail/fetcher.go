@@ -46,6 +46,7 @@ type Fetcher struct {
 	MaxBodyBytes              int
 	MaxParsedMessageBytes     int
 	AllowWeakRecipientHeaders bool
+	MaddyCatchall             domain.MaddyCatchall
 	// ArchiveTempDir receives complete MIME literals before the store publishes
 	// them atomically into the archive tree.
 	ArchiveTempDir string
@@ -93,6 +94,7 @@ type fetchSettings struct {
 	maxBodyBytes              int
 	maxParsedMessageBytes     int
 	allowWeakRecipientHeaders bool
+	maddyCatchall             domain.MaddyCatchall
 	now                       func() time.Time
 	archiveTempDir            string
 }
@@ -141,6 +143,7 @@ func (f *Fetcher) settings() fetchSettings {
 		settings.maxParsedMessageBytes = parsedMessageBaseBytes
 	}
 	settings.allowWeakRecipientHeaders = f.AllowWeakRecipientHeaders
+	settings.maddyCatchall = f.MaddyCatchall
 	settings.archiveTempDir = strings.TrimSpace(f.ArchiveTempDir)
 	if f.now != nil {
 		settings.now = f.now

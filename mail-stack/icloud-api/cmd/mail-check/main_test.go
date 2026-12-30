@@ -131,6 +131,14 @@ func TestCheckPostgres(t *testing.T) {
 	if r.Queue.Pending != 2 || r.Queue.Retries != 1 || r.HistoricalReads != 1 || r.HistoricalVault != 1 || r.SampledReads != 2 || r.SampledVault != 2 || r.SampledAliases != 2 {
 		t.Fatalf("bad counts: %+v", r)
 	}
+	query(`INSERT INTO mail_delivery_gaps (account_id,uid_validity,upstream_uid,reason,observed_at)
+ VALUES (1,1,3,'invalid_header',1),(2,1,4,'recipient_conflict',1),(1,1,5,'unmatched',1),(1,1,6,'invalid_mime',1)`)
+	if gaps := check(""); gaps.DeliveryGaps != 4 || gaps.InvalidMIME != 1 || gaps.InvalidHeaders != 1 || gaps.RoutingConflicts != 1 || gaps.UnmatchedRecipients != 1 {
+		t.Fatalf("bad delivery gap counts: %+v", gaps)
+	}
+	check("delivery_gaps", "--require-no-gaps")
+	query("DELETE FROM mail_delivery_gaps")
+	check("", "--require-no-gaps")
 	if !check("event_backlog", "--max-pending=1").Queue.LowerBound {
 		t.Fatal("backlog overflow not marked")
 	}

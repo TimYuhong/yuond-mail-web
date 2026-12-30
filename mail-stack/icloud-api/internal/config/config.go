@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"icloud-api/internal/domain"
 	"icloud-api/internal/store"
 )
 
@@ -46,6 +47,7 @@ type Config struct {
 	MaxMessageBytes           int64
 	MaxBodyBytes              int64
 	AllowWeakRecipientHeaders bool
+	MaddyCatchall             domain.MaddyCatchall
 	TrustedProxies            []string
 	GinMode                   string
 	Timezone                  *time.Location
@@ -96,6 +98,28 @@ func Load() (Config, error) {
 	}
 	if cfg.AllowWeakRecipientHeaders, err = envBool("ICLOUD_API_ALLOW_WEAK_RECIPIENT_HEADERS", false); err != nil {
 		return Config{}, err
+	}
+	enabled, err := envBool("ICLOUD_API_MADDY_CATCHALL", false)
+	if err != nil {
+		return Config{}, err
+	}
+	if enabled {
+		if cfg.AllowWeakRecipientHeaders {
+			return Config{}, fmt.Errorf("ICLOUD_API_MADDY_CATCHALL 与全局弱收件人匹配不能同时启用")
+		}
+		port, err := envInt("MADDY_IMAP_PORT", 993)
+		if err != nil {
+			return Config{}, err
+		}
+		host, _, err := domain.NormalizeIMAPEndpoint(os.Getenv("MADDY_IMAP_HOST"), port)
+		if err != nil {
+			return Config{}, fmt.Errorf("MADDY_IMAP_HOST 或端口无效: %w", err)
+		}
+		sni, _, err := domain.NormalizeIMAPEndpoint(os.Getenv("MADDY_IMAP_SNI"), port)
+		if err != nil {
+			return Config{}, fmt.Errorf("MADDY_IMAP_SNI 无效: %w", err)
+		}
+		cfg.MaddyCatchall = domain.MaddyCatchall{Host: host, ServerName: sni, Port: port}
 	}
 	if cfg.SessionTTL, err = envDuration("ICLOUD_API_SESSION_TTL", 8*time.Hour); err != nil {
 		return Config{}, err

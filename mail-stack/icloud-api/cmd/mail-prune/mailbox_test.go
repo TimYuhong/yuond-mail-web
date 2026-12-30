@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"strings"
@@ -15,8 +16,8 @@ import (
 )
 
 type peer struct {
-	plain, noUV                 bool
-	matches, stray, fail, after string
+	plain, noUV          bool
+	matches, fail, after string
 }
 
 func (s peer) run(t *testing.T, p policy, verify evidence) (outcome, error, string) {
@@ -32,7 +33,6 @@ func (s peer) run(t *testing.T, p policy, verify evidence) (outcome, error, stri
 		}
 		fmt.Fprintf(remote, "* PREAUTH [CAPABILITY %s] test\r\n", caps)
 		var wire strings.Builder
-		marked := false
 		scanner := bufio.NewScanner(remote)
 		for scanner.Scan() {
 			tag, cmd, _ := strings.Cut(scanner.Text(), " ")
@@ -51,15 +51,10 @@ func (s peer) run(t *testing.T, p policy, verify evidence) (outcome, error, stri
 				}
 			case strings.HasPrefix(cmd, "UID SEARCH BEFORE "):
 				fmt.Fprintf(remote, "* SEARCH%s\r\n", s.matches)
-			case cmd == "UID SEARCH DELETED":
-				deleted := s.stray
-				if marked {
-					deleted = s.after
-				}
-				fmt.Fprintf(remote, "* SEARCH%s\r\n", deleted)
-			case strings.HasPrefix(cmd, "UID STORE "):
-				marked = true
-			case cmd == "EXPUNGE", strings.HasPrefix(cmd, "UID EXPUNGE "):
+			case strings.HasPrefix(cmd, "UID SEARCH UID "):
+				fmt.Fprintf(remote, "* SEARCH%s\r\n", s.after)
+			case strings.HasPrefix(cmd, "LIST "), strings.HasPrefix(cmd, "UID STORE "):
+			case strings.HasPrefix(cmd, "UID EXPUNGE "):
 				fmt.Fprint(remote, "* 1 EXPUNGE\r\n")
 			default:
 				t.Errorf("unexpected command %q", cmd)
@@ -68,7 +63,7 @@ func (s peer) run(t *testing.T, p policy, verify evidence) (outcome, error, stri
 		}
 		done <- wire.String()
 	}()
-	c := imapclient.New(local, nil)
+	c := imapclient.New(exactConn{local}, nil)
 	if err := c.WaitGreeting(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +78,13 @@ func fixed(_ context.Context, uv uint32, ids []imap.UID) (proof, error) {
 	if uv != 42 || len(ids) > 2 {
 		return proof{}, errProof
 	}
-	return proof{cursor: 3, blocked: map[imap.UID]bool{2: true}, archived: map[imap.UID]bool{5: true}}, nil
+	return proof{cursor: 5, blocked: map[imap.UID]bool{2: true}, archived: map[imap.UID]bool{1: true, 2: true, 3: true, 5: true, 6: true}}, nil
 }
 
 func TestIMAP(t *testing.T) {
 	s := peer{matches: " 1 2 3 4 5 6"}
 	got, err, wire := s.run(t, sample, fixed)
-	if err != nil || got.matched != 3 || got.deleted != 3 || !strings.Contains(wire, "UID SEARCH BEFORE \"13-Dec-2025\"\n") {
+	if err != nil || got.matched != 3 || got.deleted != 3 || got.retained != 3 || !strings.Contains(wire, "UID SEARCH BEFORE \"13-Dec-2025\"\n") {
 		t.Fatalf("%+v %v\n%s", got, err, wire)
 	}
 	if strings.Count(wire, "UID STORE ") != 3 || strings.Count(wire, "UID EXPUNGE ") != 3 {
@@ -114,9 +109,8 @@ func TestIMAPFailClosed(t *testing.T) {
 		server                peer
 		reject, require, fail bool
 	}{
-		{"stray deleted", peer{matches: " 1", plain: true, stray: " 9"}, false, false, true},
-		{"fallback check error", peer{matches: " 1", plain: true, fail: "UID SEARCH DELETED"}, false, false, true},
-		{"malformed deleted", peer{matches: " 1", plain: true, stray: " 1 foo"}, false, false, true},
+		{"no exact removal", peer{matches: " 1", plain: true}, false, false, false},
+		{"cannot list staging", peer{matches: " 1", fail: "LIST"}, false, false, true},
 		{"incomplete proof", peer{matches: " 1"}, true, false, true},
 		{"UIDPLUS required", peer{matches: " 1", plain: true}, false, true, false},
 		{"missing UIDVALIDITY", peer{matches: " 1", noUV: true}, false, false, false},
@@ -144,15 +138,11 @@ func TestIMAPFailClosed(t *testing.T) {
 			t.Fatalf("%+v %v\n%s", result, err, wire)
 		}
 	}
-	for _, changed := range []string{"", " 1 9", " 1 foo"} {
-		result, err, wire := (peer{plain: true, matches: " 1", after: changed}).run(t, sample, fixed)
-		if err == nil || result.deleted != 0 || strings.Contains(wire, "EXPUNGE") {
-			t.Fatalf("post-STORE race: %+v %v %s", result, err, wire)
+	for _, changed := range []string{" 1", " 1 9", " 1 foo"} {
+		result, err, wire := (peer{matches: " 1", after: changed}).run(t, sample, fixed)
+		if err == nil || result.deleted != 0 || strings.Contains(wire, "\nEXPUNGE") {
+			t.Fatalf("post-EXPUNGE verification: %+v %v %s", result, err, wire)
 		}
-	}
-	result, err, wire := (peer{plain: true, matches: " 1 2 3 4 5", after: " 1 3 5"}).run(t, sample, fixed)
-	if err != nil || result.deleted != 3 || strings.Count(wire, "UID SEARCH DELETED") != 2 || !strings.HasSuffix(wire, "\nEXPUNGE\n") {
-		t.Fatalf("%+v %v\n%s", result, err, wire)
 	}
 }
 
@@ -201,7 +191,7 @@ func FuzzRetention(f *testing.F) {
 			t.Fatal("wildcard")
 		}
 		for i := 1; i < len(states); i++ {
-			allowed := states[i]%4 == 1 || states[i]%4 == 0 && uint32(i) <= cursor
+			allowed := states[i]%4 == 1 && uint32(i) <= cursor
 			if allowed {
 				count--
 			}
@@ -213,4 +203,20 @@ func FuzzRetention(f *testing.F) {
 			t.Fatal("miscounted verified UIDs")
 		}
 	})
+}
+
+func TestBlockGlobalExpunge(t *testing.T) {
+	for _, op := range []string{"EXPUNGE", "CLOSE", "UID COPY 7 YuondPrune-abc", "COPY 7 archive"} {
+		client, peer := net.Pipe()
+		_ = client.SetDeadline(time.Now().Add(time.Second))
+		n, err := (exactConn{client}).Write([]byte("T20 " + op + "\r\n"))
+		if n != 0 || err == nil {
+			t.Fatal("unsafe fallback command", op)
+		}
+		var buf [1]byte
+		if n, err := peer.Read(buf[:]); n != 0 || err != io.EOF {
+			t.Fatal("connection still usable", op)
+		}
+		peer.Close()
+	}
 }

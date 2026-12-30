@@ -36,6 +36,9 @@ export CHROMIUM="$(command -v google-chrome)"
 "$CHROMIUM" --version
 export PATH="$(pg_config --bindir):$PATH" YUOND_BROWSER_84=true YUOND_HEADFUL=true
 cd mail-stack/icloud-api
+ICLOUD_API_PRUNE_PG_TEST=true go test -mod=readonly -count=1 -v -timeout=4m ./cmd/mail-prune | tee "$dir/prune.log"
+grep -q "^--- PASS: TestMaddyPrune " "$dir/prune.log"
+grep -q "^--- PASS: TestMaddyPruneScheduled " "$dir/prune.log"
 xvfb-run -a -s '-screen 0 1920x1080x24' go test -mod=readonly -count=1 -v -timeout=8m \
   -run '^Test(BrowserDelivery84|PublicDelivery85)$' ./cmd/icloud-api | tee "$dir/browser.log"
 grep -q '^--- PASS: TestBrowserDelivery84 ' "$dir/browser.log"

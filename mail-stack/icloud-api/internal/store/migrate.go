@@ -530,6 +530,7 @@ var migrateV7ToV8 = []string{
 var schemaV8 = append(append([]string{}, schemaV7...), migrateV7ToV8...)
 
 var sqliteSchemaConvergence = []string{
+	deliveryGapTable,
 	// Mailbox settings live in a side table so upgrading an existing v7
 	// database never rewrites the heavily used accounts table. Missing rows are
 	// interpreted as the historical iCloud mode by account reads.
@@ -1609,6 +1610,7 @@ var postgresMigrateV3ToV4 = []string{
 }
 
 var postgresSchemaConvergence = []string{
+	deliveryGapTable,
 	// See the SQLite convergence note above. This side table is intentionally
 	// created with IF NOT EXISTS so convergence can repair an interrupted v8
 	// migration without a destructive accounts-table rewrite.

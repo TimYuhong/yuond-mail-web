@@ -1281,6 +1281,9 @@ func (m *Manager) syncAccountLocked(
 	if err := m.repo.ApplyMailboxSync(ctx, accountID, account.UpdatedAt, enabled, result, now); err != nil {
 		return fmt.Errorf("批量保存 IMAP 同步结果: %w", err)
 	}
+	if len(result.DeliveryGaps) > 0 {
+		m.logSyncFlow(ctx, slog.LevelWarn, "发现未归档的候选邮件，请检查收件匹配与邮件头", accountID, trigger, "delivery_gaps", saving, slog.Int("gap_count", len(result.DeliveryGaps)))
+	}
 	m.logSyncFlow(
 		ctx,
 		slog.LevelDebug,
