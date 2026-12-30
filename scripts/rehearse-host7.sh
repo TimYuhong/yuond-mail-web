@@ -132,7 +132,11 @@ if [[ ${1:-} == v701 ]]; then
   assert_prune_refused() {
     local message
     if message=$(change "$@" 2>&1); then echo "Unsafe retention activation" >&2; exit 1; fi
-    printf '%s\n' "$message" | grep -F '三天清理只读验收失败'
+    printf '%s\n' "$message"
+    if ! grep -Fq '三天清理只读验收失败' <<< "$message"; then
+      change status
+      exit 1
+    fi
   }
   static_site=/home/web/html/yuond-mail-web
   sudo cp -a "$kit/dist/." "$static_site/"
@@ -198,7 +202,10 @@ SH
   change rollback --maintenance
   assert_restored
   test "$(sql -c 'SELECT val FROM ci_v701_probe')" = 701
+  echo 'PostgreSQL sentinel survived'
   test "$(docker exec "$api" cat /app/mail-archive/.ci_v701)" = 701
+  echo 'Archive sentinel survived'
+  change check --enable-prune
   assert_prune_refused upgrade --maintenance --enable-prune
   change status | grep -Fx 'phase restored'
   assert_restored

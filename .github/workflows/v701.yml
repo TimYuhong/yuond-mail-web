@@ -60,7 +60,7 @@ jobs:
             test "$remote" = "$(docker image inspect -f '{{.Id}}' "$ref")"
           else
             grep -Eqi 'not found|unknown|does not exist|denied|unauthorized|403 forbidden' err || { cat err; exit 1; }
-            docker push "$ref"
+            docker push "$ref" || { sleep 10; docker push "$ref"; }
           fi
   index:
     needs: build
@@ -93,6 +93,10 @@ jobs:
           echo "CANDIDATE=$API@$d"
   rehearse:
     needs: index
+    if: >-
+      !cancelled() && github.repository == 'TimYuhong/yuond-mail-web' &&
+      (needs.index.result == 'success' ||
+       (needs.index.result == 'skipped' && contains(github.event.head_commit.message, '[host701]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -100,6 +104,19 @@ jobs:
       DIGEST: ${{ needs.index.outputs.digest }}
     steps:
       - *checkout
+      - name: Reuse the verified image only for host-kit revisions
+        run: |
+          if [[ -n "$DIGEST" ]]; then
+            echo "SOURCE=$GITHUB_SHA" >> "$GITHUB_ENV"
+          else
+            src=$(sed -n 's/^SOURCE=//p' docs/v7.0.1.lock)
+            d=$(sed -n 's/^DIGEST=//p' docs/v7.0.1.lock)
+            [[ "$src" =~ ^[0-9a-f]{40}$ && "$d" =~ ^sha256:[0-9a-f]{64}$ ]]
+            git merge-base --is-ancestor "$src" HEAD
+            git diff --exit-code "$src" HEAD -- mail-stack src mail-reader
+            echo "SOURCE=$src" >> "$GITHUB_ENV"
+            echo "DIGEST=$d" >> "$GITHUB_ENV"
+          fi
       - run: python3 -B -m unittest discover -s scripts/v7-host/tests -v
       - name: Load the released V7.0.0 host kit and the new pinned API
         env:
@@ -110,8 +127,9 @@ jobs:
           (cd "$RUNNER_TEMP"; grep -F "  $kit" SHA256SUMS-docker | sha256sum -c -)
           mkdir "$RUNNER_TEMP/offline"
           tar xzf "$RUNNER_TEMP/$kit" -C "$RUNNER_TEMP/offline"
-          bash scripts/package701.sh "$GITHUB_SHA" "$DIGEST"
+          bash scripts/package701.sh "$SOURCE" "$DIGEST"
           docker pull "$API@$DIGEST"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$API@$DIGEST")" = "$SOURCE"
       - name: Exercise the original Compose layout, upgrade and failed-container recovery
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -134,10 +152,14 @@ jobs:
           d=$(sed -n 's/^DIGEST=//p' docs/v7.0.1.lock)
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$d" =~ ^sha256:[0-9a-f]{64}$ ]]
           git merge-base --is-ancestor "$source_sha" HEAD
-          git diff --exit-code "$source_sha" HEAD -- . ':!docs/v7.0.1.lock' ':!docs/v7.0.1-results.md'
+          host_sha=$(git rev-parse HEAD^)
+          git diff --exit-code "$source_sha" HEAD -- mail-stack src mail-reader
+          git diff --exit-code "$host_sha" HEAD -- . ':!docs/v7.0.1-results.md' ':!docs/v7.0.1.lock'
           for flow in v701.yml v8-isolated.yml; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$flow/runs?event=push&head_sha=$source_sha" \
-              | jq -e --arg sha "$source_sha" 'any(.workflow_runs[]; .head_sha==$sha and .conclusion=="success" and .head_branch=="migration/yuond-v7-inbox")'
+            sha="$source_sha"
+            if [[ "$flow" == v701.yml ]]; then sha="$host_sha"; fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$sha" \
+              | jq -e --arg sha "$sha" --arg path ".github/workflows/$flow" 'any(.workflow_runs[]; .head_sha==$sha and .path==$path and .conclusion=="success" and .head_branch=="migration/yuond-v7-inbox")'
           done
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           digest() {
@@ -158,7 +180,7 @@ jobs:
           test "$(digest "$ref")" = "$d"
           echo "PUBLISHED=$API@$d"
           cd "$RUNNER_TEMP"
-          gh release create v7.0.1 --repo "$GITHUB_REPOSITORY" --target "$source_sha" --latest=false \
+          gh release create v7.0.1 --repo "$GITHUB_REPOSITORY" --target "$host_sha" --latest=false \
             --title 'V7.0.1 · 收件归属、漏信检测和安全清理' --notes-file "$GITHUB_WORKSPACE/docs/v7.0.1-results.md" \
             yuond-v7.0.1-host.tar.gz SHA256SUMS
           gh release download v7.0.1 -R "$GITHUB_REPOSITORY" -D verify
