@@ -1,0 +1,20 @@
+# V7.2 optional replacement for just the generic mail-box location in the
+# isolated admin server. Render the same prefix. Keep the exact SSE and
+# V7.1 inbox locations, and the public/token hosts, unchanged.
+location ^~ /__ADMIN_PATH__/admin/api/v1/mail-box/ {
+    set $viewer_backend backend_mail_viewer;
+    set $viewer_route "$request_method:$uri";
+    if ($viewer_route ~ "^GET:/__ADMIN_PATH__/admin/api/v1/mail-box/(messages(/[0-9]+(/html)?)?|unread|arrival-trend|recent-arrivals)$") {
+        set $viewer_backend backend_icloud_api;
+    }
+    access_log         off;
+    proxy_pass         http://$viewer_backend;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $http_host;
+    proxy_set_header   X-Forwarded-Host "";
+    proxy_set_header   X-Real-IP $remote_addr;
+    proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    proxy_read_timeout 90s;
+}

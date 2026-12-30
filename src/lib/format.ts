@@ -83,10 +83,13 @@ export async function copyText(text: string): Promise<boolean> {
     ta.style.position = 'fixed';
     ta.style.left = '-9999px';
     document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return ok;
+    try {
+      ta.select();
+      return document.execCommand('copy');
+    } finally {
+      // A denied fallback can throw while the textarea still contains an OTP.
+      document.body.removeChild(ta);
+    }
   } catch {
     return false;
   }

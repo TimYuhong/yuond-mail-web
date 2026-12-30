@@ -241,5 +241,10 @@ async def mark_read(request, address: str, msg_id: int) -> int:
         raise HTTPException(status_code=400, detail="missing address")
     row = await main._fetch_message_row(request.app.state.pg_pool, addr, msg_id)
     aid = int(row["alias_id"])
+    # A Go open can span an alias reassignment. Never apply its write to
+    # a new recipient, even when they received the same archived message.
+    expected = getattr(request, "headers", {}).get("x-yuond-delivery-alias")
+    if expected is not None and expected != str(aid):
+        raise HTTPException(status_code=409, detail="delivery changed")
     await request.app.state.reads.amark_read(aid, [msg_id])
     return aid

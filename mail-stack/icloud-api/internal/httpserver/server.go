@@ -39,6 +39,7 @@ type Server struct {
 	seenNotify      func()
 	ready           func() bool
 	inbox           *inboxService
+	viewer          *viewerService
 
 	createNowMu    sync.Mutex
 	createNowUntil map[int64]time.Time // Zero while creation is in flight.
@@ -232,6 +233,9 @@ func (s *Server) Router() (*gin.Engine, error) {
 	s.registerAdminAPIRoutes(adminAPI)
 	if s.inbox != nil {
 		adminAPI.GET("/mail-box/inbox", s.historyInbox)
+		if s.viewer != nil {
+			s.registerViewer(adminAPI.Group("/mail-box"))
+		}
 	}
 	if adminAPI.BasePath() != legacyAdminAPIBasePath {
 		s.registerAdminAPIRoutes(router.Group(legacyAdminAPIBasePath))

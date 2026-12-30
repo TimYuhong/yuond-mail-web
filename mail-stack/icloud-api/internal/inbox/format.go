@@ -57,9 +57,18 @@ func parseCursor(raw string) (*cursor, error) {
 // The archive holds address objects and legacy bare strings. Never search
 // JSON field names or return raw invalid JSON in the sender column.
 func senderText(from string) string {
+	if label := AddressList(from); label != "" {
+		return label
+	}
+	return "-"
+}
+
+// AddressList renders archive JSON for inbox and message views. The caller
+// supplies its own empty-list label (the recipient address for a missing To).
+func AddressList(from string) string {
 	var senders []any
 	if err := json.Unmarshal([]byte(from), &senders); err != nil {
-		return "-"
+		return ""
 	}
 	parts := make([]string, 0, len(senders))
 	for _, item := range senders {
@@ -88,9 +97,6 @@ func senderText(from string) string {
 		if text != "" {
 			parts = append(parts, text)
 		}
-	}
-	if len(parts) == 0 {
-		return "-"
 	}
 	return strings.Join(parts, ", ")
 }

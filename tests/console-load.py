@@ -143,7 +143,7 @@ async def measure(client, archive, cases, workers, bursts, diagnostics):
 
 
 @asynccontextmanager
-async def endpoint(loopback, *, standard=False):
+async def endpoint(loopback, *, standard=False, viewer=False):
     if not loopback:
         yield {"transport": httpx.ASGITransport(app=main.app), "base_url": "https://inbox.test"}
         return
@@ -151,7 +151,17 @@ async def endpoint(loopback, *, standard=False):
     import uvicorn
 
     async def only_inbox(scope, receive, send):
-        if scope["type"] == "http" and scope["path"] == ROUTE and scope["method"] == "GET":
+        path = scope.get("path", "").removeprefix(main.API_PREFIX + "/")
+        allowed = scope.get("method") == "GET" and scope.get("path") == ROUTE
+        if viewer and scope.get("path", "").startswith(main.API_PREFIX + "/"):
+            parts = path.split("/")
+            message = parts[0] == "messages" and len(parts) in (2, 3) and parts[1].isdecimal()
+            if scope.get("method") == "GET":
+                allowed = path in {"messages", "unread", "arrival-trend", "recent-arrivals"} or (
+                    message and (len(parts) == 2 or parts[2] == "html"))
+            elif scope.get("method") == "POST":
+                allowed = message and len(parts) == 3 and parts[2] in ("read", "unread")
+        if scope["type"] == "http" and allowed:
             await main.app(scope, receive, send)
         else:
             await JSONResponse({}, status_code=404)(scope, receive, send)

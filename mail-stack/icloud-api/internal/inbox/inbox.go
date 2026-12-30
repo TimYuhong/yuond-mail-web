@@ -70,6 +70,10 @@ func Open(pg *sql.DB, statePath string) (*Reader, error) {
 	return &Reader{archive: pg, state: state}, nil
 }
 
+// StateDB lends the existing read-only pool to the message viewer.
+// Reader owns its lifetime.
+func (r *Reader) StateDB() *sql.DB { return r.state }
+
 func (r *Reader) Close() error { return r.state.Close() }
 
 // Page keeps the three-column archive order even for two recipients of one

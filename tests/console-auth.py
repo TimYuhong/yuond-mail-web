@@ -49,6 +49,10 @@ def go_login(*, check_viewer=False, pg=None, sessions=1, comparison=None):
             comparison.reads = resources.enter_context(closing(ReadStateStore(str(Path(temp) / "reads.db"))))
             comparison.reads.seed_old_reads([])
             bootstrap["Inbox"] = True
+            if getattr(comparison, "viewer_port", None):
+                comparison.archive = Path(temp) / "archive"
+                comparison.archive.mkdir()
+                bootstrap["ViewerPort"] = comparison.viewer_port
         with Popen([str(binary), "-test.run=^TestConsoleAuthLoopback$", "-test.timeout=30m"],
                    cwd=temp, env=env, stdin=PIPE, stdout=PIPE, text=True) as service:
             try:

@@ -4,10 +4,26 @@
   const hashes = __CONSOLE_INTEGRITY__;
   const requests = new Map();
   const failures = new Map();
+  const recovered = new Map();
   const htmlMessage = '静态资源地址返回了网页，请检查部署路径和服务器回退规则。';
   const isHtml = record => /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(record?.contentType);
   const meta = document.querySelector('meta[property=csp-nonce]');
   const nonce = document.currentScript.nonce || meta?.nonce || meta?.getAttribute('nonce');
+
+  // Older browsers expose a failed preload's 200 status without its MIME.
+  // Inspect headers only on that failure path. No redirects or module imports.
+  async function missingMimeIsHtml(record, href) {
+    if (record?.responseStatus !== 200 || record.contentType || navigator.onLine === false) return false;
+    try {
+      const reply = await fetch(href, {
+        method: 'HEAD', mode: 'same-origin', redirect: 'error',
+        cache: 'no-store', signal: AbortSignal.timeout(750),
+      });
+      return reply.status === 200 && isHtml({ contentType: reply.headers.get('content-type') });
+    } catch {
+      return false;
+    }
+  }
 
   function prepare(url) {
     if (requests.has(url)) return requests.get(url);
@@ -28,7 +44,7 @@
         if (nonce) link.nonce = nonce;
         const attemptNumber = failures.get(url) || 0;
         link.href = attemptNumber ? url + '?retry=' + attemptNumber : url;
-        const failed = () => {
+        const failed = async () => {
           failures.set(url, attemptNumber + 1);
           const record = performance.getEntriesByName(link.href).at(-1);
           // Never include the private admin prefix, URL parameters or mail.
@@ -37,7 +53,8 @@
           // A successful response containing the app shell is a routing error.
           // Never retry it automatically or pass it to the module loader.
           // Real 404/5xx responses may also have HTML error bodies.
-          if (isHtml(record) && (!record.responseStatus || record.responseStatus < 400)) {
+          if ((isHtml(record) && (!record.responseStatus || record.responseStatus < 400)) ||
+              await missingMimeIsHtml(record, link.href)) {
             link.remove();
             const error = new Error(htmlMessage);
             error.name = 'ConsoleAssetHtmlError';
@@ -59,6 +76,7 @@
           // only this not-yet-imported dependency, never its healthy parents.
           if (!style && attemptNumber) {
             const map = document.createElement('script');
+            recovered.set(url, link.href);
             map.type = 'importmap';
             if (nonce) map.nonce = nonce;
             map.textContent = JSON.stringify({ imports: { [url]: link.href } });
@@ -83,6 +101,17 @@
   window.__yuondPreload = async (load, paths = [], base = document.baseURI) => {
     try {
       await Promise.all(paths.map(path => prepare(new URL(path, base).href)));
+      // Some older engines ignore import maps installed after the entry.
+      // Only redirect a bare Vite import to its already verified recovery.
+      // Preserve arbitrary callbacks and projections such as import().then().
+      if (recovered.size && paths.length) {
+        const target = new URL(paths[0], base).href;
+        const verified = recovered.get(target);
+        if (verified) {
+          const direct = /^\(\)\s*=>\s*import\(\s*["'](\.\/[\w.-]+\.js)["']\s*\)$/.exec(Function.prototype.toString.call(load));
+          if (direct && new URL(direct[1], base).href === target) return await import(verified);
+        }
+      }
       return await load();
     } catch (error) {
       const event = new Event('vite:preloadError', { cancelable: true });

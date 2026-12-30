@@ -24,6 +24,7 @@ type inboxSource interface {
 type inboxKey struct {
 	admin, version int64
 	query          inbox.Query
+	route, params  string
 }
 
 type inboxBatch struct {
@@ -65,31 +66,41 @@ func (s *Server) verifyInbox(c *gin.Context) (domain.Session, error) {
 	}
 }
 
-func (s *Server) historyInbox(c *gin.Context) {
+func (s *Server) authorizeMailbox(c *gin.Context) (domain.Session, bool) {
 	c.Header("Cache-Control", "no-store")
 	fail := func(status int, detail any) { c.JSON(status, gin.H{"detail": detail}) }
 	r := c.Request
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && !strings.EqualFold(site, "same-origin") && !strings.EqualFold(site, "none") {
 		fail(403, "cross-site request blocked")
-		return
+		return domain.Session{}, false
 	}
 	if !sameOrigin(r) {
 		fail(403, "cross-origin request blocked")
-		return
+		return domain.Session{}, false
 	}
 	session, err := s.verifyInbox(c)
 	if errors.Is(err, http.ErrNoCookie) || errors.Is(err, store.ErrNotFound) {
 		fail(401, "unauthorized")
-		return
+		return domain.Session{}, false
 	}
 	if err != nil {
 		fail(502, "session verification failed")
-		return
+		return domain.Session{}, false
 	}
 	b := s.inbox
 	if b.afterAuth != nil {
 		b.afterAuth()
 	}
+	return session, true
+}
+
+func (s *Server) historyInbox(c *gin.Context) {
+	session, ok := s.authorizeMailbox(c)
+	if !ok {
+		return
+	}
+	r := c.Request
+	fail := func(status int, detail any) { c.JSON(status, gin.H{"detail": detail}) }
 	values := r.URL.Query()
 	q, issues := parseInboxQuery(values)
 	if len(issues) > 0 {
@@ -100,10 +111,18 @@ func (s *Server) historyInbox(c *gin.Context) {
 		fail(400, "invalid cursor")
 		return
 	}
-	body, err := b.page(r.Context(), inboxKey{session.AdminID, session.PasswordVersion, q})
+	body, err := s.inbox.page(r.Context(), inboxKey{admin: session.AdminID, version: session.PasswordVersion, query: q})
+	sendMailboxJSON(c, body, err)
+}
+
+func sendMailboxJSON(c *gin.Context, body []byte, err error) {
+	fail := func(status int, detail any) { c.JSON(status, gin.H{"detail": detail}) }
 	var problem *inbox.Error
 	switch {
 	case errors.As(err, &problem):
+		if problem.Status == http.StatusServiceUnavailable && problem.Detail == "archive not ready" {
+			c.Header("Retry-After", "1")
+		}
 		fail(problem.Status, problem.Detail)
 	case err != nil:
 		fail(503, "inbox unavailable")
@@ -112,16 +131,22 @@ func (s *Server) historyInbox(c *gin.Context) {
 	}
 }
 
+func (b *inboxService) page(ctx context.Context, key inboxKey) ([]byte, error) {
+	return b.snapshot(ctx, key, func(ctx context.Context) (any, error) { return b.source.Page(ctx, key.query) })
+}
+
+type fetchSnapshot func(context.Context) (any, error)
+
 // Only queued reads can be shared. Once a read has started, even an identical
 // request needs its own fresh snapshot (a flag might already have changed).
-func (b *inboxService) page(ctx context.Context, key inboxKey) ([]byte, error) {
+func (b *inboxService) snapshot(ctx context.Context, key inboxKey, fetch fetchSnapshot) ([]byte, error) {
 	b.mu.Lock()
 	batch := b.pending[key]
 	if batch == nil {
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		batch = &inboxBatch{done: make(chan struct{}), cancel: cancel}
 		b.pending[key] = batch
-		go b.run(work, key, batch)
+		go b.run(work, key, batch, fetch)
 	}
 	batch.waiters++
 	b.mu.Unlock()
@@ -142,7 +167,7 @@ func (b *inboxService) page(ctx context.Context, key inboxKey) ([]byte, error) {
 	}
 }
 
-func (b *inboxService) run(ctx context.Context, key inboxKey, batch *inboxBatch) {
+func (b *inboxService) run(ctx context.Context, key inboxKey, batch *inboxBatch, fetch fetchSnapshot) {
 	defer close(batch.done)
 	defer batch.cancel()
 	defer func() {
@@ -173,7 +198,7 @@ func (b *inboxService) run(ctx context.Context, key inboxKey, batch *inboxBatch)
 	if b.onRead != nil {
 		b.onRead()
 	}
-	page, err := b.source.Page(ctx, key.query)
+	page, err := fetch(ctx)
 	if err != nil {
 		batch.err = err
 		return

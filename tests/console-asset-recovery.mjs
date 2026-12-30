@@ -105,7 +105,8 @@ function bootstrap(chunk, runtime, login) {
   window.EventSource = class extends EventTarget { close() {} };
   window.fetch = async (input, options) => {
     const url = new URL(input.url ?? input, location.href);
-    if (url.origin !== location.origin || (options?.method ?? input.method ?? 'GET') !== 'GET') {
+    const method = options?.method ?? input.method ?? 'GET';
+    if (url.origin !== location.origin || (method !== 'GET' && !(method === 'HEAD' && url.pathname.startsWith('/assets/')))) {
       throw Error('Read-only loopback test');
     }
     if (url.pathname.includes('/assets/')) return nativeFetch(input, options);

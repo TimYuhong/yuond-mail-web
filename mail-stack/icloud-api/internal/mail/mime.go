@@ -75,6 +75,7 @@ type bodyBudget struct {
 }
 
 type mimeBudget struct {
+	viewer               bool
 	body                 bodyBudget
 	partsRemaining       int
 	attachmentsRemaining int
@@ -299,12 +300,26 @@ func walkMIME(header textproto.MIMEHeader, body io.Reader, parsed *parsedMessage
 		parsed.bodyTruncated = true
 	}
 	isAttachment := dispositionHeaderTruncated || invalidDisposition || strings.EqualFold(disposition, "attachment") || filename != ""
+	if budget.viewer {
+		// Forwarded messages remain opaque, even without a disposition.
+		isAttachment = isAttachment || mediaType == "message/rfc822" ||
+			(depth == 0 && !strings.HasPrefix(mediaType, "text/") && !strings.HasPrefix(mediaType, "multipart/"))
+		if isAttachment && filename == "" {
+			filename = "attachment"
+		}
+	}
 	if isAttachment {
 		if budget.attachmentsRemaining == 0 {
 			parsed.bodyTruncated = true
 			return nil
 		}
-		size, err := countLimited(decoded, maxPartBytes)
+		var size int64
+		var err error
+		if budget.viewer {
+			size, err = viewerAttachmentSize(body, mediaType, header.Get("Content-Transfer-Encoding"), maxPartBytes)
+		} else {
+			size, err = countLimited(decoded, maxPartBytes)
+		}
 		if err != nil {
 			return err
 		}
@@ -329,7 +344,13 @@ func walkMIME(header textproto.MIMEHeader, body io.Reader, parsed *parsedMessage
 		}
 		reader := multipart.NewReader(decoded, boundary)
 		for {
-			part, err := reader.NextPart()
+			var part *multipart.Part
+			var err error
+			if budget.viewer {
+				part, err = reader.NextRawPart()
+			} else {
+				part, err = reader.NextPart()
+			}
 			if err == io.EOF {
 				return nil
 			}
@@ -350,7 +371,8 @@ func walkMIME(header textproto.MIMEHeader, body io.Reader, parsed *parsedMessage
 		}
 	}
 
-	if mediaType != "text/plain" && mediaType != "text/html" {
+	if mediaType != "text/plain" && mediaType != "text/html" &&
+		!(budget.viewer && depth == 0 && strings.HasPrefix(mediaType, "text/")) {
 		_, err := countLimited(decoded, maxPartBytes)
 		return err
 	}

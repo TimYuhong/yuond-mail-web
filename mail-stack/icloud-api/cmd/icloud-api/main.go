@@ -32,6 +32,7 @@ import (
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
 	"icloud-api/internal/syncer"
+	"icloud-api/internal/viewer"
 )
 
 func main() {
@@ -189,6 +190,15 @@ func run() error {
 		}
 		defer reader.Close()
 		web.SetInboxReader(reader)
+		if cfg.ViewerOrigin != "" {
+			messages := viewer.New(db.DB(), reader.StateDB(), cfg.MailContentDir)
+			defer messages.Close()
+			if err := web.SetViewer(messages, cfg.ViewerOrigin); err != nil {
+				return err
+			}
+		}
+	} else if cfg.ViewerOrigin != "" {
+		return errors.New("ICLOUD_API_VIEWER_ORIGIN requires ICLOUD_API_INBOX_STATE_PATH")
 	}
 	web.SetIdleSync(func(accountID int64) error {
 		return manager.QueueIdleAccountSync(workerContext, accountID)

@@ -24,6 +24,7 @@ import (
 	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
+	"icloud-api/internal/viewer"
 )
 
 // TestConsoleAuthLoopback is an opt-in bridge for tests/console-auth.py.
@@ -40,6 +41,7 @@ func TestConsoleAuthLoopback(t *testing.T) {
 		PGPort             int
 		PGPassword         string
 		Inbox              bool
+		ViewerPort         int
 	}
 	if err != nil || json.Unmarshal(line, &credentials) != nil ||
 		len(credentials.Username) < 16 || len(credentials.Password) < 32 {
@@ -87,6 +89,16 @@ func TestConsoleAuthLoopback(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = reader.Close() })
 			app.SetInboxReader(reader)
+			if port := credentials.ViewerPort; port != 0 {
+				if port < 1024 || port > 65535 {
+					t.Fatal("expected temporary local writer")
+				}
+				messages := viewer.New(db.DB(), reader.StateDB(), filepath.Join(os.TempDir(), "archive"))
+				t.Cleanup(func() { _ = messages.Close() })
+				if err := app.SetViewer(messages, fmt.Sprintf("http://127.0.0.1:%d", port)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			app.inbox.afterAuth = func() { checks.Add(1) }
 			app.inbox.onRead = func() { pages.Add(1) }
 		}
@@ -107,6 +119,11 @@ func TestConsoleAuthLoopback(t *testing.T) {
 	auth := http.NewServeMux()
 	if credentials.Inbox {
 		auth.Handle("/admin/api/v1/mail-box/inbox", router)
+		if credentials.ViewerPort != 0 {
+			for _, endpoint := range []string{"messages", "messages/{id}", "messages/{id}/html", "unread", "arrival-trend", "recent-arrivals"} {
+				auth.Handle("GET /admin/api/v1/mail-box/"+endpoint, router)
+			}
+		}
 	}
 	for _, path := range []string{"csrf", "login", "session", "logout"} {
 		auth.Handle("/admin/api/v1/auth/"+path, router)

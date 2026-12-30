@@ -1,0 +1,6 @@
+# Optional V7.2 layer on top of compose.inbox-go.example.yaml.
+# The existing, internal Python viewer remains the only read-state writer.
+services:
+  icloud-api:
+    environment:
+      ICLOUD_API_VIEWER_ORIGIN: http://uapi-mail-viewer:20019

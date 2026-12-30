@@ -80,6 +80,7 @@ function locations(file, start, end) {
   // Let real Nginx resolve exact, prefix and regex locations. No real proxy
   // targets, installed configuration, TLS keys or public listeners.
   const config = template.slice(from, to).replaceAll('__ADMIN_PATH__', 'console-test')
+    .replace('proxy_pass         http://$viewer_backend;', 'return 200 "$viewer_backend";')
     .replace(/proxy_pass\s+http:\/\/backend_(mail_viewer|icloud_api);/g, 'return 200 "$1";');
   assert.doesNotMatch(config, /^\s*(?:proxy_pass|include|listen)\s/m);
   return config;
@@ -90,6 +91,9 @@ test('Nginx resolves default, opt-in and public hosts independently', {
 }, async () => {
   const standard = locations('console.conf.example', '# Public client SSE', '# React TimYu');
   const extra = locations('inbox-go.location.example');
+  const pilot = locations('viewer-go.location.example');
+  const reads = new Set(['messages', 'messages/7', 'messages/7/html',
+    'recent-arrivals', 'arrival-trend', 'unread'].map(part => box + '/' + part));
   const links = locations('links.conf.example', '# Root paste/code entry page', '    add_header Strict-Transport');
   const loopback = '127.0.0.1';
   const probe = createServer().listen(0, loopback);
@@ -102,7 +106,7 @@ test('Nginx resolves default, opt-in and public hosts independently', {
     'daemon off; master_process off; error_log stderr crit; pid test.pid; events {}',
     'http { access_log off; client_body_temp_path client_temp; proxy_temp_path proxy_temp;',
     'fastcgi_temp_path fastcgi_temp; uwsgi_temp_path uwsgi_temp; scgi_temp_path scgi_temp;',
-    server('default.test', standard), server('go.test', standard + '\n' + extra), server('links.test', links), '}',
+    server('viewer.test', pilot), server('default.test', standard), server('go.test', standard + '\n' + extra), server('links.test', links), '}',
   ].join('\n');
   const dir = mkdtempSync(join(tmpdir(), 'yuond-v7-'));
   writeFileSync(join(dir, 'test.conf'), config);
@@ -131,11 +135,22 @@ test('Nginx resolves default, opt-in and public hosts independently', {
     }
     for (const r of anonymous) {
       const isAdmin = r.path.startsWith(api);
+      if (r.path.startsWith(box + '/')) {
+        const target = r.method === 'GET' && reads.has(r.sample) ? 'backend_icloud_api' : 'backend_mail_viewer';
+        await check('viewer.test', r.sample, target, r.method);
+      }
       if (isAdmin || r.path.startsWith('/api/v1/view')) {
         await check('default.test', r.sample, 'mail_viewer', r.method);
         await check('go.test', r.sample, r.path === box + '/inbox' ? 'icloud_api' : 'mail_viewer', r.method);
       }
       await check('links.test', r.sample, isAdmin ? 404 : 'mail_viewer', r.method);
+    }
+    for (const path of reads) {
+      await check('viewer.test', path + '?preview=1', 'backend_icloud_api');
+      for (const verb of ['DELETE', 'POST', 'PATCH', 'PUT']) {
+        await check('viewer.test', path, 'backend_mail_viewer', verb);
+      }
+      await check('viewer.test', path + '/other', 'backend_mail_viewer');
     }
     for (const host of ['default.test', 'go.test']) {
       await check(host, box + '/inbox?limit=30', host === 'go.test' ? 'icloud_api' : 'mail_viewer');
