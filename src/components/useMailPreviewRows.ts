@@ -1,8 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useTableSpan } from '@/hooks/useTableSpan';
 
 type PreviewItem = { id: number; alias_id?: number };
 
-// Controls actually used inside Aliases/Vault rows; portals are rejected by row.contains().
+// Controls used inside mailbox rows; portals are rejected by row.contains().
 const PREVIEW_IGNORE_SELECTOR = [
   'button',
   'a',
@@ -36,75 +37,90 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
   return true;
 }
 
-// Follow the real fold size, including a reversal mid-animation. Use one
-// scrollport per page and return control immediately on a user scroll.
-export function usePreviewScroll(panelId: string | null, closing: number | 'exit' = 0) {
-  const shift = useRef(0);
+// Keep a single origin through A → B → A and reversals. A manual scroll
+// cancels follow/restore on every ancestor, including the mobile document.
+export function usePreviewScroll(panelId: string | null, closing: number | 'exit' = 0, instant = false) {
+  const origins = useRef(new Map<HTMLElement, number>());
   useLayoutEffect(() => {
-    const restore = shift.current;
-    shift.current = 0;
-    if (!panelId) return;
+    const saved = origins.current;
+    if (!panelId) {
+      if (instant) saved.forEach((top, el) => { el.scrollTop = top; });
+      saved.clear();
+      return;
+    }
     const panel = document.getElementById(panelId);
     const fold = panel?.matches('.latest-preview-motion') ? panel : panel?.querySelector<HTMLElement>('.latest-preview-motion');
-    if (!fold) return;
-    const table = fold.closest<HTMLElement>('[data-slot="table-container"], .inbox-history');
-    const workspace = fold.closest<HTMLElement>('.yuond-workspace-scroll');
-    if (!table || !workspace) return;
-    const vault = !!table.closest('.vault-table-panel');
-    const localScroll = vault || (table.matches('.inbox-history') && getComputedStyle(table).overflowY === 'auto');
-    const viewport = localScroll ? table : getComputedStyle(workspace).overflowY === 'auto'
-      ? workspace : document.documentElement;
-    const isDocument = viewport === document.documentElement;
-    const footer = table.parentElement?.querySelector('.op-table-footer');
-    const header = vault ? table.querySelector('thead') : null;
-    // History exits in place. During a row switch only the incoming panel
-    // may adjust scrolling, just like the shared mailbox table controller.
+    const table = fold?.closest<HTMLElement>('[data-slot="table-container"], .inbox-history');
+    const workspace = table?.closest<HTMLElement>('.yuond-workspace-scroll');
+    if (!fold || !table || !workspace) return;
+    // History exits in place. Only the incoming row should follow on a switch.
     if (closing === 'exit' && table.querySelector('[data-expanded]')) return;
+    if (closing && !saved.size) return;
     const closingHeight = closing === 'exit' ? fold.offsetHeight : closing;
-    if (closing && (!restore || !closingHeight)) return;
-    const start = viewport.scrollTop;
-    let last = start;
+    const vault = table.closest<HTMLElement>('.vault-table-panel');
+    const header = vault && table.querySelector('thead');
+    const topbar = workspace.parentElement?.querySelector('[data-r51-shell-topbar]');
+    const footer = table.parentElement?.querySelector('.op-table-footer');
+    const outer = getComputedStyle(workspace).overflowY === 'auto' ? workspace : document.documentElement;
+    const viewports = vault ? [table, vault, outer] :
+      table.matches('.inbox-history') && getComputedStyle(table).overflowY === 'auto' ? [table, outer] : [outer];
+    const ports = viewports.map(el => ({
+      el, start: el.scrollTop, last: el.scrollTop, origin: saved.get(el),
+      events: el === document.documentElement ? document : el,
+    }));
     const observer = new ResizeObserver(([entry]) => {
-      const current = viewport.scrollTop;
-      let target = current;
-      if (closingHeight > 0) {
-        target = start - restore * (1 - entry.contentRect.height / closingHeight);
-      } else {
-        // Read all bounds before writing scrollTop. The document's rect moves
-        // with scrollY, only nested scrollers have a fixed edge.
-        const bounds = isDocument ? null : viewport.getBoundingClientRect();
-        const rect = fold.getBoundingClientRect();
-        const top = Math.max(0, bounds?.top ?? 0) + (header?.offsetHeight ?? 0);
-        const bottom = Math.min(innerHeight, bounds?.bottom ?? Infinity, footer?.getBoundingClientRect().top ?? Infinity);
-        target += Math.min(rect.top - top, Math.max(0, rect.bottom - bottom));
-      }
-      last = Math.max(0, target);
-      if (Math.abs(last - current) >= 0.5) viewport.scrollTop = last;
-      if (!closingHeight) shift.current = last - start;
+      // Read once before any writes. The innermost scrollport takes the
+      // movement first, passing only the unreachable distance to its parent.
+      const visual = window.visualViewport;
+      let top = Math.max(visual?.offsetTop ?? 0, topbar?.getBoundingClientRect().bottom ?? 0);
+      let bottom = Math.min((visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight),
+        footer?.getBoundingClientRect().top ?? Infinity);
+      const boxes = ports.map(({ el }) => {
+        if (el !== document.documentElement) {
+          const bounds = el.getBoundingClientRect();
+          top = Math.max(top, bounds.top + (el === table ? header?.offsetHeight ?? 0 : 0));
+          bottom = Math.min(bottom, bounds.bottom);
+        }
+        return { current: el.scrollTop, limit: Math.max(0, el.scrollHeight - el.clientHeight) };
+      });
+      const rect = fold.getBoundingClientRect();
+      let delta = Math.min(rect.top - top, Math.max(0, rect.bottom - bottom));
+      ports.forEach((port, index) => {
+        const { current, limit } = boxes[index];
+        const target = closingHeight
+          ? port.start + ((port.origin ?? port.start) - port.start) * (1 - entry.contentRect.height / closingHeight)
+          : current + delta;
+        port.last = Math.max(0, Math.min(limit, target));
+        if (Math.abs(port.last - current) < 0.5) return;
+        if (!closingHeight && !saved.has(port.el)) saved.set(port.el, current);
+        port.el.scrollTop = port.last;
+        delta -= port.last - current;
+      });
     });
-    const events = isDocument ? document : viewport;
+    const controller = new AbortController();
     const detach = () => {
       observer.disconnect();
-      events.removeEventListener('wheel', stop);
-      events.removeEventListener('touchmove', stop);
-      events.removeEventListener('scroll', onScroll);
+      controller.abort();
     };
     const stop = () => {
+      saved.clear();
       detach();
-      shift.current = 0;
     };
-    const onScroll = () => {
-      if (Math.abs(viewport.scrollTop - last) > 1) stop();
-    };
+    const options = { passive: true, signal: controller.signal };
+    for (const port of ports) {
+      port.events.addEventListener('wheel', stop, options);
+      port.events.addEventListener('touchmove', stop, options);
+      port.events.addEventListener('scroll', () => {
+        if (Math.abs(port.el.scrollTop - port.last) > 1) stop();
+      }, options);
+    }
     observer.observe(fold);
-    events.addEventListener('wheel', stop, { passive: true });
-    events.addEventListener('touchmove', stop, { passive: true });
-    events.addEventListener('scroll', onScroll);
     return detach;
-  }, [panelId, closing]);
+  }, [panelId, closing, instant]);
 }
 
 export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {
+  const { colSpan, headerRef, prepareSpan } = useTableSpan();
   const [expandedAliasId, setExpandedAliasId] = useState<number | null>(null);
   // Rapid A → B → C switches can have more than one fold in flight. Retain
   // only geometry until each exit finishes, never the old messages.
@@ -119,6 +135,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   usePreviewScroll(
     panelId ?? (closingPreview ? `closing-preview-${closingPreview.id}` : null),
     panelId ? undefined : closingPreview?.height,
+    reducedMotion,
   );
 
   const finishClosing = useCallback((id: number) => {
@@ -133,9 +150,9 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
 
   const collapsePreview = useCallback((restoreFocus: boolean) => {
     if (expandedAliasId === null) return;
-    const row = panelId ? document.getElementById(panelId) : null;
+    const row = !reducedMotion && panelId ? document.getElementById(panelId) : null;
     const height = row?.querySelector('.latest-preview-motion')?.getBoundingClientRect().height;
-    if (height && !reducedMotion) {
+    if (height) {
       setExits(rows => [...rows, { id: expandedAliasId, height }]);
     }
     setExpandedAliasId(null);
@@ -153,11 +170,12 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
       : 0;
     collapsePreview(false);
     if (expandedAliasId === item.id) return;
+    prepareSpan(trigger);
     if (reopening) finishClosing(item.id);
     setOpeningHeight(height ?? 0);
     previewTrigger.current = trigger;
     setExpandedAliasId(item.id);
-  }, [exits, collapsePreview, expandedAliasId, finishClosing]);
+  }, [exits, collapsePreview, expandedAliasId, finishClosing, prepareSpan]);
 
   // Changing the open row should only repaint that row and the previous one.
   const currentToggle = useRef(toggle);
@@ -177,6 +195,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   }, [closeLatestPreview, exits, expandedAliasId, expandedItem, finishClosing, visibleItems]);
 
   return {
+    colSpan, headerRef,
     expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   };
 }

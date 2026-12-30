@@ -58,7 +58,6 @@ import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { accountDotStyle } from './accountDotStyle';
-import { useTableSpan } from '@/hooks/useTableSpan';
 import './mail-layout.css';
 import './list-panel.css';
 import './aliases-r51.css';
@@ -365,7 +364,6 @@ export function AliasesPage() {
   // preview warmup must still operate strictly on the committed request.
   const paintedItems = loading && scoped && 'data' in scoped ? scoped.data.items : visibleItems;
   const retaining = Boolean(loading && scoped && 'data' in scoped);
-  const { colSpan, headerRef } = useTableSpan();
   const tablePanel = useRef<HTMLDivElement>(null);
   useListTransition(tablePanel, loading ? null : JSON.stringify([quickFilter, acctIdNum, page, activeQuery]), 'tbody');
   const total = data?.pagination.total ?? 0;
@@ -660,6 +658,7 @@ export function AliasesPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
+    colSpan, headerRef,
     expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 

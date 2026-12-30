@@ -167,37 +167,6 @@
   .aliases-page .mail-table .mail-empty-row td { display: block; white-space: normal; }
   .aliases-page .mail-address-cell button { font-size: 12.5px; }
 }
-/* Long local parts must shrink before they push the action menu off screen. */
-#alias-date-directories { container: alias-directory / inline-size; }
-@media (min-width: 640px) {
-  #alias-date-directories .mail-col-address { width: 40%; max-width: 0; }
-}
-@container alias-directory (width < 1080px) {
-  #alias-date-directories .mail-action-wide { display: none; }
-  #alias-date-directories .mail-col-note { max-width: 140px; }
-}
-#alias-date-directories tr[tabindex]:focus-visible {
-  outline: 2px solid var(--op-accent);
-  outline-offset: -2px;
-}
-@media (max-width: 639px) {
-  #alias-date-directories .mail-col-check { grid-row: 1 / 3; }
-  #alias-date-directories .mail-col-address { grid-column: 2 / -1; grid-row: 1 / 3; }
-  #alias-date-directories .mail-address-label { margin-right: 84px; }
-  #alias-date-directories .mail-table .mail-col-latest {
-    display: block;
-    grid-column: 3;
-    grid-row: 2;
-    align-self: end;
-    z-index: 1;
-  }
-  #alias-date-directories .mail-table tr[data-alias-id] {
-    grid-template-rows: auto 17px auto;
-    row-gap: 3px;
-  }
-  #alias-date-directories .mail-actions { flex-wrap: wrap; }
-  #alias-date-directories .mail-address-cell button { min-width: 0; flex-shrink: 1; }
-}
 .aliases-page .aliases-shortcuts-trigger {
   color: var(--op-text-2);
   background: var(--op-sheet);

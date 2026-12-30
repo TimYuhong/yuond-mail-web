@@ -7,6 +7,10 @@ import { gzipSync } from 'node:zlib';
 
 const dist = process.argv[2] ?? 'dist';
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
+// Some clients select a legacy encoding if an inline preview script pushes
+// the charset declaration beyond the first 1024 bytes.
+assert.match(Buffer.from(html).subarray(0, 1024).toString(), /<meta\s+charset=["']utf-8["']\s*\/?>/i);
+assert.ok(!html.includes('\uFFFD'), 'Invalid UTF-8 in the console entry');
 const names = new Set(Array.from(html.matchAll(/(?:href|src)="\.\/(assets\/[^"]+\.(?:js|css))"/g), m => m[1]));
 const entry = Array.from(names, file => {
   const data = readFileSync(join(dist, file));

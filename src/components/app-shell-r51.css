@@ -5,6 +5,12 @@
     var(--op-canvas);
 }
 
+/* The desktop shell already scrolls inside main. Clip just the entrance
+   overshoot so translateY(6px) cannot briefly add a document scrollbar. */
+@media (min-width: 64rem) {
+  #root:has(.op-app-frame-r51) { overflow: clip; }
+}
+
 /* The shell mounts once per session. Internal navigation keeps its own motion. */
 @media (prefers-reduced-motion: no-preference) {
   .op-app-frame-r51 { animation: ym-console-enter 250ms cubic-bezier(.2,.7,.3,1); }

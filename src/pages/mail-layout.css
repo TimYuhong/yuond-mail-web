@@ -631,10 +631,6 @@ button.ov-list-row:focus-visible {
   line-height: 1.35;
 }
 
-@media (min-width: 1024px) {
-  #alias-date-directories .mail-address-label { display: none; }
-}
-
 .mail-page .mail-actions {
   display: flex;
   align-items: center;
@@ -686,10 +682,6 @@ button.ov-list-row:focus-visible {
 
 @media (max-width: 639px) {
   .account-page .mail-actions .mail-imap-action { height: 36px; }
-  #alias-date-directories .mail-table .mail-col-actions {
-    grid-column: 1 / -1;
-    justify-self: end;
-  }
 }
 
 .mail-page .mail-action-wide {
@@ -1036,9 +1028,7 @@ button.ov-list-row:focus-visible {
   }
 }
 
-/* Vault fixed table: mirror the widths of the currently visible columns into the
-   address column so the preview row's colspan=7 cannot create ghost columns that
-   steal width from the address column when some columns are display:none. */
+/* Reserve the address width even when a partial layout includes hidden columns. */
 .vault-page .vault-table {
   --vault-check-col: 44px;
   --vault-latest-col: 0px;
@@ -1066,8 +1056,8 @@ button.ov-list-row:focus-visible {
 /* note/account columns are visible only above 1024px viewport AND 1120px container. */
 @media (min-width: 1024px) {
   .vault-page .vault-table {
-    --vault-note-col: 18cqi;
-    --vault-account-col: 18cqi;
+    --vault-note-col: clamp(140px, 14cqi, 232px);
+    --vault-account-col: clamp(148px, 15cqi, 252px);
   }
 }
 

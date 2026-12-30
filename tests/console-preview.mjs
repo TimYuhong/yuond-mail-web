@@ -1,5 +1,7 @@
 // node tests/console-preview.mjs [dist] → serve the printed directory on loopback.
-// Run at 390 / 1024 / 1512 / 1920 px and with ?noimap. Only synthetic mail is used.
+// Run at 320 / 390 / 1024 / 1512 / 1920 px, optionally with ?noimap,
+// ?page=vault or ?page=account. Append &lateheader to defer table measurement.
+// Only synthetic mail is used.
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,21 +9,34 @@ import { join } from 'node:path';
 const source = process.argv[2] ?? 'dist';
 const out = mkdtempSync(join(tmpdir(), 'yuond-preview-'));
 const html = readFileSync(join(source, 'index.html'), 'utf8');
-if (!html.includes('<head>') || !html.includes('src="./assets/index-')) throw Error('Expected a Vite production build');
+if (!html.includes('<meta charset="UTF-8" />') || !html.includes('src="./assets/index-')) throw Error('Expected a Vite production build');
 cpSync(join(source, 'assets'), join(out, 'assets'), { recursive: true });
-writeFileSync(join(out, 'index.html'), html.replace('<head>', `<head>
+writeFileSync(join(out, 'index.html'), html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
   <script>(${checkPreview.toString()})();</script>`));
 console.log(out);
 
 function checkPreview() {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) throw Error('Use a loopback origin');
-  history.replaceState(null, '', '#/aliases?filter=icloud');
+  const page = new URLSearchParams(location.search).get('page');
+  const accountPage = page === 'account';
+  const vault = page === 'vault';
+  history.replaceState(null, '', accountPage ? '#/accounts/1' : vault ? '#/vault' : '#/aliases?filter=icloud');
+  // Simulate a slow initial header observation without delaying the
+  // preview's own measurements. Clicks must still use the full row.
+  if (location.search.includes('lateheader')) {
+    window.ResizeObserver = class extends ResizeObserver {
+      observe(target, options) {
+        if (target.tagName !== 'TH') super.observe(target, options);
+      }
+    };
+  }
   const imap = !location.search.includes('noimap');
   const account = { id: 1, name: '个人主号', email: 'work@icloud.example', mailbox_type: 'icloud', enabled: true };
   const items = Array.from({ length: 30 }, (_, i) => ({
     id: i + 1, account_id: 1, account_email: account.email, label: '设计稿评审', unread: 0,
     address: 'atelier.' + i + '@relay.icloud.example', enabled: true, last_sync_status: 'ok',
+    created_at: new Date(Date.UTC(2026, 11, 20, 6, 59 - i)).toISOString(),
     latest_received_at: new Date().toISOString(),
     ...(imap ? { imap_password: 'fixture', client_id: 'fixture', refresh_token: 'fixture' } : {}),
   }));
@@ -34,10 +49,16 @@ function checkPreview() {
     if (url.origin !== location.origin || (options?.method ?? request.method ?? 'GET') !== 'GET') throw Error('Read only');
     switch (url.pathname.split('/').pop()) {
       case 'session': return ok({ admin: { id: 1, username: '模拟' }, csrf_token: 'demo', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      case '1': return ok({ account, aliases: items, account_vault_count: 0 });
       case 'accounts': return ok(bucket([account]));
       case 'aliases': return ok({ ...bucket(items), counts: { all: 30, icloud: 30, custom: 0, unread: 0 } });
       case 'unread': return Response.json({ summary: {} });
-      case 'vault': return Response.json({ items: [], total_vault_count: 0, account_vault_count: 0, account_counts: {} });
+      case 'vault': {
+        const rows = vault ? items.map(item => ({
+          ...item, id: item.id + 100, alias_id: item.id, note: '团队日历', total: 1, account_name: account.name,
+        })) : [];
+        return Response.json({ items: rows, total_vault_count: rows.length, account_vault_count: rows.length, account_counts: {} });
+      }
       case 'recent-arrivals': return Response.json({ server_ms: Date.now(), items: [], more: false });
       case 'clock': return Response.json({ server_ms: Date.now() });
       case 'messages': {
@@ -60,22 +81,23 @@ function checkPreview() {
     }
   }
   const select = selector => document.querySelector(selector);
-  const button = n => select('#alias-preview-trigger-' + n);
+  const button = n => select('#alias-preview-trigger-' + (vault ? n + 100 : n));
   async function run() {
     await wait(() => button(3), 'list');
     await document.fonts.ready;
     await delay(400);
-    const table = select('.aliases-table');
-    if (table.hasAttribute('data-imap') !== imap) throw Error('IMAP fixture');
+    const table = button(1).closest('table');
+    if (document.characterSet !== 'UTF-8' || document.body.textContent.includes('\uFFFD')) throw Error('Encoding');
+    if (!vault && table.hasAttribute('data-imap') !== imap) throw Error('IMAP fixture');
     const headers = Array.from(table.querySelectorAll('thead th')).filter(el => el.offsetWidth);
     const geometry = () => headers.map(el => [el.offsetLeft, el.offsetWidth]);
     const initial = geometry();
-    if (matchMedia('(min-width: 768px)').matches) {
+    if (!vault && !accountPage && matchMedia('(min-width: 768px)').matches) {
       for (const column of ['account', 'status', 'address', 'actions']) {
         if (!headers.some(el => el.classList.contains('mail-col-' + column))) throw Error('Missing ' + column);
       }
     }
-    if (headers.length && table.offsetWidth >= 1150 &&
+    if (!vault && !accountPage && headers.length && table.offsetWidth >= 1150 &&
         table.querySelector('th.mail-col-address').offsetWidth < 300) throw Error('Address column crowded');
     function check(stage) {
       if (JSON.stringify(initial) !== JSON.stringify(geometry())) throw Error('Columns moved on ' + stage);
@@ -92,13 +114,22 @@ function checkPreview() {
       check('full-span placeholder');
       extra.remove();
     }
+    button(1).closest('tr').scrollIntoView({ block: 'center', behavior: 'instant' });
     button(1).click();
+    await wait(() => select('.latest-preview-motion'), 'first frame');
+    check('first frame');
     await wait(() => select('.latest-mail-otp'), 'delayed code');
     await wait(() => {
       const fold = select('.latest-preview-motion');
       return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
     }, 'unclipped content');
     check('open');
+    const otp = select('.latest-mail-otp');
+    if (select('.latest-preview-motion').clientHeight > button(1).closest('tr').offsetHeight + 1) {
+      throw Error('Code preview taller than mailbox');
+    }
+    if (otp.querySelector('code')?.textContent !== '123456' ||
+        otp.querySelector('.latest-mail-otp-action')?.textContent !== '复制') throw Error('Missing copy action');
     for (const id of [2, 3, 3, 3]) {
       button(id).click();
       await delay(80);
@@ -106,13 +137,17 @@ function checkPreview() {
     }
     await wait(() => select('.latest-mail-subject')?.textContent === '预览 3' && !select('[id^="closing-preview-"]'), 'switch');
     if (select('.latest-mail-otp')) throw Error('Stale OTP');
+    await wait(() => select('.latest-preview-motion')?.clientHeight >= 39, 'open after switch');
+    if (select('.latest-preview-motion').clientHeight > button(3).closest('tr').offsetHeight + 1) {
+      throw Error('Preview taller than mailbox');
+    }
     button(3).click();
     await delay(40);
     check('closing');
     await wait(() => !select('.aliases-r51-preview-cell'), 'collapse');
     check('closed');
     const layout = headers.length ? headers.length + ' columns' : 'cards';
-    return 'PASS ' + innerWidth + 'px · ' + layout + ' · IMAP ' + imap;
+    return 'PASS ' + (page || 'aliases') + ' ' + innerWidth + 'px · ' + layout + ' · IMAP ' + imap;
   }
   function report(result) {
     const output = document.createElement('output');

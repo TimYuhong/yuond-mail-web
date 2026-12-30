@@ -1,11 +1,15 @@
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
-import { ConsoleFilter } from '../components/ConsoleFilter';
+import { MailboxListToolbar } from '@/components/MailboxListToolbar';
+import { LatestMailPreview, ClosingPreviewRow } from '@/components/LatestMailPreview';
+import { useMailPreviewRows } from '@/components/useMailPreviewRows';
+import { useUnreadPreviewWarmup } from '@/components/useUnreadPreviewWarmup';
+import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { MailStatLink } from '../components/MailArtwork';
 import { ConsoleRefresh } from '../components/ConsoleRefresh';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { BatchQuantity, useBatchGeneration } from '../components/BatchGeneration';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -61,7 +65,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import JellyRadio from '@/components/JellyRadio';
 import './mail-layout.css';
-import './aliases-r51.css';
+import './account-mail-list.css';
 import { AccountAliasRow } from '../components/AccountAliasRow';
 import { AccountMark } from '../components/AccountMark';
 import { useAccountTransition } from '../components/accountTransition';
@@ -111,6 +115,7 @@ interface BatchProgress {
 
 const INITIAL_VISIBLE_ALIAS_ROWS = 10;
 const VISIBLE_ALIAS_ROW_BATCH = 30;
+const warmupAliasId = (item: AliasItem) => item.id;
 
 function sameGroupKeys(current: Set<string>, nextKeys: string[]): boolean {
   return current.size === nextKeys.length && nextKeys.every((key) => current.has(key));
@@ -199,7 +204,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const { handlers, light } = useAccountLight();
   const navigate = useNavigate();
   const { accountsPath, listName } = useAccountsReturnPath();
-  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
+  const reducedMotion = usePrefersReducedMotion();
   const unreadMap = useUnreadMap();
   const vaultUnread = useVaultUnread();
 
@@ -389,14 +395,51 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     loadDetail(false);
   }, [loadDetail]);
 
+  // Live counts can repaint a badge without sorting every date group again.
+  const unreadFilter = unreadOnly ? unreadMap : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q && !unreadOnly) return aliases;
-    return aliases.filter(a => (!unreadOnly || unreadMap[a.address.toLowerCase()]?.unread > 0) &&
+    if (!q && !unreadFilter) return aliases;
+    return aliases.filter(a => (!unreadFilter || unreadFilter[a.address.toLowerCase()]?.unread > 0) &&
       (!q || a.address.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q)));
-  }, [aliases, query, unreadOnly, unreadMap]);
+  }, [aliases, query, unreadFilter]);
 
   const groups = useMemo(() => groupAliasesByDate(filtered), [filtered]);
+  // Only mounted rows participate in preview, warmup and focus restoration.
+  // A collapsed group must never retain an open message or a pending exit.
+  const directories = useMemo(() => groups.map(group => {
+    const open = openGroupKeys.has(group.key);
+    const limit = typeof IntersectionObserver === 'undefined'
+      ? group.items.length : visibleCounts[group.key] ?? INITIAL_VISIBLE_ALIAS_ROWS;
+    return { group, open, rows: open ? group.items.slice(0, limit) : [] };
+  }), [groups, openGroupKeys, visibleCounts]);
+  const visibleItems = useMemo(() => directories.flatMap(entry => entry.rows), [directories]);
+  // All date tables share column widths and breakpoints, so observe just the first open header.
+  const firstOpen = directories.find(entry => entry.open);
+  const hasImap = useMemo(() => aliases.some(hasImapCredentials), [aliases]);
+  const getUnread = useCallback((item: AliasItem) =>
+    unreadMap[item.address.toLowerCase()]?.unread ?? 0, [unreadMap]);
+  const { externalUnread, unreadMailboxes } = useMemo(() => {
+    let externalUnread = 0;
+    let unreadMailboxes = 0;
+    for (const item of aliases) {
+      const count = getUnread(item);
+      externalUnread += count;
+      if (count > 0) unreadMailboxes++;
+    }
+    return { externalUnread, unreadMailboxes };
+  }, [aliases, getUnread]);
+
+  useUnreadPreviewWarmup(visibleItems, sessionGen, getUnread, warmupAliasId, directoryPanel);
+  const {
+    colSpan, headerRef,
+    expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
+  } = useMailPreviewRows(visibleItems, reducedMotion);
+
+  useLayoutEffect(() => {
+    closeLatestPreview();
+  }, [closeLatestPreview, query, unreadOnly, sessionGen]);
+
   const filteredIds = useMemo(() => new Set(filtered.map((x) => x.id)), [filtered]);
   useLayoutEffect(() => {
     groupsRef.current = groups;
@@ -507,9 +550,10 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         event.preventDefault();
         // Normal movement stays inside the current date group. Only a group boundary
         // needs a document lookup or another batch of rows.
-        const adjacent = event.key === 'ArrowDown'
-          ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
-        if (adjacent instanceof HTMLElement && adjacent.hasAttribute('data-alias-id')) {
+        const step = event.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
+        let adjacent = event.currentTarget[step];
+        while (adjacent && !adjacent.hasAttribute('data-alias-id')) adjacent = adjacent[step];
+        if (adjacent instanceof HTMLElement) {
           adjacent.focus();
           return;
         }
@@ -523,16 +567,19 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           }
         }
         const rows = Array.from(
-          document.querySelectorAll<HTMLElement>('#alias-date-directories tr[tabindex]')
+          document.querySelectorAll<HTMLElement>('#alias-date-directories tr[data-alias-id]')
         );
         rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+      } else if (!event.repeat && event.key.toLowerCase() === 'o' && !batchBusy) {
+        event.preventDefault();
+        toggleLatestPreview(item, event.currentTarget);
       } else if (!event.repeat && event.key === 'Enter') {
         openInbox(item.address, false);
       } else if (!event.repeat && event.key.toLowerCase() === 'c') {
         void copyWithFeedback(item.address, '邮箱地址已复制');
       }
     },
-    [copyWithFeedback, openInbox, revealGroupCount]
+    [batchBusy, copyWithFeedback, openInbox, revealGroupCount, toggleLatestPreview]
   );
 
   const appleAuthenticated = useMemo(() => {
@@ -547,7 +594,17 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     () => filtered.filter((x) => selectedIds.has(x.id)),
     [filtered, selectedIds]
   );
-  const selectionKey = selectedItems.map((item) => item.id).join(',');
+  const selectionKey = useMemo(() => selectedItems.map(item => item.id).join(','), [selectedItems]);
+  const selectedPerGroup = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!selectedIds.size) return counts;
+    for (const group of groups) {
+      let count = 0;
+      for (const item of group.items) if (selectedIds.has(item.id)) count++;
+      counts.set(group.key, count);
+    }
+    return counts;
+  }, [groups, selectedIds]);
   useEffect(() => { setBatchDeleteOpen(false); }, [selectionKey]);
   const imapEligible = useMemo(() => selectedItems.filter(hasImapCredentials), [selectedItems]);
 
@@ -800,6 +857,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const handleVaultAdd = async (note: string) => {
     if (!vaultTarget) return;
     await api.addToVault(vaultTarget.address, note);
+    if (expandedAliasId === vaultTarget.id) closeLatestPreview();
     toast.success('已移入自用收藏');
     setVaultTarget((current) => current === vaultTarget ? null : current);
     refreshUnread();
@@ -855,6 +913,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     if (!deleteAliasTarget) return;
     try {
       await api.deleteAlias(deleteAliasTarget.id);
+      if (expandedAliasId === deleteAliasTarget.id) closeLatestPreview();
       toast.success('已删除');
       setDeleteAliasTarget(null);
       refreshUnread();
@@ -952,6 +1011,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const handleBatchDelete = async () => {
     const ids = selectedItems.map((item) => item.id);
     if (ids.length === 0) return;
+    if (expandedAliasId !== null && selectedIds.has(expandedAliasId)) closeLatestPreview();
     setBatchBusy(true);
     setBatchDeleteOpen(false);
     setBatchProgress({ label: '正在批量删除', completed: 0, total: ids.length });
@@ -1002,11 +1062,9 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
     });
   }, []);
 
-  const groupSelectionState = (items: AliasItem[]): boolean | 'indeterminate' => {
-    const count = items.filter((x) => selectedIds.has(x.id)).length;
-    if (count === 0) return false;
-    if (count === items.length) return true;
-    return 'indeterminate';
+  const groupSelectionState = (group: AliasDateGroup): boolean | 'indeterminate' => {
+    const count = selectedPerGroup.get(group.key) ?? 0;
+    return count === 0 ? false : count === group.items.length ? true : 'indeterminate';
   };
 
   const toggleGroupSelection = (items: AliasItem[], checked: boolean) => {
@@ -1036,8 +1094,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       <span className="hidden sm:inline">{listName}</span>
     </Button>
   );
-
-  const supportsScrollReveal = typeof IntersectionObserver !== 'undefined';
 
   if (loading && !account) {
     const cachedAccount = api.peekAccount(accountId);
@@ -1103,8 +1159,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
         }`
       : '按计划自动补充 iCloud 隐藏邮箱';
   const appleRegionLabel = appleSession?.region === 'cn' ? '中国大陆' : '全球';
-  const allFilteredSelected =
-    filtered.length > 0 && filtered.every((x) => selectedIds.has(x.id));
+  const allFilteredSelected = filtered.length > 0 && selectedItems.length === filtered.length;
   const someFilteredSelected = selectedIds.size > 0 && !allFilteredSelected;
   const allGroupsOpen = groups.length > 0 && groups.every((g) => openGroupKeys.has(g.key));
   const hasQuery = unreadOnly || Boolean(query.trim());
@@ -1116,7 +1171,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
   const selectLabel = `${hasQuery ? '全选匹配的' : '全选'} ${filtered.length} 个${allGroupsOpen ? '' : '（含折叠组）'}`;
   const collapsedCount = groups.reduce((sum, group) => openGroupKeys.has(group.key)
     ? sum
-    : sum + group.items.filter((item) => selectedIds.has(item.id)).length, 0);
+    : sum + (selectedPerGroup.get(group.key) ?? 0), 0);
   const revealSelected = () => {
     const nextOpen = new Set<string>();
     const minVisible: Record<string, number> = {};
@@ -1164,10 +1219,6 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
       ? Math.round((batchProgress.completed / batchProgress.total) * 100)
       : 0;
 
-  const externalUnread = aliases.reduce(
-    (sum, item) => sum + (unreadMap[item.address.toLowerCase()]?.unread || 0),
-    0
-  );
   const rawVaultUnread = vaultUnread?.byAccount[accountId];
   const vaultAccountUnread =
     vaultUnread === null ? null : typeof rawVaultUnread === 'number' ? rawVaultUnread : 0;
@@ -1900,73 +1951,55 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
           </section>
         </div>
 
-        {/* Bottom Single Clean .op-card Bearing the Account's Aliases Worksheet */}
-        <section className="op-card overflow-hidden">
+        <section className="op-card account-mail-list overflow-hidden">
           <div className="op-toolbar-strip space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                  外部邮箱（不含自用）
-                </h2>
-                <span className="op-count-badge">{aliases.length}</span>
-                {hasQuery ? (
-                  <span className="text-[11.5px] text-[var(--op-text-3)] tabular-nums">
-                    找到 {filtered.length} 个
-                  </span>
-                ) : null}
-                <ConsoleFilter<'all' | 'unread'> label="主号下的邮箱范围"
-                  options={[{ value: 'all', label: '全部' }, { value: 'unread', label: '只看未读' }]}
-                  value={unreadOnly ? 'unread' : 'all'}
-                  onChange={value => { setVisibleCounts({}); setUnreadOnly(value === 'unread'); }} />
-                {groups.length > 1 ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="h-[var(--console-action-height)] px-2 text-xs text-[var(--op-text-2)]"
-                    onClick={() => {
-                      const nextOpen = !allGroupsOpen;
-                      setOpenGroupKeys(
-                        nextOpen ? new Set(groups.map((g) => g.key)) : new Set()
-                      );
-                      if (!nextOpen) setVisibleCounts({});
-                    }}
-                  >
-                    {allGroupsOpen ? '全部折叠' : '全部展开'}
-                  </Button>
-                ) : null}
-              </div>
-
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                <ConsoleSearch className="flex-[1_1_150px] sm:w-64 sm:flex-initial" id="account-alias-search" label="搜索本主号的外部邮箱地址或标签"
-                  value={query} onClear={clearSearch} placeholder="搜索外部邮箱地址或标签…"
-                  onChange={(nextQuery) => {
-                    if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
-                    setQuery(nextQuery);
-                  }} />
-
-                {filtered.length > 0 ? (
-                  <label className="flex h-[var(--console-control-height)] shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 text-xs text-[var(--op-text-2)] select-none">
-                    <Checkbox
-                      checked={
-                        allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false
-                      }
-                      onCheckedChange={(v) =>
-                        setSelectedIds(
-                          v === true ? new Set(filtered.map((x) => x.id)) : new Set()
-                        )
-                      }
-                      aria-label={selectLabel}
-                      disabled={batchBusy}
-                    />
-                    <span className="hidden whitespace-nowrap sm:inline">{selectLabel}</span>
-                    <span className="whitespace-nowrap sm:hidden" title={selectLabel}>
-                      全选 {filtered.length}{!allGroupsOpen && '（含折叠组）'}
-                    </span>
-                  </label>
-                ) : null}
-              </div>
-            </div>
+            <MailboxListToolbar
+              title="外部邮箱"
+              count={aliases.length}
+              unread={unreadMailboxes}
+              unreadOnly={unreadOnly}
+              onUnreadChange={next => { setVisibleCounts({}); setUnreadOnly(next); }}
+              controls="alias-date-directories"
+              headingAction={groups.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="px-2 text-xs text-[var(--op-text-2)]"
+                  aria-controls="alias-date-directories"
+                  onClick={() => {
+                    setOpenGroupKeys(allGroupsOpen ? new Set() : new Set(groups.map(g => g.key)));
+                    if (allGroupsOpen) setVisibleCounts({});
+                  }}
+                >
+                  {allGroupsOpen ? '全部折叠' : '全部展开'}
+                </Button>
+              ) : null}
+            >
+              <ConsoleSearch
+                id="account-alias-search"
+                label="搜索本主号的外部邮箱地址或标签"
+                value={query}
+                onClear={clearSearch}
+                placeholder="搜索邮箱或标签"
+                onChange={nextQuery => {
+                  if (Boolean(nextQuery.trim()) !== Boolean(query.trim())) setVisibleCounts({});
+                  setQuery(nextQuery);
+                }}
+              />
+              {filtered.length > 0 && (
+                <label className="flex h-[var(--console-control-height)] shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[var(--op-border)] bg-[var(--op-sheet)] px-2.5 text-xs text-[var(--op-text-2)] select-none"
+                  title={selectLabel}>
+                  <Checkbox
+                    checked={allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false}
+                    onCheckedChange={v => setSelectedIds(v === true ? new Set(filteredIds) : new Set())}
+                    aria-label={selectLabel}
+                    disabled={batchBusy}
+                  />
+                  <span className="whitespace-nowrap tabular-nums">全选 {filtered.length}</span>
+                </label>
+              )}
+            </MailboxListToolbar>
 
             {batchProgress ? (
               <div className="space-y-1.5">
@@ -2112,16 +2145,8 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                 )}
               </div>
             ) : (
-              groups.map((group, groupIdx) => {
-                const open = openGroupKeys.has(group.key);
-                const groupChecked = groupSelectionState(group.items);
-                const visibleLimit = supportsScrollReveal
-                  ? Math.min(
-                      group.items.length,
-                      visibleCounts[group.key] ?? INITIAL_VISIBLE_ALIAS_ROWS
-                    )
-                  : group.items.length;
-                const visibleGroupItems = open ? group.items.slice(0, visibleLimit) : [];
+              directories.map(({ group, open, rows }, groupIdx) => {
+                const groupChecked = groupSelectionState(group);
                 return (
                   <div
                     key={group.key}
@@ -2149,7 +2174,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           <span className="max-[419px]:hidden">{group.label}</span>
                           <span className="min-[420px]:hidden">{group.key === 'unknown' ? '无创建日期' : group.key}</span>
                         </span>
-                        <span className="op-count-badge">{group.items.length} 个</span>
+                        <span className="op-count-badge">{group.items.length}</span>
                       </Button>
 
                       <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[12px] text-[var(--op-text-3)] select-none">
@@ -2159,7 +2184,7 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                           onCheckedChange={(v) => toggleGroupSelection(group.items, v === true)}
                           aria-label={`全选 ${group.label}`}
                         />
-                        <span>全选<span className="max-[419px]:sr-only">此日期</span></span>
+                        <span>全选</span>
                       </label>
                     </div>
 
@@ -2171,14 +2196,14 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                     >
                       {open ? (
                         <>
-                          <Table className="mail-table">
-                            <TableHeader>
+                          <Table className="mail-table" data-imap={hasImap || undefined} aria-label={group.label}>
+                            <TableHeader ref={firstOpen?.group === group ? headerRef : undefined}>
                               <TableRow>
                                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                                   <span className="sr-only">选择</span>
                                 </TableHead>
-                                <TableHead className="mail-col-address">隐私邮箱</TableHead>
-                                <TableHead className="mail-col-note">邮箱标签</TableHead>
+                                <TableHead className="mail-col-address">邮箱地址</TableHead>
+                                <TableHead className="mail-col-note">标签</TableHead>
                                 <TableHead className="mail-col-latest">最新来信</TableHead>
                                 <TableHead className="mail-col-status">同步状态</TableHead>
                                 <TableHead className="mail-col-enabled w-16">启用</TableHead>
@@ -2188,32 +2213,63 @@ function AccountDetailContent({ accountId }: { accountId: number }) {
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {visibleGroupItems.map((item, rowIndex) => (
-                                <AccountAliasRow
-                                  key={item.id}
-                                  item={item}
-                                  unread={unreadMap[item.address.toLowerCase()]?.unread || 0}
-                                  checked={selectedIds.has(item.id)}
-                                  batchBusy={batchBusy}
-                                  rowIndex={rowIndex}
-                                  groupKey={group.key}
-                                  groupTotal={group.items.length}
-                                  onToggle={toggleOne}
-                                  onOpenInbox={openInbox}
-                                  onCopy={copyWithFeedback}
-                                  onToggleEnabled={handleToggleEnabled}
-                                  onSelectLabel={setLabelTarget}
-                                  onSelectVault={setVaultTarget}
-                                  onSelectDelete={setDeleteAliasTarget}
-                                  onRotate={handleRotate}
-                                  onCopyMenuLink={copyMenuLink}
-                                  onGetLinkCopyValue={getLinkCopyValue}
-                                  onRowKeyDown={handleRowKeyDown}
-                                />
-                              ))}
+                              {rows.map((item, rowIndex) => {
+                                const expanded = expandedAliasId === item.id;
+                                const closing = exits.find(row => row.id === item.id);
+                                return (
+                                  <Fragment key={item.id}>
+                                    <AccountAliasRow
+                                      item={item}
+                                      unread={getUnread(item)}
+                                      expanded={expanded}
+                                      onTogglePreview={toggleLatestPreview}
+                                      checked={selectedIds.has(item.id)}
+                                      batchBusy={batchBusy}
+                                      rowIndex={rowIndex}
+                                      groupKey={group.key}
+                                      groupTotal={group.items.length}
+                                      onToggle={toggleOne}
+                                      onOpenInbox={openInbox}
+                                      onCopy={copyWithFeedback}
+                                      onToggleEnabled={handleToggleEnabled}
+                                      onSelectLabel={setLabelTarget}
+                                      onSelectVault={setVaultTarget}
+                                      onSelectDelete={setDeleteAliasTarget}
+                                      onRotate={handleRotate}
+                                      onCopyMenuLink={copyMenuLink}
+                                      onGetLinkCopyValue={getLinkCopyValue}
+                                      onRowKeyDown={handleRowKeyDown}
+                                    />
+                                    {expanded ? (
+                                      <LatestMailPreview
+                                        key={item.address}
+                                        address={item.address}
+                                        aliasId={item.id}
+                                        colSpan={colSpan}
+                                        openingHeight={openingHeight}
+                                        reducedMotion={reducedMotion}
+                                        inboxOpen={Boolean(
+                                          inboxTarget && !inboxTarget.isVaulted &&
+                                          inboxTarget.address.trim().toLowerCase() === item.address.trim().toLowerCase()
+                                        )}
+                                        onOpen={messageId => openInbox(item.address, false, messageId)}
+                                        onClose={dismissPreview}
+                                      />
+                                    ) : closing ? (
+                                      <ClosingPreviewRow
+                                        colSpan={colSpan}
+                                        rowId={item.id}
+                                        height={closing.height}
+                                        reducedMotion={reducedMotion}
+                                        onFinish={finishClosing}
+                                      />
+                                    ) : null}
+                                  </Fragment>
+                                );
+                              })}
                             </TableBody>
                           </Table>
-                          {visibleLimit < group.items.length ? (
+                          {rows.length < group.items.length ? (
                             <div
                               data-alias-reveal={group.key}
                               aria-hidden="true"

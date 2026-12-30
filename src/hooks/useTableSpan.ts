@@ -23,5 +23,15 @@ export function useTableSpan() {
     cells.forEach(cell => observer.observe(cell));
     return () => observer.disconnect();
   }, []);
-  return { colSpan, headerRef };
+  // A click can beat the first ResizeObserver delivery. In that one case
+  // read the header before mounting the fold. A single checkbox column
+  // would wrap the loading hint vertically and animate to the wrong height.
+  const prepareSpan = (trigger: HTMLElement) => {
+    if (colSpan !== 1) return;
+    const cells = trigger.closest('table')?.tHead?.rows[0]?.cells;
+    if (!cells?.length) return;
+    const count = Array.from(cells).filter(cell => cell.offsetWidth > 0).length;
+    setColSpan(count || cells.length);
+  };
+  return { colSpan, headerRef, prepareSpan };
 }

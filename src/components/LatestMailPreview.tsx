@@ -235,6 +235,7 @@ export function MailPreviewPanel({
               ref={openButton}
               type="button"
               className="latest-mail-open"
+              aria-label="查看邮件"
               onClick={() => {
                 openedHere.current = true;
                 onOpen(mail.id);

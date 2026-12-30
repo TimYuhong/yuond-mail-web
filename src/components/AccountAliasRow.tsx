@@ -1,4 +1,5 @@
-import { EmailAddressCell, MailboxReadButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
+import { shouldToggleMailPreview, type useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { MailRowMenu } from './MailRowOverlays';
 import { memo, type KeyboardEvent } from 'react';
 import {
@@ -35,6 +36,8 @@ type RotateMode = 'key' | 'credentials';
 export interface AccountAliasRowProps {
   item: AliasItem;
   unread: number;
+  expanded: boolean;
+  onTogglePreview: ReturnType<typeof useMailPreviewRows>['toggleLatestPreview'];
   checked: boolean;
   batchBusy: boolean;
   rowIndex: number;
@@ -62,6 +65,8 @@ export interface AccountAliasRowProps {
 export const AccountAliasRow = memo(function AccountAliasRow({
   item,
   unread,
+  expanded,
+  onTogglePreview,
   checked,
   batchBusy,
   rowIndex,
@@ -86,6 +91,13 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       tabIndex={0}
       aria-label={`邮箱 ${item.address}`}
       data-alias-id={item.id}
+      data-alias-row={item.id}
+      data-preview-disabled={batchBusy || undefined}
+      onClick={event => {
+        if (batchBusy || !shouldToggleMailPreview(event)) return;
+        event.currentTarget.focus({ preventScroll: true });
+        onTogglePreview(item, event.currentTarget);
+      }}
       onKeyDown={(event) => onRowKeyDown(event, item, groupKey, rowIndex, groupTotal)}
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
@@ -104,11 +116,12 @@ export const AccountAliasRow = memo(function AccountAliasRow({
         <EmailAddressCell address={item.address} label={item.label} unread={unread}
           onCopy={address => onCopy(address, '邮箱地址已复制')} />
       </TableCell>
-      <TableCell className="mail-col-note max-w-[200px]">
+      <TableCell className="mail-col-note">
         <button
           type="button"
           onClick={() => onSelectLabel(item)}
           title={item.label || undefined}
+          aria-label={item.label ? '编辑标签 ' + item.label : '添加标签'}
           className="group inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-[var(--op-text-2)] transition-colors hover:bg-[var(--op-hover)] hover:text-[var(--op-text-1)]"
         >
           <span className="truncate">
@@ -142,15 +155,17 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions">
           <MailboxReadButton layout="account" unread={unread} onClick={() => onOpenInbox(item.address, false)} />
+          <MailboxPreviewButton layout="account" rowId={item.id} aliasId={item.id}
+            disabled={batchBusy} expanded={expanded} onToggle={button => onTogglePreview(item, button)} />
           <Button
             type="button"
             variant="outline"
             size="xs"
-            className="h-9 gap-1 px-2 text-[11.5px] sm:hidden"
+            className="mail-copy-address h-9 gap-1 px-2 text-[11.5px] sm:hidden"
             aria-label="复制邮箱地址"
             onClick={() => void onCopy(item.address, '邮箱地址已复制')}
           >
-            <Copy className="size-3" />复制
+            <Copy className="size-3" /><span>复制</span>
           </Button>
           <InlineCopyButton
             variant="outline"

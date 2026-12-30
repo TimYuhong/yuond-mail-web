@@ -9,6 +9,7 @@ import { SenderMark } from '../src/components/SenderMark';
 import { ConsoleStats } from '../src/components/ConsoleStats';
 import { ConsoleRefresh, ConsoleReset } from '../src/components/ConsoleRefresh';
 import { ConsoleFilter } from '../src/components/ConsoleFilter';
+import { MailboxListToolbar } from '../src/components/MailboxListToolbar';
 import { ConsoleSearch } from '../src/components/ConsoleSearch';
 import { ImapCopyButton } from '../src/components/ImapCopyButton';
 import { AccountList } from '../src/components/AccountList';
@@ -247,6 +248,14 @@ const hidden = render(<MailRowContent mail hideDetails read={false} onToggle={()
   item={{ sender: 'PrivateName', title: 'PrivateName', address: mailAddress, subject: 'PrivateSubject', time: '10:00' }} />);
 assert.doesNotMatch(hidden, /PrivateName|PrivateSubject|@studio/);
 assert.match(hidden, /邮件标为已读/);
+const mailboxToolbar = render(<MailboxListToolbar title="团队日历" count={3} unread={2} unreadOnly
+  onUnreadChange={() => {}} onShowAll={() => {}} controls="vault-mailboxes"><input /></MailboxListToolbar>);
+assert.match(mailboxToolbar, /团队日历.*3 个邮箱.*查看全部.*只看未读.*2.*<input/);
+assert.match(mailboxToolbar, /aria-pressed="true"/);
+assert.match(mailboxToolbar, /aria-controls="vault-mailboxes"/);
+const accountPreview = render(<MailboxPreviewButton layout="account" rowId={8} aliasId={8} expanded onToggle={() => {}} />);
+assert.match(accountPreview, /id="alias-preview-trigger-8"/);
+assert.match(accountPreview, /aria-controls="latest-preview-8"/);
 const preview = render(<MailboxPreviewButton layout="history" rowId={7} aliasId={23} expanded onToggle={() => {}} />);
 assert.match(preview, /id="history-preview-trigger-23-7"/);
 assert.match(preview, /aria-controls="history-preview-23-7"/);

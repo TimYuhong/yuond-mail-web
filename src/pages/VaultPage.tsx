@@ -37,13 +37,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { MailRowMenu } from '@/components/MailRowOverlays';
-import { useTableSpan } from '@/hooks/useTableSpan';
 import './mail-layout.css';
 import './vault-unread.css';
 import { accountDotStyle } from './accountDotStyle';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InlineCopyButton } from '../components/InlineCopyButton';
-import { StatusDot } from '../components/MailBadges';
+import { MailboxListToolbar } from '@/components/MailboxListToolbar';
 import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
 import { VaultFolderMark } from '../components/VaultFolderMark';
@@ -215,7 +214,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
         >
           <span className="truncate">
             {item.note || (
-              <span className="text-[var(--op-text-3)]">添加用途备注</span>
+              <span className="text-[var(--op-text-3)]">添加用途</span>
             )}
           </span>
           <Pencil
@@ -541,7 +540,6 @@ export function VaultPage() {
       count + Number((!unreadOnly || vaultItemUnread(item, byAlias) > 0) && matchesVaultQuery(item, query)), 0);
   }, [items, query, unreadOnly, byAlias, selectedCategory.mode, visibleItems.length]);
 
-  const { colSpan, headerRef } = useTableSpan();
   const tablePanel = useRef<HTMLElement>(null);
   const warmupUnread = useCallback(
     (item: VaultItem) => vaultItemUnread(item, byAlias),
@@ -550,6 +548,7 @@ export function VaultPage() {
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const {
+    colSpan, headerRef,
     expandedAliasId, exits, openingHeight, toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
   } = useMailPreviewRows(visibleItems, reducedMotion);
 
@@ -568,14 +567,9 @@ export function VaultPage() {
     closeLatestPreview();
   }, [closeLatestPreview, authenticated, sessionGen, query, groupMode, selectedCategory.mode, selectedCategory.key, accountParam, unreadOnly]);
 
-  useLayoutEffect(() => {
-    const viewport = tablePanel.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
-    if (viewport) viewport.scrollTop = 0;
-  }, [query]);
-
   useListTransition(tablePanel, JSON.stringify([
     groupMode, selectedCategory.mode, selectedCategory.key, unreadOnly,
-  ]), 'tbody');
+  ]), 'tbody', query);
 
   const filterVersion = useRef(0);
   useLayoutEffect(() => {
@@ -706,8 +700,8 @@ export function VaultPage() {
       label="自用分类方式"
       controls={VAULT_CATEGORY_PANEL_ID}
       options={[
-        { value: 'note', label: <span>按用途<span className="hidden sm:inline">目录</span></span> },
-        { value: 'account', label: <span>按主号<span className="hidden sm:inline">目录</span></span> },
+        { value: 'note', label: '按用途' },
+        { value: 'account', label: '按主号' },
       ]}
       onChange={handleGroupModeChange}
     />
@@ -719,12 +713,7 @@ export function VaultPage() {
         title="自用收藏"
         badge={
           loadError && items.length === 0 ? null : (
-            <StatusDot
-              pill
-              tone="ok"
-              label={`防误删隔离 · ${items.length} 个`}
-              className="max-sm:hidden"
-            />
+            <span className="op-count-badge" title="自用邮箱总数">{items.length}</span>
           )
         }
         actions={
@@ -924,44 +913,24 @@ export function VaultPage() {
                 </Button>
               </div>
             ) : null}
-            <div className="op-toolbar-strip space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--op-text-1)]">
-                    {selectedCategory.title}
-                  </h2>
-                  <span className="sr-only" role="status">当前可见 {visibleItems.length} 个邮箱</span>
-                  {selectedCategory.mode !== 'all' ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      className="h-[var(--console-action-height)] px-2 text-xs text-[var(--op-text-3)]"
-                      onClick={() => handleSelectCategory(ALL_CATEGORY)}
-                    >
-                      查看全部
-                    </Button>
-                  ) : null}
-                  <ConsoleFilter<'all' | 'unread'> label="目录内筛选" value={unreadOnly ? 'unread' : 'all'}
-                    options={[{ value: 'all', label: `全部 ${scopedItems.length}` }, { value: 'unread', label: `只看未读 ${unreadItems.length}` }]}
-                    onChange={next => { if ((next === 'unread') !== unreadOnly) setUnreadFilter(next === 'unread'); }} />
-                </div>
-
-                <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
-                  <ConsoleSearch className="flex-1 sm:w-64 sm:flex-initial" id="vault-search" label="搜索自用邮箱或用途备注"
-                    placeholder={selectedCategory.mode === 'all'
-                      ? '搜索自用邮箱、备注或主号…'
-                      : `在「${selectedCategory.title}」中筛选…`}
-                    value={queryInput} onChange={setQueryInput} onClear={clearQuery} />
-
-                  <span className="hidden shrink-0 text-[11.5px] text-[var(--op-text-3)] xl:inline">
-                    自用总未读 {vaultUnreadMails} 封 · 仅后台管理可见
-                  </span>
-                </div>
-              </div>
+            <div className="op-toolbar-strip">
+              <MailboxListToolbar
+                title={selectedCategory.title}
+                count={scopedItems.length}
+                controls="vault-mailboxes"
+                unread={unreadItems.length}
+                unreadOnly={unreadOnly}
+                onUnreadChange={setUnreadFilter}
+                onShowAll={selectedCategory.mode === 'all' ? undefined : () => handleSelectCategory(ALL_CATEGORY)}
+              >
+                <ConsoleSearch id="vault-search" label="搜索自用邮箱、备注或主号"
+                  placeholder={selectedCategory.mode === 'all' ? '搜索邮箱、备注或主号…' : '筛选当前目录邮箱或备注…'}
+                  value={queryInput} onChange={setQueryInput} onClear={clearQuery} />
+              </MailboxListToolbar>
+              <span className="sr-only" role="status">当前可见 {visibleItems.length} 个邮箱</span>
 
               {batchProgress ? (
-                <div className="space-y-1.5">
+                <div className="mt-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
                     <span className="text-[var(--op-text-2)]">
                       {batchProgress.label} {batchProgress.completed} / {batchProgress.total}
@@ -1016,7 +985,7 @@ export function VaultPage() {
               <span className="mail-mobile-select-count">已选 {selectedIds.size} 个</span>
             </div>
 
-            <Table className="mail-table vault-table">
+            <Table id="vault-mailboxes" className="mail-table vault-table">
               <TableHeader ref={headerRef}>
                 <TableRow>
                   <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
@@ -1031,12 +1000,12 @@ export function VaultPage() {
                       aria-label="全选"
                     />
                   </TableHead>
-                  <TableHead className="mail-col-address">隐私邮箱</TableHead>
-                  <TableHead className="mail-col-note">用途备注</TableHead>
+                  <TableHead className="mail-col-address">自用邮箱</TableHead>
+                  <TableHead className="mail-col-note">用途</TableHead>
                   <TableHead className="mail-col-account">所属主号</TableHead>
                   <TableHead className="mail-col-count">邮件数</TableHead>
-                  <TableHead className="mail-col-latest">最近收信</TableHead>
-                  <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
+                  <TableHead className="mail-col-latest">最新来信</TableHead>
+                  <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">快捷操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

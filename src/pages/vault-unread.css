@@ -58,6 +58,9 @@
 
 /* Give the route a finite height. The directory and tools stay outside the mailbox scrollport. */
 @media (max-width: 1023px) {
+  /* Vault keeps its own scrollports even on phones. Keep the shell's
+     entrance transform from briefly widening the page scrollbar gutter. */
+  #root:has(.vault-page) { height: 100dvh; overflow: clip; }
   .op-sheet:has(.vault-page) {
     height: 100dvh;
     min-height: 0;
@@ -122,7 +125,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--op-sheet);
+  background: var(--op-workspace);
   box-shadow: 0 1px var(--op-border-subtle);
 }
 
@@ -162,4 +165,19 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--op-status-warn) 11%, var(--op-sheet));
   padding: 3px 5px;
+}
+
+.vault-table-panel .vault-table [data-slot="table-head"] {
+  height: 40px;
+  color: var(--op-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vault-table-panel .vault-table .mail-col-actions { padding-inline-end: 12px; }
+.vault-table-panel .vault-table .mail-address-line > button { font-size: 13px; }
+.vault-table-panel .mail-actions { gap: 4px; }
+@media (max-width: 639px) {
+  .vault-page .vault-table-panel .op-toolbar-strip { padding: 8px 10px; }
+  .vault-table-panel .vault-table .mail-col-actions { padding-inline-end: 0; }
+  .vault-table-panel .vault-table .mail-address-line > button { font-size: 12px; }
 }
