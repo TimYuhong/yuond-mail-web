@@ -46,6 +46,7 @@
 | 你要做的事 | 从这里开始 |
 | --- | --- |
 | 接入 iCloud 主号、配置归档和只读 IMAPS | [核心服务指南](./mail-stack/icloud-api/README.md) |
+| V8.1 候选验收 | [128 会话、持续压测与故障恢复实测](./docs/console-v8.1.md) |
 | V8.0 稳定性与发布 | [实测结果与发布手册](./docs/console-v8.0.md) · [监控](./docs/console-v8.0-monitor.md) · [数据库](./docs/console-v8.0-database.md) · [Docker 演练](./docs/console-v8.0-docker.md) |
 | V7 独立迁移、验收与回切 | [V7.9 实库验收与测试工具](./docs/console-v7.9.md) · [V7.7–V7.8 切换](./docs/console-v7.7-7.8.md) · [备份与恢复](./docs/console-v7.7-backup.md) · [邮件清理](./docs/console-v7.7-prune.md) |
 | 配置邮件事件和实时通知 | [事件迁移](./mail-stack/icloud-api/migrations/001_mail_events.sql) · [读信服务环境变量](./mail-stack/icloud-api/.env.example) |
