@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { CircleAlert, CircleCheck, CirclePause, Clock3, Layers, Mail, type LucideIcon } from 'lucide-react';
+import { CircleAlert, Cloud, Globe, Layers, Mail } from 'lucide-react';
+import { ConsoleStats } from './ConsoleStats';
+import { StatusDot } from './MailBadges';
 import { StatValue } from './StatValue';
 import { ConsoleSearch } from './ConsoleSearch';
-import { ConsoleFilter } from '@/components/ConsoleFilter';
 import type { AccountFilter, AccountRowModel } from '@/lib/accountHealth';
 import './account-toolbar.css';
 
@@ -14,25 +15,6 @@ type Props = {
   query: string;
   onQueryChange: (s: string) => void;
 };
-
-const FILTER_OPTIONS: ReadonlyArray<{ value: AccountFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'custom', label: '自建域名' },
-  { value: 'icloud', label: 'iCloud' },
-  { value: 'attention', label: '需关注' },
-];
-
-function Stat({ label, value, icon: Icon }: { label: string; value: number | string; icon: LucideIcon }) {
-  return (
-    <>
-      <span className="acct-tb-stat-head">
-        <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
-        {label}
-      </span>
-      <StatValue value={value} />
-    </>
-  );
-}
 
 export function AccountToolbar({
   rows,
@@ -49,6 +31,7 @@ export function AccountToolbar({
     let attention = 0;
     let disabled = 0;
     let unconfirmed = 0;
+    let custom = 0;
     let hasError = false;
 
     for (const row of rows) {
@@ -60,6 +43,7 @@ export function AccountToolbar({
 
       if (row.attention) attention += 1;
       if (row.status === 'error') hasError = true;
+      if (row.custom) custom += 1;
 
       if (typeof row.count === 'number' && Number.isFinite(row.count) && row.count >= 0) {
         emailTotal += row.count;
@@ -75,6 +59,7 @@ export function AccountToolbar({
       attention,
       disabled,
       unconfirmed,
+      custom,
       hasError,
     };
   }, [rows]);
@@ -82,75 +67,48 @@ export function AccountToolbar({
   // While domains load, keep the summary stable and avoid reporting a false zero.
   const pendingHealth = checking && summary.unconfirmed > 0;
   const showUnconfirmed = !pendingHealth && summary.unconfirmed > 0;
-  const statCount = showUnconfirmed ? 6 : 5;
+  const pendingAttention = pendingHealth && !summary.attention;
 
   return (
-    <section className="acct-tb" aria-label="主号概览与筛选">
-      <div
-        className="acct-tb-summary"
-        data-count={statCount}
-        data-wide={(summary.emailTotal ?? 0) >= 10000 || summary.total >= 10000 || undefined}
-        role="group"
-        aria-busy={pendingHealth || undefined}
-        aria-label="主号概览统计"
-      >
-        <span className="acct-tb-stat" data-tone="primary">
-          <Stat label="主号总数" value={summary.total} icon={Layers} />
+    <section className="acct-tb-controls acct-tb" aria-label="主号概览与筛选" aria-busy={pendingHealth || undefined}
+      data-attention={summary.hasError ? 'err' : summary.attention ? 'warn' : 'muted'}>
+      <ConsoleStats<AccountFilter>
+        label="按主号类型或状态筛选"
+        controls="account-results"
+        value={filter}
+        unit=" 个"
+        onChange={onFilterChange}
+        onReselect={value => { if (value === 'attention') onFilterChange('all'); }}
+        options={[
+          { value: 'all', label: '全部', Icon: Layers, count: summary.total },
+          { value: 'custom', label: '自建域名', Icon: Globe, count: summary.custom },
+          { value: 'icloud', label: 'iCloud', Icon: Cloud, count: summary.total - summary.custom },
+          { value: 'attention', label: '需关注', Icon: CircleAlert,
+            count: pendingAttention ? '—' : summary.attention,
+            name: pendingAttention ? '需关注，正在检查' : undefined },
+        ]}
+      />
+      <ConsoleSearch className="acct-tb-search" type="search" label="搜索主号、域名或邮箱"
+        placeholder="搜索主号、域名或邮箱" value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
+      <div className="acct-tb-summary" role="group" aria-label="主号概览统计">
+        <span title={summary.emailTotal === null ? '部分主号邮箱数暂不可用' : undefined}>
+          <Mail size={14} strokeWidth={1.7} aria-hidden="true" />
+          邮箱总数 <StatValue value={summary.emailTotal ?? '—'} />
         </span>
-        <span className="acct-tb-stat" data-tone="mail" data-incomplete={summary.emailTotal === null || undefined}
-          title={summary.emailTotal === null ? '部分主号邮箱数暂不可用' : undefined}>
-          <Stat label="邮箱总数" value={summary.emailTotal ?? '—'} icon={Mail} />
+        <span>
+          <StatusDot tone={pendingHealth ? 'muted' : 'ok'} label="正常" />
+          <StatValue value={pendingHealth ? '—' : summary.ok} />
         </span>
-        <span className="acct-tb-stat" data-tone={pendingHealth ? 'muted' : 'ok'} data-incomplete={pendingHealth || undefined}>
-          <Stat label="正常" value={pendingHealth ? '—' : summary.ok} icon={CircleCheck} />
-        </span>
-        <button
-          type="button"
-          className="acct-tb-stat is-action"
-          data-tone={!summary.attention ? 'muted' : summary.hasError ? 'err' : 'warn'}
-          disabled={summary.attention === 0}
-          aria-pressed={summary.attention > 0 ? filter === 'attention' : undefined}
-          aria-label={
-            summary.attention > 0
-              ? `需关注 ${summary.attention} 个，点击${
-                  filter === 'attention' ? '取消筛选' : '筛选'
-                }`
-              : pendingHealth ? '需关注，正在检查' : '需关注 0 个'
-          }
-          title={
-            summary.attention > 0
-              ? filter === 'attention'
-                ? '取消需关注筛选'
-                : '筛选需关注的主号'
-              : undefined
-          }
-          onClick={() =>
-            onFilterChange(filter === 'attention' ? 'all' : 'attention')
-          }
-        >
-          <Stat label="需关注" value={pendingHealth && !summary.attention ? '—' : summary.attention} icon={CircleAlert} />
-        </button>
-        <span className="acct-tb-stat" data-tone="disabled">
-          <Stat label="停用" value={summary.disabled} icon={CirclePause} />
+        <span>
+          <StatusDot label="停用" />
+          <StatValue value={summary.disabled} />
         </span>
         {showUnconfirmed && (
-          <span className="acct-tb-stat" data-tone="pending" title="部分主号状态待确认">
-            <Stat label="待确认" value={summary.unconfirmed} icon={Clock3} />
+          <span title="部分主号状态待确认">
+            <StatusDot tone="warn" label="待确认" />
+            <StatValue value={summary.unconfirmed} />
           </span>
         )}
-      </div>
-
-      <div className="acct-tb-controls">
-        <ConsoleFilter
-          value={filter}
-          label="按主号类型筛选"
-          className="console-fill"
-          options={FILTER_OPTIONS}
-          onChange={onFilterChange}
-        />
-
-        <ConsoleSearch className="acct-tb-search" type="search" label="搜索主号、域名或邮箱"
-          placeholder="搜索主号、域名或邮箱" value={query} onChange={onQueryChange} onClear={() => onQueryChange('')} />
       </div>
     </section>
   );

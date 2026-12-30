@@ -321,7 +321,7 @@ export function AccountList({
   if (rows.length === 0) return null;
 
   return (
-    <section className="account-list" aria-label="主号列表">
+    <section id="account-results" className="account-list" aria-label="主号列表">
       <div className="account-list-grid">
         {rows.map((row) => (
           <AccountListCard

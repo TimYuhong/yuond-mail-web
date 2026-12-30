@@ -160,7 +160,8 @@ assert.match(relayCard, /account-list-status/);
 assert.match(relayCard, /account-list-metrics account-forward-target/);
 assert.doesNotMatch(relayCard, /op-card-recessed/);
 assert.match(relayCard, /account-list-relay-btn/);
-assert.match(toolbar, /data-count="5"/);
+assert.match(toolbar, /console-stat-tabs/);
+assert.match(toolbar, /aria-label="全部 0 个"/);
 assert.doesNotMatch(toolbar, /待确认/);
 const longAddress = 'notification.office-12345678901234567890@department.example';
 const healthRows = buildAccountRows([
@@ -171,21 +172,32 @@ const healthRows = buildAccountRows([
 ], [], 'mx.example.com', 'ready');
 const statusBar = render(<AccountToolbar rows={healthRows} filter="attention" query=""
   onFilterChange={() => {}} onQueryChange={() => {}} />);
-assert.match(statusBar, /data-count="6" data-wide="true"/);
+assert.match(statusBar, /aria-label="全部 4 个"/);
+assert.match(statusBar, /aria-label="自建域名 0 个"/);
+assert.match(statusBar, /aria-label="iCloud 4 个"/);
+assert.match(statusBar, /data-attention="err"/);
 assert.match(statusBar, />12349</);
 assert.match(statusBar, /待确认/);
-assert.match(statusBar, /aria-pressed="true" aria-label="需关注 1 个，点击取消筛选"/);
+assert.match(statusBar, /role="radio" aria-checked="true" aria-controls="account-results" tabindex="0"[^>]*aria-label="需关注 1 个"/i);
+const mixed = render(<AccountToolbar rows={[{ ...healthRows[0], custom: true }, healthRows[1]]} filter="custom"
+  query="unmatched" onFilterChange={() => {}} onQueryChange={() => {}} />);
+assert.match(mixed, /aria-label="全部 2 个"/);
+assert.match(mixed, /aria-checked="true"[^>]*aria-label="自建域名 1 个"/);
+assert.match(mixed, /aria-label="iCloud 1 个"/);
+assert.match(mixed, /aria-label="需关注 1 个"/);
+assert.match(mixed, />12348</);
 const checking = render(<AccountToolbar rows={[healthRows[3]]} filter="all" checking
   query="" onFilterChange={() => {}} onQueryChange={() => {}} />);
 assert.match(checking, /aria-busy="true"/);
 assert.match(checking, /需关注，正在检查/);
-assert.doesNotMatch(checking, /需关注 0 个|data-count="6"/);
+assert.doesNotMatch(checking, /需关注 0 个|待确认/);
 const incomplete = render(<AccountToolbar rows={[{ ...healthRows[0], count: null }]} filter="all"
   query="" onFilterChange={() => {}} onQueryChange={() => {}} />);
 assert.match(incomplete, /部分主号邮箱数暂不可用/);
 assert.match(incomplete, />—</);
 const accountGrid = render(<AccountList rows={healthRows} syncingIds={new Set([25])}
   onSync={async () => true} onRelay={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+assert.match(accountGrid, /id="account-results"/);
 assert.ok(accountGrid.includes(`<bdi>${longAddress}</bdi>`));
 assert.match(accountGrid, /最近同步失败/);
 assert.match(accountGrid, />12345<\/strong> 个邮箱/);

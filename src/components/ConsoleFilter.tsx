@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { SlidingSegments } from './SlidingSegments';
 
 interface ConsoleFilterProps<T extends string | number> {
@@ -21,6 +21,15 @@ export function ConsoleFilter<T extends string | number>({
 }: ConsoleFilterProps<T>) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
+  // Reselecting a shortcut can return to another option. Keep keyboard
+  // navigation on that option without moving focus out of search or a dialog.
+  useLayoutEffect(() => {
+    const group = buttons.current;
+    if (group.some(button => button && button.tabIndex === -1 && button === document.activeElement)) {
+      group.find(button => button?.tabIndex === 0)?.focus({ preventScroll: true });
+    }
+  }, [value]);
+
   function activate(next: T) {
     if (next === value) onReselect?.(next);
     else onChange(next);
@@ -39,7 +48,7 @@ export function ConsoleFilter<T extends string | number>({
       default: return;
     }
     event.preventDefault();
-    activate(options[next].value);
+    if (next !== index) activate(options[next].value);
     buttons.current[next]?.focus();
   }
 

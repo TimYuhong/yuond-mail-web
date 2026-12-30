@@ -257,8 +257,10 @@ export function AccountsPage() {
 
       {loading ? (
         <div className="account-list accounts-page-content">
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-[var(--console-control-height)] w-2/3 max-w-80" />
+          <div className="acct-tb-controls">
+            <Skeleton className="h-[var(--console-control-height)] w-full max-w-md" />
+            <Skeleton className="acct-tb-search h-[var(--console-control-height)]" />
+          </div>
           <AccountCardSkeletons label="正在加载主号…" />
         </div>
       ) : !rows.length ? (
@@ -300,7 +302,7 @@ export function AccountsPage() {
               onRelay={openRelay}
             />
           ) : (
-            <div className="accounts-page-state">
+            <div id="account-results" className="accounts-page-state">
               <p role="status">
                 {waitingForHealth ? '正在确认收件状态…'
                   : keyword ? '未找到匹配的主号'

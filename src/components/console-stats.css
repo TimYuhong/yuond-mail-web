@@ -33,10 +33,7 @@
 .console-stat-icon[data-filter="done"] { color: var(--op-status-ok-text); }
 
 @container console-sheet (width < 500px) {
-  @container console-sheet (width < 500px) {
-  .console-stat-tabs .acct-tb-stat-value { padding-inline: 3px; }
-}
-.console-stat-icon { display: none; }
+  .console-stat-icon { display: none; }
   .console-stat-tabs > .op-seg-tab { padding-inline: 4px; font-size: 12px; gap: 4px; }
 }
 @container console-sheet (width < 360px) {
