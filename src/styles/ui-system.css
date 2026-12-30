@@ -143,7 +143,12 @@
   }
 
   /* Native scrollbars inside panels, lists and code examples. */
-  :where(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .ds-sidebar-scroll):not(.ds-sidebar-scroll-capsule) {
+  :where(
+    .overflow-auto, .overflow-x-auto, .overflow-y-auto, .ds-sidebar-scroll,
+    .inbox-reader-content, .inbox-reader-body > div, .history-reader-state,
+    .vault-folder-grid, .vault-table-panel, .op-notices-list, .op-codes-list, .arrival-list,
+    .console-segments, [role="listbox"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]
+  ):not(.ds-sidebar-scroll-capsule) {
     --ds-scroll-thumb: color-mix(in srgb, currentColor 26%, transparent);
     --ds-scroll-thumb-hover: color-mix(in srgb, currentColor 40%, transparent);
 

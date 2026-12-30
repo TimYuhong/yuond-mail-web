@@ -1,4 +1,4 @@
-import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton, MailboxVaultButton } from '@/components/MailboxActions';
 import { shouldToggleMailPreview, type useMailPreviewRows } from '@/components/useMailPreviewRows';
 import { MailRowMenu } from './MailRowOverlays';
 import { memo, type KeyboardEvent } from 'react';
@@ -10,8 +10,6 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
@@ -84,6 +82,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
   onGetLinkCopyValue,
   onRowKeyDown,
 }: AccountAliasRowProps) {
+  const latestTime = formatShortTime(item.latest_received_at);
   const imapReady = hasImapCredentials(item);
   const legacyReady = hasLegacyDirectLink(item);
   return (
@@ -92,6 +91,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       aria-label={`邮箱 ${item.address}`}
       data-alias-id={item.id}
       data-alias-row={item.id}
+      data-expanded={expanded || undefined}
       data-preview-disabled={batchBusy || undefined}
       onClick={event => {
         if (batchBusy || !shouldToggleMailPreview(event)) return;
@@ -102,16 +102,8 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
     >
-      <TableCell className="mail-col-check pl-4 sm:pl-5">
-        <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
-          <Checkbox
-            disabled={batchBusy}
-            checked={checked}
-            onCheckedChange={(v) => onToggle(item.id, v === true)}
-            aria-label={`选择 ${item.address}`}
-          />
-        </label>
-      </TableCell>
+      <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={batchBusy}
+        onChange={checked => onToggle(item.id, checked)} />
       <TableCell className="mail-col-address">
         <EmailAddressCell address={item.address} label={item.label} unread={unread}
           onCopy={address => onCopy(address, '邮箱地址已复制')} />
@@ -136,7 +128,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
         </button>
       </TableCell>
       <TableCell className="mail-col-latest mail-col-time">
-        {formatShortTime(item.latest_received_at)}
+        {latestTime}
       </TableCell>
       <TableCell className="mail-col-status">
         <SyncStatusBadge
@@ -144,6 +136,7 @@ export const AccountAliasRow = memo(function AccountAliasRow({
           status={item.last_sync_status}
           error={item.last_sync_error}
         />
+        <span className="alias-inline-time tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
       </TableCell>
       <TableCell className="mail-col-enabled">
         <Switch
@@ -157,43 +150,24 @@ export const AccountAliasRow = memo(function AccountAliasRow({
           <MailboxReadButton layout="account" unread={unread} onClick={() => onOpenInbox(item.address, false)} />
           <MailboxPreviewButton layout="account" rowId={item.id} aliasId={item.id}
             disabled={batchBusy} expanded={expanded} onToggle={button => onTogglePreview(item, button)} />
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="mail-copy-address h-9 gap-1 px-2 text-[11.5px] sm:hidden"
-            aria-label="复制邮箱地址"
-            onClick={() => void onCopy(item.address, '邮箱地址已复制')}
-          >
-            <Copy className="size-3" /><span>复制</span>
-          </Button>
+          <MailboxOtpButton key={item.address} resolveValue={() => onGetLinkCopyValue(item, 'otp')} />
+          <ImapCopyButton key={`imap-${item.address}`} item={item} />
           <InlineCopyButton
             variant="outline"
-            className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
-            resolveValue={() => onGetLinkCopyValue(item, 'otp')}
-            label="复制取码"
-            text="取码"
-          />
-          <InlineCopyButton
-            variant="outline"
-            className="mail-action-wide h-[26px] gap-1 px-2 text-[11.5px]"
+            className="mail-action-wide"
             resolveValue={() => onGetLinkCopyValue(item, 'view')}
             label="复制查看链接"
             text="查看链接"
           />
-          <ImapCopyButton key={`imap-${item.address}`} item={item} />
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="mail-action-wide h-[26px] px-2 text-[11.5px]"
-            onClick={() => onSelectVault(item)}
-          >
-            转自用
-          </Button>
+          <MailboxVaultButton onClick={() => onSelectVault(item)} />
           <MailRowMenu variant="detail" id={item.id} label={`更多操作 · ${item.address}`}>
             {() => (
               <>
+                <MailboxInfo item={item} />
+                <DropdownMenuItem onClick={() => onCopy(item.address, '邮箱地址已复制')}>
+                  <Copy className="size-3.5" strokeWidth={1.7} />
+                  复制邮箱地址
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onCopyMenuLink(item, 'otp')}>
                   <Copy className="size-3.5" strokeWidth={1.7} />
                   复制取码

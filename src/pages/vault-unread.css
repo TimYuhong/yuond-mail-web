@@ -95,7 +95,6 @@
   max-height: max(80px, 34dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: 3px;
   margin: -3px;
   scroll-padding-block: 4px;
@@ -108,7 +107,6 @@
   /* Short viewports and wrapped batch tools must still leave a reachable list. */
   min-height: 160px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 
 .vault-table-panel > [data-slot="table-container"] {
@@ -117,7 +115,6 @@
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
   scroll-padding-block: 42px 6px;
 }
 
@@ -160,24 +157,13 @@
 .vault-page .vault-all {
   background-image: radial-gradient(ellipse at left, color-mix(in srgb, var(--op-status-warn) 10%, transparent), transparent 75%);
 }
-.vault-page .vault-folder-card[data-active="true"] { box-shadow: inset 3px 0 var(--op-accent); }
+.vault-page .vault-folder-card .inbox-message-active-bg { box-shadow: inset 3px 0 var(--op-accent); }
 .vault-page .vault-folder-unread {
   border-radius: 6px;
   background: color-mix(in srgb, var(--op-status-warn) 11%, var(--op-sheet));
   padding: 3px 5px;
 }
 
-.vault-table-panel .vault-table [data-slot="table-head"] {
-  height: 40px;
-  color: var(--op-text-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-.vault-table-panel .vault-table .mail-col-actions { padding-inline-end: 12px; }
-.vault-table-panel .vault-table .mail-address-line > button { font-size: 13px; }
-.vault-table-panel .mail-actions { gap: 4px; }
-@media (max-width: 639px) {
+@media (max-width: 767px) {
   .vault-page .vault-table-panel .op-toolbar-strip { padding: 8px 10px; }
-  .vault-table-panel .vault-table .mail-col-actions { padding-inline-end: 0; }
-  .vault-table-panel .vault-table .mail-address-line > button { font-size: 12px; }
 }

@@ -8,6 +8,8 @@ import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { ConsoleSearch } from '@/components/ConsoleSearch';
 import { MailStatLink } from '@/components/MailArtwork';
 import { MailRowContent, useNoticeHistory } from '@/components/MailNotificationPopover';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { MailActiveBackground } from '@/components/MailActiveBackground';
 import { HistoryReader } from '@/components/HistoryReader';
 import { SearchableSelect } from '@/design-system/patterns';
 import { useAuthCore, useRecentCodes, useVaultUnread } from '@/context/AuthContext';
@@ -44,6 +46,7 @@ const HistoryRow = memo(function HistoryRow({ item, selected, hideDetails, busy,
   const time = date.getFullYear() < new Date().getFullYear() ? date.getFullYear() + '-' + short.slice(0, 5) : short;
   return (
     <li className="op-notice" data-read={!item.unread} data-selected={selected || undefined}>
+      {selected && <MailActiveBackground scope="history" />}
       <MailRowContent mail read={!item.unread} hideDetails={hideDetails} busy={busy}
         item={{ title: '邮件', subject: item.subject || '（无主题）', time, address: item.address,
           sender: sender.name || sender.email || sender.full || '未知发件人', isVaulted: item.is_vaulted }}
@@ -62,7 +65,7 @@ function History() {
     modify, reload, turn, retry, transitionKey, current, select, write } = useInboxHistory();
   const [mobile, setMobile] = useState(false);
   useLayoutEffect(() => {
-    const media = window.matchMedia('(max-width: 767px)');
+    const media = window.matchMedia('(max-width: 767px), (max-width: 1023px) and (max-height: 500px)');
     const sync = () => setMobile(media.matches);
     sync();
     media.addEventListener('change', sync);
@@ -128,7 +131,9 @@ function History() {
   const next = current ? rows[index < 0 ? insertion : index + 1] : undefined;
   const restoreFocus = useRef<number | null>(null);
   const close = () => {
-    restoreFocus.current = index < 0 ? Math.max(0, insertion) : index;
+    // The last unread item can disappear after it is opened. In that case,
+    // return to the previous row, not to an off-screen first message.
+    restoreFocus.current = insertion < 0 ? rows.length - 1 : insertion;
     select(null);
   };
   useLayoutEffect(() => {
@@ -157,19 +162,29 @@ function History() {
       if (!button) return;
       const row = button.getBoundingClientRect();
       const bounds = panel.getBoundingClientRect();
-      if (row.bottom <= bounds.top || row.top >= bounds.bottom) {
-        button.scrollIntoView({ block: 'nearest', behavior: reduced ? 'instant' : 'smooth' });
-      }
+      const delta = row.bottom <= bounds.top ? row.top - bounds.top :
+        row.top >= bounds.bottom ? row.bottom - bounds.bottom : 0;
+      if (delta) panel.scrollBy({ top: delta, behavior: reduced ? 'instant' : 'smooth' });
     }, 140);
+    // An earlier smooth follow can still dispatch scroll events here. Only
+    // user input should cancel navigation to the final selected row.
     const cancel = () => window.clearTimeout(timer);
-    panel.addEventListener('scroll', cancel, { once: true, passive: true });
+    panel.addEventListener('wheel', cancel, { once: true, passive: true });
+    panel.addEventListener('pointerdown', cancel, { once: true, passive: true });
     return () => {
       cancel();
-      panel.removeEventListener('scroll', cancel);
+      panel.removeEventListener('wheel', cancel);
+      panel.removeEventListener('pointerdown', cancel);
     };
   }, [selection, mobile, reduced]);
   const step = (mail: InboxItem, focus = false) => {
     follow.current = focus || mobile ? null : messageKey(mail);
+    // At either edge the active toolbar button becomes disabled. Keep the
+    // keyboard in the reader so Escape and the opposite direction still work.
+    if (!focus && (mail === rows[0] || mail === rows.at(-1))) {
+      document.activeElement?.closest('.history-reader-bar')
+        ?.querySelector<HTMLButtonElement>('.history-reader-back')?.focus({ preventScroll: true });
+    }
     open(mail);
     if (focus && !mobile) {
       const button = list.current?.querySelectorAll<HTMLButtonElement>('.op-notice-open')[rows.indexOf(mail)];
@@ -235,8 +250,8 @@ function History() {
             {filtered && <ConsoleReset label="清空筛选" onClick={reset} />}
             <div role="status" className="ml-auto text-[var(--op-text-3)]">
               {news.available && !switching ? (
-                <Button size="xs" onClick={reload} disabled={busy.size > 0}>
-                  <ArrowUp aria-hidden="true" />有新邮件，查看最新
+                <Button size="xs" onClick={reload} disabled={busy.size > 0} aria-label="有新邮件，查看最新">
+                  <ArrowUp aria-hidden="true" />有新邮件
                 </Button>
               ) : news.delayed ? '提醒延迟，请刷新' : sseConnected ? '实时接收' : '定时更新'}
             </div>
@@ -248,8 +263,9 @@ function History() {
             {error}<Button size="xs" variant="outline" onClick={retry}>重试</Button>
             <Button size="xs" variant="ghost" onClick={reload}>返回最新</Button>
           </div>}
-          <section id="inbox-history" tabIndex={-1} ref={list} className="console-flush-table mail-page inbox-history"
-            aria-label="来信列表" aria-busy={pending}>
+          <ScrollArea className="mail-scroll-rail min-h-0 flex-1" viewportRef={list}
+            viewportProps={{ id: 'inbox-history', tabIndex: -1, role: 'region', 'aria-label': '来信列表',
+              'aria-busy': pending, className: 'console-flush-table mail-page inbox-history' }}>
             <div data-slot="table-body" data-pending={(switching || !!error) || undefined} inert={switching || !!error}>
               {rows.length ? (
                 <ul className="op-notices-list">
@@ -266,7 +282,7 @@ function History() {
                   actions={filtered && <Button size="xs" variant="outline" onClick={reset}>清空筛选</Button>} />
               )}
             </div>
-          </section>
+          </ScrollArea>
           <footer className="op-table-footer flex items-center justify-between gap-1 text-xs text-[var(--op-text-3)]">
             <span role="status" className="tabular-nums">
               {error ? '加载失败' : !result ? '正在加载…' : switching ? '正在更新…' : '第 ' + page + ' 页 · ' + rows.length + ' 封'}

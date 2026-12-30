@@ -228,8 +228,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  scrollbar-width: thin;
-  scrollbar-color: var(--op-scroll-thumb) transparent;
   -webkit-overflow-scrolling: touch;
 }
 

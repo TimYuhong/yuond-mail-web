@@ -15,16 +15,11 @@
   }
 }
 
-.forwarding-cards {
-  padding: clamp(12px, 1.5vw, 20px);
-  background: var(--op-workspace);
-}
-
 /* Three 228px cards and two gutters still fit beside the expanded sidebar. */
 @container (min-width: 708px) {
   .account-list .account-list-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(12px, 4cqi - 21px, 16px);
+    gap: var(--account-gap, 12px);
   }
 }
 
@@ -37,7 +32,7 @@
 .account-list .account-list-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   --card-control: var(--console-control-height);
   padding: clamp(12px, 3cqi - 12px, 16px);
@@ -113,14 +108,12 @@
 
 .account-list .account-list-name {
   display: block;
-  width: fit-content;
   min-width: 0;
-  max-width: 100%;
   border-radius: 4px;
   color: var(--op-text-1);
   font-size: 15px;
   font-weight: 600;
-  line-height: 21px;
+  line-height: 22px;
   letter-spacing: -0.01em;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -132,10 +125,16 @@
   text-decoration: underline;
 }
 
+.account-list .account-list-caption { display: block; }
+
 .account-list .account-list-sub {
+  display: block;
+  clear: both;
   margin: 3px 0 0;
-  color: var(--op-text-3);
-  font-size: 12.5px;
+  color: var(--op-text-2);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -144,7 +143,8 @@
   float: inline-end;
   margin-inline-start: 8px;
   max-width: 55%;
-  min-height: 21px;
+  min-height: 22px;
+  font-size: 12px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -167,10 +167,8 @@
   justify-content: space-between;
   gap: 6px 10px;
   min-width: 0;
-  padding-block: 4px 12px;
-  border-bottom: 1px solid var(--op-border-subtle);
   color: var(--op-text-2);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
@@ -201,7 +199,16 @@
   color: var(--op-text-3);
 }
 
-/* Use the same baseline and divider as the mailbox metrics. */
+/* Keep the channel in the same position regardless of mailbox count. */
+@container (min-width: 310px) {
+  .account-list .account-list-metrics:not(.account-forward-target) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .account-list .account-list-metrics > span:last-child { justify-self: end; }
+}
+
+/* Use the same baseline as the mailbox metrics. */
 .account-list .account-forward-target {
   flex-wrap: nowrap;
   justify-content: flex-start;
@@ -287,6 +294,8 @@
   justify-content: space-between;
   gap: 4px;
   margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--op-border-subtle);
 }
 
 .account-list .account-list-foot-actions {
@@ -304,7 +313,7 @@
   gap: 4px;
   border-radius: var(--console-control-radius);
   color: var(--op-text-2);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.2;
   touch-action: manipulation;
@@ -363,7 +372,7 @@
     box-shadow: var(--ds-shadow-card-hover);
   }
 
-  .account-list .account-list-name:hover {
+  .account-list .account-list-name:hover .account-list-caption {
     text-decoration: underline;
     text-underline-offset: 4px;
   }
@@ -398,7 +407,7 @@
 /* The card, not the viewport, determines room for actions and identifiers. */
 @container (width < 355px) {
   .account-list .account-list-card-id { gap: 7px; }
-  .account-list .account-list-metrics { font-size: 12px; column-gap: 6px; }
+  .account-list .account-list-metrics { column-gap: 6px; }
   .account-list .account-list-metrics > span { gap: 3px; }
   .account-list .account-list-relay-btn svg { display: none; }
 }
@@ -407,17 +416,15 @@
   .account-list .account-list-icon,
   .account-list .account-list-icon .account-mark { width: 32px; height: 32px; }
   .account-list .account-list-status { margin-inline-start: 5px; }
-  .account-list .account-list-name { font-size: 14px; }
   .account-list .account-list-status.border { padding-inline: 6px; }
   .account-list .account-list-card-foot .account-list-relay-btn { padding-inline: 6px; }
   .account-list .account-list-metrics > span:first-child svg { display: none; }
   .account-list .account-list-foot-actions { gap: 2px; }
+  .account-list .account-list-health { display: none; }
+  .account-list .account-list-health-short { display: inline; }
 }
 
 @container (width < 236px) {
-  .account-list .account-list-health,
-  .account-list .account-list-enter { display: none; }
-  .account-list .account-list-health-short { display: inline; }
   .account-list .account-list-icon,
   .account-list .account-list-icon .account-mark { width: 28px; height: 28px; }
   .account-list .account-list-card-id { gap: 5px; }

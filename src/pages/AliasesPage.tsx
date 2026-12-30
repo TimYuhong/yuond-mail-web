@@ -1,7 +1,7 @@
 import { reconcileAliasItems } from '@/lib/aliasReconcile';
 import { modalLoaders } from '../lib/modalLoaders';
 import { useListTransition } from '@/hooks/useListTransition';
-import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton, MailboxVaultButton } from '@/components/MailboxActions';
 import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
 import { MailArtwork } from '../components/MailArtwork';
@@ -53,8 +53,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { TooltipContent } from '@/components/ui/tooltip';
-import { MailRowMenu, MailRowTooltip } from '@/components/MailRowOverlays';
+import { MailRowMenu } from '@/components/MailRowOverlays';
 import { SearchableSelect } from '@/design-system/patterns';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { accountDotStyle } from './accountDotStyle';
@@ -182,25 +181,17 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
       }}
       aria-label={`邮箱 ${item.address}`}
       data-alias-row={item.id}
+      data-expanded={expanded || undefined}
       data-preview-disabled={!deleting && busyBatch ? 'true' : undefined}
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
     >
-    <TableCell className="mail-col-check pl-4 sm:pl-5">
-      <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
-        <Checkbox
-          checked={checked}
-          disabled={busyBatch}
-          onCheckedChange={(v) => actions.current.toggleOne(item.id, v === true)}
-          aria-label={`选择 ${item.address}`}
-        />
-      </label>
-    </TableCell>
+    <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
+      onChange={checked => actions.current.toggleOne(item.id, checked)} />
     <TableCell className="mail-col-address">
       <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
     </TableCell>
     <TableCell className="mail-col-account">
-      {item.label && <span className="alias-mobile-label truncate" title={item.label}>{item.label}</span>}
       <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
       <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
     </TableCell>
@@ -226,38 +217,14 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
         <MailboxPreviewButton layout="alias" rowId={item.id} aliasId={item.id}
           expanded={expanded} onToggle={(button) => actions.current.toggleLatestPreview(item, button)} />
 
-        <InlineCopyButton
-          key={item.address}
-          variant="outline"
-          className="aliases-r51-action size-8 md:px-0 md:has-[>svg]:px-0"
-          resolveValue={() => actions.current.resolveOtpCopy(item)}
-          label="复制取码"
-          title="复制取码"
-          text={<span className="max-[419px]:sr-only md:hidden">取码</span>}
-        />
-
+        <MailboxOtpButton key={item.address} resolveValue={() => actions.current.resolveOtpCopy(item)} />
         <ImapCopyButton key={`imap-${item.address}`} item={item} />
-
-        <MailRowTooltip>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-xs"
-            className="aliases-r51-action size-8"
-            onClick={() => actions.current.setVaultTarget(item)}
-            aria-label="收藏为自用"
-          >
-            <Star
-              className="size-3.5"
-              strokeWidth={1.7}
-            />
-          </Button>
-          <TooltipContent>移入自用收藏</TooltipContent>
-        </MailRowTooltip>
+        <MailboxVaultButton onClick={() => actions.current.setVaultTarget(item)} />
 
         <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
           {() => (
             <>
+              <MailboxInfo item={item} account={acctLabel} />
               <DropdownMenuItem onSelect={() => {
                 const trigger = document.getElementById(`alias-more-${item.id}`);
                 if (trigger) actions.current.toggleLatestPreview(item, trigger);
@@ -1247,9 +1214,6 @@ export function AliasesPage() {
             ) : null}
 
             <div className="aliases-toolbar-meta ml-auto hidden shrink-0 items-center gap-2 md:flex">
-              <span className="hidden text-[11.5px] whitespace-nowrap text-[var(--op-text-3)] xl:inline">
-                未读数实时更新
-              </span>
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -1390,13 +1354,13 @@ export function AliasesPage() {
                     aria-label="全选当前页"
                   />
                 </TableHead>
-                <TableHead className="mail-col-address">外部邮箱 / 标签</TableHead>
+                <TableHead className="mail-col-address">邮箱地址</TableHead>
                 <TableHead className="mail-col-account">所属主号<span className="alias-inline-time sr-only"> / 最新来信</span></TableHead>
                 <TableHead className="mail-col-created">创建时间</TableHead>
                 <TableHead className="mail-col-accessed">最近调用</TableHead>
                 <TableHead className="mail-col-latest">最新来信</TableHead>
                 <TableHead className="mail-col-status">同步状态</TableHead>
-                <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">快捷操作</TableHead>
+                <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody inert={retaining} data-pending={retaining || undefined}>

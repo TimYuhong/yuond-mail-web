@@ -115,14 +115,12 @@
 }
 
 /* Radix ScrollArea content defaults to display: table + min-width: 100%; override it so long senders shrink inside the rail. */
-.inbox-drawer-r51 [data-radix-scroll-area-viewport],
-.inbox-drawer-r51 [data-slot='scroll-area-viewport'] {
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] {
   min-width: 0;
   max-width: 100%;
 }
 
-.inbox-drawer-r51 [data-radix-scroll-area-viewport] > div,
-.inbox-drawer-r51 [data-slot='scroll-area-viewport'] > div {
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] > div {
   display: block !important;
   width: 100%;
   min-width: 0 !important;
@@ -130,8 +128,7 @@
   box-sizing: border-box;
 }
 
-.inbox-drawer-r51 [data-radix-scroll-area-viewport] > div > *,
-.inbox-drawer-r51 [data-slot='scroll-area-viewport'] > div > * {
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] > div > * {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;

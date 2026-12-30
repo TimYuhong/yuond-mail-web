@@ -30,7 +30,6 @@
   min-width: 0;
   padding: 2px;
   border-radius: var(--console-control-radius);
-  scrollbar-width: thin;
 }
 .console-segments > .op-seg-tab {
   flex: none;

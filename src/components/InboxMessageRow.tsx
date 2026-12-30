@@ -10,6 +10,7 @@ import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { parseSender } from '../lib/mailSender';
 import { formatShortTime } from '../lib/format';
 import type { MailListItem } from '../lib/types';
+import { MailActiveBackground } from './MailActiveBackground';
 import './inbox-message-row.css';
 
 type RowProps = Pick<MailListItem, 'id' | 'from' | 'received_at' | 'subject' | 'unread' | 'otp'> & {
@@ -25,8 +26,6 @@ type RowProps = Pick<MailListItem, 'id' | 'from' | 'received_at' | 'subject' | '
   onCopy: (key: string, text: string) => Promise<void>;
   onOtpRef: (id: number, el: HTMLButtonElement | null) => void;
 };
-
-const ACTIVE_SPRING = { type: 'spring' as const, stiffness: 540, damping: 44, mass: 0.7 };
 
 export const InboxMessageRow = memo(function InboxMessageRow({
   id, from, received_at, subject, unread, otp, latest, arriving = false, active, copied, copyKey,
@@ -76,14 +75,7 @@ export const InboxMessageRow = memo(function InboxMessageRow({
       transition={{ duration: reducedMotion ? 0 : 0.2, ease: [0.22, 0.75, 0.25, 1] }}
       onAnimationComplete={() => setEntering(false)}
     >
-      {active ? (
-        <motion.span
-          aria-hidden="true"
-          layoutId="inbox-message-active-bg"
-          className="inbox-message-active-bg"
-          transition={reducedMotion ? { duration: 0 } : ACTIVE_SPRING}
-        />
-      ) : null}
+      {active && <MailActiveBackground scope="drawer" />}
 
       <div className="inbox-drawer-thread-row">
         <Button

@@ -16,7 +16,16 @@ const entry = Array.from(names, file => {
   const data = readFileSync(join(dist, file));
   return { file, bytes: data.length, gzip: gzipSync(data).length };
 });
-const scripts = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.js'));
+const assets = new Set(readdirSync(join(dist, 'assets'), { withFileTypes: true })
+  .filter(file => file.isFile()).map(file => file.name));
+const scripts = [...assets].filter(name => name.endsWith('.js'));
+// Vite emits sibling paths in imports and in __vite__mapDeps preload arrays.
+for (const script of scripts) {
+  const source = readFileSync(join(dist, 'assets', script), 'utf8');
+  for (const [, name] of source.matchAll(/["'`]\.\/([\w.-]+\.(?:js|css))["'`]/g)) {
+    assert.ok(assets.has(name), `${script} references missing asset ./${name}`);
+  }
+}
 const largest = Math.max(...scripts.map(name => statSync(join(dist, 'assets', name)).size));
 const gzip = entry.reduce((sum, file) => sum + file.gzip, 0);
 console.table(entry);

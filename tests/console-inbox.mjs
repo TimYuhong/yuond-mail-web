@@ -73,7 +73,8 @@ function checkInbox() {
       if (i === 4 && calls.filter(n => n === i).length === 1) return new Response(null, { status: 503 });
       responded.add(i);
       return Response.json({ ...mails[i], to: mails[i].address, text: body(i), has_html: i === 4,
-        html: i === 4 ? '<p>网页正文</p>' : undefined,
+        // The API may wrap text in a safe document even when has_html is false.
+        html: i === 4 ? '<p>网页正文</p>' : '<pre>' + body(i) + '</pre>',
         otp: otp[i] ?? '', html_url: '', attachments: [] });
     }
     if (method !== 'GET' || url.pathname.endsWith('/html')) return reject('Unexpected mutating request');
@@ -127,7 +128,7 @@ function checkInbox() {
   async function close() {
     select('.history-reader-back').click();
     await wait(() => !text() && !selected().length && buttons()[0]?.offsetWidth, 'back to list');
-    if (innerWidth < 768) await wait(() => getComputedStyle(reader()).visibility === 'hidden', 'closed reader');
+    if (getComputedStyle(reader()).position === 'absolute') await wait(() => getComputedStyle(reader()).visibility === 'hidden', 'closed reader');
   }
   async function run() {
     await wait(() => buttons().length === mails.length, 'initial list');
@@ -141,11 +142,13 @@ function checkInbox() {
     await wait(() => calls.includes(0) && select('.history-reader-back'), 'delayed request');
     assert(!reads.length, 'Marked before loading');
     const list = select('#inbox-history');
+    assert(list.hasAttribute('data-radix-scroll-area-viewport'), 'Native scrollbar replaced the shared mail rail');
+    assert(selected()[0]?.querySelector('.inbox-message-active-bg'), 'Missing mail selection spring');
     const split = () => list.offsetWidth > 0 && reader().getBoundingClientRect().left >= list.getBoundingClientRect().right - 1;
     // On a phone, return to the retained list before selecting another row.
     await settled();
     const desktop = split();
-    if (innerWidth <= 480) assert(!desktop, 'Expected phone reader');
+    if (innerWidth < 768 || (innerWidth < 1024 && innerHeight <= 500)) assert(!desktop, 'Expected phone reader');
     if (innerWidth >= 1440 && innerHeight >= 650) assert(desktop, 'Expected split view');
     if (!desktop) await close();
     buttons()[1].click();
@@ -176,6 +179,7 @@ function checkInbox() {
     step('下一封');
     await wait(() => text() === body(2) && reads.includes(2), 'vault message');
     assert(!code(), 'OTP leaked to next message');
+    assert(!reader().querySelector('iframe, [role="radio"]'), 'Text-only fallback offered a webpage');
     if (desktop) stable('switch');
     await close();
     stable('close');
@@ -205,9 +209,16 @@ function checkInbox() {
     reader().querySelector('[role="alert"] button').click();
     await wait(() => reader().querySelector('iframe') && reads.includes(4), 'HTML retry');
     const control = label => [...reader().querySelectorAll('button')].find(b => b.textContent.trim() === label);
-    assert(reader().querySelector('iframe').hasAttribute('sandbox'), 'HTML without sandbox');
+    const frame = reader().querySelector('iframe');
+    assert(frame.hasAttribute('sandbox') && frame.srcdoc.includes('网页正文'), 'Missing sandboxed HTML');
+    assert(control('网页')?.getAttribute('aria-checked') === 'true', 'HTML is not the default');
     control('纯文本').click();
     await wait(() => text() === body(4), 'plain alternative');
+    control('网页').click();
+    await wait(() => control('网页').getAttribute('aria-checked') === 'true' && frame.offsetWidth, 'HTML restored');
+    assert(reader().querySelector('iframe') === frame, 'Recreated iframe on mode change');
+    control('纯文本').click();
+    await wait(() => control('纯文本').getAttribute('aria-checked') === 'true', 'plain again');
     control('删除邮件').click();
     await wait(() => select('[role="dialog"]'), 'delete confirmation');
     all('[role="dialog"] button').find(b => b.textContent.trim() === '取消').click();

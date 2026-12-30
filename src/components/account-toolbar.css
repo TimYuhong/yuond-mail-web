@@ -2,7 +2,7 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--account-gap, 12px);
   min-width: 0;
   color: var(--op-text-1);
 }
@@ -112,43 +112,35 @@
   outline-offset: -2px;
 }
 
-.acct-tb-controls {
+.acct-tb-controls, .acct-tb-forward {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
-.acct-tb-search {
-  flex: 0 1 320px;
-}
+.acct-tb-forward { flex: 1; }
+.acct-tb-search { flex: 0 1 340px; }
 
 @container console-sheet (width < 760px) {
-  .acct-tb-controls { flex-direction: column; align-items: stretch; }
-  .acct-tb-search { flex: none; }
+  .acct-tb-controls { flex-direction: column; align-items: stretch; gap: 8px; }
+  .acct-tb-forward { flex: none; }
+  .acct-tb-search { flex: 1 1 auto; }
 }
 
-/* Wide summaries have room to align both lines to a single text edge. */
-@container (min-width: 960px) {
-  .acct-tb-stat {
-    position: relative;
-    padding-inline-start: calc(clamp(16px, 2cqi, 32px) + 46px);
-    padding-inline-end: 8px;
-    gap: 2px;
+/* Wide screens have room for a single scan line. Keep two lines for
+   many-digit totals so an update never crowds the adjacent status. */
+@container (min-width: 840px) {
+  .acct-tb-summary:not([data-wide]) .acct-tb-stat {
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-items: center;
+    padding: 11px 6px;
+    gap: clamp(7px, 1cqi, 14px);
   }
-
-  .acct-tb-stat-head svg {
-    position: absolute;
-    inset-inline-start: clamp(16px, 2cqi, 32px);
-    top: 50%;
-    transform: translateY(-50%);
-    box-sizing: border-box;
-    width: 34px;
-    height: 34px;
-    padding: 8px;
-    border-radius: var(--console-control-radius);
-    background: color-mix(in srgb, var(--stat-color) 9%, var(--op-sheet));
+  .acct-tb-summary:not([data-wide]) .acct-tb-stat-head svg {
+    width: 17px;
+    height: 17px;
   }
 }
 

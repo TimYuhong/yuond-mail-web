@@ -74,6 +74,12 @@ export function AccountCard({
   const [enableEnter] = useState(() => listMounted.current);
   const { handlers, light } = useAccountLight();
   const nameId = `account-card-name-${id}`;
+  // Custom accounts use the domain as their canonical identity. Put the
+  // human-readable name first for both kinds, but keep the domain for links,
+  // artwork and the shared transition to details.
+  const showRemarkFirst = custom && name.startsWith('@') && !!secondary;
+  const title = showRemarkFirst ? secondary : name;
+  const subtitle = showRemarkFirst ? name : secondary;
   const transition = useAccountTransition(id, 'list');
   const link = {
     to: `/accounts/${id}`,
@@ -110,7 +116,7 @@ export function AccountCard({
           <div className="account-list-card-title">
             <div className="account-list-heading">
               <StatusDot
-                pill={Boolean(status && status !== 'ok')}
+                pill
                 className="account-list-status"
                 tone={tone}
                 label={status === 'ok' ? (
@@ -122,15 +128,18 @@ export function AccountCard({
               />
               <Link
                 id={nameId}
-                data-account-name=""
                 {...link}
                 className="account-list-name"
                 title={name}
               >
-                {name}
+                <span className="account-list-caption" data-account-name={showRemarkFirst ? undefined : ''}>{title}</span>
+                {subtitle && (
+                  <span className="account-list-sub" data-account-name={showRemarkFirst ? '' : undefined}>
+                    <bdi>{subtitle}</bdi>
+                  </span>
+                )}
               </Link>
             </div>
-            {secondary && <p className="account-list-sub"><bdi>{secondary}</bdi></p>}
           </div>
         </div>
       </header>
@@ -138,7 +147,7 @@ export function AccountCard({
       <footer className="account-list-card-foot">
         <Button asChild size="sm" variant="ghost" className="account-list-detail-link">
           <Link {...link} aria-label={`进入 ${name} 详情`}>
-            <span><span className="account-list-enter">进入</span>详情</span>
+            详情
             <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
           </Link>
         </Button>

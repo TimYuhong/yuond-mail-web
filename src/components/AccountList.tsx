@@ -73,6 +73,11 @@ function getSecondaryIdentity(row: AccountRowModel): string {
       .trim()
       .replace(/^@/, '')
       .toLowerCase();
+    // Older responses can omit email_suffix and present the remark as the
+    // primary name. Keep the domain visible without exposing the custom@ marker.
+    if (email.startsWith('custom@') && domain && main !== domain && main !== '@' + domain) {
+      return '@' + domain;
+    }
     const remark = account.name?.trim() || '';
     const hasRemark =
       Boolean(remark) &&

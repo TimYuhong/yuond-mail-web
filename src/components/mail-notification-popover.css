@@ -120,8 +120,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--op-scroll-thumb) transparent;
 }
 
 .op-code-item {
@@ -146,8 +144,6 @@
   padding: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--op-scroll-thumb) transparent;
 }
 
 .op-notice {

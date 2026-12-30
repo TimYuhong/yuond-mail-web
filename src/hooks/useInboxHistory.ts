@@ -100,6 +100,10 @@ export function useInboxHistory() {
   const news = useNewMail(result, request);
   const resetNews = news.reset;
   const listing = useRef<AbortController | null>(null);
+  const [revision, setRevision] = useState(0);
+  const latestRevision = useRef(0);
+  const synced = useRef(0);
+  const invalidate = useCallback(() => setRevision(++latestRevision.current), []);
   const modify = (change: Partial<InboxFilter>, debounce = false) => {
     setError('');
     select(null);
@@ -128,6 +132,13 @@ export function useInboxHistory() {
       try {
         const data = await api.listInbox(filter, cursor, signal);
         if (signal.aborted) return;
+        // A flag change or deletion can finish while a background page is
+        // in flight. Retain the newer rows and let the queued revision refresh
+        // them once, without resurrecting an unread or deleted message.
+        if (request.quiet && latestRevision.current !== synced.current) {
+          setResult(previous => previous && { ...previous, request });
+          return;
+        }
         if (!data.items.length && request.cursors.length > 1) {
           setRequest(prev => prev === request ? { filter, cursors: request.cursors.slice(0, -1), quiet: request.quiet } : prev);
           return;
@@ -165,12 +176,9 @@ export function useInboxHistory() {
 
   // Merge concurrent writes and drawer operations into one pinned refresh.
   // No stale list response can overwrite a subsequent filter request.
-  const [revision, setRevision] = useState(0);
-  const synced = useRef(0);
   const drawerAddress = useRef<string | undefined>(undefined);
   useEffect(() => {
     const active = writes.current;
-    const invalidate = () => setRevision(n => n + 1);
     const onMutation = () => {
       // The drawer may delete or clear a message already absent from the unread list.
       const address = drawerAddress.current;
@@ -202,11 +210,11 @@ export function useInboxHistory() {
       active.forEach(controller => controller.abort());
       active.clear();
     };
-  }, [resetNews]);
+  }, [resetNews, invalidate]);
   useEffect(() => {
-    if (drawerAddress.current && !inboxTarget) setRevision(n => n + 1);
+    if (drawerAddress.current && !inboxTarget) invalidate();
     drawerAddress.current = inboxTarget?.address;
-  }, [inboxTarget]);
+  }, [inboxTarget, invalidate]);
   useEffect(() => {
     if (!result || inboxTarget || pending || error || busy.size || synced.current === revision) return;
     const timer = window.setTimeout(() => {

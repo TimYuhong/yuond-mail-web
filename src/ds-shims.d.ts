@@ -284,7 +284,10 @@ declare module '@/components/ui/tabs' {
 
 declare module '@/components/ui/scroll-area' {
   import type * as React from 'react';
-  export const ScrollArea: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+  export const ScrollArea: React.ComponentType<React.HTMLAttributes<HTMLDivElement> & {
+    viewportRef?: React.Ref<HTMLDivElement>;
+    viewportProps?: React.HTMLAttributes<HTMLDivElement>;
+  }>;
   export const ScrollBar: React.ComponentType<
     React.HTMLAttributes<HTMLDivElement> & { orientation?: 'vertical' | 'horizontal' }
   >;

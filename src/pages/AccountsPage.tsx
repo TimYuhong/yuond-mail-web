@@ -26,6 +26,7 @@ import { api } from '../lib/api';
 import { usesLocalRelay, formatAccountDisplay } from '../lib/format';
 import type { Account } from '../lib/types';
 import './console-layout.css';
+import './list-panel.css';
 import './accounts-r51.css';
 
 const ACCOUNT_FILTERS: readonly AccountFilter[] = ['all', 'custom', 'icloud', 'attention'];
@@ -144,9 +145,10 @@ export function AccountsPage() {
   const gridRows = useAccountGridRows(visibleRows, !loading && !waitingForHealth);
 
   return (
-    <div className="console-accounts-scope">
+    <div className="console-flush-page console-list-page console-accounts-scope">
       <PageTopbar
         title="主号管理"
+        flush
         actions={
           <>
             <ConsoleRefresh
@@ -254,8 +256,8 @@ export function AccountsPage() {
       )}
 
       {loading ? (
-        <div className="account-list space-y-4">
-          <Skeleton className="h-16 rounded-xl" />
+        <div className="account-list accounts-page-content">
+          <Skeleton className="h-14 rounded-xl" />
           <Skeleton className="h-[var(--console-control-height)] w-2/3 max-w-80" />
           <AccountCardSkeletons label="正在加载主号…" />
         </div>
@@ -279,7 +281,7 @@ export function AccountsPage() {
           </div>
         )
       ) : (
-        <div ref={scope} className="flex min-w-0 flex-col gap-[16px]">
+        <div ref={scope} className="accounts-page-content">
           <AccountToolbar
             rows={rows}
             checking={domainState === 'loading'}

@@ -280,14 +280,14 @@
   outline-offset: 2px;
 }
 
-/* Aliases switches to card rows below 768px; vault stays a table until 640px. */
+/* Keep the preview fold attached to the same card layout on all three lists. */
 @media (max-width: 767px) {
-  .aliases-page .mail-table tr.aliases-r51-preview-row[data-slot="table-row"] {
+  .mail-page .mail-table tr.aliases-r51-preview-row[data-slot="table-row"] {
     display: block;
     padding: 0;
   }
 
-  .aliases-page .mail-table td.aliases-r51-preview-cell {
+  .mail-page .mail-table td.aliases-r51-preview-cell {
     display: block;
     padding: 0 9px;
   }
@@ -344,19 +344,6 @@
   .mail-page .latest-mail-otp code { font-size: 14px; }
 }
 
-/* Vault card rows use the generic mail-table mobile layout below 640px. */
-@media (max-width: 639px) {
-  .mail-page .mail-table tr.aliases-r51-preview-row[data-slot="table-row"] {
-    display: block;
-    padding: 0;
-  }
-
-  .mail-page .mail-table td.aliases-r51-preview-cell {
-    display: block;
-    padding: 0 9px;
-  }
-}
-
 @media (pointer: coarse) {
   .mail-page .latest-mail-otp,
   .mail-page .latest-mail-open,
@@ -397,9 +384,9 @@
 .mail-page .mail-table .latest-mail-info { gap: 1px; }
 .mail-page .mail-table .latest-mail-status { min-height: 32px; }
 .mail-page .mail-table .latest-mail-byline strong,
-.mail-page .mail-table .latest-mail-subject { font-size: 12px; line-height: 1.3; }
-.mail-page .mail-table .latest-mail-byline time { font-size: 11px; }
-.mail-page .mail-table .latest-mail-open { font-size: 12px; }
+.mail-page .mail-table .latest-mail-subject { font-size: 13px; line-height: 1.4; }
+.mail-page .mail-table .latest-mail-byline time { font-size: 12px; }
+.mail-page .mail-table .latest-mail-open { font-size: 12.5px; }
 @media (max-width: 767px) {
   .mail-page .mail-table .latest-mail-preview:not(.latest-mail-fold) {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -409,7 +396,6 @@
     padding: 2px 2px 2px 8px;
   }
   .mail-page .mail-table .latest-mail-byline { gap: 4px; }
-  .mail-page .mail-table .latest-mail-byline time { font-size: 10.5px; }
 }
 @media (max-width: 639px) {
   .mail-page .mail-table .latest-mail-preview:not(.latest-mail-fold) { padding-block: 4px; }

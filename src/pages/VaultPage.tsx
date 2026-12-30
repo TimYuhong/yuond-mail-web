@@ -1,5 +1,6 @@
+import { MailActiveBackground } from '@/components/MailActiveBackground';
 import { useListTransition } from '@/hooks/useListTransition';
-import { EmailAddressCell, MailboxReadButton, MailboxPreviewButton } from '@/components/MailboxActions';
+import { EmailAddressCell, MailboxCheckCell, MailboxReadButton, MailboxPreviewButton, MailboxInfo, MailboxOtpButton } from '@/components/MailboxActions';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleFilter } from '@/components/ConsoleFilter';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -41,7 +42,6 @@ import './mail-layout.css';
 import './vault-unread.css';
 import { accountDotStyle } from './accountDotStyle';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { InlineCopyButton } from '../components/InlineCopyButton';
 import { MailboxListToolbar } from '@/components/MailboxListToolbar';
 import { useUnreadPreviewWarmup } from '../components/useUnreadPreviewWarmup';
 import { NoteModal } from '../components/NoteModal';
@@ -141,6 +141,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
     <TableRow
       inert={deleting}
       data-alias-row={item.id}
+      data-expanded={expanded || undefined}
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
       data-preview-disabled={busyBatch ? 'true' : undefined}
@@ -168,34 +169,26 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
         toggleLatestPreview(item, event.currentTarget);
       }}
     >
-      <TableCell className="mail-col-check pl-4 sm:pl-5">
-        <Checkbox
-          checked={checked}
-          disabled={busyBatch}
-          onCheckedChange={(v) =>
-            setSelectedIds((prev) => {
-              const next = new Set(prev);
-              if (v === true) next.add(item.id);
-              else next.delete(item.id);
-              return next;
-            })
-          }
-          aria-label={`选择 ${item.address}`}
-        />
-      </TableCell>
+      <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
+        onChange={checked => setSelectedIds(prev => {
+          const next = new Set(prev);
+          if (checked) next.add(item.id);
+          else next.delete(item.id);
+          return next;
+        })} />
       <TableCell className="mail-col-address">
         <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
           onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
           <div className="vault-address-meta">
             <span className="vault-meta-item vault-meta-item--note">
-              <span className="vault-meta-label">用途：</span>
+              <span className="sr-only">用途</span>
               <span className="vault-meta-value" title={item.note || undefined}>
                 {item.note || '未填写'}
               </span>
             </span>
             {item.label && item.label.trim() !== item.note?.trim() ? (
               <span className="vault-meta-item vault-meta-item--label">
-                <span className="vault-meta-label">标签：</span>
+                <span className="sr-only">标签</span>
                 <span className="vault-meta-value" title={item.label}>
                   {item.label}
                 </span>
@@ -238,17 +231,12 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
           <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
             disabled={deleting || busyBatch} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
 
-          <InlineCopyButton
-            value={otpValue}
-            label="复制取码"
-            text="取码"
-            variant="outline"
-            className="vault-row-action vault-otp-action"
-          />
+          <MailboxOtpButton value={otpValue} />
 
           <MailRowMenu id={item.id} label={`更多操作 · ${item.address}`}>
             {() => (
               <>
+                <MailboxInfo item={item} account={acctLabel} />
                 <DropdownMenuItem onClick={() => copyWithFeedback(otpValue, '已复制取码短链')}>
                   <Copy className="size-3.5" strokeWidth={1.7} />
                   复制取码
@@ -785,7 +773,7 @@ export function VaultPage() {
               </span>
               <p className="vault-empty-title">暂无自用收藏</p>
               <p className="vault-empty-desc">
-                在「外部邮箱」点击星标，将常用邮箱移到这里。自用邮箱不开放外部访问。
+                在「外部邮箱」选择「移入自用收藏」。自用邮箱不开放外部访问。
               </p>
               <Button asChild size="sm" className="vault-empty-action">
                 <Link to="/aliases">前往外部邮箱</Link>
@@ -826,6 +814,7 @@ export function VaultPage() {
                 aria-pressed={selectedCategory.mode === 'all'}
                 onClick={() => handleSelectCategory(ALL_CATEGORY)}
               >
+                {selectedCategory.mode === 'all' && <MailActiveBackground scope="folder" />}
                 <span className="vault-folder-icon" aria-hidden="true">
                   <MailArtwork kind="star" />
                 </span>
@@ -865,6 +854,7 @@ export function VaultPage() {
                       })
                     }
                   >
+                    {isActive && <MailActiveBackground scope="folder" />}
                     <span className="vault-folder-icon" aria-hidden="true">
                       {cat.unread > 0 ? <MailArtwork kind="unread" /> : <VaultFolderMark />}
                     </span>
@@ -1000,12 +990,12 @@ export function VaultPage() {
                       aria-label="全选"
                     />
                   </TableHead>
-                  <TableHead className="mail-col-address">自用邮箱</TableHead>
+                  <TableHead className="mail-col-address">邮箱地址</TableHead>
                   <TableHead className="mail-col-note">用途</TableHead>
                   <TableHead className="mail-col-account">所属主号</TableHead>
                   <TableHead className="mail-col-count">邮件数</TableHead>
                   <TableHead className="mail-col-latest">最新来信</TableHead>
-                  <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">快捷操作</TableHead>
+                  <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

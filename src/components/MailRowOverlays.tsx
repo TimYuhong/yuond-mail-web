@@ -103,7 +103,7 @@ export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, o
           <TooltipContent sideOffset={6}>{tooltip}</TooltipContent>
         </Tooltip>
       ) : trigger}
-      <DropdownMenuContent align="end" className={detail ? "w-48" : "w-44"}>
+      <DropdownMenuContent align="end" className={account ? "w-44" : "w-64 max-w-[calc(100vw-24px)]"}>
         {children()}
       </DropdownMenuContent>
     </DropdownMenu>

@@ -116,7 +116,6 @@
   padding: 5px;
   overscroll-behavior: contain;
   scroll-padding-block: 5px;
-  scrollbar-width: thin;
 }
 [data-slot="popover-content"] [role="option"],
 :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {
@@ -141,7 +140,6 @@
 }
 :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) {
   scroll-padding-block: 4px;
-  scrollbar-width: thin;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-quiet]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) [role^="menuitem"] {

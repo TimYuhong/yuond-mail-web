@@ -1940,7 +1940,7 @@ export function InboxDrawer() {
             <div
               className={`inbox-drawer-rail${mobileOpen ? ' is-hidden-mobile' : ''}`}
             >
-              <ScrollArea className="h-full">
+              <ScrollArea className="mail-scroll-rail h-full">
                 <div
                   className="inbox-drawer-rail-list"
                   onClickCapture={captureRowTrigger}

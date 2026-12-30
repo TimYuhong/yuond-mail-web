@@ -21,7 +21,16 @@ export default defineConfig(({ mode }) => {
       // Keep the React runtime cacheable across changes to console pages.
       rollupOptions: {
         output: {
+          // Merge tiny shared helpers without moving entire lazy routes into the shell.
+          experimentalMinChunkSize: 8000,
           manualChunks(id) {
+            // These co-loaded styles otherwise each block a separate route preload.
+            if (/\/src\/(?:components\/(?:JellyRadio|SlidingSegments|mail-artwork)|pages\/(?:console-layout|list-panel))\.css$/.test(id)) {
+              return 'list-styles';
+            }
+            if (/\/src\/components\/(?:inbox-reader|latest-mail-preview|mail-active-background)\.css$/.test(id)) {
+              return 'mail-styles';
+            }
             if (id.includes('commonjsHelpers.js') ||
               /\/node_modules\/(?:react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) {
               return 'ui-runtime';

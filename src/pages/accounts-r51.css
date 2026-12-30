@@ -1,9 +1,20 @@
+/* Both account routes use the same workspace gutter as the other list pages. */
 .console-accounts-scope {
+  --account-gap: 12px;
+  padding: var(--account-gap) var(--list-gutter) max(var(--list-gutter), env(safe-area-inset-bottom));
+  gap: var(--account-gap);
+  color: var(--op-text-1);
+}
+
+.console-accounts-scope .accounts-page-content {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 16px;
-  color: var(--op-text-1);
+  gap: var(--account-gap);
+}
+
+@media (max-width: 767px) {
+  .console-accounts-scope { --account-gap: 10px; }
 }
 
 .console-accounts-scope .accounts-page-state,

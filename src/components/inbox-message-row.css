@@ -39,30 +39,6 @@
   transition: none;
 }
 
-.inbox-drawer-r51 .inbox-message-row .inbox-message-active-bg {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--op-tint);
-  pointer-events: none;
-}
-
-html[data-accent='carbon'] .inbox-message-active-bg::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: calc(50% - 9px);
-  width: 2px;
-  height: 18px;
-  border-radius: 1px;
-  background: #000;
-}
-
-html[data-accent='carbon'].dark .inbox-message-active-bg::before {
-  background: rgb(255 255 255 / 85%);
-}
-
 .inbox-drawer-r51 .inbox-message-row .inbox-drawer-thread-row {
   display: flex;
   align-items: flex-start;

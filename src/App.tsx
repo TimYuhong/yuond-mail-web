@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import './components/inbox-drawer-r51.css';
 import { InboxFocusContext } from './components/ui/use-overlay-focus';
 import { InboxDrawerScope, useAuthCore } from './context/AuthContext';
+import { isAssetFailure, recoverInitialRoute } from './lib/routeRecovery';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
 import {
@@ -112,6 +113,10 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
   }
 
   handleRetry = () => {
+    if (isAssetFailure(this.state.error)) {
+      this.handleReload();
+      return;
+    }
     this.setState((prev) => ({ error: null, retryNonce: prev.retryNonce + 1 }));
   };
 
@@ -124,6 +129,7 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
       if (this.props.renderError) {
         return this.props.renderError(this.handleRetry, this.handleReload);
       }
+      const failedAsset = isAssetFailure(this.state.error);
       return (
         <Card className="mx-auto max-w-lg space-y-4 p-5 sm:p-6">
           <div className="flex items-start gap-3">
@@ -141,13 +147,13 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
                 className="text-sm font-semibold"
                 style={{ color: 'var(--ds-text-primary)' }}
               >
-                页面资源加载失败
+                {failedAsset ? '页面资源加载失败' : '页面显示异常'}
               </h2>
               <p
                 className="text-xs leading-relaxed"
                 style={{ color: 'var(--ds-text-muted)' }}
               >
-                可能是网络波动或站点刚完成更新，请重试加载或刷新页面。
+                {failedAsset ? '请检查网络连接后重新加载页面。' : '请重试，若问题仍然存在，请刷新页面。'}
               </p>
             </div>
           </div>
@@ -155,12 +161,14 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={this.handleRetry}>
               <RotateCcw className="size-3.5" strokeWidth={1.7} />
-              重试加载
+              {failedAsset ? '重试加载页面' : '重试'}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={this.handleReload}>
-              <RefreshCw className="size-3.5" strokeWidth={1.7} />
-              刷新页面
-            </Button>
+            {!failedAsset && (
+              <Button type="button" variant="outline" size="sm" onClick={this.handleReload}>
+                <RefreshCw className="size-3.5" strokeWidth={1.7} />
+                刷新页面
+              </Button>
+            )}
           </div>
         </Card>
       );
@@ -212,11 +220,28 @@ function InitialRoute({ loader }: { loader: ComponentLoader }) {
   useLayoutEffect(() => {
     if (result.page) return;
     let current = true;
+    let timer: number | undefined;
+    const url = window.location.href;
     loader().then(
       ({ default: page }) => { if (current) setResult({ page }); },
-      error => { if (current) setResult({ error }); }
+      error => {
+        if (!current) return;
+        if (!isAssetFailure(error)) {
+          setResult({ error });
+          return;
+        }
+        // Keep the loading surface while the static host finishes a release.
+        // Navigating away cancels this recovery, including StrictMode replays.
+        timer = window.setTimeout(() => {
+          if (current && url === window.location.href && recoverInitialRoute()) return;
+          if (current) setResult({ error });
+        }, 450);
+      }
     );
-    return () => { current = false; };
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
   }, [loader, result.page]);
   if ('error' in result) throw result.error;
   const Page = result.page;
@@ -225,8 +250,12 @@ function InitialRoute({ loader }: { loader: ComponentLoader }) {
 
 const AuthenticatedRoutes = memo(function AuthenticatedRoutes() {
   const location = useLocation();
-  const [initialPath] = useState(location.pathname);
-  const PageRoute = location.pathname === initialPath ? InitialRoute : LazyRoute;
+  const initialPath = useRef<string | null>(location.pathname);
+  const PageRoute = location.pathname === initialPath.current ? InitialRoute : LazyRoute;
+  useLayoutEffect(() => {
+    // Returning to the starting route later is an ordinary navigation.
+    if (initialPath.current !== location.pathname) initialPath.current = null;
+  }, [location.pathname]);
   return (
     <RouteErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<RouteLoadingFallback />}>

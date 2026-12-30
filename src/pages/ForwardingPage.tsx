@@ -17,6 +17,9 @@ import { useAccountGridRows } from '../hooks/useReturnPosition';
 import { useAccounts } from '../hooks/useAccounts';
 import { formatAccountDisplay, isCustomAccount, maskedRelayTarget, usesLocalRelay } from '../lib/format';
 import './console-layout.css';
+import './list-panel.css';
+import './accounts-r51.css';
+import '../components/account-toolbar.css';
 
 const channels = [
   { value: 'all', label: '全部主号', Icon: Layers },
@@ -58,22 +61,22 @@ export function ForwardingPage() {
   const filtered = channel !== 'all' || !!keyword;
 
   return (
-    <div className="console-flush-page @container">
+    <div className="console-flush-page console-list-page console-accounts-scope">
       <PageTopbar title="转发设置" flush badge={<span className="console-topbar-count">iCloud</span>} actions={
         <ConsoleRefresh label="刷新转发设置" busy={refreshing} onClick={refresh} />
       } />
-      <section className="op-toolbar-strip flex flex-wrap items-center gap-2" aria-label="iCloud 收件方式">
+      <section className="acct-tb-controls" aria-label="iCloud 收件方式">
         <ConsoleStats<Channel> label="按收件方式筛选" controls="forwarding-list" value={channel} onChange={value => updateFilters(query, value)}
           options={channels.map(option => ({ ...option, count: ready ? groups[option.value].length : '—' }))} />
-        <div className="flex min-w-0 flex-auto items-center justify-between gap-2">
-          <ConsoleSearch className="flex-1 @2xl:max-w-[340px]" label="搜索转发主号" placeholder="搜索主号名称或邮箱…" value={query}
+        <div className="acct-tb-forward">
+          <ConsoleSearch className="acct-tb-search" type="search" label="搜索转发主号" placeholder="搜索主号或邮箱" value={query}
             onChange={q => updateFilters(q, channel)} onClear={() => updateFilters('', channel)} />
-          <Link className="inline-flex min-h-[var(--console-action-height)] shrink-0 items-center gap-1 text-xs text-[var(--op-accent)] hover:underline" to="/accounts">
+          <Link className="inline-flex min-h-[var(--console-action-height)] shrink-0 items-center gap-1 text-[13px] text-[var(--op-accent)] hover:underline" to="/accounts">
             管理自建域名<ArrowUpRight size={14} />
           </Link>
         </div>
       </section>
-      <section ref={panel} id="forwarding-list" className="account-list forwarding-cards min-w-0 flex-1" aria-label="主号转发配置" aria-busy={pending || refreshing}>
+      <section ref={panel} id="forwarding-list" className="account-list min-w-0" aria-label="主号转发配置" aria-busy={pending || refreshing}>
         {pending ? <AccountCardSkeletons label="正在读取转发设置…" /> : !ready ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 p-5 text-sm text-[var(--op-status-warn-text)]">
             {listError || domainState === 'failed' ? '暂时无法确认转发配置' : '尚未配置本机收件服务'}
@@ -88,9 +91,12 @@ export function ForwardingPage() {
             ))}
           </div>}
       </section>
-      <footer className="op-table-footer text-xs leading-5 text-[var(--op-text-3)]" role="status">
-        {ready && `显示 ${visible.length} / ${accountsInScope.length} 个主号 · `}按 IMAP 配置分类，投递结果以收件箱为准。
-      </footer>
+      {ready && visible.length > 0 && (
+        <p className="text-[13px] leading-5 text-[var(--op-text-3)]" role="status">
+          <span className="sr-only">显示 {visible.length} / {accountsInScope.length} 个主号。</span>
+          按 IMAP 配置分类，收件情况以收件箱为准。
+        </p>
+      )}
       {target && modals.loaded.relay && <modals.loaded.relay open={modals.openKey === 'relay'} accountId={target.id} accountEmail={target.email}
         boundTarget={usesLocalRelay(target, mailHost) ? target.imap_username || '已配置' : undefined}
         onOpenChange={open => modals.onOpenChange('relay', open)} onBound={refresh} />}
@@ -117,7 +123,7 @@ export const ForwardingCard = memo(function ForwardingCard({ account, mailHost, 
       {...cards}
       id={account.id}
       name={name}
-      secondary={account.email && account.email !== name ? account.email : undefined}
+      secondary={account.email?.trim().toLowerCase() !== name.toLowerCase() ? account.email?.trim() : undefined}
       status={!account.enabled ? 'disabled' : host ? undefined : 'warning'}
       tone={!account.enabled ? 'muted' : relay ? 'ok' : host ? 'muted' : 'warn'}
       label={account.enabled ? mode : `已停用 · ${mode}`}

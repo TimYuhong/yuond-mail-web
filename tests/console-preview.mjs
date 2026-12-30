@@ -124,6 +124,10 @@ function checkPreview() {
       return fold && fold.clientHeight >= fold.scrollHeight - 1 && fold.clientHeight > 0;
     }, 'unclipped content');
     check('open');
+    const active = button(1).closest('tr');
+    const highlight = active.querySelector('.inbox-message-active-bg');
+    if (!highlight || Math.abs(highlight.offsetWidth - active.offsetWidth) > 2 ||
+        Math.abs(highlight.offsetHeight - active.offsetHeight) > 2) throw Error('Active background clipped');
     const otp = select('.latest-mail-otp');
     if (select('.latest-preview-motion').clientHeight > button(1).closest('tr').offsetHeight + 1) {
       throw Error('Code preview taller than mailbox');
