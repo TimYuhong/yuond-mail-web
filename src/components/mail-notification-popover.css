@@ -339,6 +339,8 @@
   .op-notices-list { flex: none; }
 }
 
+.sender-mark use[href$="#opencode"] { color: #d2d2d2; fill: #1f1f1f; }
+.dark .sender-mark use[href$="#opencode"] { color: #4b4b4b; fill: #eee; }
 .sender-mark {
   display: grid;
   place-items: center;

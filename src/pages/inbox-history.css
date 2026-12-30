@@ -8,20 +8,18 @@
 .inbox-filter-row .mail-stat-row { gap: 8px; margin-left: auto; }
 .inbox-filter-row .mail-stat-tile {
   --art-width: 23px;
-  --count-tone: var(--mail-info);
   padding: 0 9px;
-  border-color: color-mix(in srgb, var(--art-tone) 32%, var(--op-border));
-  background: color-mix(in srgb, var(--art-tone) 6%, var(--op-sheet));
+  box-shadow: none;
+  background: var(--op-tint);
   justify-content: center;
   gap: 6px;
   min-height: var(--console-control-height);
   border-radius: var(--console-control-radius);
   white-space: nowrap;
 }
-.inbox-filter-row .mail-stat-tile[data-art="star"] { --count-tone: var(--op-status-warn-text); }
+.inbox-filter-row .mail-stat-tile.op-card { border-color: transparent; }
 .inbox-filter-row .mail-stat-tile:hover {
-  border-color: var(--count-tone);
-  background: color-mix(in srgb, var(--art-tone) 12%, var(--op-sheet));
+  background: color-mix(in srgb, var(--op-action) 7%, var(--op-tint));
 }
 .inbox-filter-row .mail-art { order: -1; filter: none; }
 .inbox-filter-row .mail-stat-tile > span { display: flex; align-items: center; gap: 7px; }
@@ -31,7 +29,7 @@
   gap: 2px;
   color: var(--op-text-1);
 }
-.inbox-filter-row .mail-stat-tile svg { color: var(--count-tone); }
+.inbox-filter-row .mail-stat-tile svg { color: var(--op-accent); }
 .inbox-filter-row .mail-stat-tile strong {
   min-width: 52px;
   border-radius: 6px;
@@ -44,8 +42,8 @@
 }
 .inbox-filter-row .mail-stat-tile strong small { color: inherit; font-size: 11px; font-weight: 500; }
 .inbox-filter-row .mail-stat-tile[data-unread] strong {
-  background: var(--count-tone);
-  color: var(--op-sheet);
+  background: var(--op-action);
+  color: var(--op-action-text);
   box-shadow: none;
 }
 @container (width < 380px) {

@@ -198,6 +198,12 @@ test('local sender marks respect full domain labels and keep sender addresses ou
     ['登录验证 <news@EMAIL.CHATGPT.COM>', 'openai'],
     ['OpenAI', 'openai'],
     ['noreply_at_tm_openai_com_abc@icloud.com', 'openai'],
+    ['GitHub <test_at_github_com_demo1234567890_q7k8s9w0@icloud.com>', 'github'],
+    ['ChatGPT <test_at_tm_openai_com_demo1234567890_k76y9y1a@icloud.com>', 'openai'],
+    ['OpenCode Console <test_at_console_opencode_ai_demo1234567890_az8pq10z@icloud.com>', 'opencode'],
+    ['notice@console.opencode.ai', 'opencode'],
+    ['GitHub <user_at_github_com_invalid_org_demo1234567890_q7k8s9w0@icloud.com>', 'other'],
+    ['OpenCode Console <test_at_console_opencode_ai_demo1234567890_az8pq10z@evil.test>', 'other'],
     ['ChatGPT <relay@privaterelay.appleid.com>', 'openai'],
     ['Anthropic <notice@mail.anthropic.com>', 'anthropic'],
     ['Claude Team <updates@mail.anthropic.com>', 'claude'],
@@ -236,6 +242,7 @@ test('sender icons use only the normalized sender domain, never local parts or r
   for (const email of [
     'private+code@NEWS.MAIL-DEMO.DEV', 'private_at_news_mail-demo_dev@icloud.com',
     'private_at_news_mail-demo_dev_alias_abcd1234@icloud.com',
+    'private_at_news_mail-demo_dev_demo1234567890_q7k8s9w0@icloud.com',
     'private_at_news.mail-demo.dev_abcd1234@privaterelay.appleid.com',
   ]) {
     const sender = 'Notice <' + email + '>';
@@ -251,6 +258,8 @@ test('sender icons use only the normalized sender domain, never local parts or r
     'private_at_unknown_domain_token@icloud.com', 'local@foo.com/path', 'one@a.com,two@b.com',
     'private@127.0.0.1', 'private@demo.test', 'private@host.internal', 'private@-bad.com',
     'private_at_gmail_com_abc01234@icloud.com', 'private@qq.com', 'private@hotmail.com',
+    'private_at_console_opencode_ai_demo1234567890_az8pq10z@icloud.com',
+    'private_at_github_com_demo1234567890_q7k8s9w0@icloud.com',
     'private@news.openai.com', 'private_at_mail_anthropic_com_alias_01234567@icloud.com',
   ]) assert.equal(senderIconDomain(email), undefined, email);
 });
