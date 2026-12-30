@@ -11,7 +11,7 @@ import (
 type Cache struct {
 	mu     sync.Mutex
 	icons  map[string]*entry
-	load   func(context.Context, string) []byte
+	load   func(context.Context, string) ([]byte, bool)
 	slots  chan struct{}
 	window time.Time
 	starts int
@@ -86,13 +86,27 @@ func (c *Cache) fill(domain string, e *entry) {
 	ttl := 10 * time.Second
 	select {
 	case c.slots <- struct{}{}:
-		work, stop := context.WithTimeout(ctx, 4*time.Second)
-		data = c.load(work, domain)
-		stop()
+		// Share one bounded retry across all rows for this domain. A timeout
+		// must never create a six-hour negative cache entry.
+		transient := false
+		for attempt := 0; attempt < 2 && ctx.Err() == nil; attempt++ {
+			work, stop := context.WithTimeout(ctx, 4*time.Second)
+			var retry bool
+			data, retry = c.load(work, domain)
+			transient = transient || retry || work.Err() != nil
+			stop()
+			if len(data) > 0 || !transient {
+				break
+			}
+		}
 		<-c.slots
-		ttl = 6 * time.Hour
-		if len(data) > 0 {
+		switch {
+		case len(data) > 0:
 			ttl = 7 * 24 * time.Hour
+		case transient || ctx.Err() != nil:
+			ttl = 30 * time.Second
+		default:
+			ttl = 6 * time.Hour
 		}
 	case <-ctx.Done():
 	}

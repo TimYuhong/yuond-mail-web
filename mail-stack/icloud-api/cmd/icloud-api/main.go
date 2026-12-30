@@ -31,6 +31,7 @@ import (
 	mailfetch "icloud-api/internal/mail"
 	"icloud-api/internal/publicimap"
 	"icloud-api/internal/secure"
+	"icloud-api/internal/sendericon"
 	"icloud-api/internal/store"
 	"icloud-api/internal/syncer"
 	"icloud-api/internal/viewer"
@@ -44,12 +45,24 @@ func main() {
 		err = run()
 	case len(os.Args) == 2 && os.Args[1] == "keygen":
 		err = printKey()
+	case len(os.Args) == 3 && os.Args[1] == "verify-sender-icon":
+		// Check the deployed resolver without opening a database or printing
+		// the supplied domain, message data, image bytes or upstream URLs.
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+		start := time.Now()
+		icon := sendericon.New().Lookup(ctx, os.Args[2])
+		cancel()
+		if len(icon) == 0 {
+			err = errors.New("图标不可用")
+		} else {
+			fmt.Printf("%s bytes=%d duration_ms=%d\n", sendericon.ContentType(icon), len(icon), time.Since(start).Milliseconds())
+		}
 	case len(os.Args) == 2 && os.Args[1] == "verify-startup":
 		err = runStartupVerification()
 	case len(os.Args) == 3 && os.Args[1] == "admin" && os.Args[2] == "reset":
 		err = runAdminReset()
 	default:
-		err = fmt.Errorf("未知命令；可用命令：keygen、verify-startup、admin reset")
+		err = fmt.Errorf("未知命令；可用命令：keygen、verify-startup、verify-sender-icon <domain>、admin reset")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

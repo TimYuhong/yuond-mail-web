@@ -76,7 +76,10 @@ func dialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	// Absolute DNS names avoid resolver search domains. Dial a checked literal
 	// while leaving the TLS hostname and certificate checks to net/http.
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host+".")
-	if err != nil || len(ips) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
 		return nil, errBlocked
 	}
 	for _, ip := range ips {
@@ -86,11 +89,13 @@ func dialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	}
 	dialer := net.Dialer{Timeout: 1200 * time.Millisecond}
 	for _, ip := range ips {
-		if conn, e := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port)); e == nil {
+		var conn net.Conn
+		conn, err = dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+		if err == nil {
 			return conn, nil
 		}
 	}
-	return nil, errBlocked
+	return nil, err
 }
 
 func validRedirect(u *url.URL, domain string) bool {
@@ -100,13 +105,30 @@ func validRedirect(u *url.URL, domain string) bool {
 
 const maxDownload = 256 << 10
 
-func fetch(ctx context.Context, domain string) []byte {
+// The client follows redirects synchronously. Classify transport failures
+// separately from sites with no valid icon, without recording the URL.
+type iconAttempt struct {
+	transport http.RoundTripper
+	temporary bool
+}
+
+func (a *iconAttempt) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := a.transport.RoundTrip(r)
+	if (err != nil && !errors.Is(err, errBlocked)) || (res != nil && res.StatusCode >= 500) {
+		a.temporary = true
+	}
+	return res, err
+}
+
+func fetch(ctx context.Context, domain string) ([]byte, bool) {
 	transport := &http.Transport{
 		DialContext: dialPublic, MaxResponseHeaderBytes: 16 << 10,
 		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 2 * time.Second,
 	}
 	defer transport.CloseIdleConnections()
-	return discover(ctx, domain, transport)
+	attempt := &iconAttempt{transport: transport}
+	data := discover(ctx, domain, attempt)
+	return data, attempt.temporary
 }
 
 // The page is always the sender site's own HTTPS homepage. CDN discovery
@@ -149,7 +171,13 @@ func readResource(ctx context.Context, transport http.RoundTripper, target *url.
 		return nil, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(data) == 0 || (home == "" && int64(len(data)) > limit) {
+	if err != nil {
+		if attempt, ok := transport.(*iconAttempt); ok {
+			attempt.temporary = true
+		}
+		return nil, nil
+	}
+	if len(data) == 0 || (home == "" && int64(len(data)) > limit) {
 		return nil, nil
 	}
 	return data, res.Request.URL

@@ -35,12 +35,12 @@ func TestIconPolicy(t *testing.T) {
 func TestIconCache(t *testing.T) {
 	c := New()
 	var calls atomic.Int32
-	c.load = func(ctx context.Context, domain string) []byte {
+	c.load = func(ctx context.Context, domain string) ([]byte, bool) {
 		calls.Add(1)
 		if domain == "site.com" {
-			return []byte("png")
+			return []byte("png"), false
 		}
-		return nil
+		return nil, false
 	}
 	var wg sync.WaitGroup
 	for range 20 {
@@ -65,5 +65,31 @@ func TestIconCache(t *testing.T) {
 	c.Lookup(t.Context(), "no.net")
 	if calls.Load() != 3 {
 		t.Fatal("miss did not expire")
+	}
+}
+
+func TestTransientIconFailure(t *testing.T) {
+	for _, recoverable := range []bool{true, false} {
+		c := New()
+		calls := 0
+		c.load = func(context.Context, string) ([]byte, bool) {
+			calls++
+			if recoverable && calls == 2 {
+				return []byte("png"), false
+			}
+			return nil, true
+		}
+		for range 2 {
+			if (len(c.Lookup(t.Context(), "mail.site.com")) > 0) != recoverable {
+				t.Fatal("retry result")
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("expected one shared retry, got %d requests", calls)
+		}
+		ttl := time.Until(c.icons["site.com"].expires)
+		if (recoverable && ttl < 24*time.Hour) || (!recoverable && (ttl > 30*time.Second || ttl < time.Second)) {
+			t.Fatal(ttl)
+		}
 	}
 }
