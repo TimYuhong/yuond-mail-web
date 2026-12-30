@@ -8,7 +8,9 @@ import (
 	"strings"
 )
 
-const schemaVersion = 8
+// SchemaVersion is the current target for both migrations and read-only maintenance checks.
+const SchemaVersion = 8
+const schemaVersion = SchemaVersion
 
 // Migrate applies schema changes transactionally. Repeated calls are safe.
 func (s *Store) Migrate(ctx context.Context) error {

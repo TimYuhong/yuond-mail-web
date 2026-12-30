@@ -34,7 +34,7 @@ func eventResources(r map[string]any) {
 		r["process_cpu_s"] = float64(usage.Utime.Nano()+usage.Stime.Nano()) / 1e9
 	}
 	var st syscall.Statfs_t
-	for _, dir := range []string{os.Getenv("MAIL_ARCHIVE_DIR"), "/app/mail-archive", "/app/data", "."} {
+	for _, dir := range []string{os.Getenv("ICLOUD_API_MAIL_CONTENT_DIR"), os.Getenv("MAIL_ARCHIVE_DIR"), "/app/mail-archive", "/app/data", "."} {
 		if dir != "" && syscall.Statfs(dir, &st) == nil && st.Blocks > 0 {
 			r["disk_free_mb"] = float64(st.Bavail) * float64(st.Bsize) / (1024 * 1024)
 			r["disk_free_pct"] = 100 * float64(st.Bavail) / float64(st.Blocks)

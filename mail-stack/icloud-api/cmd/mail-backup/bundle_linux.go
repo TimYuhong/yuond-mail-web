@@ -1,6 +1,8 @@
 package main
 
 import (
+	"icloud-api/internal/opsfs"
+
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -30,41 +32,6 @@ const (
 	sqlName      = "postgres.sql.gz"
 	manifestName = "manifest.json"
 )
-
-func privateDir(dir string) error {
-	s, e := os.Lstat(dir)
-	if e != nil {
-		return e
-	}
-	if !s.IsDir() || s.Mode().Perm() != 0700 {
-		return errors.New("use a dedicated private directory with mode 0700")
-	}
-	return nil
-}
-
-func disjoint(target string, inputs ...string) error {
-	paths := append([]string{target}, inputs...)
-	for i, p := range paths {
-		for _, q := range paths[:i] {
-			if p == q || strings.HasPrefix(p, q+"/") || strings.HasPrefix(q, p+"/") {
-				return errors.New("all source and destination paths must be separate")
-			}
-		}
-		if p == "/" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
-			return errors.New("use clean absolute paths")
-		}
-		for cur := p; cur != "/"; cur = filepath.Dir(cur) {
-			st, e := os.Lstat(cur)
-			if errors.Is(e, os.ErrNotExist) {
-				continue
-			}
-			if e != nil || st.Mode()&os.ModeSymlink != 0 {
-				return errors.New("inaccessible input or symlink in path")
-			}
-		}
-	}
-	return nil
-}
 
 func regular(info fs.FileInfo) bool {
 	return info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1
@@ -295,7 +262,7 @@ func inventory(ctx context.Context, dir string, flush bool) ([]byte, error) {
 			if rel != "." && rel != "archive" && rel != "keys" && !strings.HasPrefix(rel, "archive/") {
 				return errors.New("unexpected directory")
 			}
-			if e = privateDir(path); e != nil {
+			if e = opsfs.PrivateDir(path); e != nil {
 				return e
 			}
 			dirs = append(dirs, path)
@@ -330,7 +297,7 @@ func inventory(ctx context.Context, dir string, flush bool) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	if e = privateDir(filepath.Join(dir, "archive")); e != nil {
+	if e = opsfs.PrivateDir(filepath.Join(dir, "archive")); e != nil {
 		return nil, e
 	}
 	if flush {
@@ -372,7 +339,7 @@ func seal(ctx context.Context, dir string) (string, error) {
 }
 
 func verify(ctx context.Context, dir, expected string, flush bool) (string, error) {
-	if e := privateDir(dir); e != nil {
+	if e := opsfs.PrivateDir(dir); e != nil {
 		return "", e
 	}
 	raw, e := inventory(ctx, dir, flush)

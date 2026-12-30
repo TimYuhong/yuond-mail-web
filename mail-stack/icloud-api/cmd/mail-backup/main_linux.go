@@ -3,6 +3,8 @@
 package main
 
 import (
+	"icloud-api/internal/opsfs"
+
 	"context"
 	"errors"
 	"flag"
@@ -148,13 +150,13 @@ func (o options) backup(ctx context.Context, full bool) (string, error) {
 	if full {
 		inputs = []string{o.archive, o.keys, o.state}
 	}
-	if e := disjoint(o.out, inputs...); e != nil {
+	if e := opsfs.Disjoint(o.out, inputs...); e != nil {
 		return "", e
 	}
 	if err := os.MkdirAll(o.out, 0700); err != nil {
 		return "", err
 	}
-	if err := privateDir(o.out); err != nil {
+	if err := opsfs.PrivateDir(o.out); err != nil {
 		return "", err
 	}
 	lease, e := lock(filepath.Join(o.out, ".backup.lock"))
@@ -250,10 +252,10 @@ func (o options) recover(ctx context.Context) (string, error) {
 	if _, e := os.Lstat(o.target); !errors.Is(e, os.ErrNotExist) {
 		return "", errors.New("target must not exist")
 	}
-	if e := disjoint(o.target, o.restore); e != nil {
+	if e := opsfs.Disjoint(o.target, o.restore); e != nil {
 		return "", e
 	}
-	if e := privateDir(o.restore); e != nil {
+	if e := opsfs.PrivateDir(o.restore); e != nil {
 		return "", e
 	}
 	tmp, e := os.MkdirTemp(filepath.Dir(o.target), ".restore-")

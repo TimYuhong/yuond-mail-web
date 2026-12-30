@@ -16,6 +16,11 @@ import (
 // No migration, seed, immutable snapshot or read-write fallback. mode=ro
 // follows commits by the active WAL writer; query_only protects each connection.
 func openState(path string) (*sql.DB, error) {
+	return OpenReadState(context.Background(), path)
+}
+
+// OpenReadState opens an existing live WAL for read-only services and inspection.
+func OpenReadState(ctx context.Context, path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -40,23 +45,23 @@ func openState(path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
-	if err := verifyState(db); err != nil {
+	if err := verifyState(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("verify inbox state: %w", err)
 	}
 	return db, nil
 }
 
-func verifyState(db *sql.DB) error {
+func verifyState(ctx context.Context, db *sql.DB) error {
 	var journal string
-	if err := db.QueryRow("PRAGMA journal_mode").Scan(&journal); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journal); err != nil {
 		return err
 	}
 	if journal != "wal" {
 		return errors.New("the inbox state database must already use WAL")
 	}
 	// Verify both schemas before serving any request, even for empty archives.
-	rows, err := db.Query(`SELECT r.alias_id, r.message_id, v.alias_id, v.account_id, v.address
+	rows, err := db.QueryContext(ctx, `SELECT r.alias_id, r.message_id, v.alias_id, v.account_id, v.address
         FROM read_messages r, vault_aliases v LIMIT 0`)
 	if err != nil {
 		return err

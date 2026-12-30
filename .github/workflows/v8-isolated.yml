@@ -1,0 +1,82 @@
+name: V8 isolated release checks
+
+on:
+  push:
+    branches: [migration/yuond-v7-inbox]
+    paths:
+      - '.github/workflows/v8-isolated.yml'
+      - 'mail-stack/**'
+      - 'mail-reader/**'
+      - 'src/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'package*.json'
+      - 'vite.config.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-v8-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docker:
+    name: Docker integration and rollback
+    if: github.ref == 'refs/heads/migration/yuond-v7-inbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: mail-stack/icloud-api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build isolated reader
+        run: |
+          npm ci
+          npm run build:reader
+      - name: Check engine and run the isolated project
+        working-directory: mail-stack/icloud-api
+        env:
+          YUOND_DOCKER_LAB: 'true'
+        run: |
+          docker version
+          docker compose version
+          go test -mod=readonly -count=1 -timeout=30m -v -run '^TestDocker(Plan|Lab)80$' ./docker | tee "$RUNNER_TEMP/docker-lab.log"
+          grep -q '^--- PASS: TestDockerLab80 ' "$RUNNER_TEMP/docker-lab.log"
+        shell: bash
+
+  checks:
+    name: Application and database checks
+    if: github.ref == 'refs/heads/migration/yuond-v7-inbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: mail-stack/icloud-api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm ci
+          npm run build
+          npm run build:reader
+          node --test tests/*.test.ts tests/*.test.mjs tests/console-v72-model.mjs
+      - name: Verify services and operations
+        working-directory: mail-stack/icloud-api
+        run: |
+          go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 -timeout=10m ./...

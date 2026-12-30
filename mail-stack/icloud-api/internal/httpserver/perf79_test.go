@@ -380,7 +380,9 @@ func (r *perf79Run) verify(t *testing.T, lab *lab79, checks, pages int64, width,
 	if os.Getenv("YUOND_SAMPLES") == "true" {
 		t.Logf("samples_ms=%v", r.Reports)
 	}
-	t.Logf("authenticated=%d warmup=%d page_runs=%d wave_p99_ms=%v", checks, width, r.Pages, p99)
+	if os.Getenv("YUOND_STRESS_SECONDS") == "" {
+		t.Logf("authenticated=%d warmup=%d page_runs=%d wave_p99_ms=%v", checks, width, r.Pages, p99)
+	}
 }
 
 func perf79List(t *testing.T, client *http.Client, base, path string, headers http.Header, status int) []byte {

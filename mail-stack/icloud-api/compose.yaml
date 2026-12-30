@@ -8,7 +8,7 @@ services:
         DOCKER_HUB_MIRROR: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}
         GOPROXY: ${GOPROXY:-https://goproxy.cn}
         ALPINE_MIRROR: ${ALPINE_MIRROR:-mirrors.aliyun.com}
-    image: icloud-api:local
+    image: ${YUOND_API_IMAGE:-icloud-api:local}
     restart: unless-stopped
     stop_grace_period: 30s
     deploy:

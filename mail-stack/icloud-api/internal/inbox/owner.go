@@ -55,6 +55,19 @@ func OpenOwner(path string) (*Owner, error) {
 func verifyWriter(db *sql.DB) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if err := VerifyStateSchema(ctx, db); err != nil {
+		return err
+	}
+	// Acquire a real write transaction and roll it back before enabling routes.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	return tx.Rollback()
+}
+
+// VerifyStateSchema checks the live viewer schema without acquiring a second write lease.
+func VerifyStateSchema(ctx context.Context, db *sql.DB) error {
 	var mode, seed string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || !strings.EqualFold(mode, "wal") {
 		return errors.New("viewer requires WAL")
@@ -80,10 +93,5 @@ func verifyWriter(db *sql.DB) error {
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('staged_maddy_relays') WHERE name='address' AND pk=1").Scan(&schema); err != nil || schema != 1 {
 		return errors.New("incomplete staged relay migration")
 	}
-	// Acquire a real write transaction and roll it back before enabling routes.
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	return tx.Rollback()
+	return nil
 }

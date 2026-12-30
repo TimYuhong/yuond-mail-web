@@ -24,6 +24,7 @@ import (
 // SQLite database; the viewer continues to read from its query-only pool.
 type nextService struct {
 	archive, state *sql.DB
+	stateFile      os.FileInfo
 	box            *viewer.Reader
 	cipher         *secure.Cipher
 	origin         string
@@ -45,7 +46,15 @@ func (s *Server) SetNext(box *viewer.Reader, state *sql.DB) error {
 			return errors.New("invalid PUBLIC_SHORT_ORIGIN")
 		}
 	}
-	s.next = &nextService{archive: s.store.DB(), state: state, box: box, cipher: s.cipher, origin: origin}
+	var stateFile os.FileInfo
+	if path := s.cfg.InboxStatePath; path != "" {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return errors.New("invalid viewer state file")
+		}
+		stateFile = info
+	}
+	s.next = &nextService{archive: s.store.DB(), state: state, stateFile: stateFile, box: box, cipher: s.cipher, origin: origin}
 	s.viewer = &viewerService{Reader: box, markRead: func(*http.Cookie) viewer.MarkRead { return s.nextMarkRead }}
 	return nil
 }

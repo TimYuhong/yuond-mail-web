@@ -38,6 +38,7 @@ type Server struct {
 	lockAccount     func(context.Context, int64, func() error) error
 	seenNotify      func()
 	ready           func() bool
+	readiness       probeGroup
 	inbox           *inboxService
 	viewer          *viewerService
 	next            *nextService
@@ -214,6 +215,11 @@ func (s *Server) Router() (*gin.Engine, error) {
 	}
 
 	router.GET("/healthz", s.health)
+	router.HEAD("/healthz", s.health)
+	router.GET("/livez", liveness)
+	router.HEAD("/livez", liveness)
+	router.GET("/readyz", s.readinessCheck)
+	router.HEAD("/readyz", s.readinessCheck)
 	rootRedirect := func(c *gin.Context) { c.Redirect(http.StatusFound, "/docs/") }
 	router.GET("/", func(c *gin.Context) {
 		if s.next != nil && s.publicNextEnabled() {
@@ -323,7 +329,9 @@ func (s *Server) pageNotFound(c *gin.Context) {
 }
 
 func (s *Server) health(c *gin.Context) {
-	ctx := c.Request.Context()
+	c.Header("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(c.Request.Context(), probeTimeout)
+	defer cancel()
 	if err := s.store.DB().PingContext(ctx); err != nil {
 		s.writeAPIError(c, http.StatusServiceUnavailable, "DATABASE_UNAVAILABLE", "数据库不可用")
 		return
@@ -332,7 +340,10 @@ func (s *Server) health(c *gin.Context) {
 		s.writeAPIError(c, http.StatusServiceUnavailable, "SERVICE_STARTING", "服务尚未就绪")
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		return
+	}
 	if s.next != nil {
 		s.eventHealth(c)
 		return

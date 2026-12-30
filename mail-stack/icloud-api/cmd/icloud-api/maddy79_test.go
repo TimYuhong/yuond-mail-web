@@ -29,6 +29,7 @@ const address79 = "lab@yuond.test"
 
 type maddy79 struct {
 	smtp, imap, cert, password string
+	outage                     func(func())
 }
 
 func must79(t *testing.T, err error) {
@@ -51,7 +52,7 @@ func startMaddy79(t *testing.T, root, tmp string) *maddy79 {
 		must79(t, os.Mkdir(dir+name, 0700))
 	}
 	ports := testedge.Addrs(t, 2)
-	m := &maddy79{ports[0], ports[1], dir + "/cert.pem", rand.Text()}
+	m := &maddy79{smtp: ports[0], imap: ports[1], cert: dir + "/cert.pem", password: rand.Text()}
 	_, _, e := publicimap.LoadOrCreateTLSConfig(m.cert, dir+"/key.pem", "127.0.0.1", true)
 	must79(t, e)
 	original, e := os.ReadFile(root + "/mail-stack/maddy/maddy.conf")
@@ -200,7 +201,12 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 	wait("SELECT count(*) FROM imap_sync_states WHERE account_id=1", 1)
 	for idx, code := range []string{"582174", "162793"} {
 		start := time.Now()
-		m.deliver(t, fmt.Sprintf("Yuond test %d", idx+1), code)
+		send := func() { m.deliver(t, fmt.Sprintf("Yuond test %d", idx+1), code) }
+		if idx == 1 {
+			m.outage(send)
+		} else {
+			send()
+		}
 		sync()
 		wait("SELECT count(*) FROM alias_messages WHERE alias_id=1", idx+1)
 		t.Logf("STARTTLS → IMAPS → archived delivery %d in %s", idx+1, time.Since(start))
@@ -254,7 +260,26 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 		}
 		check()
 	}
+	checker := tmp + "/mail-check"
+	buildDrill(t, root+"/mail-stack/icloud-api", checker, "./cmd/mail-check")
+	gate := func(name, path string) {
+		cmd := exec.CommandContext(t.Context(), checker)
+		cmd.Env = []string{"ICLOUD_API_DATABASE_URL=" + pg + name + "?sslmode=disable", "ICLOUD_API_INBOX_STATE_PATH=" + path}
+		out, err := cmd.Output()
+		var report struct {
+			OK       bool
+			Failure  string
+			Duration int64 `json:"duration_ms"`
+			Aliases  int   `json:"sampled_aliases"`
+			Vault    int   `json:"sampled_vault"`
+		}
+		if json.Unmarshal(out, &report) != nil || err != nil || !report.OK || report.Aliases != 1 || report.Vault != 1 {
+			t.Fatalf("mail-check: %s (%v)", report.Failure, err)
+		}
+		t.Logf("mail-check passed in %d ms", report.Duration)
+	}
 	verify(2)
+	gate("postgres", tmp+"/state/reads.db")
 	const cursor = "SELECT last_uid FROM imap_sync_states WHERE account_id=1"
 	wait(cursor, 2)
 	stop79(t, app)
@@ -265,6 +290,7 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 	db = restoredDB
 	app = boot(restored, dbName, "")
 	verify(2)
+	gate(dbName, restored+"/mail-viewer-reads.db")
 	wait(cursor, 2)
 	stop79(t, app)
 	app = boot(restored, dbName, old)
@@ -276,7 +302,7 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 	sync()
 	wait(cursor, 3)
 	wait("SELECT count(*) FROM alias_messages WHERE alias_id=1", 3)
-	t.Log("V7.8 post-rollback delivery", time.Since(start))
+	t.Log("post-rollback delivery", time.Since(start))
 	wait("SELECT count(*) FROM mail_events WHERE kind='insert' AND processed", 3)
 	verify(3)
 	var newID int64
@@ -286,22 +312,25 @@ func (m *maddy79) exercise(t *testing.T, root, tmp string, db *sql.DB, pg, api s
 	if receipt.OTP != "371862" {
 		t.Fatal("post-rollback OTP mismatch")
 	}
+	gate(dbName, restored+"/mail-viewer-reads.db")
 	stop79(t, app)
-	t.Log("verified authenticated inbox, OTP, UTF-8 text, HTML, read flags and vault on current binary, restored database and V7.8 rollback")
+	t.Log("verified authenticated inbox, OTP, UTF-8 text, HTML, read flags and vault after rollback")
+
 }
 
+func buildDrill(t *testing.T, dir, dest, pkg string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-mod=readonly", "-trimpath", "-o", dest, pkg)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off")
+	if b, e := cmd.CombinedOutput(); e != nil {
+		t.Fatalf("build %s: %v %s", pkg, e, b)
+	}
+}
 func recovery79(t *testing.T, root, tmp string) (string, string, string) {
 	t.Helper()
 	backup := tmp + "/mail-backup"
-	build := func(dir, dest, pkg string) {
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-mod=readonly", "-trimpath", "-o", dest, pkg)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off")
-		if b, e := cmd.CombinedOutput(); e != nil {
-			t.Fatalf("build %s: %v %s", pkg, e, b)
-		}
-	}
-	build(root+"/mail-stack/icloud-api", backup, "./cmd/mail-backup")
+	buildDrill(t, root+"/mail-stack/icloud-api", backup, "./cmd/mail-backup")
 	run := func(label string, args ...string) string {
 		before := time.Now()
 		c := exec.CommandContext(t.Context(), backup, args...)
@@ -326,15 +355,20 @@ func recovery79(t *testing.T, root, tmp string) (string, string, string) {
 	run("restore", "-pg-local", "-restore", sets[0], "-target", target, "-restore-db", name, "-digest", digest[1])
 	old := tmp + "/previous"
 	must79(t, os.Mkdir(old, 0700))
-	cmd := exec.CommandContext(t.Context(), "git", "archive", oldRelease79+":mail-stack/icloud-api")
+	ref := "d58b9a62ad26414f3553e8cc9fe4e9da790170b7"
+	if os.Getenv("YUOND_ROLLBACK_V78") == "true" {
+		ref = oldRelease79
+	}
+	t.Log("rollback target", ref[:7])
+	cmd := exec.CommandContext(t.Context(), "git", "archive", ref+":mail-stack/icloud-api")
 	cmd.Dir = root
 	snapshot, e := cmd.Output()
 	if e != nil {
-		t.Fatal("V7.8 source unavailable in local Git history")
+		t.Fatal("rollback source unavailable in local Git history")
 	}
 	extract := exec.CommandContext(t.Context(), "tar", "-xf", "-", "-C", old)
 	extract.Stdin = bytes.NewReader(snapshot)
 	must79(t, extract.Run())
-	build(old, tmp+"/rollback", "./cmd/icloud-api")
+	buildDrill(t, old, tmp+"/rollback", "./cmd/icloud-api")
 	return target, name, tmp + "/rollback"
 }

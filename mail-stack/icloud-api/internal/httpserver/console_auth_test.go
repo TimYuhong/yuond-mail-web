@@ -37,6 +37,7 @@ import (
 // cookies or user data are accepted. The IDLE worker stays off for fixtures.
 type lab79 struct {
 	pgPrefix                                  string
+	restartPG                                 func(func())
 	db, state                                 *sql.DB
 	store                                     *store.Store
 	srv                                       *Server
@@ -121,7 +122,7 @@ func newLab79(t *testing.T, count int) *lab79 {
 	}
 	l := &lab79{archive: filepath.Join(dir, "archive"), statePath: filepath.Join(dir, "reads.db"), api: "/admin/api/v1", username: "lab-" + strings.ToLower(rand.Text()), password: rand.Text() + rand.Text(), checks: new(atomic.Int64), pages: new(atomic.Int64)}
 	l.mail = l.api + "/mail-box"
-	l.pgPrefix = testpg.Start(t)
+	l.pgPrefix, l.restartPG = testpg.StartWithRestart(t)
 	l.store, e = store.Open(l.pgPrefix + "postgres?sslmode=disable")
 	labMust79(t, e)
 	l.db = l.store.DB()
@@ -144,9 +145,10 @@ func newLab79(t *testing.T, count int) *lab79 {
 	l.state = owner.DB
 	seed79(t, l.db, l.state, count)
 	labMust79(t, migrations.InstallEvents(t.Context(), l.db))
-	l.srv, e = New(l.store, l.cipher, config.Config{GinMode: gin.TestMode, SessionTTL: time.Hour, PollInterval: time.Minute}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	l.srv, e = New(l.store, l.cipher, config.Config{GinMode: gin.TestMode, SessionTTL: time.Hour, PollInterval: time.Minute, InboxStatePath: l.statePath}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	labMust79(t, e)
 	l.srv.cfg.AdminPath = "/admin"
+	l.srv.cfg.InboxStatePath = l.statePath
 	reader, e := inbox.Open(l.db, l.statePath)
 	labMust79(t, e)
 	cleanup = append(cleanup, func() { reader.Close() })

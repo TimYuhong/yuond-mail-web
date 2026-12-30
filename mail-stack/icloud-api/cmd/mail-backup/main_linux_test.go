@@ -1,6 +1,8 @@
 package main
 
 import (
+	"icloud-api/internal/opsfs"
+
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -132,10 +134,10 @@ func TestFailedDumpAndRetention(t *testing.T) {
 func TestUnsafeInput(t *testing.T) {
 	dir := t.TempDir()
 	o, _ := seed(t)
-	if disjoint(dir, o.archive, filepath.Join(o.archive, "keys")) == nil {
+	if opsfs.Disjoint(dir, o.archive, filepath.Join(o.archive, "keys")) == nil {
 		t.Fatal("included secrets in archive")
 	}
-	if disjoint(filepath.Join(o.archive, "out"), o.archive) == nil {
+	if opsfs.Disjoint(filepath.Join(o.archive, "out"), o.archive) == nil {
 		t.Fatal("recursive output")
 	}
 	must(t, os.Symlink(o.state, filepath.Join(o.archive, "link")))

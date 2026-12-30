@@ -65,7 +65,7 @@ func runCutover(t *testing.T, deliver bool) {
 			t.Setenv(key, strings.TrimSpace(string(out)))
 		}
 	}
-	pg := testpg.Start(t)
+	pg, crash := testpg.StartWithCrash(t)
 	dsn := pg + "postgres?sslmode=disable"
 	home := tmp
 	var maddy *maddy79
@@ -214,6 +214,33 @@ func runCutover(t *testing.T, deliver bool) {
 	}
 	call(links, "/", "", 200)
 	if deliver {
+		maddy.outage = func(deliver func()) {
+			status := func(path string) int {
+				resp, e := client.Get("http://" + backend + path)
+				must(e)
+				defer resp.Body.Close()
+				_, e = io.Copy(io.Discard, resp.Body)
+				must(e)
+				return resp.StatusCode
+			}
+			if status("/readyz") != 200 {
+				t.Fatal("not ready before crash")
+			}
+			start := time.Now()
+			crash(func() {
+				if status("/livez") != 200 || status("/readyz") != 503 {
+					t.Fatal("wrong availability during PostgreSQL outage")
+				}
+				deliver()
+			})
+			for status("/readyz") != 200 {
+				if time.Since(start) > 20*time.Second {
+					t.Fatal("API did not recover after PostgreSQL restart")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			t.Log("PG crash, mail accepted during outage, WAL recovery and readiness restored in", time.Since(start))
+		}
 		maddy.exercise(t, root, tmp, db, pg, api, app, func(path, body string, want int) []byte { return call(console, path, body, want) }, func() int {
 			resp, e := client.Do(request(console, api+"/accounts/1/sync", "{}"))
 			must(e)

@@ -36,6 +36,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/icloud-api \
     ./cmd/icloud-api
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/mail-prune ./cmd/mail-prune
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/mail-check ./cmd/mail-check
 
 FROM ${DOCKER_HUB_MIRROR}/library/alpine:3.22 AS runtime
 
@@ -52,6 +53,7 @@ WORKDIR /app
 
 COPY --from=go-builder --chown=app:app /out/icloud-api /app/icloud-api
 COPY --from=go-builder --chown=app:app /out/mail-prune /app/mail-prune
+COPY --from=go-builder --chown=app:app /out/mail-check /app/mail-check
 COPY --chown=app:app swagger-ui/ /app/swagger-ui/
 COPY --chown=app:app docker/icloud-api-entrypoint.sh /usr/local/bin/icloud-api-entrypoint
 COPY --chown=app:app docker/keys-maintenance.sh /usr/local/bin/icloud-api-keys-maintenance

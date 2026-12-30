@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"os"
 	"runtime"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +58,50 @@ func (s *Server) eventTiming(c *gin.Context) {
 	}
 }
 
+// Pool waits are cumulative. Report them separately from instantaneous
+// utilization: an idle pool now may have had contention between samples.
+func poolResources(r map[string]any, prefix string, pool *sql.DB) {
+	if pool == nil {
+		return
+	}
+	db := pool.Stats()
+	r[prefix+"size"] = db.OpenConnections
+	r[prefix+"available"] = db.Idle
+	r[prefix+"max"] = db.MaxOpenConnections
+	r[prefix+"in_use"] = db.InUse
+	r[prefix+"wait_count"] = db.WaitCount
+	r[prefix+"wait_ms"] = float64(db.WaitDuration) / float64(time.Millisecond)
+}
+
+// Sample on authenticated dashboard reads only. No background poller, raw
+// process dump, per-account labels, checkpoint, or scan of the archive.
+func (s *Server) systemResources(r map[string]any) {
+	samples := []metrics.Sample{
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/gc/heap/goal:bytes"},
+		{Name: "/gc/cycles/total:gc-cycles"},
+	}
+	metrics.Read(samples)
+	for i, key := range []string{"heap_alloc_bytes", "heap_goal_bytes", "gc_cycles"} {
+		if v := samples[i].Value; v.Kind() == metrics.KindUint64 {
+			r[key] = v.Uint64()
+		}
+	}
+	r["readiness_checks"] = s.readiness.total.Load()
+	r["readiness_failures"] = s.readiness.failed.Load()
+	poolResources(r, "pg_pool_", s.next.archive)
+	poolResources(r, "state_pool_", s.next.state)
+	poolResources(r, "state_read_pool_", s.readStatePool())
+	if path := s.cfg.InboxStatePath; path != "" {
+		for key, suffix := range map[string]string{"sqlite_size_bytes": "", "state_wal_bytes": "-wal"} {
+			if info, err := os.Lstat(path + suffix); err == nil && info.Mode().IsRegular() {
+				r[key] = info.Size()
+			}
+		}
+	}
+	eventResources(r)
+}
+
 func (s *Server) getPerformance(c *gin.Context) {
 	n, err := strconv.Atoi(c.DefaultQuery("window", "300"))
 	if err != nil || !events.ValidWindow(n) {
@@ -64,13 +110,12 @@ func (s *Server) getPerformance(c *gin.Context) {
 	}
 	e := &s.next.events
 	global, local, dropped, liveDropped := e.hub.Stats()
-	db := s.next.archive.Stats()
 	r := map[string]any{
 		"uptime_s": e.perf.Uptime(), "goroutines": runtime.NumGoroutine(),
 		"sse_clients": global, "live_sse_clients": local, "sse_dropped_events": dropped, "live_sse_dropped": liveDropped,
-		"pg_pool_size": db.OpenConnections, "pg_pool_available": db.Idle, "pg_pool_max": db.MaxOpenConnections, "mail_events_enabled": 0,
+		"mail_events_enabled": 0,
 	}
-	eventResources(r)
+	s.systemResources(r)
 	for key, val := range e.idle.Stats() {
 		if on, ok := val.(bool); ok {
 			val = 0
@@ -82,6 +127,7 @@ func (s *Server) getPerformance(c *gin.Context) {
 	}
 	if e.worker.Online() {
 		r["mail_events_enabled"] = 1
+		r["event_backlog_probe_ok"] = 0
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 250*time.Millisecond)
 		var count int64
 		var age sql.NullFloat64
@@ -93,6 +139,7 @@ func (s *Server) getPerformance(c *gin.Context) {
      WHERE NOT e.processed`).Scan(&count, &age)
 		cancel()
 		if err == nil {
+			r["event_backlog_probe_ok"] = 1
 			r["pending_events"] = count
 			if age.Valid {
 				r["oldest_pending_insert_ms"] = age.Float64

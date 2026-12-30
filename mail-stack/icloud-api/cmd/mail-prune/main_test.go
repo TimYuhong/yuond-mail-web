@@ -12,6 +12,7 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 
+	"icloud-api/internal/opsdb"
 	"icloud-api/internal/relay"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
@@ -40,12 +41,12 @@ func TestConfig(t *testing.T) {
 	path := filepath.Join(dir, "credentials")
 	valid := "worker\nlocal_db\n" + strings.Repeat("a", 64) + "\n" + strings.Repeat("a", 32) + "\n"
 	fixture(t, path, valid)
-	if dsn, err := databaseURL(); err != nil || !strings.HasSuffix(dsn, "@/local_db?host=/var/run/postgresql&sslmode=disable") {
+	if dsn, err := opsdb.DatabaseURL(); err != nil || !strings.HasSuffix(dsn, "@/local_db?host=/var/run/postgresql&sslmode=disable") {
 		t.Fatal("credential file mismatch")
 	}
 	for _, s := range []string{valid + "extra\n", valid[:len(valid)-1], "@" + valid, strings.Replace(valid, "a", "@", 1)} {
 		fixture(t, path, s)
-		if _, err := databaseURL(); err == nil {
+		if _, err := opsdb.DatabaseURL(); err == nil {
 			t.Fatal("accepted malformed credentials")
 		}
 	}
@@ -135,7 +136,7 @@ func TestPostgresProof(t *testing.T) {
 	defer writer.Close()
 	t.Setenv("ICLOUD_API_DATABASE_URL", dsn)
 	t.Setenv("ICLOUD_API_MASTER_KEY", strings.Repeat("00", 32))
-	conn, err := connect(ctx)
+	conn, err := opsdb.Connect(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

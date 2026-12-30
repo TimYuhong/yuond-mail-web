@@ -292,6 +292,10 @@ const RESOURCE_LABELS: Record<string, string> = {
   heap_bytes: '堆内存',
   heap_mb: '堆内存',
   heap_alloc_bytes: '堆分配内存',
+  heap_goal_bytes: 'GC 目标堆大小',
+  gc_cycles: 'GC 累计次数',
+  readiness_checks: '就绪检查次数',
+  readiness_failures: '就绪检查失败',
   threads: '活跃线程',
   thread_count: '活跃线程',
   open_fds: '文件描述符',
@@ -300,6 +304,8 @@ const RESOURCE_LABELS: Record<string, string> = {
   goroutines: '协程数',
 
   disk_free_bytes: '磁盘可用空间',
+  disk_free_mb: '磁盘可用空间',
+  disk_free_pct: '磁盘可用比例',
   disk_used_bytes: '磁盘已用空间',
   disk_total_bytes: '磁盘总空间',
   db_size_bytes: '数据库体积',
@@ -308,6 +314,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   sqlite_size_bytes: 'SQLite 体积',
   wal_size_bytes: 'WAL 日志体积',
   wal_bytes: 'WAL 日志体积',
+  state_wal_bytes: '状态库 WAL 体积',
 
   sse_clients: 'SSE 连接',
   sse_connections: 'SSE 连接',
@@ -317,6 +324,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   live_sse_dropped: '实时 SSE 丢弃',
   mail_events_enabled: '邮件事件流',
   pending_events: '待处理事件',
+  event_backlog_probe_ok: '事件积压采集',
   oldest_pending_insert_ms: '最老待处理来信（估算 · 实时）',
 
   idle_connected: 'IDLE 连接状态',
@@ -335,6 +343,22 @@ const RESOURCE_LABELS: Record<string, string> = {
 
   pg_pool_size: '数据库连接池',
   pg_pool_available: '可用数据库连接',
+  pg_pool_max: '数据库连接上限',
+  pg_pool_in_use: '数据库在用连接',
+  pg_pool_wait_count: '数据库累计等待次数',
+  pg_pool_wait_ms: '数据库累计等待时间',
+  state_pool_size: '状态库写连接池',
+  state_pool_available: '状态库空闲写连接',
+  state_pool_max: '状态库写连接上限',
+  state_pool_in_use: '状态库在用写连接',
+  state_pool_wait_count: '写连接累计等待次数',
+  state_pool_wait_ms: '写连接累计等待时间',
+  state_read_pool_size: '状态库读连接池',
+  state_read_pool_available: '状态库空闲读连接',
+  state_read_pool_max: '状态库读连接上限',
+  state_read_pool_in_use: '状态库在用读连接',
+  state_read_pool_wait_count: '读连接累计等待次数',
+  state_read_pool_wait_ms: '读连接累计等待时间',
   pg_requests_waiting: '等待连接请求',
   db_connections: '数据库连接',
 
@@ -347,6 +371,9 @@ const RESOURCE_LABELS: Record<string, string> = {
 };
 
 const RESOURCE_NOTES: Record<string, string> = {
+  readiness_checks: '同时发起的就绪检查合并计算',
+  state_wal_bytes: '文件大小包含可复用空间',
+  event_backlog_probe_ok: '采集失败时，积压数量未知',
   oldest_pending_insert_ms: '实时估算值，不是分位数',
 };
 

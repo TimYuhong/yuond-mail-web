@@ -18,6 +18,25 @@ import (
 // database, login or PostgreSQL environment settings are accepted.
 func Start(t testing.TB) string {
 	t.Helper()
+	prefix, _ := StartWithCrash(t)
+	return prefix
+}
+
+// StartWithCrash returns a drill callback scoped to the disposable data
+// directory. No host PGDATA, service name or user-provided PG URL is used.
+func StartWithCrash(t testing.TB) (string, func(func())) {
+	t.Helper()
+	return startWithStopMode(t, "immediate")
+}
+
+// StartWithRestart uses a clean shutdown for reconnect tests.
+func StartWithRestart(t testing.TB) (string, func(func())) {
+	t.Helper()
+	return startWithStopMode(t, "fast")
+}
+func startWithStopMode(t testing.TB, mode string) (string, func(func())) {
+
+	t.Helper()
 	must := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -57,5 +76,10 @@ func Start(t testing.TB) string {
 	for k, v := range map[string]string{"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": "synthetic", "PGDATABASE": "postgres", "PGPASSWORD": secret, "PGSSLMODE": "disable"} {
 		t.Setenv(k, v)
 	}
-	return "postgres://synthetic:" + secret + "@127.0.0.1:" + port + "/"
+	return "postgres://synthetic:" + secret + "@127.0.0.1:" + port + "/", func(offline func()) {
+		t.Helper()
+		run("pg_ctl", "-D", "data", "-m", mode, "-w", "stop")
+		defer run("pg_ctl", "-D", "data", "-l", "pg.log", "-w", "start")
+		offline()
+	}
 }

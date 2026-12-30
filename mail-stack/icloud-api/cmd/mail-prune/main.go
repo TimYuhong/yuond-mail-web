@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"icloud-api/internal/opsdb"
 	"icloud-api/internal/relay"
 )
 
@@ -152,7 +153,7 @@ func cli(ctx context.Context, args []string, stdin io.Reader, w io.Writer) error
 			fmt.Fprintln(w, "No Maddy mailboxes found, skipping prune.")
 			return nil
 		}
-		conn, err := connect(ctx)
+		conn, err := opsdb.Connect(ctx)
 		if err != nil {
 			return err
 		}
