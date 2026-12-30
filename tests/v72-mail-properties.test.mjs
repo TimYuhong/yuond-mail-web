@@ -17,6 +17,13 @@ async function loadUI(effects = false) {
     await build({
       stdin: {
         resolveDir: process.cwd(), loader: 'tsx', contents: effects ? `
+          export { useRecentFeed } from './src/context/useRecentFeed';
+          export { api, ApiError } from './src/lib/api';
+          export { parsePushedArrival, mergePartialArrivals } from './src/lib/recentCodes';
+          export { parseArrivalTrace, arrivalTraceReport } from './src/lib/arrivalTrace';
+          export { resetDeliveryTiming, reportIslandVisible } from './src/lib/deliveryTiming';
+          export { clearPerfQueue, recordArrivalTrace } from './src/lib/perf';
+          export { fetchPerformance } from './src/lib/perfSnapshot';
           export { SlidingSegments } from './src/components/SlidingSegments';
           export { MailCode } from './src/components/MailCode';
           export { useHoverPill } from './src/components/HoverPill';
@@ -516,4 +523,166 @@ test('P16 · row actions keep the original address, preview origin and OTP link'
     assert.equal(otp.props.value, link);
     assert.equal(otp.props.label, '复制取码');
   }
+});
+
+function exactArrival(n) {
+  const now = 1_800_000_000_000 + n;
+  const item = {
+    alias_id: 9, account_id: 2, message_id: n, address: 'target@example.test',
+    is_vaulted: false, archived_ms: now - 1, received_ms: now - 80,
+    sender: 'Example', subject: 'Code 123456', otp: '123456', note: '',
+  };
+  return {
+    type: 'new_mail', exact: true, addresses: [item.address], synced_accounts: [2],
+    recent: { partial: true, more: false, server_ms: now, items: [item] },
+    trace: { id: n.toString(16).padStart(32, '0'), message_id: n, alias_id: 9, sent_ms: now },
+  };
+}
+
+test('P17 · only a single fresh, non-vault, route-matched push may bypass the snapshot', () => {
+  assert.match(effects.api.getEventsUrl(), /\/events\?recent=1$/);
+  assert.match(effects.api.getEventsUrl('a@example.test'), /\/events\?address=a%40example.test$/);
+  const event = exactArrival(5);
+  const row = event.recent.items[0];
+  for (const bad of [
+    {}, { ...event, recent: undefined }, { ...event, exact: false }, { ...event, type: 'vault_changed' },
+    { ...event, addresses: ['other@example.test'] }, { ...event, synced_accounts: [4] },
+    ...[{ partial: false }, { retry: true }, { more: true }, { items: [row, row] }, { items: [] },
+      { server_ms: event.recent.server_ms + 300_000 },
+      ...[{ is_vaulted: true }, { alias_id: 0 }, { note: undefined }, { message_id: 0 }, { received_ms: 1 }]
+        .map(bad => ({ items: [{ ...row, ...bad }] })),
+    ].map(bad => ({ ...event, recent: { ...event.recent, ...bad } })),
+  ]) assert.equal(effects.parsePushedArrival(bad), null);
+  let rows = [];
+  for (let i = 1; i <= 100; i++) {
+    const next = effects.parsePushedArrival(exactArrival(i), 1000);
+    const merged = effects.mergePartialArrivals(rows, next.rows, 1000);
+    assert.equal(merged.more, i > 50);
+    rows = merged.rows;
+    assert.equal(rows[0].messageId, i);
+    assert.equal(rows.length, Math.min(50, i));
+    assert.doesNotMatch(rows[0].subject, /123456/);
+  }
+  const late = effects.parsePushedArrival(exactArrival(68), 1000);
+  assert.deepEqual(effects.mergePartialArrivals(rows, late.rows, 1000).rows, rows);
+  assert.equal(effects.mergePartialArrivals(rows, [], 301000).rows.length, 0);
+});
+
+test('P18 · trace keys require exact delivery identity and never export addresses or message contents', () => {
+  const { trace } = exactArrival(9);
+  const at = { startedAtMonoMs: 200, receivedUtcMs: trace.sent_ms + 30,
+    clock: { sampledAtMonoMs: 100, rttMs: 18, offsetMs: -4 } };
+  const parse = (raw = trace, clock = at.clock) => effects.parseArrivalTrace(raw, '9:9', { ...at, clock });
+  for (const bad of [{ id: 'bad' }, { message_id: 7 }, { alias_id: 7 }, { sent_ms: -1 }]) {
+    assert.equal(parse({ ...trace, ...bad }), undefined);
+  }
+  const report = (ref, id = '9:9', ready = 50) => effects.arrivalTraceReport(ref, id, ready, 40);
+  assert.deepEqual(report(parse()), { id: trace.id, ready_ms: 50, render_ms: 40,
+    transit_ms: 26, uncertainty_ms: 10.01 });
+  assert.equal(report(parse(), '7:9'), null);
+  assert.equal(report(parse(), '9:9', 39), null);
+  for (const clock of [null, { ...at.clock, rttMs: 3001 }, { ...at.clock, sampledAtMonoMs: -400000 },
+    { ...at.clock, offsetMs: -50 }]) {
+    assert.deepEqual(report(parse(trace, clock)), { id: trace.id, ready_ms: 50, render_ms: 40 });
+  }
+});
+
+test('P19 · exact pushes overtake slow snapshots, reconcile once and bind the usable button to one trace', async t => {
+  const fixture = globals(t);
+  hooks(t);
+  const cleanups = [], snapshots = [], reports = [];
+  const react = require('react');
+  t.mock.method(react, 'useMemo', fn => fn());
+  t.mock.method(react, 'useEffect', fn => cleanups.push(fn()));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => {
+    for (const cleanup of cleanups) cleanup?.();
+    effects.clearPerfQueue();
+    effects.resetDeliveryTiming();
+    effects.api.csrfToken = '';
+  });
+  fixture('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout, location: { pathname: '/admin' } }));
+  fixture('document', { hidden: false, visibilityState: 'visible' });
+  fixture('fetch', async (url, config) => {
+    reports.push({ url, ...config, body: JSON.parse(config.body) });
+    return new Response(null, { status: 204 });
+  });
+  effects.api.csrfToken = 'fixture';
+  const stale = Promise.withResolvers(), revoked = Promise.withResolvers();
+  let reads = 0, current = true, lost = false;
+  const event = exactArrival(8);
+  t.mock.method(effects.api, 'recentArrivals', () => {
+    reads++;
+    if (reads === 1) return stale.promise;
+    if (reads === 2) return Promise.resolve({ ...event.recent, partial: false });
+    return revoked.promise;
+  });
+  const feed = effects.useRecentFeed({ authenticated: true, sessionGen: 3, isCurrent: () => current,
+    onSnapshot: (rows, newest) => snapshots.push({ rows, newest }), onRevoked: () => { lost = true; } });
+  const at = { startedAtMonoMs: performance.now(), receivedUtcMs: Date.now(), clock: null };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(0);
+  assert.equal(reads, 1);
+  assert.ok(feed.push(event, at));
+  assert.equal(snapshots.at(-1).newest.id, '9:8');
+  assert.equal(feed.push(event, at), false);
+  assert.equal(feed.push(exactArrival(6), at), false);
+  assert.equal(reports.length, 0);
+  const visible = { sessionGen: 3, targetId: '9:8', messageId: 8, codeId: '9:8', usable: true };
+  assert.equal(effects.reportIslandVisible({ ...visible, usable: false }), false);
+  assert.equal(effects.reportIslandVisible(visible), true);
+  assert.equal(effects.reportIslandVisible(visible), false);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].url, '/admin/api/v1/mail-box/performance?trace=1');
+  assert.equal(reports[0].headers['X-CSRF-Token'], 'fixture');
+  assert.equal(reports[0].body.id, event.trace.id);
+  assert.deepEqual(Object.keys(reports[0].body).sort(), ['id', 'ready_ms', 'render_ms']);
+  stale.resolve({ server_ms: event.recent.server_ms - 1, items: [], more: false });
+  await settle();
+  assert.equal(snapshots.length, 1);
+  t.mock.timers.tick(100);
+  await settle();
+  assert.equal(reads, 2);
+  assert.equal(snapshots.at(-1).newest, undefined);
+  assert.equal(snapshots.at(-1).rows[0].id, '9:8');
+  assert.equal(feed.push(event, at), false);
+  assert.equal(feed.push(exactArrival(6), at), false);
+  for (let i = 9; i < 18; i++) assert.ok(feed.push(exactArrival(i), at));
+  assert.equal(reads, 2);
+  feed.refresh(false);
+  t.mock.timers.tick(0);
+  assert.equal(reads, 3);
+  assert.ok(feed.push(exactArrival(19), at));
+  revoked.reject(new effects.ApiError('expired', 401));
+  await settle();
+  assert.ok(lost);
+  current = false;
+  assert.equal(feed.push(exactArrival(20), at), false);
+});
+
+test('P20 · the on-demand performance panel still validates samples and honours delivery opt-out', async t => {
+  const fixture = globals(t);
+  fixture('document', { hidden: false });
+  const requests = [];
+  let enabled = false;
+  fixture('fetch', async (url, options) => {
+    requests.push([url, options.method]);
+    return Response.json({ metrics: {
+      'client.island_ready_ms': { count: 8, p50: 18, p95: 52, p99: 54 },
+      'client.mail_to_island_ms': { count: 8, p50: 21, p95: 47, p99: 36 },
+    }, delivery: { enabled, processed: 8, sampled: 8, failed: 0, retried: 0, slow: [] } });
+  });
+  effects.api.csrfToken = 'fixture';
+  t.after(() => { effects.api.csrfToken = ''; });
+  const report = { id: exactArrival(1).trace.id, ready_ms: 10, render_ms: 5 };
+  for (enabled of [false, true]) {
+    const result = await effects.fetchPerformance(3600);
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(Object.keys(result.data.metrics), ['client.island_ready_ms']);
+    assert.equal(result.data.delivery.enabled, enabled);
+    effects.recordArrivalTrace(report);
+  }
+  const path = '/admin/api/v1/mail-box/performance';
+  assert.deepEqual(requests, [[path + '?window=3600', 'GET'], [path + '?window=3600', 'GET'],
+    [path + '?trace=1', 'POST']]);
 });

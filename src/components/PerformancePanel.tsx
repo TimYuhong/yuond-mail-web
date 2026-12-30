@@ -39,12 +39,8 @@ import {
 import { StatusDot } from './MailBadges';
 import { DeliveryTimingPanel } from './DeliveryTimingPanel';
 import { formatShortTime } from '../lib/format';
-import {
-  fetchPerformance,
-  type PerfMetricStats,
-  type PerfSnapshot,
-  type PerfWindowSeconds,
-} from '../lib/perf';
+import { fetchPerformance } from '../lib/perfSnapshot';
+import type { PerfMetricStats, PerfSnapshot, PerfWindowSeconds } from '../lib/perf';
 import type { PerformanceChartMetric, PerformanceRatioItem } from './PerformanceCharts';
 
 const PerformanceCharts = lazy(() => import('./PerformanceCharts'));

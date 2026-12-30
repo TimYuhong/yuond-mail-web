@@ -120,11 +120,16 @@ export async function publicDelivery({browser, headful, guest, short, token, sen
   await until(() => b.counts().ready > 1, 'no public reconnect');
   await b.expect(2);
   metric('public_reconnect_ms=' + (performance.now()-start).toFixed(2));
+  await b.page.bringToFront();
   const live = b.counts().live;
   await send(3);
   await both(3);
   await until(() => b.counts().live > live, 'no push after reconnect');
   await b.page.bringToFront();
+  const getTiming = () => b.page.evaluate(() => performance.getEntriesByName('yuond.reader.visible','measure')
+    .filter(e=>/^[a-f0-9]{32}$/.test(e.detail.id) && e.detail.sent_ms>0).map(e=>e.duration));
+  await until(async () => (await getTiming()).length===1, 'missing public foreground measurement');
+  metric('reader_sse_to_row_ms='+(await getTiming())[0].toFixed(2));
   await b.page.locator('.reader-open').first().tap();
   await b.page.locator('article h3').filter({hasText:subject(3)}).waitFor();
   await b.page.getByLabel('返回列表').tap();

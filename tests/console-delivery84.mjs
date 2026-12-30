@@ -18,6 +18,7 @@ const { base, password, guest, short, token } = await receive();
 if (guest) assert.match(guest, /^http:\/\/127\.0\.0\.1:\d+$/);
 else assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/admin\/$/);
 const origin = new URL(guest ?? base).origin;
+const latency = process.env.YUOND_LATENCY_702 === 'true';
 const headful = process.env.YUOND_HEADFUL === 'true';
 // Attach without Playwright forcing every tab to be focused. Only use a
 // fresh temporary profile and the local debugging port allocated to it.
@@ -75,7 +76,7 @@ async function login(mobile) {
   }
   await session.send('Network.enable');
   session.on('Network.requestWillBeSent', msg => {
-    if (msg.request.url === base + 'api/v1/mail-box/events') {
+    if (msg.request.url.split('?')[0] === base + 'api/v1/mail-box/events') {
       clocks.set(msg.requestId, msg.wallTime - msg.timestamp);
     }
     if (msg.request.url === base + 'api/v1/mail-box/recent-arrivals') {
@@ -103,7 +104,18 @@ async function login(mobile) {
   session.on('Network.eventSourceMessageReceived', msg => {
     const clock = clocks.get(msg.requestId);
     if (msg.eventName === 'vault_changed' && msg.data.trim() !== '{}') failures.push('vault disclosure');
-    if (clock != null) events.push({ name: msg.eventName, at: (clock + msg.timestamp) * 1000 });
+    if (clock == null) return;
+    const at = (clock + msg.timestamp) * 1000;
+    const payload = JSON.parse(msg.data);
+    if (msg.eventName === 'new_mail' && payload.recent) {
+      const {items, partial, more} = payload.recent;
+      const item = items?.[0];
+      if (!partial || more || items.length !== 1 || item.is_vaulted ||
+          payload.trace?.message_id !== item.message_id || payload.trace?.alias_id !== item.alias_id ||
+          !/^[a-f0-9]{32}$/.test(payload.trace?.id)) failures.push('invalid delta or trace');
+      else records.set(item.subject,{archive:item.archived_ms,snapshot:at,push:true});
+    }
+    events.push({ name: msg.eventName, at });
   });
   page.on('pageerror', () => failures.push('page error'));
   page.on('response', response => {
@@ -174,13 +186,15 @@ async function regular(client, n) {
   const sent = sentUS / 1000;
   const sse = events.slice(offset).find(e => e.name === 'new_mail' && e.at >= sent);
   assert.ok(sse && sse.at <= visible + 1, 'island must follow native SSE');
-  const {archive: archived, snapshot} = records.get(subject(n));
+  const {archive: archived, snapshot, push} = records.get(subject(n));
+  if (latency) assert.equal(push,true,'missing single-message push');
   assert.ok(archived >= Math.floor(sent) && archived <= visible + 1);
   assert.ok(snapshot >= sent - 1 && snapshot <= visible + 10, 'invalid snapshot clock');
   assert.ok(visible - sent < 12000);
   metric('mail=' + n + ' smtp_ms=' + (smtpUS/1000).toFixed(2) +
     ' archive_ms=' + (archived-sent).toFixed(2) + ' sse_ms=' + (sse.at-sent).toFixed(2) +
     ' snapshot_ms=' + (snapshot-sent).toFixed(2) + ' usable_ms=' + (visible-sent).toFixed(2));
+  return visible-sent;
 }
 
 async function verifyHistory(page, n) {
@@ -278,6 +292,28 @@ async function vaultDelivery(a, b) {
   metric('vault=10 redacted=1 pinned=9 replayed=0');
 }
 
+async function measureLatency() {
+  const a=await login(false);
+  await a.page.bringToFront();
+  await a.page.mouse.move(40,620);
+  await a.page.locator('[data-sonner-toast]').filter({hasText:'登录成功'}).waitFor({state:'detached'});
+  let snapshots=0;
+  a.page.on('request', r => {
+    if (new URL(r.url()).pathname.endsWith('/recent-arrivals')) snapshots++;
+  });
+  const times=[];
+  for (let n=1;n<=12;n++) {
+    times.push(await regular(a,n));
+    await overview(a.page,n);
+    await delay(750);
+  }
+  await verifyHistory(a.page,12);
+  const sorted=times.slice().sort((a,b)=>a-b);
+  const percentile=p=>sorted[Math.ceil(p*times.length)-1].toFixed(2);
+  metric('latency702=12 p50_ms='+percentile(.50)+' p95_ms='+percentile(.95)+
+    ' under300='+times.filter(t=>t<300).length+' list_fetches='+snapshots);
+  assert.deepEqual(failures,[]);
+}
 async function adminDelivery() {
   const a = await login(false), b = await login(true);
   const both = n => Promise.all([overview(a.page,n), overview(b.page,n)]);
@@ -354,7 +390,8 @@ try {
     const { publicDelivery } = await import('./public-delivery85.mjs');
     await publicDelivery({browser, headful, guest, short, token, send, receive, until, subject, metric,
       stage: value => { stage = value; }});
-  } else await adminDelivery();
+  } else if (latency) await measureLatency();
+  else await adminDelivery();
   console.log('verified');
 } catch (e) {
   // Only emit the stage and a redacted first line; never log form values.

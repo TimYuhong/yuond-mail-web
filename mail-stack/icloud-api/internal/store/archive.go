@@ -338,6 +338,7 @@ func (s *Store) persistArchivedMessagesTx(
 	messages []domain.ArchivedMessage,
 	staged map[string]stagedArchiveContent,
 	syncedAt time.Time,
+	timings *[]ArchiveTiming,
 ) error {
 	for _, message := range messages {
 		if message.AccountID < 1 || message.UIDValidity == 0 || message.UID == 0 || len(message.AliasIDs) == 0 {
@@ -403,30 +404,33 @@ func (s *Store) persistArchivedMessagesTx(
 			if aliasID < 1 || index > 0 && aliasIDs[index-1] == aliasID {
 				return errors.New("archive message contains invalid or duplicate alias ID")
 			}
-			var exists int
-			err := s.txQueryRowContext(ctx, tx, `
-				SELECT 1 FROM alias_messages WHERE alias_id = ? AND message_id = ?`, aliasID, archivedID,
-			).Scan(&exists)
-			if err == nil {
+			linked, err := s.linkArchiveAliasTx(ctx, tx, message.AccountID, aliasID, archivedID,
+				strings.TrimSpace(message.OTP), timestamp(message.InternalDate))
+			if err != nil {
+				return err
+			}
+			if !linked {
 				continue
 			}
-			if err != sql.ErrNoRows {
-				return fmt.Errorf("check archived alias message: %w", err)
-			}
-			var nextUID int64
-			if err := s.txQueryRowContext(ctx, tx, `
-				UPDATE aliases SET mailbox_uid_next = mailbox_uid_next + 1
-				WHERE id = ? AND mailbox_uid_next < 4294967295
-				RETURNING mailbox_uid_next - 1`, aliasID,
-			).Scan(&nextUID); err != nil {
-				return fmt.Errorf("allocate alias mailbox UID: %w", err)
-			}
-			if _, err := s.txExecContext(ctx, tx, `
-				INSERT INTO alias_messages(alias_id, message_id, mailbox_uid, otp, created_at)
-				VALUES(?, ?, ?, ?, ?)`,
-				aliasID, archivedID, nextUID, strings.TrimSpace(message.OTP), timestamp(message.InternalDate),
-			); err != nil {
-				return fmt.Errorf("link archived message to alias: %w", err)
+			if timings != nil {
+				t := ArchiveTiming{MessageID: archivedID, AliasID: aliasID, AccountID: message.AccountID,
+					UIDValidity: message.UIDValidity, UID: message.UID, LinkedMS: time.Now().UnixMilli()}
+				if message.HeaderDate != nil && !message.HeaderDate.IsZero() {
+					t.HeaderSec = message.HeaderDate.Unix()
+				}
+				if !message.InternalDate.IsZero() {
+					t.InternalSec = message.InternalDate.Unix()
+				}
+				if !message.IMAPWakeAt.IsZero() {
+					t.WakeMS = message.IMAPWakeAt.UnixMilli()
+				}
+				if !message.IMAPObservedAt.IsZero() {
+					t.ObservedMS = message.IMAPObservedAt.UnixMilli()
+				}
+				if !message.IMAPFetchedAt.IsZero() {
+					t.FetchedMS = message.IMAPFetchedAt.UnixMilli()
+				}
+				*timings = append(*timings, t)
 			}
 			if strings.TrimSpace(message.OTP) != "" {
 				if _, err := s.txExecContext(ctx, tx, `

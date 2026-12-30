@@ -1,5 +1,5 @@
 // Package events consumes the transactional mail_events outbox. The fanout
-// queues hold delivery keys only, never message content, tokens or addresses.
+// queues hold only delivery keys and timestamps, never message content, tokens or addresses.
 package events
 
 import (
@@ -10,7 +10,10 @@ import (
 type Signal struct {
 	Event, Alias, Message int64
 	Kind                  string
-	Started, Queued       time.Time
+	// InternalDate may have only whole-second precision. ArchivedAt is
+	// the archive sync timestamp, not a PostgreSQL commit timestamp.
+	ReceivedAt, ArchivedAt time.Time
+	Started, Queued        time.Time // consumer delivery start and hub publish
 }
 
 type Subscription struct {
@@ -78,11 +81,16 @@ func (h *Hub) Stats() (global, local int, dropped, liveDropped uint64) {
 // Publish happens before acknowledging the database row. A lost ACK may
 // replay it. Use exact event IDs, never a high-water mark (commits reorder).
 func (h *Hub) Publish(e Signal) bool {
+	_, ok := h.publish(e)
+	return ok
+}
+
+func (h *Hub) publish(e Signal) (Signal, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e.Event != 0 {
 		if _, ok := h.seen[e.Event]; ok {
-			return false
+			return Signal{}, false
 		}
 		delete(h.seen, h.recent[h.pos])
 		h.seen[e.Event] = struct{}{}
@@ -94,7 +102,7 @@ func (h *Hub) Publish(e Signal) bool {
 		h.offer(e.Alias, e)
 	}
 	h.offer(0, e)
-	return true
+	return e, true
 }
 
 // Calibrate after reconnect or a change with an unknown recipient. A client

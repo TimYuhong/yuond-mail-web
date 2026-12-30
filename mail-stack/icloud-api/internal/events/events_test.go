@@ -162,7 +162,7 @@ func TestIdleConnectionAndCatchUp(t *testing.T) {
 		b := account
 		b.ID = 2
 		return []domain.Account{account, b}, nil
-	}, func(string) (string, error) { return "synthetic", nil }, func(id int64) bool { ids <- id; return true }, NewPerformance(true))
+	}, func(string) (string, error) { return "synthetic", nil }, func(id int64, _ time.Time) bool { ids <- id; return true }, NewPerformance(true))
 	i.adaptive = false
 	i.dial = fixture
 	i.backoff = 5 * time.Millisecond

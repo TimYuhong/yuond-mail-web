@@ -47,6 +47,7 @@ const addressNamespaceAdvisoryLock = int64(0x49434c4f55444144)
 
 // Store owns the application's persistence layer.
 type Store struct {
+	archiveObserver                 atomic.Pointer[ArchiveObserver]
 	db                              *sql.DB
 	dialect                         dialect
 	now                             func() time.Time

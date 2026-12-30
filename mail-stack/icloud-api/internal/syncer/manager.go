@@ -71,16 +71,19 @@ type activeMailboxSync struct {
 }
 
 type syncFlowSeed struct {
+	idleWake  time.Time
 	runID     string
 	startedAt time.Time
 }
 
 type manualSyncJob struct {
+	pendingWake time.Time
 	seed        syncFlowSeed
 	idlePending bool
 }
 
 type syncFlowSnapshot struct {
+	idleWake     time.Time
 	runID        string
 	batch        int
 	stage        domain.MailboxSyncPhase
@@ -124,22 +127,22 @@ func New(repo Repository, cipher CredentialCipher, fetcher MailFetcher, logger *
 		logger = slog.Default()
 	}
 	return &Manager{
-		repo:         repo,
-		cipher:       cipher,
-		fetcher:      fetcher,
-		logger:       logger,
-		interval:     interval,
-		syncTimeout:  2 * time.Minute,
-		syncSlots:    make(chan struct{}, concurrency),
-		withTimeout:  context.WithTimeout,
-		waitInterval: waitForInterval,
-		retryDelays:  append([]time.Duration(nil), defaultAutomaticIMAPRetryDelays...),
-		retryBudget:  automaticIMAPRetryBudget,
+		repo:          repo,
+		cipher:        cipher,
+		fetcher:       fetcher,
+		logger:        logger,
+		interval:      interval,
+		syncTimeout:   2 * time.Minute,
+		syncSlots:     make(chan struct{}, concurrency),
+		withTimeout:   context.WithTimeout,
+		waitInterval:  waitForInterval,
+		retryDelays:   append([]time.Duration(nil), defaultAutomaticIMAPRetryDelays...),
+		retryBudget:   automaticIMAPRetryBudget,
 		locks:         make(map[int64]*accountLock),
 		mutationLocks: make(map[int64]*accountLock),
-		manualJobs:   make(map[int64]*manualSyncJob),
-		manualDone:   make(chan struct{}),
-		progress:     make(map[int64]activeMailboxSync),
+		manualJobs:    make(map[int64]*manualSyncJob),
+		manualDone:    make(chan struct{}),
+		progress:      make(map[int64]activeMailboxSync),
 	}
 }
 
@@ -907,17 +910,23 @@ func (m *Manager) SyncAccountWithTimeout(ctx context.Context, accountID int64) e
 // lifetime. Pending batches continue until the account catches up or the
 // worker context ends.
 func (m *Manager) QueueAccountSync(ctx context.Context, accountID int64) error {
-	return m.queueAccountSync(ctx, accountID, false)
+	return m.queueAccountSync(ctx, accountID, false, time.Time{})
 }
 
 // QueueIdleAccountSync starts the adaptive mail-idle schedule. If a manual job
 // for the account is already running from any source, it only records one
 // catch-up flag for the existing worker.
 func (m *Manager) QueueIdleAccountSync(ctx context.Context, accountID int64) error {
-	return m.queueAccountSync(ctx, accountID, true)
+	return m.QueueIdleAccountSyncAt(ctx, accountID, time.Time{})
 }
 
-func (m *Manager) queueAccountSync(ctx context.Context, accountID int64, idle bool) error {
+// QueueIdleAccountSyncAt records the first actual EXISTS in each queued run.
+// Coalesced wake-ups belong to the follow-up, never to an in-flight fetch.
+func (m *Manager) QueueIdleAccountSyncAt(ctx context.Context, accountID int64, at time.Time) error {
+	return m.queueAccountSync(ctx, accountID, true, at)
+}
+
+func (m *Manager) queueAccountSync(ctx context.Context, accountID int64, idle bool, at time.Time) error {
 	if ctx == nil {
 		return errors.New("manual sync context must not be nil")
 	}
@@ -933,6 +942,9 @@ func (m *Manager) queueAccountSync(ctx context.Context, accountID int64, idle bo
 	if job, exists := m.manualJobs[accountID]; exists {
 		if idle {
 			job.idlePending = true
+			if job.pendingWake.IsZero() {
+				job.pendingWake = at
+			}
 		}
 		m.manualMu.Unlock()
 		return ErrSyncQueued
@@ -942,6 +954,7 @@ func (m *Manager) queueAccountSync(ctx context.Context, accountID int64, idle bo
 		return err
 	}
 	seed := m.newSyncFlowSeed()
+	seed.idleWake = at
 	job := &manualSyncJob{seed: seed}
 	m.manualJobs[accountID] = job
 	m.manualMu.Unlock()
@@ -989,6 +1002,7 @@ func (m *Manager) runQueuedAccountSync(ctx context.Context, accountID int64, job
 		if job.idlePending && !m.stopping.Load() && ctx.Err() == nil {
 			job.idlePending = false
 			nextSeed := m.newSyncFlowSeed()
+			nextSeed.idleWake, job.pendingWake = job.pendingWake, time.Time{}
 			job.seed = nextSeed
 			m.finishProgress(accountID, domain.MailboxSyncTriggerManual)
 			m.manualMu.Unlock()
@@ -1048,6 +1062,7 @@ func (m *Manager) syncQueuedAccount(ctx context.Context, accountID int64, seed s
 			3,
 			seed,
 		)
+		flow.idleWake = seed.idleWake
 		started = true
 		m.logSyncBatchStarted(ctx, accountID, domain.MailboxSyncTriggerManual, flow)
 		syncCtx, cancelSync := m.withTimeout(ctx, m.syncTimeout)
@@ -1256,6 +1271,9 @@ func (m *Manager) syncAccountLocked(
 			return &transientIMAPSyncError{cause: wrapped}
 		}
 		return wrapped
+	}
+	for j := range result.ArchivedMessages {
+		result.ArchivedMessages[j].IMAPWakeAt = flow.idleWake
 	}
 	saving, ok := m.reportCursorProgress(accountID, trigger, previousState, result)
 	if !ok {

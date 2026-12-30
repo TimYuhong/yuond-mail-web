@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, ApiError } from '../lib/api';
-import { codeOnly, parseArrivals, type ArrivalRecord, type RecentCode } from '../lib/recentCodes';
+import { parseArrivalTrace, type ArrivalSignalTime } from '../lib/arrivalTrace';
+import type { NewMailEvent } from '../lib/types';
+import { codeOnly, mergePartialArrivals, parseArrivals, parsePushedArrival, type ArrivalRecord, type RecentCode } from '../lib/recentCodes';
 import { createArrivalWindow, sameRecord } from '../lib/notificationHistory';
 import { readSnapshot } from '../lib/mailRefresh';
 import { getMonoNowMs } from '../lib/sseTiming';
 import {
+  beginPushedArrival,
   computeMailAgeMs,
   failIslandRequest,
   isIslandBatchActive,
@@ -19,7 +22,6 @@ import {
 
 const empty: readonly RecentCode[] = [];
 const CODE_LIMIT = 10;
-const SNAPSHOT_LIMIT = 50;
 const RECOVERY_BASE_MS = 15_000;
 const RECOVERY_MAX_MS = 60_000;
 
@@ -36,10 +38,6 @@ function mergeSource(current: DeliverySource, next: DeliverySource): DeliverySou
   return current;
 }
 
-function newerFirst(a: ArrivalRecord, b: ArrivalRecord): number {
-  return b.archivedMs - a.archivedMs || b.messageId - a.messageId || b.aliasId - a.aliasId;
-}
-
 type Options = {
   authenticated: boolean;
   sessionGen: number;
@@ -48,8 +46,8 @@ type Options = {
   onSnapshot: (rows: ArrivalRecord[], newest?: ArrivalRecord, options?: ArrivalSnapshotOptions) => void;
 };
 
-// SSE is an invalidation signal only. One in-flight query and one trailing refresh
-// cover bursts, out-of-order commits and reconnects without replaying the full UI.
+// Exact, non-vault pushes update the same bounded window synchronously.
+// Coarse events and reconnects retain the authoritative snapshot path.
 export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked, onSnapshot }: Options) {
   const [codes, setCodes] = useState<readonly RecentCode[]>(empty);
   const [more, setMore] = useState(false);
@@ -61,6 +59,8 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
   const lastMoreRef = useRef(false);
   const copy = useRef<AbortController | null>(null);
   const revoked = useRef(new Set<string>());
+  const acceptPush = useRef<(event: NewMailEvent, at: ArrivalSignalTime) => boolean>(() => false);
+  const push = useCallback((event: NewMailEvent, at: ArrivalSignalTime) => acceptPush.current(event, at), []);
   const schedule = useRef<(notify: boolean, source?: DeliverySource) => void>(() => {});
   const cancelRecoveryRef = useRef<() => void>(() => {});
   const refresh = useCallback((notify = true, source: DeliverySource = 'ui') => schedule.current(notify, source), []);
@@ -122,6 +122,8 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     let retries = 0;
     let revision = 0;
     let lastLive = -Infinity;
+    let lastServer = 0;
+    let requireSnapshot = false;
     let pendingSource: DeliverySource = 'initial';
     let retrySource: DeliverySource | null = null;
     let retryBatchToken: IslandBatchToken | null = null;
@@ -178,6 +180,85 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       }, delay);
     }
 
+    function applySnapshot(raw: unknown, parsed: ReturnType<typeof parseArrivals>, source: DeliverySource,
+      announce: boolean, batchToken: IslandBatchToken | null, pushed: boolean, fetchMs = 0) {
+      lastServer = parsed.serverMs;
+      const partial = pushed || parsed.retry;
+      let { rows, more } = parsed;
+      if (partial) {
+        // Neither a single delivery nor an incomplete MIME snapshot can
+        // authorize removing other records from the current window.
+        const merged = mergePartialArrivals(lastRowsRef.current, rows);
+        rows = merged.rows;
+        more ||= lastMoreRef.current || merged.more;
+      }
+      lastRowsRef.current = rows;
+      lastMoreRef.current = more;
+      const { newest, count } = observe(rows, announce || notify, Date.now());
+      if (!partial) {
+        for (const id of revoked.current) {
+          if (!rows.some(row => row.id === id)) revoked.current.delete(id);
+        }
+      }
+      const withCode = rows.filter(row => row.otp && !revoked.current.has(row.id));
+      replace(withCode.slice(0, CODE_LIMIT).map(codeOnly));
+      setMore(more || withCode.length > CODE_LIMIT);
+      const frozen = pausedRef.current;
+      // Do not replace or pop the island while the user is interacting with it;
+      // the expanded panel still receives the fresh code list and new-count.
+      const displayedNewest = frozen ? undefined : newest;
+      try {
+        if (
+          !pushed && isPageForeground() &&
+          ((source === 'live' && batchToken !== null) || source === 'poll')
+        ) recordIslandFetchMs(fetchMs);
+        if (source === 'live' || displayedNewest) {
+          const summaryTarget = displayedNewest
+            ? {
+                id: displayedNewest.id,
+                messageId: displayedNewest.messageId,
+                codeId: displayedNewest.otp ? displayedNewest.id : undefined,
+                expiresAt: displayedNewest.expiresAt,
+              }
+            : null;
+          noteIslandSummary({
+            sessionGen,
+            source,
+            target: summaryTarget,
+            mailAgeMs: summaryTarget && displayedNewest
+              ? computeMailAgeMs(raw, displayedNewest.aliasId, displayedNewest.messageId)
+              : null,
+            batchToken,
+          });
+        }
+      } catch {
+        if (source === 'live') dropBatch(batchToken);
+      }
+      onSnapshot(rows, newest, { partial, freezeArrival: frozen, count });
+    }
+
+    acceptPush.current = (event, at) => {
+      if (signal.aborted || !isCurrent() || requireSnapshot || !isPageForeground()) return false;
+      const next = parsePushedArrival(event);
+      if (!next || next.serverMs < lastServer) return false;
+      const [row] = next.rows;
+      if (revoked.current.has(row.id) || lastRowsRef.current.some(old =>
+        old.id === row.id || (old.aliasId === row.aliasId &&
+          (old.isVaulted || old.accountId !== row.accountId || old.address !== row.address)))) return false;
+      // An older GET cannot erase this new row. Keep one coalesced trailing
+      // read for its other changes and still honour any authorization errors.
+      if (loading) {
+        revision++;
+        // Let the catch-up complete even under a continuous stream.
+        requireSnapshot = true;
+        enqueueSnapshot(false, 'ui');
+      }
+      const trace = parseArrivalTrace(event.trace, row.id, at);
+      const token = beginPushedArrival(sessionGen, at.startedAtMonoMs, trace);
+      applySnapshot(event.recent, next, 'live', true, token, true);
+      return true;
+    };
+
     async function load() {
       timer = undefined;
       if (signal.aborted || !isCurrent()) return;
@@ -221,69 +302,14 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
         } catch {
           responseMonoMs = fetchStartedMonoMs;
         }
-        const { rows: parsedRows, more: parsedMore, retry } = parseArrivals(raw);
-        if (!retry) cancelRecovery();
-        setUnavailable(false);
-        let rows = parsedRows;
-        let more = parsedMore;
-        if (retry) {
-          // A retry snapshot has unreadable candidates missing. Keep the last
-          // good rows so an incomplete response never clears the current view.
-          const now = Date.now();
-          const merged = new Map<string, ArrivalRecord>();
-          for (const row of lastRowsRef.current) {
-            if (row.expiresAt > now) merged.set(row.id, row);
-          }
-          for (const row of parsedRows) merged.set(row.id, row);
-          const total = merged.size;
-          rows = [...merged.values()].sort(newerFirst).slice(0, SNAPSHOT_LIMIT);
-          more = parsedMore || lastMoreRef.current || total > SNAPSHOT_LIMIT;
-        }
-        lastRowsRef.current = rows;
-        lastMoreRef.current = more;
-        const { newest, count } = observe(rows, announce || notify, Date.now());
+        const parsed = parseArrivals(raw);
+        const { retry } = parsed;
         if (!retry) {
-          for (const id of revoked.current) {
-            if (!rows.some(row => row.id === id)) revoked.current.delete(id);
-          }
+          cancelRecovery();
+          requireSnapshot = false;
         }
-        const withCode = rows.filter(row => row.otp && !revoked.current.has(row.id));
-        replace(withCode.slice(0, CODE_LIMIT).map(codeOnly));
-        setMore(more || withCode.length > CODE_LIMIT);
-        const frozen = pausedRef.current;
-        // Do not replace or pop the island while the user is interacting with it;
-        // the expanded panel still receives the fresh code list and new-count.
-        const displayedNewest = frozen ? undefined : newest;
-        try {
-          if (
-            ((source === 'live' && batchToken !== null) || source === 'poll') &&
-            isPageForeground()
-          ) {
-            recordIslandFetchMs(responseMonoMs - fetchStartedMonoMs);
-          }
-          if (source === 'live' || displayedNewest) {
-            const summaryTarget = displayedNewest
-              ? {
-                  id: displayedNewest.id,
-                  messageId: displayedNewest.messageId,
-                  codeId: displayedNewest.otp ? displayedNewest.id : undefined,
-                  expiresAt: displayedNewest.expiresAt,
-                }
-              : null;
-            noteIslandSummary({
-              sessionGen,
-              source,
-              target: summaryTarget,
-              mailAgeMs: summaryTarget && displayedNewest
-                ? computeMailAgeMs(raw, displayedNewest.aliasId, displayedNewest.messageId)
-                : null,
-              batchToken,
-            });
-          }
-        } catch {
-          if (source === 'live') dropBatch(batchToken);
-        }
-        onSnapshot(rows, newest, { partial: retry, freezeArrival: frozen, count });
+        setUnavailable(false);
+        applySnapshot(raw, parsed, source, announce, batchToken, false, responseMonoMs - fetchStartedMonoMs);
         if (retry && retries < 2) {
           pending = true;
           retries++;
@@ -296,7 +322,8 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
           if (retry && !pending) scheduleRecovery();
         }
       } catch (error) {
-        if (signal.aborted || version !== revision || !isCurrent()) {
+        const denied = error instanceof ApiError && (error.status === 401 || error.status === 403);
+        if (signal.aborted || (!denied && version !== revision) || !isCurrent()) {
           if (source === 'live') dropBatch(batchToken);
           return;
         }
@@ -345,12 +372,17 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       }
     }
 
-    cancelRecoveryRef.current = () => cancelRecovery();
+    cancelRecoveryRef.current = () => {
+      revision++;
+      requireSnapshot = true;
+      cancelRecovery();
+    };
     schedule.current = (show, source = 'ui') => {
       cancelRecovery();
       enqueueSnapshot(show, source);
     };
     const mutation = (event: Event) => {
+      requireSnapshot = true;
       revision++;
       if (event.type === 'yuond:mail-scope') onSnapshot([], undefined, { reset: true });
       copy.current?.abort();
@@ -370,6 +402,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       cancelRecoveryRef.current = () => {};
       window.removeEventListener('yuond:mail-updated', mutation);
       window.removeEventListener('yuond:mail-scope', mutation);
+      acceptPush.current = () => false;
       schedule.current = () => {};
       if (retryBatchToken) dropBatch(retryBatchToken);
       retryBatchToken = null;
@@ -423,5 +456,5 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
   }, [clear, isCurrent, onRevoked, onSnapshot, refresh, replace]);
 
   const value = useMemo(() => ({ codes, more, unavailable, copyCode, setPaused: updatePaused, refresh }), [codes, more, unavailable, copyCode, refresh, updatePaused]);
-  return { value, clear, refresh, paused };
+  return { value, clear, refresh, push, paused };
 }

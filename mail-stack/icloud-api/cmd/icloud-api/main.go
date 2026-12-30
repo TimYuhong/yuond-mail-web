@@ -110,6 +110,7 @@ func run() error {
 	cfg.AdminPassword = ""
 
 	fetcher := mailfetch.NewFetcher()
+	defer fetcher.Close()
 	fetcher.IMAPTimeout = cfg.IMAPTimeout
 	fetcher.MaxMessageBytes = int(cfg.MaxMessageBytes)
 	fetcher.MaxBodyBytes = int(cfg.MaxBodyBytes)
@@ -222,8 +223,8 @@ func run() error {
 	} else if cfg.InboxStatePath != "" {
 		return errors.New("ICLOUD_API_INBOX_STATE_PATH requires ICLOUD_API_VIEWER_OWNER=true")
 	}
-	web.SetIdleSync(func(accountID int64) error {
-		return manager.QueueIdleAccountSync(workerContext, accountID)
+	web.SetIdleSync(func(accountID int64, at time.Time) error {
+		return manager.QueueIdleAccountSyncAt(workerContext, accountID, at)
 	})
 	web.SetAccountLocker(manager.WithAccountConfigLock)
 	web.SetApplicationLogSource(applicationLogs)

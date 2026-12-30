@@ -160,6 +160,12 @@ function PublicMail({ reader }: { reader: ReturnType<typeof createReader> }) {
     };
   }, [reader, choose, warm]);
 
+  useEffect(() => {
+    if (!page) return;
+    const frame = requestAnimationFrame(() => reader.measureRows(page.messages));
+    return () => cancelAnimationFrame(frame);
+  }, [page, reader]);
+
   const address = page?.address || '';
   useEffect(() => { setMode('html'); }, [address, active]);
   useEffect(() => {

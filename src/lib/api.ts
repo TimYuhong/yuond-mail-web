@@ -937,7 +937,7 @@ class MailWebApi {
   getEventsUrl(address?: string): string {
     const base = `${getMailBoxBase()}/events`;
     const trimmed = address?.trim();
-    return trimmed ? `${base}?address=${encodeURIComponent(trimmed)}` : base;
+    return trimmed ? `${base}?address=${encodeURIComponent(trimmed)}` : `${base}?recent=1`;
   }
 
   getDocsUrl(): string {

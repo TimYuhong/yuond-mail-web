@@ -48,7 +48,7 @@ func TestIdleRenewal(t *testing.T) {
 		idle := NewIdle(
 			func(context.Context) ([]domain.Account, error) { return []domain.Account{a, b}, nil },
 			func(string) (string, error) { return "test", nil },
-			func(id int64) bool { ids <- id; return true }, nil,
+			func(id int64, _ time.Time) bool { ids <- id; return true }, nil,
 		)
 		idle.interval = time.Hour
 		idle.adaptive = false
@@ -141,7 +141,7 @@ func TestIdleRenewalStalledPeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, peer := net.Pipe()
 		defer peer.Close()
-		idle := NewIdle(nil, func(string) (string, error) { return "test", nil }, func(int64) bool { return true }, nil)
+		idle := NewIdle(nil, func(string) (string, error) { return "test", nil }, func(int64, time.Time) bool { return true }, nil)
 		idle.dial = func(context.Context, endpoint) (net.Conn, error) { return client, nil }
 		idle.adaptive = false
 		idle.debounce = 0
@@ -169,7 +169,7 @@ func TestIdleRenewalReconnectRetries(t *testing.T) {
 		idle := NewIdle(
 			func(context.Context) ([]domain.Account, error) { return []domain.Account{a}, nil },
 			func(string) (string, error) { return "test", nil },
-			func(int64) bool { return calls.Add(1) != 2 }, nil,
+			func(int64, time.Time) bool { return calls.Add(1) != 2 }, nil,
 		)
 		idle.adaptive = false
 		idle.debounce = 0
@@ -217,5 +217,41 @@ func TestIdleRenewalReconnectRetries(t *testing.T) {
 		if dials.Load() != 4 || calls.Load() != 3 || idle.Stats()["renewals"] != uint64(1) || idle.Stats()["reconnects"] != uint64(1) {
 			t.Fatal("missing successful retry", idle.Stats())
 		}
+	})
+}
+
+func TestIdleWakeDistinguishesCatchupAndExists(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, peer := net.Pipe()
+		defer peer.Close()
+		var wakes []time.Time
+		idle := NewIdle(nil, func(string) (string, error) { return "test", nil }, func(_ int64, at time.Time) bool { wakes = append(wakes, at); return true }, nil)
+		idle.adaptive = true
+		idle.dial = func(context.Context, endpoint) (net.Conn, error) { return client, nil }
+		exited := make(chan idleExit, 1)
+		go func() {
+			exited <- idle.session(t.Context(), &mailbox{endpoint: endpoint{user: "inbox@example.invalid"}, ids: []int64{1}})
+		}()
+		acceptIdle(t, peer)
+		if len(wakes) != 1 || !wakes[0].IsZero() {
+			t.Fatal("catch-up marked as real mail")
+		}
+		first := time.Now()
+		fmt.Fprint(peer, "* 1 EXISTS\r\n")
+		synctest.Wait()
+		if len(wakes) != 2 || !wakes[1].Equal(first) {
+			t.Fatal("first real EXISTS was debounced or not recorded")
+		}
+		time.Sleep(time.Millisecond)
+		second := time.Now()
+		fmt.Fprint(peer, "* 2 EXISTS\r\n* 3 EXISTS\r\n")
+		synctest.Wait()
+		time.Sleep(150 * time.Millisecond)
+		synctest.Wait()
+		if len(wakes) != 3 || !wakes[2].Equal(second) {
+			t.Fatal("debounce changed the timestamp or lost coalescing")
+		}
+		peer.Close()
+		<-exited
 	})
 }

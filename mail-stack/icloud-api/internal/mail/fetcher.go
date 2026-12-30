@@ -51,13 +51,15 @@ type Fetcher struct {
 	// them atomically into the archive tree.
 	ArchiveTempDir string
 
-	now func() time.Time
+	readers *archiveReaders
+	now     func() time.Time
 }
 
 // NewFetcher returns a fetcher with production defaults. Configuration may
 // override the exported limits before the first synchronization.
 func NewFetcher() *Fetcher {
 	return &Fetcher{
+		readers:                  &archiveReaders{},
 		IMAPTimeout:              defaultIMAPTimeout,
 		MaxAliases:               defaultMaxAliases,
 		MaxCandidates:            defaultMaxCandidates,

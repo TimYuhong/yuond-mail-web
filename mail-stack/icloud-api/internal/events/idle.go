@@ -36,7 +36,7 @@ type Idle struct {
 	adaptive                                    bool
 	list                                        func(context.Context) ([]domain.Account, error)
 	decrypt                                     func(string) (string, error)
-	enqueue                                     func(int64) bool
+	enqueue                                     func(int64, time.Time) bool
 	dial                                        func(context.Context, endpoint) (net.Conn, error)
 	perf                                        *Performance
 	interval, debounce, backoff                 time.Duration
@@ -50,7 +50,7 @@ type Idle struct {
 	lastMS                                      float64
 }
 
-func NewIdle(list func(context.Context) ([]domain.Account, error), decrypt func(string) (string, error), enqueue func(int64) bool, perf *Performance) *Idle {
+func NewIdle(list func(context.Context) ([]domain.Account, error), decrypt func(string) (string, error), enqueue func(int64, time.Time) bool, perf *Performance) *Idle {
 	d, err := strconv.Atoi(os.Getenv("IDLE_SYNC_DEBOUNCE_MS"))
 	if err != nil || d < 0 || d > 5000 {
 		d = 150
@@ -274,9 +274,9 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 	handshake := time.AfterFunc(20*time.Second, func() { conn.Close() })
 	defer handshake.Stop()
 	signal := make(chan time.Time, 1)
-	wake := func() {
+	wake := func(at time.Time) {
 		select {
-		case signal <- time.Now():
+		case signal <- at:
 		default:
 			i.mu.Lock()
 			i.coalesced++
@@ -286,7 +286,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 	opts := imapclient.Options{UnilateralDataHandler: &imapclient.UnilateralDataHandler{
 		Mailbox: func(data *imapclient.UnilateralDataMailbox) {
 			if data.NumMessages != nil {
-				wake()
+				wake(time.Now())
 			}
 		},
 	}}
@@ -315,7 +315,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 	m.connected = true
 	m.status = ""
 	i.mu.Unlock()
-	wake() // one catch-up for the gap before IDLE or a reconnect
+	wake(time.Time{}) // one catch-up for the gap before IDLE or a reconnect
 	// Close an unresponsive, half-open session even if the server vanishes.
 	var burst idleBurst
 	lifetime := time.NewTimer(27 * time.Minute)
@@ -329,8 +329,16 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 		case <-lifetime.C:
 			return idleRenew
 		case first := <-signal:
+			// A reconnect catch-up is not evidence of new mail and must not
+			// delay the first real notification or forge an arrival timestamp.
+			observed := first
 			delay := i.debounce
-			if i.adaptive {
+			if first.IsZero() {
+				first = time.Now()
+				if i.adaptive {
+					delay = 0
+				}
+			} else if i.adaptive {
 				delay = burst.delay(first)
 			}
 			if delay > 0 {
@@ -343,7 +351,10 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 			// Coalesce bursts up to a fixed deadline, never indefinitely reset it.
 			select {
 			case more := <-signal:
-				if i.adaptive {
+				if observed.IsZero() {
+					observed = more
+				}
+				if i.adaptive && !more.IsZero() {
 					burst.delay(more)
 				}
 				i.mu.Lock()
@@ -357,7 +368,7 @@ func (i *Idle) session(ctx context.Context, m *mailbox) (exit idleExit) {
 				}
 				channel := i.Channel(id)
 				start := time.Now()
-				ok := i.enqueue(id)
+				ok := i.enqueue(id, observed.UTC())
 				ms := float64(time.Since(start)) / 1e6
 				i.perf.Delivery("server.idle_wait_ms", float64(start.Sub(first))/1e6, channel)
 				i.perf.Delivery("server.sync_request_ms", ms, channel)

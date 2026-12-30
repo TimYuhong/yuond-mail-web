@@ -18,11 +18,18 @@ type Consumer struct {
 	Metrics  *Performance
 	Readable func(string) bool
 	Channel  func(int64) string
-	online   atomic.Bool
+	// Published observes each new, readable insert after fanout, even with
+	// no clients. The callback runs outside the hub lock and must not block.
+	Published func(Signal)
+	online    atomic.Bool
 }
 
 func (c *Consumer) Online() bool { return c != nil && c.online.Load() }
 
+// A backlog can persuade the planner to hash-join every archive link on
+// each drain, even after the backlog clears. A link is unique, so probe at
+// most one current owner per insert. Deletes and OTP changes are coarse
+// invalidations and need no archive lookup. Preserve orphan rows for ACK.
 const selectPending = `
 WITH pending AS (
     SELECT id,kind,alias_id,message_id,attempts
@@ -33,10 +40,15 @@ SELECT p.id,p.kind,p.alias_id,p.message_id,p.attempts,
        COALESCE(m.content_state,''),COALESCE(m.content_path,''),COALESCE(m.created_at,0),
        COALESCE(m.internal_date,0),COALESCE(m.account_id,0)
   FROM pending p
-  LEFT JOIN alias_messages am ON am.alias_id=p.alias_id AND am.message_id=p.message_id
-  LEFT JOIN aliases a ON a.id=am.alias_id AND a.enabled
-  LEFT JOIN accounts ac ON ac.id=a.account_id AND ac.enabled
-  LEFT JOIN archived_messages m ON m.id=am.message_id AND m.account_id=ac.id
+  LEFT JOIN LATERAL (
+      SELECT ar.content_state,ar.content_path,ar.created_at,ar.internal_date,ar.account_id
+        FROM alias_messages am
+        JOIN aliases a ON a.id=am.alias_id AND a.enabled
+        JOIN accounts ac ON ac.id=a.account_id AND ac.enabled
+        JOIN archived_messages ar ON ar.id=am.message_id AND ar.account_id=ac.id
+       WHERE p.kind='insert' AND am.alias_id=p.alias_id AND am.message_id=p.message_id
+       LIMIT 1
+  ) m ON true
  ORDER BY p.id`
 
 const cleanProcessed = `
@@ -99,14 +111,24 @@ func (c *Consumer) deliver(d delivery) bool {
 		c.Hub.Publish(d.Signal)
 		return true
 	}
-	if !c.Hub.Publish(d.Signal) {
+	if d.created > 0 {
+		d.ArchivedAt = time.Unix(0, d.created)
+	}
+	if d.received > 0 {
+		d.ReceivedAt = time.Unix(0, d.received)
+	}
+	published, ok := c.Hub.publish(d.Signal)
+	if !ok {
 		return true
+	}
+	if c.Published != nil {
+		c.Published(published)
 	}
 	channel := "unknown"
 	if c.Channel != nil {
 		channel = c.Channel(d.account)
 	}
-	c.Metrics.Delivery("server.event_dispatch_ms", float64(time.Since(now))/1e6, channel)
+	c.Metrics.Delivery("server.event_dispatch_ms", float64(published.Queued.Sub(now))/1e6, channel)
 	if d.attempts == 0 {
 		if d.received > 0 && d.received <= d.created {
 			c.Metrics.Delivery("server.archive_lag_ms", float64(d.created-d.received)/1e6, channel)
@@ -115,7 +137,7 @@ func (c *Consumer) deliver(d delivery) bool {
 			c.Metrics.Delivery("server.event_wait_ms", float64(now.UnixNano()-d.created)/1e6, channel)
 		}
 		if d.received > 0 {
-			c.Metrics.Delivery("server.mail_to_dispatch_ms", float64(time.Now().UnixNano()-d.received)/1e6, channel)
+			c.Metrics.Delivery("server.mail_to_dispatch_ms", float64(published.Queued.UnixNano()-d.received)/1e6, channel)
 		}
 	}
 	return true

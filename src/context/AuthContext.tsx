@@ -12,6 +12,9 @@ import { useRecentFeed, type ArrivalSnapshotOptions } from './useRecentFeed';
 import type { ArrivalRecord } from '../lib/recentCodes';
 import { createVaultArrivalTracker } from '../lib/vaultArrivals';
 import { noteSseSignal, resetDeliveryTiming } from '../lib/deliveryTiming';
+import { TRACE_CLOCK_MAX_AGE } from '../lib/arrivalTrace';
+import { createSseClockCalibrator, getMonoNowMs, getMonotonicUtcNowMs } from '../lib/sseTiming';
+import { fetchPerformanceClock } from '../lib/perf';
 import type { VaultUnread } from '../lib/vaultUnread';
 import { dsFeedbackToast } from '@/design-system/patterns/CursorFeedbackToast.jsx';
 import type {
@@ -490,6 +493,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
   const syncArrivals = recent.refresh;
+  const pushArrival = recent.push;
   const arrivalId = arrival?.id;
   useEffect(() => {
     if (!recent.paused && arrival?.queued) {
@@ -557,6 +561,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let connectedOnce = false;
     let disconnected = false;
     let retryTimer: number | undefined;
+    const clock = createSseClockCalibrator({ fetchSample: fetchPerformanceClock });
     const active = () => !disposed && authenticatedRef.current && authGenRef.current === sessionGen;
     const tracker = createVaultArrivalTracker(null, (summary) => {
       if (active()) setVaultUnread(summary);
@@ -581,7 +586,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       retryTimer = undefined;
     };
     const onVisible = (event: Event) => {
-      if (document.hidden || !active()) return;
+      if (document.hidden) {
+        clock.invalidate();
+        return;
+      }
+      if (!active()) return;
       if (offline.current) {
         if (event.type === 'focus' || !navigator.onLine) return;
         onOnline();
@@ -592,6 +601,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const closed = !es ||
         (typeof EventSource !== 'undefined' && es.readyState === EventSource.CLOSED);
       if (closed) connect();
+      else if (open && !clock.hasStarted()) clock.recalibrate();
       // Focus alone does not break SSE continuity or invalidate warmed rows.
       if (event.type === 'pageshow' || (event.type === 'visibilitychange' &&
           (!globalReady.current || !open))) {
@@ -607,6 +617,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onReady = () => {
       if (!active()) return;
+      if (disconnected) clock.recalibrate();
+      else clock.triggerPostConnect();
       globalReady.current ??= Symbol();
       setSseConnected(true);
       syncArrivals(connectedOnce || disconnected, 'reconnect');
@@ -623,10 +635,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onMail = (ev: MessageEvent) => {
       if (!active()) return;
+      const startedAtMonoMs = getMonoNowMs();
+      const receivedUtcMs = getMonotonicUtcNowMs();
+      const estimate = clock.getEstimate();
+      if (estimate && startedAtMonoMs - estimate.sampledAtMonoMs > TRACE_CLOCK_MAX_AGE) {
+        clock.recalibrate();
+      }
       setSseConnected(true);
       let addresses: string[] = [];
+      let parsed: NewMailEvent | undefined;
       try {
-        const parsed: NewMailEvent = JSON.parse(ev.data);
+        parsed = JSON.parse(ev.data);
         if (Array.isArray(parsed?.addresses)) {
           addresses = parsed.addresses.filter((a) => typeof a === 'string' && a.trim());
         }
@@ -637,6 +656,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       else invalidateLatest();
       mailListeners.current.forEach((listener) => listener(addresses));
       if (!document.hidden) scheduleUnreadRefresh();
+      if (parsed && pushArrival(parsed, { startedAtMonoMs, receivedUtcMs, clock: estimate })) return;
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
     };
@@ -666,6 +686,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         globalReady.current = null;
         disconnected = true;
       }
+      if (!disconnected) clock.startPreConnect();
       const es = new EventSource(api.getEventsUrl(), { withCredentials: true });
       esRef.current = es;
       es.addEventListener('ready', () => {
@@ -712,6 +733,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Browsers can leave an unusable stream OPEN during a network change.
       // Only trust an observed offline event, not navigator.onLine at startup.
       offline.current = true;
+      clock.invalidate();
       disconnected = true;
       clearRetry();
       globalReady.current = null;
@@ -748,6 +770,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       disposed = true;
       resetLatestSession();
       tracker.dispose();
+      clock.dispose();
       vaultTracker.current = null;
       clearRetry();
       window.removeEventListener('focus', onVisible);
@@ -760,7 +783,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, sessionGen, handleSessionRevoked, syncArrivals, scheduleUnreadRefresh]);
+  }, [authenticated, sessionGen, handleSessionRevoked, syncArrivals, pushArrival, scheduleUnreadRefresh]);
 
   useEffect(() => {
     if (!authenticated || sseConnected) return;

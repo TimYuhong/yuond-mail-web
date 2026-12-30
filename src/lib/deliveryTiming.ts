@@ -1,4 +1,5 @@
-import { enqueuePerfMetric, type PerfMetricName } from './perf';
+import { arrivalTraceReport, type ArrivalTrace } from './arrivalTrace';
+import { enqueuePerfMetric, recordArrivalTrace, type PerfMetricName } from './perf';
 import { getMonoNowMs, isRenderedButtonUsable } from './sseTiming';
 
 export type DeliverySource =
@@ -15,6 +16,7 @@ export interface IslandBatchToken {
   sessionGen: number;
   startedAtMonoMs: number;
   seq: number;
+  trace?: ArrivalTrace;
 }
 
 interface IslandCandidate {
@@ -89,6 +91,14 @@ export function noteSseSignal(sessionGen: number): void {
     startedAtMonoMs: now,
     seq: 1,
   };
+}
+
+// An exact pushed row bypasses any outstanding recovery batch.
+export function beginPushedArrival(sessionGen: number, startedAtMonoMs: number, trace?: ArrivalTrace) {
+  if (!isPageForeground()) return null;
+  const token = { id: nextBatchId++, sessionGen, startedAtMonoMs, seq: 1, trace };
+  activeBatches.set(token.id, token);
+  return token;
 }
 
 export function takeSseBatch(sessionGen: number): IslandBatchToken | null {
@@ -263,7 +273,12 @@ export function reportIslandVisible(input: IslandVisibleInput): boolean {
   const renderMs = now - current.summaryAtMonoMs;
   emitMetric('island_render_ms', renderMs);
   if (batch && current.sseStartedAtMonoMs !== null) {
-    emitMetric('island_ready_ms', now - current.sseStartedAtMonoMs);
+    const readyMs = now - current.sseStartedAtMonoMs;
+    emitMetric('island_ready_ms', readyMs);
+    if (batch.trace && batch.seq === 1) {
+      const report = arrivalTraceReport(batch.trace, current.targetId, readyMs, renderMs);
+      if (report) recordArrivalTrace(report);
+    }
   }
   if (current.mailAgeMs !== null) {
     emitMetric('mail_to_island_ms', current.mailAgeMs + renderMs);

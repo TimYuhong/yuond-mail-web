@@ -32,6 +32,7 @@ type Server struct {
 	now             func() time.Time
 	sync            func(int64) error
 	idleSync        func(int64) error
+	idleWakeSync    func(int64, time.Time) error
 	syncProgress    func(int64) (domain.MailboxSyncProgress, bool)
 	hmeSync         HMESyncService
 	autoCreate      AliasAutoCreationService
@@ -103,8 +104,14 @@ func (s *Server) SetSyncProgressProvider(provider func(int64) (domain.MailboxSyn
 
 // SetIdleSync configures the dedicated mail-idle sync scheduler. When unset,
 // requests carrying X-Mail-IDLE fall back to the regular sync callback.
-func (s *Server) SetIdleSync(syncFn func(int64) error) {
-	s.idleSync = syncFn
+func (s *Server) SetIdleSync(syncFn func(int64, time.Time) error) {
+	s.idleWakeSync = syncFn
+	// Admin requests and alias changes can trigger the same worker, but
+	// only the actual IMAP listener can supply a timestamp.
+	s.idleSync = nil
+	if syncFn != nil {
+		s.idleSync = func(id int64) error { return syncFn(id, time.Time{}) }
+	}
 }
 
 // SetReadinessChecker adds process-level dependencies, such as the public

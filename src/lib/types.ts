@@ -316,6 +316,8 @@ export interface LogsResponse {
 }
 
 export interface NewMailEvent {
+  recent?: unknown;
+  trace?: unknown;
   type?: string;
   addresses?: string[];
   synced_accounts?: number[];

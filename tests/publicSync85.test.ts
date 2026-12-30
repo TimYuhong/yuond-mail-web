@@ -217,3 +217,21 @@ test('a detail timeout releases the shared cache entry and revocation aborts an 
   assert.equal(f.reads[3].signal.aborted, true);
   assert.equal(f.state.revoked, 1);
 });
+
+test('isolated inserts revalidate immediately and a burst has only one trailing read', async t => {
+  const f = fixture(t, n => snapshot(n));
+  await settle();
+  const stream = f.streams[0];
+  stream.emit('ready');
+  await f.tick(100);
+  stream.emit('new_mail',3);
+  await f.tick(0);
+  assert.equal(f.reads.length,3);
+  for (let i=0;i<1000;i++) stream.emit('new_mail',4);
+  await f.tick(149);
+  assert.equal(f.reads.length,3);
+  await f.tick(1);
+  assert.equal(f.reads.length,4);
+  await f.tick(60000);
+  assert.equal(f.reads.length,4);
+});

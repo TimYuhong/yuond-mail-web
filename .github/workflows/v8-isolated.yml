@@ -133,11 +133,39 @@ jobs:
           grep -q '^--- PASS: TestFlagCommit84 ' "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestVaultQueries85 ' "$RUNNER_TEMP/sync85.log"
           grep -q '^--- PASS: TestProcessedRetention85 ' "$RUNNER_TEMP/sync85.log"
+      - name: Verify mailbox links, delayed commits, outbox replay and timing
+        run: |
+          python3 -B -m unittest discover -s scripts/v7-host/tests -v
+          cd mail-stack/icloud-api
+          export PATH="$(pg_config --bindir):$PATH"
+          YUOND_LAB=true ICLOUD_API_EVENTS_PG_TEST=true go test -count=1 -v -timeout=3m \
+            -run '^Test(PostgresOutbox|PublicationTiming|PostgresArchiveLinks|DeliveryGapsPostgres)$' ./internal/events ./internal/store | tee "$RUNNER_TEMP/outbox702.log"
+          for test in PostgresOutbox PublicationTiming PostgresArchiveLinks DeliveryGapsPostgres; do
+            grep -q "^--- PASS: Test${test} " "$RUNNER_TEMP/outbox702.log"
+          done
       - name: Check delivery through real SMTP, IMAPS, Nginx and Chrome
         if: github.event_name == 'push' && github.repository == 'TimYuhong/yuond-mail-web' && github.ref == 'refs/heads/migration/yuond-v7-inbox' && contains(github.event.head_commit.message, '[browser-e2e]')
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash scripts/ci-browser84.sh
+      - name: Package the exact static assets served to Chrome
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[browser-e2e]') && contains(github.event.head_commit.message, '[rc702]')
+        run: |
+          mkdir "$RUNNER_TEMP/web702"
+          test -s dist/console-release.json && test -s dist-reader/index.html
+          test -z "$(find dist dist-reader \( ! -type d ! -type f -o -name '.env*' -o -name '*.key' -o -name '*.map' \) -print -quit)"
+          tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner \
+            -czf "$RUNNER_TEMP/web702/yuond-mail-v7.0.2-web.tar.gz" dist dist-reader
+          cd "$RUNNER_TEMP/web702"
+          sha256sum yuond-mail-v7.0.2-web.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[browser-e2e]') && contains(github.event.head_commit.message, '[rc702]')
+        with:
+          name: web702-${{ github.sha }}
+          path: ${{ runner.temp }}/web702/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   docker:
     name: Docker / ${{ matrix.mode }}

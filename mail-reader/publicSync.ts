@@ -33,13 +33,20 @@ export function startPublicSync(reader: ReturnType<typeof createReader>, view: V
   let published = 0;
   let retries = 0;
   let nextStart = 0;
+  let urgent = false;
+  let nextLive = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let fallback: ReturnType<typeof setTimeout> | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   const visible = () => !stopped && !offline && !browser.document.hidden;
 
-  function schedule() {
+  function schedule(mail = false) {
     if (!visible()) return;
+    if (mail && !urgent) {
+      urgent = true;
+      clearTimeout(timer);
+      timer = undefined;
+    }
     if (request) {
       pending = true;
       return;
@@ -47,8 +54,13 @@ export function startPublicSync(reader: ReturnType<typeof createReader>, view: V
     if (timer !== undefined && !retries) return;
     clearTimeout(timer);
     retries = 0;
-    const delay = Math.max(100, Math.min(500, nextStart - Date.now()));
+    // An isolated insert needs no artificial 100 ms delay. Bound follow-ups
+    // while a burst is still in flight, with a single trailing list request.
+    const delay = urgent ? Math.max(0, Math.min(150, nextLive - Date.now())) :
+      Math.max(100, Math.min(500, nextStart - Date.now()));
     timer = setTimeout(() => {
+      if (urgent) nextLive = Date.now() + 150;
+      urgent = false;
       nextStart = Date.now() + 500;
       void refresh();
     }, delay);
@@ -135,8 +147,14 @@ export function startPublicSync(reader: ReturnType<typeof createReader>, view: V
     source.addEventListener('new_mail', event => {
       if (stream !== source) return;
       try {
-        const id = JSON.parse((event as MessageEvent).data)?.message?.id;
+        const payload = JSON.parse((event as MessageEvent).data);
+        const id = payload?.message?.id;
         if (Number.isSafeInteger(id) && view.current()?.messages.some(row => row.id === id)) return;
+        if (visible() && Number.isSafeInteger(id) && id > 0) {
+          reader.noteArrival(id,payload.trace);
+          schedule(true);
+          return;
+        }
       } catch { /* An unknown signal still warrants a read. */ }
       schedule();
     });
@@ -152,6 +170,7 @@ export function startPublicSync(reader: ReturnType<typeof createReader>, view: V
       if (stream !== source) return;
       if (live) {
         live = false;
+        reader.forgetArrivals();
         view.live(false);
         revision++;
         schedule();
@@ -168,6 +187,8 @@ export function startPublicSync(reader: ReturnType<typeof createReader>, view: V
   }
 
   function pause() {
+    reader.forgetArrivals();
+    urgent = false;
     clearTimeout(timer);
     clearTimeout(fallback);
     clearTimeout(reconnect);

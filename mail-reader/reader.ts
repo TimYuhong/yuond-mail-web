@@ -27,7 +27,37 @@ export type Page = Pick<MailListResponse, 'address' | 'messages' | 'next_cursor'
 export function createReader(link: NonNullable<ReturnType<typeof currentLink>>, onRevoke: () => void) {
   const cache = new MailContentCache({ maxEntries: 24 });
   const lifetime = new AbortController();
+  // Reader traffic stays GET-only. Correlate visible rows locally using an
+  // opaque stream ticket, without sending guest identities back to analytics.
+  const arrivals = new Map<number,{ id:string; at:number; sent:number }>();
+  const forgetArrivals = () => arrivals.clear();
+  function noteArrival(id:number, trace?:{id?:unknown;sent_ms?:unknown}) {
+    if (typeof trace?.id !== 'string' || !/^[0-9a-f]{32}$/.test(trace.id) ||
+        typeof trace.sent_ms !== 'number' || !Number.isSafeInteger(trace.sent_ms) ||
+        trace.sent_ms <= 0 || arrivals.has(id)) return;
+    if (arrivals.size >= 64) arrivals.delete(arrivals.keys().next().value!);
+    arrivals.set(id,{id:trace.id,at:performance.now(),sent:trace.sent_ms});
+  }
+  function measureRows(rows: Page['messages']) {
+    if (!arrivals.size || lifetime.signal.aborted || document.hidden) return;
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.reader-list .reader-open');
+    rows.forEach((row,i) => {
+      const stamp = arrivals.get(row.id);
+      if (!stamp) return;
+      arrivals.delete(row.id);
+      const button=buttons[i];
+      if (!button || button.disabled || button.closest('[inert]') || performance.now()-stamp.at>60000) return;
+      const r = button.getBoundingClientRect();
+      if (!r.width || !r.height || !button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return;
+      try {
+        const name='yuond.reader.visible';
+        if (performance.getEntriesByName(name,'measure').length >= 64) performance.clearMeasures(name);
+        performance.measure(name,{start:stamp.at,detail:{id:stamp.id,sent_ms:stamp.sent}});
+      } catch { /* Older Performance APIs do not affect delivery. */ }
+    });
+  }
   function dispose() {
+    forgetArrivals();
     lifetime.abort();
     cache.clearAll();
   }
@@ -80,5 +110,5 @@ export function createReader(link: NonNullable<ReturnType<typeof currentLink>>, 
     return data;
   }
 
-  return { page, detail, dispose, revoke, signal: lifetime.signal, invalidate: () => cache.clearAll(), events: endpoint('/events') };
+  return { page, detail, dispose, revoke, noteArrival, measureRows, forgetArrivals, signal: lifetime.signal, invalidate: () => cache.clearAll(), events: endpoint('/events', {timing:'1'}) };
 }

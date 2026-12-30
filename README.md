@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="./docs/v7.0.2.md">V7.0.2 收件与计时</a> &nbsp;·&nbsp;
   <a href="https://github.com/TimYuhong/yuond-mail-web/releases/tag/v7.0.0">v7.0.0 正式版</a> &nbsp;·&nbsp;
   <a href="./docs/v7.0.0-images.md">预构建镜像与同机迁移</a> &nbsp;·&nbsp;
   <a href="./docs/v7.0.0-docker.md">源码部署</a> &nbsp;·&nbsp;

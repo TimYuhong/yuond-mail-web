@@ -107,6 +107,11 @@ func (s *Server) systemResources(r map[string]any) {
 }
 
 func (s *Server) getPerformance(c *gin.Context) {
+	if c.Query("traces") == "1" {
+		b := s.next.events.traces
+		c.JSON(200, gin.H{"enabled": b != nil, "traces": b.snapshot()})
+		return
+	}
 	n, err := strconv.Atoi(c.DefaultQuery("window", "300"))
 	if err != nil || !events.ValidWindow(n) {
 		c.JSON(400, gin.H{"detail": "window must be 300, 3600, or 86400"})
@@ -163,6 +168,10 @@ func (s *Server) postPerformance(c *gin.Context) {
 	}
 	if err != nil {
 		c.JSON(422, gin.H{"detail": "invalid metric payload"})
+		return
+	}
+	if c.Query("trace") == "1" {
+		s.postTrace(c, b)
 		return
 	}
 	if err = s.next.events.perf.Ingest(b); err != nil {

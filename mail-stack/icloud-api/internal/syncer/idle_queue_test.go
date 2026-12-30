@@ -570,3 +570,51 @@ func TestQueueAccountSyncDuplicateDoesNotRequestIdleCatchup(t *testing.T) {
 	manager.BeginShutdown()
 	waitForIdleQueueShutdown(t, manager)
 }
+
+func TestIdleBatchTimestampsSurviveCoalescing(t *testing.T) {
+	a := domain.Account{ID: 1, Enabled: true, PasswordCiphertext: "fixture"}
+	repo := newFakeRepo(a)
+	first := time.Now().UTC()
+	second := first.Add(time.Millisecond)
+	inFlight := make(chan struct{})
+	release := make(chan struct{})
+	uid := uint32(0)
+	fetch := fetcherFunc(func(context.Context, domain.Account, string, []domain.Alias, *domain.IMAPSyncState) (domain.MailboxSyncResult, error) {
+		uid++
+		if uid == 1 {
+			close(inFlight)
+			<-release
+		}
+		return domain.MailboxSyncResult{State: domain.IMAPSyncState{AccountID: a.ID, UIDValidity: 1, LastUID: uid}, ArchivedMessages: []domain.ArchivedMessage{{UID: uid}}}, nil
+	})
+	m := New(repo, cipherFunc(fixedCipher), fetch, discardLogger(), time.Minute, 1)
+	queue := func(at time.Time) {
+		if !errors.Is(m.QueueIdleAccountSyncAt(t.Context(), a.ID, at), ErrSyncQueued) {
+			t.Fatal("enqueue failed")
+		}
+	}
+	queue(first)
+	select {
+	case <-inFlight:
+	case <-time.After(time.Second):
+		t.Fatal("first fetch not running")
+	}
+	queue(time.Time{})
+	queue(second)
+	queue(second.Add(time.Second))
+	close(release)
+	waitForIdleQueueCondition(t, "catch-up", func() bool { return !idleQueueManualJobActive(m, a.ID) })
+	queue(time.Time{})
+	waitForIdleQueueCondition(t, "synthetic wake", func() bool { return !idleQueueManualJobActive(m, a.ID) })
+	applies := repo.applyCalls()
+	if len(applies) != 3 {
+		t.Fatalf("expected 3 runs, got %d", len(applies))
+	}
+	for j, want := range []time.Time{first, second, {}} {
+		if got := applies[j].result.ArchivedMessages[0].IMAPWakeAt; !got.Equal(want) {
+			t.Fatalf("run %d: wake=%v want %v", j, got, want)
+		}
+	}
+	m.BeginShutdown()
+	waitForIdleQueueShutdown(t, m)
+}

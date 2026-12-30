@@ -131,7 +131,7 @@ func TestRelayAuthContract(t *testing.T) {
 	idle := events.NewIdle(func(context.Context) ([]domain.Account, error) {
 		discovery <- struct{}{}
 		return nil, nil
-	}, env.cipher.Decrypt, func(int64) bool { return true }, nil)
+	}, env.cipher.Decrypt, func(int64, time.Time) bool { return true }, nil)
 	env.server.next = &nextService{}
 	env.server.next.events.idle = idle
 	stop := idle.Start(t.Context())
@@ -188,7 +188,7 @@ func TestRelayAuthContract(t *testing.T) {
 	request("POST", path+"/bind", `{"version":"stale"}`, csrf, 409)
 	payload := `{"address":"myrelay@example.test","version":"` + version + `"}`
 	calls := 0
-	env.server.SetIdleSync(func(id int64) error {
+	env.server.SetIdleSync(func(id int64, _ time.Time) error {
 		if id != a.ID {
 			t.Fatal("wrong account queued")
 		}

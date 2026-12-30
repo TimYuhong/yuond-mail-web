@@ -239,6 +239,12 @@ type ArchivedMessage struct {
 	// message, while the legacy latest-message projection only accepts messages
 	// that were unread upstream when they were discovered.
 	UpstreamSeen bool
+	// IMAPWakeAt is the first real EXISTS signal in this sync batch. It
+	// remains zero for polling and synthetic catch-up. Observed and fetched
+	// are per-UID measurements, independent of second-precision INTERNALDATE.
+	IMAPWakeAt     time.Time `json:"-"`
+	IMAPObservedAt time.Time `json:"-"`
+	IMAPFetchedAt  time.Time `json:"-"`
 }
 
 const (

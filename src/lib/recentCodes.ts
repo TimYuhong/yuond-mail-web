@@ -1,4 +1,5 @@
 import { MAIL_FRESH_MS } from './mailEvents';
+import type { NewMailEvent } from './types';
 
 export interface RecentCode {
   id: string;
@@ -79,6 +80,11 @@ export function parseArrivals(raw: unknown, now = Date.now()) {
     });
   }
   rows.sort((a,b) => b.archivedMs - a.archivedMs || b.messageId - a.messageId || b.aliasId - a.aliasId);
+  disambiguateMasks(rows);
+  return { rows, more: data.more, retry: data.retry === true || data.pending === true, serverMs: server };
+}
+
+function disambiguateMasks(rows: ArrivalRecord[]) {
   const addresses = new Map<string, string>();
   const duplicate = new Set<string>();
   for (const { address, maskedAddress } of rows) {
@@ -87,7 +93,39 @@ export function parseArrivals(raw: unknown, now = Date.now()) {
     else addresses.set(maskedAddress, address);
   }
   for (const row of rows) if (duplicate.has(row.maskedAddress)) row.maskedAddress = mask(row.address, 3);
-  return { rows, more: data.more, retry: data.retry === true || data.pending === true };
+}
+
+// The global stream may carry exactly one current non-vault delivery. All
+// coarse, malformed or ambiguous frames use the usual authenticated refresh.
+export function parsePushedArrival(event: NewMailEvent, now = Date.now()) {
+  if (event?.type !== 'new_mail' || event.exact !== true ||
+      !Array.isArray(event.addresses) || event.addresses.length !== 1 ||
+      !Array.isArray(event.synced_accounts) || event.synced_accounts.length !== 1) return null;
+  const raw = event.recent as Record<string, unknown> | undefined;
+  if (raw?.partial !== true || !Array.isArray(raw.items) || raw.items.length !== 1) return null;
+  try {
+    const parsed = parseArrivals(raw, now);
+    const [row] = parsed.rows;
+    if (parsed.more || parsed.retry || row.isVaulted || row.address !== event.addresses[0] ||
+        row.accountId !== event.synced_accounts[0] || row.expiresAt <= now ||
+        row.archivedMs > parsed.serverMs || row.receivedMs > now + MAIL_FRESH_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function mergePartialArrivals(previous: readonly ArrivalRecord[], incoming: readonly ArrivalRecord[],
+  now = Date.now()) {
+  const merged = new Map<string, ArrivalRecord>();
+  for (const row of previous) if (row.expiresAt > now) merged.set(row.id, row);
+  for (const row of incoming) merged.set(row.id, row);
+  const rows = [...merged.values()].sort((a, b) =>
+    b.archivedMs - a.archivedMs || b.messageId - a.messageId || b.aliasId - a.aliasId).slice(0, 50);
+  // A collision can first appear when a pushed row meets the previous window.
+  const masked = rows.map(row => ({ ...row, maskedAddress: mask(row.address) }));
+  disambiguateMasks(masked);
+  return { rows: masked, more: merged.size > 50 };
 }
 
 export function codeOnly(row: ArrivalRecord): RecentCode {

@@ -39,7 +39,7 @@ func TestAdminAPICreateNow(t *testing.T) {
 		}
 	}
 	queued := make(chan int64, 4)
-	env.server.SetIdleSync(func(id int64) error {
+	env.server.SetIdleSync(func(id int64, _ time.Time) error {
 		queued <- id
 		return nil
 	})

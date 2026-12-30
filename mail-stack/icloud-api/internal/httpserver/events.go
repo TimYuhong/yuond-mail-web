@@ -18,6 +18,7 @@ import (
 )
 
 type nextEvents struct {
+	traces                          *traceBook
 	preparing                       sync.Map
 	hub                             *events.Hub
 	perf                            *events.Performance
@@ -46,6 +47,12 @@ func (s *Server) registerEvents(_ *gin.Engine, admin *gin.RouterGroup) {
 	e := &s.next.events
 	e.hub = events.NewHub(eventLimit("SSE_MAX_CLIENTS", 500), eventLimit("SSE_MAX_PER_ALIAS", 20))
 	e.perf = events.NewPerformance(os.Getenv("MAIL_DELIVERY_TIMING") != "0")
+	if os.Getenv("MAIL_DELIVERY_TIMING") != "0" {
+		e.traces = &traceBook{}
+		s.store.SetArchiveObserver(e.traces.archive)
+	} else {
+		s.store.SetArchiveObserver(nil)
+	}
 	e.calibration = 30 * time.Second
 	e.heartbeat = eventDuration("SSE_HEARTBEAT_S", 25*time.Second)
 	e.recheck = eventDuration("SSE_AUTH_RECHECK_S", time.Minute)
@@ -83,18 +90,21 @@ func (s *Server) StartEvents(parent context.Context) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
 	e.stop = ctx.Done()
 	if eventEnabled("ICLOUD_API_IDLE_ENABLED") {
-		if s.idleSync == nil {
+		if s.idleWakeSync == nil {
 			cancel()
 			return nil, errors.New("missing IDLE sync queue")
 		}
-		e.idle = events.NewIdle(s.store.ListEnabledAccounts, s.cipher.Decrypt, func(id int64) bool {
-			err := s.idleSync(id)
+		e.idle = events.NewIdle(s.store.ListEnabledAccounts, s.cipher.Decrypt, func(id int64, at time.Time) bool {
+			err := s.idleWakeSync(id, at)
 			return err == nil || errors.Is(err, syncer.ErrSyncQueued) || errors.Is(err, syncer.ErrSyncPending)
 		}, e.perf)
 	}
 	stopConsumer, stopIdle := func() {}, func() {}
 	if eventEnabled("ICLOUD_API_EVENTS_ENABLED") {
 		e.worker = &events.Consumer{DB: s.next.archive, Hub: e.hub, Metrics: e.perf, Readable: s.next.box.EventReadable}
+		if e.traces != nil {
+			e.worker.Published = e.traces.published
+		}
 		if e.idle != nil {
 			e.worker.Channel = e.idle.Channel
 		}
@@ -195,6 +205,9 @@ func (s *Server) eventStream(c *gin.Context, addr string, public bool, valid fun
 			return
 		}
 	}
+	// Only the opted-in, authenticated console stream can request a delta.
+	delta := !public && id == 0 && c.Query("recent") == "1"
+	readerTiming := public && id > 0 && c.Query("timing") == "1"
 	sub := e.hub.Subscribe(id)
 	if sub == nil {
 		c.JSON(429, gin.H{"detail": "too many SSE clients"})
@@ -251,7 +264,13 @@ func (s *Server) eventStream(c *gin.Context, addr string, public bool, valid fun
 				e.perf.Record("server.sse_queue_ms", float64(time.Since(sig.Queued))/1e6)
 			}
 			step, done := context.WithTimeout(ctx, 5*time.Second)
-			name, payload := s.eventPayload(step, sig, addr)
+			var name string
+			var payload gin.H
+			if delta && sig.Kind == "insert" {
+				name, payload = s.arrivalPayload(step, sig)
+			} else {
+				name, payload = s.eventPayload(step, sig, addr)
+			}
 			done()
 			// Revalidate after disk reads, including a raced vault move/revocation.
 			if !authorized() {
@@ -266,8 +285,23 @@ func (s *Server) eventStream(c *gin.Context, addr string, public bool, valid fun
 					e.perf.Record("server.event_pipeline_ms", pipeline)
 				}
 			}
+			var ticket *streamTrace
+			if e.traces != nil && name == "new_mail" && (readerTiming || (delta && payload["recent"] != nil)) {
+				ticket = e.traces.begin(c, sig, public, started)
+				if ticket != nil {
+					trace := gin.H{"id": ticket.ID, "sent_ms": ticket.Sent}
+					if !public {
+						trace["alias_id"] = sig.Alias
+						trace["message_id"] = sig.Message
+					}
+					payload["trace"] = trace
+				}
+			}
 			if !sendFrame(c, name, payload) {
 				return
+			}
+			if ticket != nil {
+				e.traces.flushed(sig, ticket.ID, time.Now().UnixMilli())
 			}
 			e.perf.Record("server.sse_send_ms", float64(time.Since(started))/1e6)
 		}
@@ -320,4 +354,42 @@ func (s *Server) prepareEvent(ctx context.Context, sig events.Signal, precise bo
 		defer e.preparing.Delete(key)
 	}
 	return fn.(func() (viewer.EventTarget, error))()
+}
+
+// Resolve the single new link through the same post-MIME ownership and vault
+// checks as a targeted /recent-arrivals read. Never infer a complete snapshot
+// from this result. Account readers and public links do not enter this path.
+func (s *Server) arrivalPayload(ctx context.Context, sig events.Signal) (string, gin.H) {
+	if sig.Alias <= 0 || sig.Message <= 0 {
+		return "resync_required", gin.H{}
+	}
+	type deltaKey struct{ event, alias, message int64 }
+	key := deltaKey{sig.Event, sig.Alias, sig.Message}
+	pending := &s.next.events.preparing
+	read := sync.OnceValues(func() (viewer.RecentResult, error) {
+		return s.next.box.Recent(ctx, sig.Alias, sig.Message)
+	})
+	fn, loaded := pending.LoadOrStore(key, read)
+	if !loaded {
+		defer pending.Delete(key)
+	}
+	data, err := fn.(func() (viewer.RecentResult, error))()
+	if err != nil || len(data.Items) != 1 || data.More || data.Retry {
+		return "resync_required", gin.H{}
+	}
+	item := data.Items[0]
+	if item.Vaulted {
+		return "vault_changed", gin.H{}
+	}
+	addr := strings.ToLower(item.Address)
+	_, domain, ok := strings.Cut(addr, "@")
+	if !ok || item.MessageID != sig.Message || item.AliasID != sig.Alias ||
+		len(item.Subject)+len(item.Sender)+len(item.Note)+len(item.OTP) > 16384 {
+		return "resync_required", gin.H{}
+	}
+	return "new_mail", gin.H{
+		"type": "new_mail", "domains": []string{domain}, "addresses": []string{addr},
+		"synced_accounts": []int64{item.AccountID}, "exact": true, "ts": time.Now().Unix(),
+		"recent": gin.H{"partial": true, "more": false, "server_ms": data.ServerMS, "items": data.Items},
+	}
 }

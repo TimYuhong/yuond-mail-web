@@ -42,13 +42,17 @@ func TestPostgresOutbox(t *testing.T) {
  CREATE TABLE aliases(id bigint primary key,account_id bigint,enabled boolean);
  CREATE TABLE alias_messages(alias_id bigint,message_id bigint,otp text,primary key(alias_id,message_id));
  CREATE TABLE archived_messages(id bigint primary key,content_state text, content_path text, created_at bigint,internal_date bigint,account_id bigint);
- INSERT INTO accounts VALUES(1,true);INSERT INTO aliases VALUES(1,1,true),(2,1,false);
+ INSERT INTO accounts VALUES(1,true),(2,true),(3,false);
+ INSERT INTO aliases VALUES(1,1,true),(2,1,false),(3,2,true),(4,3,true);
  INSERT INTO archived_messages SELECT n,'available','file-'||n,1,1,1 FROM generate_series(1,1000) AS n;`)
 	h := NewHub(8, 8)
 	sub := h.Subscribe(1)
 	defer sub.Close()
 	dead := h.Subscribe(2)
 	defer dead.Close()
+	wrongOwner, disabledAccount := h.Subscribe(3), h.Subscribe(4)
+	defer wrongOwner.Close()
+	defer disabledAccount.Close()
 	worker := func() *Consumer {
 		return &Consumer{Hub: h, Metrics: NewPerformance(true), DB: db, Readable: func(path string) bool { return path != "file-4" }}
 	}
@@ -100,7 +104,8 @@ func TestPostgresOutbox(t *testing.T) {
 	}
 	expect("insert", 1)
 	mustExec("BEGIN;INSERT INTO alias_messages VALUES(1,3,'');ROLLBACK")
-	mustExec("INSERT INTO alias_messages VALUES(1,4,''),(1,5,''),(2,6,'')")
+	mustExec("UPDATE archived_messages SET account_id=3 WHERE id=3")
+	mustExec("INSERT INTO alias_messages VALUES(1,4,''),(1,5,''),(2,6,''),(3,6,''),(4,3,'')")
 	expect("insert", 5)
 	pending := func() bool {
 		var n int
@@ -115,8 +120,8 @@ func TestPostgresOutbox(t *testing.T) {
 	expect("change", 4)
 	expect("change", 5)
 	waitFor(t, pending)
-	if len(dead.queue) != 0 {
-		t.Fatal("disabled alias delivered")
+	if len(dead.queue)+len(wrongOwner.queue)+len(disabledAccount.queue) != 0 {
+		t.Fatal("delivered to disabled alias, incorrect owner or disabled account")
 	}
 	// Kill only this synthetic listener, then persist new work while detached.
 	var killed bool

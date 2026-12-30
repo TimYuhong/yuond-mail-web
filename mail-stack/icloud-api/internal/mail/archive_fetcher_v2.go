@@ -25,6 +25,7 @@ import (
 var errInvalidArchiveMIME = errors.New("invalid staged MIME")
 
 type archiveCandidate struct {
+	observedAt   time.Time
 	uid          uint32
 	internalDate time.Time
 	rawSize      int64
@@ -65,45 +66,47 @@ func (f *Fetcher) fetchArchiveIncremental(
 	}
 
 	domain.ReportMailboxSyncProgress(ctx, domain.MailboxSyncPhaseConnecting, 5)
+	var readers *archiveReaders
+	if f != nil {
+		readers = f.readers
+	}
+	key := maddyReaderKey(account, settings.maddyCatchall, address, username, password)
+	run := func(reader *archiveReader) (domain.MailboxSyncResult, error) {
+		stop := context.AfterFunc(ctx, func() { _ = reader.client.Close() })
+		keep := false
+		defer func() {
+			if !stop() || !keep || ctx.Err() != nil || !readers.park(reader) {
+				_ = reader.client.Close()
+			}
+		}()
+		box, err := reader.examine(ctx, username, password, settings.timeout)
+		if err != nil {
+			if ctx.Err() != nil {
+				return failure, ctx.Err()
+			}
+			return failure, err
+		}
+		result, err := readArchiveWindow(ctx, reader.client, box, account, previous, aliasAddresses, snapshotPositions, settings, failure)
+		keep = err == nil
+		return result, err
+	}
+	if cached := readers.take(account.ID, key, previous); cached != nil {
+		result, err := run(cached)
+		if err == nil || ctx.Err() != nil {
+			return result, err
+		}
+	}
 	client, err := dialArchiveIMAP(ctx, address, host, settings)
 	if err != nil {
 		return failure, fmt.Errorf("connect IMAP %s: %w", address, err)
 	}
-	stopCancellation := make(chan struct{})
-	cancellationStopped := make(chan struct{})
-	go func() {
-		defer close(cancellationStopped)
-		select {
-		case <-ctx.Done():
-			_ = client.Close()
-		case <-stopCancellation:
-		}
-	}()
-	defer func() {
-		close(stopCancellation)
-		<-cancellationStopped
-		_ = client.Close()
-	}()
+	return run(&archiveReader{key: key, client: client, expires: time.Now().Add(readerMaxAge)})
+}
 
-	domain.ReportMailboxSyncProgress(ctx, domain.MailboxSyncPhaseAuthenticating, 10)
-	if err := client.Login(username, password).Wait(); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return failure, ctxErr
-		}
-		return failure, fmt.Errorf("login IMAP account: %w", err)
-	}
-	domain.ReportMailboxSyncProgress(ctx, domain.MailboxSyncPhaseScanning, 15)
-	mailbox, err := client.Select("INBOX", &imapv2.SelectOptions{ReadOnly: true}).Wait()
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return failure, ctxErr
-		}
-		return failure, fmt.Errorf("select INBOX read-only: %w", err)
-	}
-	if mailbox == nil || mailbox.UIDValidity == 0 || mailbox.UIDNext == 0 {
-		return failure, errors.New("select INBOX read-only: invalid mailbox UID state")
-	}
-
+func readArchiveWindow(ctx context.Context, client *imapclientv2.Client, mailbox *imapv2.SelectData,
+	account domain.Account, previous *domain.IMAPSyncState, aliasAddresses map[string][]int64,
+	snapshotPositions map[int64]domain.MailboxSnapshotPosition, settings fetchSettings, failure domain.MailboxSyncResult,
+) (domain.MailboxSyncResult, error) {
 	syncedAt := settings.now().UTC()
 	upperUID := uint32(mailbox.UIDNext - 1)
 	reset := previous == nil || previous.AccountID != account.ID || previous.UIDValidity != mailbox.UIDValidity
@@ -717,6 +720,7 @@ func fetchArchiveCandidateHeaders(
 			switch item := item.(type) {
 			case imapclientv2.FetchItemDataUID:
 				candidate.uid = uint32(item.UID)
+				candidate.observedAt = settings.now().UTC()
 			case imapclientv2.FetchItemDataInternalDate:
 				candidate.internalDate = item.Time
 			case imapclientv2.FetchItemDataRFC822Size:
@@ -876,23 +880,25 @@ func fetchArchivedMessage(
 	settings fetchSettings,
 ) (domain.ArchivedMessage, error) {
 	archived := domain.ArchivedMessage{
-		AccountID:    accountID,
-		UIDValidity:  uidValidity,
-		UID:          candidate.uid,
-		MessageID:    candidate.parsed.messageID,
-		InternalDate: candidate.internalDate,
-		HeaderDate:   candidate.parsed.headerDate,
-		From:         candidate.parsed.from,
-		To:           candidate.parsed.to,
-		CC:           candidate.parsed.cc,
-		Subject:      candidate.parsed.subject,
-		RawSize:      candidate.rawSize,
-		UpstreamSeen: candidate.upstreamSeen,
-		AliasIDs:     append([]int64(nil), candidate.aliasIDs...),
-		SyncedAt:     syncedAt,
+		IMAPObservedAt: candidate.observedAt,
+		AccountID:      accountID,
+		UIDValidity:    uidValidity,
+		UID:            candidate.uid,
+		MessageID:      candidate.parsed.messageID,
+		InternalDate:   candidate.internalDate,
+		HeaderDate:     candidate.parsed.headerDate,
+		From:           candidate.parsed.from,
+		To:             candidate.parsed.to,
+		CC:             candidate.parsed.cc,
+		Subject:        candidate.parsed.subject,
+		RawSize:        candidate.rawSize,
+		UpstreamSeen:   candidate.upstreamSeen,
+		AliasIDs:       append([]int64(nil), candidate.aliasIDs...),
+		SyncedAt:       syncedAt,
 	}
 	if messageExceedsArchiveLimit(candidate.rawSize, settings.maxMessageBytes) {
 		archived.ContentState = domain.ArchiveContentOversized
+		archived.IMAPFetchedAt = settings.now().UTC() // header-only disposition
 		archived.OTP = ExtractOTP(archived.Subject, "", "")
 		return archived, nil
 	}
@@ -965,6 +971,7 @@ func fetchArchivedMessage(
 		}
 		return domain.ArchivedMessage{}, fmt.Errorf("fetch archived message UID %d: %w", candidate.uid, err)
 	}
+	archived.IMAPFetchedAt = settings.now().UTC()
 	if !found || literalSize <= 0 {
 		if temporaryPath != "" {
 			_ = os.Remove(temporaryPath)

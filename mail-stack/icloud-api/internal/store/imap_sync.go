@@ -113,6 +113,13 @@ func (s *Store) ApplyMailboxSync(
 		return fmt.Errorf("stage mailbox archive: %w", err)
 	}
 	archiveCommitted := false
+	observe := s.archiveObserver.Load()
+	var timings *[]ArchiveTiming
+	var stagedMS int64
+	if observe != nil && len(result.ArchivedMessages) > 0 {
+		stagedMS = time.Now().UnixMilli()
+		timings = new([]ArchiveTiming)
+	}
 	defer func() {
 		if !archiveCommitted {
 			s.cleanupPublishedArchive(stagedArchive)
@@ -192,7 +199,7 @@ func (s *Store) ApplyMailboxSync(
 		return fmt.Errorf("read IMAP sync state before publish: %w", err)
 	}
 
-	if err := s.persistArchivedMessagesTx(ctx, tx, result.ArchivedMessages, stagedArchive, syncedAt); err != nil {
+	if err := s.persistArchivedMessagesTx(ctx, tx, result.ArchivedMessages, stagedArchive, syncedAt, timings); err != nil {
 		return fmt.Errorf("persist mailbox archive: %w", err)
 	}
 	if err := s.persistDeliveryGaps(ctx, tx, result, syncedAt); err != nil {
@@ -255,6 +262,13 @@ func (s *Store) ApplyMailboxSync(
 		return fmt.Errorf("commit mailbox sync: %w", err)
 	}
 	archiveCommitted = true
+	if timings != nil {
+		ack := time.Now().UnixMilli()
+		for _, t := range *timings {
+			t.StagedMS, t.CommitMS = stagedMS, ack
+			(*observe)(t)
+		}
+	}
 	if err := s.EnforceMailArchiveLimit(ctx); err != nil {
 		return fmt.Errorf("enforce mailbox archive limit: %w", err)
 	}
