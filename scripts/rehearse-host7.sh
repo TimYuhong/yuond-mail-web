@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Disposable hosted AMD64 runner ONLY. Never package this file or its data.
+set +x
+set -euo pipefail
+[[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted &&
+   $GITHUB_REPOSITORY == TimYuhong/yuond-mail-web && $GITHUB_EVENT_NAME == push &&
+   $GITHUB_REF == refs/heads/migration/yuond-v7-inbox && $RUNNER_OS == Linux && $ARCH == amd64 &&
+   $EUID != 0 && $RUNNER_TEMP == /home/runner/work/_temp && -S /var/run/docker.sock &&
+   -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || exit 2
+test "$(docker context show)" = default
+containers=$(docker ps -aq)
+volumes=$(docker volume ls -q)
+[[ -z $containers && -z $volumes ]] || exit 2
+for path in /opt/icloud-api /opt/uapi-mail-viewer /opt/maddy /home/web /run/maddy-admin /etc/yuond; do
+  [[ ! -e $path && ! -L $path ]] || exit 2
+done
+test "$(git rev-parse 'v6.6.0^{commit}')" = 15ccb5787447d29b28faea86909957d18323be30
+mkdir "$RUNNER_TEMP/old"
+git archive v6.6.0 mail-stack | tar -xf - -C "$RUNNER_TEMP/old"
+old="$RUNNER_TEMP/old/mail-stack"
+kit="$RUNNER_TEMP/offline"
+run="$kit/scripts/v7-host"
+migrate() { sudo python3 -B "$run/migrate.py" "$@"; }
+recover() { sudo python3 -B "$run/recovery.py" "$@"; }
+site() { sudo python3 -B "$run/nginx.py" "$@" --plan /etc/yuond/v7-host/nginx; }
+pg=icloud-api-postgres-1
+entry=/usr/local/bin/icloud-api-postgres-entrypoint
+sql() { docker exec -i "$pg" "$entry" psql -qXAt -v ON_ERROR_STOP=1 "$@"; }
+healthy() {
+  for _ in {1..90}; do
+    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$1") == healthy ]]; then return 0; fi
+    sleep 1
+  done
+  echo "Timeout waiting for $1" >&2
+  return 1
+}
+echo 'Building the old API, its original PostgreSQL bootstrap and the Python service'
+export DOCKER_HUB_MIRROR=docker.io ALPINE_MIRROR=dl-cdn.alpinelinux.org GOPROXY=https://proxy.golang.org,direct
+export ICLOUD_API_PORT=20017 ICLOUD_API_IMAPS_PORT=21993 ICLOUD_API_COOKIE_SECURE=true
+export PUBLIC_SHORT_ORIGIN=https://links.example.test UAPI_PUBLIC_HOST=console.example.test
+export MADDY_IMAP_HOST=127.0.0.1 MADDY_IMAP_SNI=mail.example.test MADDY_IMAP_USER=inbox@example.test
+MADDY_IMAP_PASSWORD=$(openssl rand -hex 20)
+export MADDY_IMAP_PASSWORD
+docker build -q -t uapi-mail-viewer:local "$old/uapi-mail-viewer"
+docker compose --project-name icloud-api -f "$old/icloud-api/compose.yaml" build --quiet
+tmp=$(docker create icloud-api:local)
+sudo mkdir -p /opt/icloud-api/runtime/adaptive-1221 /opt/uapi-mail-viewer /opt/maddy/data /run/maddy-admin
+sudo docker cp "$tmp:/app/icloud-api" /opt/icloud-api/runtime/adaptive-1221/icloud-api
+docker rm "$tmp"
+sudo install -d -o 10001 -g 10001 -m 700 /opt/uapi-mail-viewer/data
+sudo cp "$old/uapi-mail-viewer/compose.yaml" /opt/uapi-mail-viewer/
+sed '/^      - icloud_api_keys:\/app\/keys$/a\      - ./runtime/adaptive-1221/icloud-api:/app/icloud-api:ro' \
+  "$old/icloud-api/compose.yaml" | sudo tee /opt/icloud-api/compose.yaml >/dev/null
+docker compose -p icloud-api -f /opt/icloud-api/compose.yaml up -d --wait --wait-timeout 180 --no-build
+sql < "$old/uapi-mail-viewer/migrations/001_mail_events.sql" >/dev/null
+prefix=$(docker exec icloud-api cat /app/keys/admin-path)
+export ADMIN_PREFIX=${prefix%/} UAPI_ADMIN_USER=admin
+UAPI_ADMIN_PASSWORD=$(docker exec icloud-api cat /app/keys/admin-password)
+export UAPI_ADMIN_PASSWORD
+docker compose -p uapi-mail-viewer -f /opt/uapi-mail-viewer/compose.yaml up -d --wait --no-build --wait-timeout 120
+curl -fsS http://127.0.0.1:20019/healthz | jq -e '.db==true'
+echo 'V6.6 API, Python reader, PG17, original bind and volumes are ready'
+# No DNS, deliveries, external IMAP credentials or live Maddy state. Exercise
+# host integration using a synthetic socket and a healthy, isolated sidecar.
+sudo python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/maddy-admin/admin.sock")'
+sudo tee /opt/maddy/compose.yaml >/dev/null <<'YML'
+services:
+  maddy:
+    image: alpine:3.22
+    container_name: maddy
+    command: ["sh","-c","trap 'exit 0' TERM; while true; do sleep 1; done"]
+    network_mode: none
+    volumes: ["./data:/data"]
+    healthcheck:
+      test: ["CMD","test","-d","/data"]
+      interval: 2s
+YML
+docker compose -f /opt/maddy/compose.yaml up -d --wait
+sudo mkdir -p /home/web/{conf.d,certs,html/yuond-mail-web/assets}
+echo legacy | sudo tee /home/web/html/yuond-mail-web/index.html >/dev/null
+for site in console links; do
+  sed "s/__ADMIN_PATH__/$(basename "$(dirname "$ADMIN_PREFIX")")/g" "$old/nginx/$site.conf.example" \
+    | sudo tee "/home/web/conf.d/$site.conf" >/dev/null
+  for suffix in cert key; do
+    echo dummy | sudo tee "/home/web/certs/$site.example.org_$suffix.pem" >/dev/null
+  done
+done
+echo 'events {} http {}' | sudo tee /home/web/nginx.conf >/dev/null
+sudo tee /home/web/docker-compose.yml >/dev/null <<'YML'
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    network_mode: none
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d
+      - ./certs:/etc/nginx/certs
+      - ./html:/var/www/html
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+YML
+docker compose -f /home/web/docker-compose.yml up -d
+migrate preflight
+migrate prepare --offline
+migrate pull
+keydir=$(docker volume inspect -f '{{.Mountpoint}}' icloud-api_icloud_api_keys)
+site stage --admin-file "$keydir/admin-path"
+pgid=$(docker inspect -f '{{.Id}}' "$pg")
+backup="$RUNNER_TEMP/private"
+sudo install -d -m 700 "$backup"
+docker stop -t 90 uapi-mail-viewer icloud-api maddy
+recover backup "$backup/pre" --maintenance
+pre=$(sudo sha256sum "$backup/pre/SHA256SUMS" | cut -d' ' -f1)
+recover verify "$backup/pre" --host --digest "$pre"
+recover restore "$backup/pre" "$backup/restore" --digest "$pre"
+sudo cmp "$keydir/master.key" "$backup/restore/icloud_api_keys/master.key"
+sudo cmp /opt/icloud-api/runtime/adaptive-1221/icloud-api "$backup/restore/host/opt/icloud-api/runtime/adaptive-1221/icloud-api"
+# Start the detached physical copy without the application's inode-bound
+# bootstrap. No shared volumes, external connections or writer on live PGDATA.
+docker run -d --name coldcheck --network none -v "$backup/restore/postgres_data:/var/lib/postgresql/data" \
+  --entrypoint postgres --user 70:70 icloud-api-postgres:local \
+  -D /var/lib/postgresql/data -c listen_addresses= -c unix_socket_directories=/tmp
+for _ in {1..30}; do
+  if docker exec coldcheck pg_isready -h /tmp -q; then break; fi
+  sleep 1
+done
+docker exec coldcheck sh -ec '
+  f=/var/lib/postgresql/data/.icloud-api-database-credentials
+  export PGPASSWORD="$(sed -n 3p "$f")"
+  psql -XAt -h /tmp -U "$(sed -n 1p "$f")" -d "$(sed -n 2p "$f")" -c "SELECT count(*) FROM archived_messages"
+' | grep -Ex '[0-9]+'
+docker stop -t 60 coldcheck
+echo 'Separate cold copy opened and queried. Bringing the original PG back.'
+docker start "$pg" maddy
+healthy "$pg"
+healthy maddy
+migrate upgrade --maintenance --backup "$backup/pre" --digest "$pre"
+site install
+sudo cmp /home/web/html/yuond-mail-web/index.html "$kit/dist/index.html"
+curl -fsS http://127.0.0.1:20017/html -o /dev/null
+test "$(docker inspect -f '{{.State.Status}}' uapi-mail-viewer)" = exited
+# An explicit test marker must survive the second backup and in-place rollback.
+sql -c "CREATE TABLE ci_v7_probe(val int); INSERT INTO ci_v7_probe VALUES (7);"
+migrate stop --maintenance
+docker stop -t 90 maddy
+recover backup "$backup/post" --maintenance --candidate yuond-v7-api
+post=$(sudo sha256sum "$backup/post/SHA256SUMS" | cut -d' ' -f1)
+docker start "$pg" maddy
+healthy "$pg"
+healthy maddy
+migrate rollback --maintenance --backup "$backup/post" --digest "$post"
+site rollback
+sudo grep -qx legacy /home/web/html/yuond-mail-web/index.html
+test "$(sql -c 'SELECT val FROM ci_v7_probe')" = 7
+test "$pgid" = "$(docker inspect -f '{{.Id}}' "$pg")"
+curl -fsS http://127.0.0.1:20019/healthz | jq -e '.db==true'
+test "$(docker inspect -f '{{.State.Status}}' yuond-v7-api)" = exited
+migrate status
+echo 'V6.6 -> V7 -> V6.6 passed with the same PG identity, post-upgrade marker, reader and React rollback'

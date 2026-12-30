@@ -1,0 +1,128 @@
+name: V7 Docker distribution
+on:
+  push:
+    branches: [migration/yuond-v7-inbox]
+permissions:
+  contents: read
+concurrency:
+  group: yuond-kit-v7
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  SOURCE: 19528c60277eadc054e959d9228c98c60b4580d8
+  TAG: v7.0.0
+  API: ghcr.io/timyuhong/yuond-mail-api
+  PG: ghcr.io/timyuhong/yuond-mail-postgres
+  API_INDEX: sha256:dc222cce2d2bbd3b5daf08e1e27666016de7ac92bb9a2a5f3b0e7170d814efd1
+  PG_INDEX: sha256:423a0fc6abc2c9bd06e0c131aab5fdd63e0614e9080570985e8031ba1cc02722
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      (contains(github.event.head_commit.message, '[kit-v7]') ||
+       contains(github.event.head_commit.message, '[rehearse-v7]'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, os: ubuntu-24.04}
+          - {arch: arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    env:
+      ARCH: ${{ matrix.arch }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: mail-stack/icloud-api/go.sum
+      - name: Pull pinned GHCR indexes and test both deployment packages
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-images7.sh
+      - name: Validate guard rails, both Nginx baselines and React rollback
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          python3 -B scripts/v7-host/tests/test_migrate.py
+          python3 -B scripts/v7-host/tests/test_recovery.py
+          python3 -B scripts/test-host-nginx.py --docker
+      - name: Upgrade V6.6 in Docker, unpack a backup and roll back with the new data
+        if: matrix.arch == 'amd64'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/rehearse-host7.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: docker-${{ matrix.arch }}
+          path: ${{ runner.temp }}/assets/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  publish:
+    if: >-
+      github.repository == 'TimYuhong/yuond-mail-web' &&
+      github.ref == 'refs/heads/migration/yuond-v7-inbox' &&
+      contains(github.event.head_commit.message, '[kit-v7]')
+    needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Append verified assets to the original release without replacing anything
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo="repos/$GH_REPO"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = 537f09883557c602fa8b080d72eaff3097723ee8
+          test "$(gh api "$repo/git/ref/heads/migration/yuond-v7-inbox" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/releases/tags/$TAG" --jq .id)" = 504011203
+          files=()
+          for arch in amd64 arm64; do
+            gh run download "$GITHUB_RUN_ID" -n "docker-$arch" -D "$arch"
+            for type in compose images; do
+              file="yuond-mail-$TAG-$type-linux-$arch.tar.gz"
+              test -s "$arch/$file" && test ! -L "$arch/$file"
+              mv "$arch/$file" .
+              files+=("$file")
+            done
+            tar -xOf "yuond-mail-$TAG-compose-linux-$arch.tar.gz" ./docs/v7.0.0-images.md > "$arch.md"
+            tar -xOf "yuond-mail-$TAG-compose-linux-$arch.tar.gz" ./images.lock > "$arch.lock"
+            diff -u <(printf '%s\n' "$API@$API_INDEX" "$PG@$PG_INDEX") "$arch.lock"
+          done
+          cmp amd64.md arm64.md
+          mv amd64.md v7.0.0-images.md
+          files+=(v7.0.0-images.md)
+          sha256sum "${files[@]}" > SHA256SUMS-docker
+          sha256sum -c SHA256SUMS-docker
+          cat SHA256SUMS-docker
+          files+=(SHA256SUMS-docker)
+          for f in "${files[@]}"; do
+            sha="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            lookup() {
+              gh api "$repo/releases/tags/$TAG" | jq -r --arg file "$f" '.assets[]|select(.name==$file)|.digest'
+            }
+            current=$(lookup)
+            if [[ -z $current ]]; then
+              gh release upload "$TAG" "$f"
+              current=$(lookup)
+            fi
+            test "$current" = "$sha"
+          done
