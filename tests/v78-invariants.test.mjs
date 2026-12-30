@@ -9,6 +9,7 @@ import { createMailRefresh } from '../src/lib/mailRefresh.ts';
 import { matchingDates, restoreDates } from '../src/lib/mailboxDirectory.ts';
 import { sharedSignal } from '../src/lib/motionSignals.ts';
 import { mergeNotificationHistory } from '../src/lib/notificationHistory.ts';
+import { senderIconDomain } from '../src/lib/senderBrand.ts';
 import { computeClockEstimate, estimateSseTransitMs, enqueuePendingSseRender } from '../src/lib/sseTiming.ts';
 
 // Resolve only extensionless sibling imports from the production TS modules.
@@ -223,10 +224,35 @@ test('local sender marks respect full domain labels and keep sender addresses ou
   ]) {
     const [row] = parseArrivals({ items: [{ ...item, sender }], more: false, server_ms: server }, server).rows;
     assert.equal(row.brand, brand, sender);
+    if (brand !== 'other') assert.equal(row.senderDomain, undefined);
     if (sender.startsWith('"ChatGPT"')) assert.equal(row.sender, 'ChatGPT');
     assert.doesNotMatch(row.sender, /@/);
     assert.ok(!Object.hasOwn(codeOnly(row), 'brand'));
+    assert.ok(!Object.hasOwn(codeOnly(row), 'senderDomain'));
   }
+});
+
+test('sender icons use only the normalized sender domain, never local parts or relay tokens', () => {
+  for (const email of [
+    'private+code@NEWS.MAIL-DEMO.DEV', 'private_at_news_mail-demo_dev@icloud.com',
+    'private_at_news_mail-demo_dev_alias_abcd1234@icloud.com',
+    'private_at_news.mail-demo.dev_abcd1234@privaterelay.appleid.com',
+  ]) {
+    const sender = 'Notice <' + email + '>';
+    const item = { alias_id: 1, account_id: 1, message_id: 2, is_vaulted: false, address: 'inbox@box.test',
+      received_ms: server, archived_ms: server, note: '', subject: '', otp: '', sender };
+    const [row] = parseArrivals({ items: [item], more: false, server_ms: server }, server).rows;
+    assert.equal(row.senderDomain, 'news.mail-demo.dev');
+    assert.doesNotMatch(JSON.stringify(row), /private|alias_abcd1234/);
+    assert.ok(!Object.hasOwn(codeOnly(row), 'senderDomain'));
+  }
+  for (const email of [
+    undefined, '', 'Unknown', 'private@icloud.com', 'private@privaterelay.appleid.com',
+    'private_at_unknown_domain_token@icloud.com', 'local@foo.com/path', 'one@a.com,two@b.com',
+    'private@127.0.0.1', 'private@demo.test', 'private@host.internal', 'private@-bad.com',
+    'private_at_gmail_com_abc01234@icloud.com', 'private@qq.com', 'private@hotmail.com',
+    'private@news.openai.com', 'private_at_mail_anthropic_com_alias_01234567@icloud.com',
+  ]) assert.equal(senderIconDomain(email), undefined, email);
 });
 
 test('P23 · notification redactions always replace stale fields even on partial snapshots', () => {

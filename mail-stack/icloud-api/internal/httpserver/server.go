@@ -16,6 +16,7 @@ import (
 	"icloud-api/internal/config"
 	"icloud-api/internal/domain"
 	"icloud-api/internal/secure"
+	"icloud-api/internal/sendericon"
 	"icloud-api/internal/store"
 	"icloud-api/internal/syncer"
 )
@@ -263,6 +264,21 @@ func (s *Server) Router() (*gin.Engine, error) {
 	}
 	if s.inbox != nil {
 		adminAPI.GET("/mail-box/inbox", s.historyInbox)
+		icons := sendericon.New()
+		adminAPI.GET("/mail-box/sender-icon", func(c *gin.Context) {
+			if _, ok := s.authorizeMailbox(c); !ok {
+				return
+			}
+			c.Header("Cross-Origin-Resource-Policy", "same-origin")
+			data := icons.Lookup(c.Request.Context(), c.Query("domain"))
+			if len(data) == 0 {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			c.Header("Cache-Control", "private, max-age=86400")
+			c.Writer.Header().Del("Pragma")
+			c.Data(http.StatusOK, "image/png", data)
+		})
 		if s.viewer != nil {
 			s.registerViewer(adminAPI.Group("/mail-box"))
 		}

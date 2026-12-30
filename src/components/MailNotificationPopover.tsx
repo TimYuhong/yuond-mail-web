@@ -115,7 +115,7 @@ export const NoticeRow = memo(function NoticeRow({ item, read, rowRef, hideDetai
 
 export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, selected, busy, mail, senderEmail }: {
   senderEmail?: string;
-  item: Pick<MailNotification, 'sender' | 'brand' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
+  item: Pick<MailNotification, 'sender' | 'brand' | 'senderDomain' | 'subject' | 'address' | 'time' | 'isVaulted' | 'title'>;
   read: boolean;
   hideDetails: boolean;
   onOpen: () => void;
@@ -144,7 +144,7 @@ export function MailRowContent({ item, read, hideDetails, onOpen, onToggle, sele
         title={tooltip}
         onClick={onOpen}
       >
-        {hideDetails ? <SenderMark /> : <SenderMark sender={sender} email={senderEmail} brand={item.brand} />}
+        {hideDetails ? <SenderMark /> : <SenderMark sender={sender} email={senderEmail} brand={item.brand} domain={item.senderDomain} />}
         <span className="sr-only">{mail ? (read ? '已读，读信' : '未读，读信') : (read ? '已看通知' : '未看通知')}{!mail && address && '，打开收件箱'}</span>
         <span className="op-notice-heading">
           <bdi className="op-notice-title truncate">{title}</bdi>

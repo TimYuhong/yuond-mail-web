@@ -1,6 +1,6 @@
 import { MAIL_FRESH_MS } from './mailEvents';
 import { parseSender } from './mailSender';
-import { senderBrand, type SenderBrand } from './senderBrand';
+import { senderBrand, senderIconDomain, type SenderBrand } from './senderBrand';
 import type { NewMailEvent } from './types';
 
 export interface RecentCode {
@@ -22,6 +22,7 @@ export interface ArrivalRecord extends RecentCode {
   archivedMs: number;
   sender: string;
   brand: SenderBrand;
+  senderDomain?: string;
   subject: string;
 }
 
@@ -75,13 +76,14 @@ export function parseArrivals(raw: unknown, now = Date.now()) {
     const safeNote = redact(note, otp).replace(/[^\s@]+@[^\s@]+/g, '•••').trim();
     // Resolve once before discarding the original From address.
     const from = parseSender(sender);
+    const brand = senderBrand(from.name || from.full, from.email);
     rows.push({
       id, aliasId: alias_id, accountId: account_id, messageId: message_id, address,
       maskedAddress: mask(address), isVaulted: is_vaulted, otp: fresh && /^[a-zA-Z0-9]{4,8}$/.test(otp.trim()) ? otp.trim() : '',
       platform: platformName(sender), note: /^(自动创建|暂无备注|无备注)$/.test(safeNote) ? '' : safeNote,
       receivedMs: now + received_ms - server, archivedMs: archived_ms, expiresAt: now + MAIL_FRESH_MS - age,
       sender: redact(from.name || from.full, otp).replace(/[^\s@]+@[^\s@]+/g, '•••'),
-      brand: senderBrand(from.name || from.full, from.email),
+      brand, senderDomain: brand === 'other' ? senderIconDomain(from.email) : undefined,
       subject: redact(subject, otp),
     });
   }
@@ -135,6 +137,6 @@ export function mergePartialArrivals(previous: readonly ArrivalRecord[], incomin
 }
 
 export function codeOnly(row: ArrivalRecord): RecentCode {
-  const { sender, brand, subject, archivedMs, ...code } = row;
+  const { sender, brand, senderDomain, subject, archivedMs, ...code } = row;
   return code;
 }

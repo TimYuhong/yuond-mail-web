@@ -67,6 +67,10 @@ func TestInboxRouteBoundaries(t *testing.T) {
 	check("GET", "/admin"+suffix, 404, true, "", "")
 	check("POST", path, 404, true, "", "")
 	check("GET", path+"?limit=0", 401, false, "", "")
+	icon := env.server.cfg.AdminPath + "/api/v1/mail-box/sender-icon?domain=example.invalid"
+	check("GET", icon, 401, false, "", "")
+	check("GET", icon, 403, true, "cross-site", "")
+	check("GET", icon, 404, true, "same-origin", "")
 	check("GET", path, 403, true, "same-site", "")
 	check("GET", path, 403, true, "", "https://other.example.org")
 	check("GET", path+"?cursor=", 400, true, "", "")

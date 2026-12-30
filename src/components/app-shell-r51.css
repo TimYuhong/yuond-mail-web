@@ -534,6 +534,7 @@ a[aria-current='page'] .op-nav-icon {
 }
 
 .op-nav-counter {
+  flex: none;
   min-width: 21px;
   padding: 1px 5px;
   border-radius: 6px;
@@ -544,6 +545,10 @@ a[aria-current='page'] .op-nav-icon {
   font-variant-numeric: tabular-nums;
   background: var(--op-tint);
   color: var(--op-accent);
+}
+[aria-current="page"] .op-nav-counter[data-warn="false"] {
+  background: var(--op-action);
+  color: var(--op-action-text);
 }
 .op-nav-counter[data-warn="true"] {
   background: color-mix(in srgb, var(--op-status-warn) 13%, var(--op-sheet));

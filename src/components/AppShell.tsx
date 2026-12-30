@@ -289,7 +289,7 @@ const SidebarNav = React.memo(function SidebarNav({
 
             const counter = item.badge ? (
               <span className="op-nav-counter relative z-10 ml-auto" data-warn={item.id === 'tasks'} title={navLabel}>
-                {item.id === 'inbox' ? formatUnreadCount(item.badge) : item.badge}
+                {item.id === 'tasks' ? item.badge : formatUnreadCount(item.badge)}
               </span>
             ) : null;
             const link = (
@@ -647,8 +647,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { id: 'overview', label: '总览', icon: LayoutDashboard },
           { id: 'inbox', label: '收件箱', icon: Inbox, badge: externalUnread + vaultUnread },
           { id: 'tasks', label: '任务中心', icon: ListChecks, badge: attentionCount },
-          { id: 'aliases', label: '外部邮箱', icon: Mail },
-          { id: 'vault', label: '自用收藏', icon: Star },
+          { id: 'aliases', label: '外部邮箱', icon: Mail, badge: externalUnread },
+          { id: 'vault', label: '自用收藏', icon: Star, badge: vaultUnread },
         ],
       },
       {

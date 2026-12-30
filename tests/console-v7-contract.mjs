@@ -36,9 +36,9 @@ const filters = [
   { ...allMail, accountId: 12 },
 ];
 
-test('55 routes, frozen dependency scopes, anonymous expectations and side effects', () => {
-  assert.equal(rows.length, 55);
-  assert.equal(new Set(rows.map(r => r.method + ' ' + r.path)).size, 55);
+test('56 routes, frozen dependency scopes, anonymous expectations and side effects', () => {
+  assert.equal(rows.length, 56);
+  assert.equal(new Set(rows.map(r => r.method + ' ' + r.path)).size, 56);
   for (const r of rows) {
     assert.ok(Object.hasOwn(deps, r.auth), r.path);
     if (r.method !== 'GET') {
