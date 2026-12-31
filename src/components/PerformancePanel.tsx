@@ -618,8 +618,39 @@ const PRIORITY_METRIC_KEYS = [
   'server.event_pipeline_ms',
 ] as const;
 
-export const PerformancePanel = memo(function PerformancePanel({ refreshSignal = 0, onBusyChange }: PerformancePanelProps) {
+function LatencyCard({ children }: { children: ReactNode }) {
   const reducedMotion = usePrefersReducedMotion();
+  // The grid stretches the card to match the resource panel. Anchor the beam
+  // to that full box, independently of MagicCard's content and hover layers.
+  return (
+    <div className="relative isolate min-w-0 rounded-[var(--ds-radius-card)]">
+      <MagicCard
+        className="op-hero-aurora h-full rounded-[inherit]"
+        gradientSize={260}
+        gradientColor="var(--op-recessed)"
+        gradientOpacity={0.65}
+        gradientFrom="var(--op-border-strong)"
+        gradientTo="var(--ds-accent-teal)"
+      >
+        {children}
+      </MagicCard>
+      {!reducedMotion && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+          <BorderBeam
+            size={120}
+            duration={11}
+            borderWidth={1.3}
+            colorFrom="var(--ds-accent-teal)"
+            colorTo="var(--ds-border-hover)"
+            style={{ offsetPath: 'inset(0 round var(--ds-radius-card))' }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const PerformancePanel = memo(function PerformancePanel({ refreshSignal = 0, onBusyChange }: PerformancePanelProps) {
   const [windowSec, setWindowSec] = useState<PerfWindowSeconds>(300);
   const [view, setView] = useState<SnapshotView | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -915,26 +946,8 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
             />
           ) : null}
 
-          {/* Asymmetric Top Telemetry Deck: 7fr Porcelain BorderBeam Core Latency + 5fr Recessed Health Cabin */}
           <div className="console-perf-hero-grid">
-            {/* Primary Anchor: Pure Porcelain MagicCard + BorderBeam */}
-            <MagicCard
-              className="op-hero-aurora h-full rounded-[12px]"
-              gradientSize={260}
-              gradientColor="var(--op-recessed)"
-              gradientOpacity={0.65}
-              gradientFrom="var(--op-border-strong)"
-              gradientTo="var(--ds-accent-teal)"
-            >
-              {!reducedMotion ? (
-                <BorderBeam
-                  size={120}
-                  duration={11}
-                  borderWidth={1.3}
-                  colorFrom="var(--ds-accent-teal)"
-                  colorTo="var(--ds-border-hover)"
-                />
-              ) : null}
+            <LatencyCard>
               <section
                 aria-label="核心延迟指标"
                 className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5"
@@ -1042,7 +1055,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
                   </div>
                 )}
               </section>
-            </MagicCard>
+            </LatencyCard>
 
             {/* Secondary Cabin: Recessed Runtime Resources Snapshot */}
             <section
