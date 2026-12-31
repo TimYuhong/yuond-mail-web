@@ -39,7 +39,9 @@ import { StatusDot } from './MailBadges';
 import { useAuthCore, useMailAlerts, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { hasChunk, useIdleRoute, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
+import { hasChunk, loadChunk, useIdleRoute, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
+import { api } from '@/lib/api';
+import { mountBrowserSampling } from '@/lib/browserPerformance';
 import './app-shell-r51.css';
 
 const INBOX_TRIGGER_SELECTOR =
@@ -467,6 +469,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [reducedMotion]);
 
   const mainRef = useRef<HTMLElement | null>(null);
+  useEffect(() => mountBrowserSampling(mainRef.current), [sessionGen]);
   const topbarRef = useRef<HTMLElement | null>(null);
   const desktopSearchRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchRef = useRef<HTMLInputElement | null>(null);
@@ -703,13 +706,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setMobileOpen(false);
   }, []);
 
+  const prepareLink = useCallback((path: string) => {
+    const page = path.split('?')[0];
+    if (page === '/aliases' || page === '/vault') {
+      // Start the route import and the list read together on activation only.
+      void loadChunk(page === '/aliases' ? 'aliases' : 'vault').catch(() => {});
+    }
+    api.prepareList(path, location.pathname);
+  }, [location.pathname]);
+
   const handleCommandSelect = useCallback(
     (item: { id: string; label: string; meta?: string }) => {
       const target = item.id.replace(/^nav:/, '');
+      prepareLink(target);
       navigate(target === '/overview' ? '/' : target);
       setMobileOpen(false);
     },
-    [navigate]
+    [navigate, prepareLink]
   );
 
   useEffect(() => {
@@ -1174,7 +1187,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const frame = (
     <div
       className="op-app-frame op-app-frame-r51"
-      onClickCapture={rememberOverlayTrigger}
+      onClickCapture={event => {
+        rememberOverlayTrigger(event);
+        if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey ||
+            event.shiftKey || !(event.target instanceof Element)) return;
+        const link = event.target.closest<HTMLAnchorElement>('a[href^="#/"]');
+        if (link && !link.target && !link.hasAttribute('download')) prepareLink(link.hash.slice(1));
+      }}
       onPointerOver={handleFramePointerOver}
       onPointerOut={handleFramePointerOut}
       onPointerLeave={handleFramePointerLeaveOrCancel}

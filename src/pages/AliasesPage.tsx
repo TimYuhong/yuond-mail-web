@@ -82,11 +82,9 @@ import {
   resolveAbsoluteUrl,
 } from '../lib/format';
 import type { Account, AliasFilter as QuickFilter, AliasItem } from '../lib/types';
+import { ALIAS_PAGE_SIZE as PAGE_SIZE, parseAliasSearchParams } from '../lib/aliasRoute';
 
-const PAGE_SIZE = 30;
 const ALIASES_TABLE_ID = 'aliases-table-panel';
-
-const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'unread', 'custom', 'icloud'];
 
 const LIST_SHORTCUTS = [
   { keys: '↑ ↓', label: '上下导航' },
@@ -95,22 +93,6 @@ const LIST_SHORTCUTS = [
   { keys: 'O', label: '预览最新来信' },
   { keys: 'J / K', label: '读信时下一封 / 上一封' },
 ] as const;
-
-function parseAliasSearchParams(params: URLSearchParams) {
-  const rawAccount = params.get('account') || '';
-  const accountNum = /^\d+$/.test(rawAccount) ? Number(rawAccount) : NaN;
-  const rawFilter = params.get('filter') || '';
-  const rawPage = params.get('page') || '';
-  const pageNum = /^\d+$/.test(rawPage) ? Number(rawPage) : 0;
-  return {
-    q: (params.get('q') || '').trim(),
-    accountId: Number.isSafeInteger(accountNum) && accountNum > 0 ? accountNum : null,
-    filter: (QUICK_FILTERS as readonly string[]).includes(rawFilter)
-      ? (rawFilter as QuickFilter)
-      : null,
-    page: Number.isSafeInteger(pageNum * PAGE_SIZE) && pageNum > 0 ? pageNum : 0,
-  };
-}
 
 interface AliasRequest {
   filter: QuickFilter;
@@ -137,14 +119,21 @@ const warmupAliasId = (item: AliasItem) => item.id;
 function AliasRows({ panel, items, children }: {
   panel: React.RefObject<HTMLDivElement | null>;
   items: AliasItem[];
-  children: (ready: (index: number) => boolean) => React.ReactNode;
+  children: (ready: (index: number) => boolean, cards: boolean) => React.ReactNode;
 }) {
+  const [cardsQuery] = useState(() => window.matchMedia('(max-width: 767px)'));
+  const [cards, setCards] = useState(cardsQuery.matches);
   const [initial] = useState(() => {
     if (typeof IntersectionObserver === 'undefined') return PAGE_SIZE;
-    const rowHeight = window.innerWidth < 768 ? 100 : 50;
-    return Math.max(10, Math.ceil((window.innerHeight - 100) / rowHeight));
+    const rowHeight = cardsQuery.matches ? 100 : 50;
+    return Math.max(4, Math.ceil((window.innerHeight - 100) / rowHeight));
   });
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
+  useEffect(() => {
+    const update = () => setCards(cardsQuery.matches);
+    cardsQuery.addEventListener('change', update);
+    return () => cardsQuery.removeEventListener('change', update);
+  }, [cardsQuery]);
   useEffect(() => {
     if (initial >= items.length || !panel.current) return;
     // The table itself grows with its rows. Desktop scrolls the workspace,
@@ -176,7 +165,7 @@ function AliasRows({ panel, items, children }: {
       observer.disconnect();
     };
   }, [items, initial, panel]);
-  return children(index => index < initial || revealed.has(index));
+  return children(index => index < initial || revealed.has(index), cards);
 }
 
 interface BatchProgress {
@@ -207,7 +196,7 @@ interface AliasRowActions {
 }
 
 const AliasMailboxRow = memo(function AliasMailboxRow({
-  item, checked, deleting, expanded, unread, acctLabel, busyBatch, actions, ready,
+  item, checked, deleting, expanded, unread, acctLabel, busyBatch, actions, ready, cards, showDates,
 }: {
   item: AliasItem;
   checked: boolean;
@@ -218,32 +207,46 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
   busyBatch: boolean;
   actions: React.RefObject<AliasRowActions>;
   ready: boolean;
+  cards: boolean;
+  showDates: boolean;
 }) {
   const [engaged, setEngaged] = useState(false);
   const pending = !ready && !engaged && !expanded;
   const activate = pending ? () => setEngaged(true) : undefined;
+  // Plain desktop rows have a fixed height. Keep their searchable content
+  // and stable keyboard target, but defer expensive controls until nearby.
+  // Wrapped cards, unread badges and longer status labels need real geometry.
+  const simple = pending && !cards && !checked && !unread && item.enabled && item.last_sync_status === 'ok';
   const details = useMemo(() => {
     const latestTime = formatShortTime(item.latest_received_at);
     return (
       <>
-        <TableCell className="mail-col-address">
-          <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
-        </TableCell>
-        <TableCell className="mail-col-account">
-          <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
-          <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
-        </TableCell>
-        <TableCell className="mail-col-created mail-col-time">
-          {formatShortTime(item.created_at)}
-        </TableCell>
-        <TableCell className="mail-col-accessed mail-col-time">
-          {formatShortTime(item.last_accessed_at)}
-        </TableCell>
-        <TableCell className="mail-col-latest mail-col-time">
-          {latestTime}
-        </TableCell>
+        {simple ? (
+          <>
+            <TableCell className="mail-col-address truncate">{item.address} {item.label}</TableCell>
+            <TableCell className="mail-col-account truncate">{acctLabel}</TableCell>
+          </>
+        ) : (
+          <>
+            <TableCell className="mail-col-address">
+              <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
+            </TableCell>
+            <TableCell className="mail-col-account">
+              <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+              {!cards && <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>}
+            </TableCell>
+          </>
+        )}
+        {showDates && (
+          <>
+            <TableCell className="mail-col-created mail-col-time">{formatShortTime(item.created_at)}</TableCell>
+            <TableCell className="mail-col-accessed mail-col-time">{formatShortTime(item.last_accessed_at)}</TableCell>
+          </>
+        )}
+        <TableCell className="mail-col-latest mail-col-time">{latestTime}</TableCell>
         <TableCell className="mail-col-status">
           <SyncStatusBadge
+            plain={simple}
             enabled={item.enabled}
             status={item.last_sync_status}
             error={item.last_sync_error}
@@ -251,7 +254,7 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
         </TableCell>
       </>
     );
-  }, [item, acctLabel, unread, actions]);
+  }, [item, acctLabel, unread, actions, simple, cards, showDates]);
 
   const controls = useMemo(() => {
     const preview = <MailboxPreviewButton key="preview" layout="alias" rowId={item.id} aliasId={item.id}
@@ -366,8 +369,9 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
     >
-      <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
-        onChange={checked => actions.current.toggleOne(item.id, checked)} />
+      {simple ? <TableCell className="mail-col-check" /> :
+        <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
+          onChange={checked => actions.current.toggleOne(item.id, checked)} />}
       {details}
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions">
@@ -1286,7 +1290,8 @@ export function AliasesPage() {
         }
       />
 
-      <div className="mail-page aliases-page aliases-flush-page console-list-page">
+      <div className="mail-page aliases-page aliases-flush-page console-list-page"
+        data-route-ready={data ? 'aliases' : undefined}>
         <div className="op-toolbar-strip">
           <div className="aliases-search-row flex flex-wrap items-center gap-2">
             <ConsoleStats<QuickFilter>
@@ -1527,7 +1532,7 @@ export function AliasesPage() {
                 </TableRow>
               ) : (
                 <AliasRows panel={tablePanel} items={paintedItems}>
-                  {actionsReady => paintedItems.map((item, index) => {
+                  {(actionsReady, cards) => paintedItems.map((item, index) => {
                     const checked = selectedIds.has(item.id);
                     const unread = warmupUnread(item);
                     const acct = accountMap.get(item.account_id);
@@ -1535,7 +1540,9 @@ export function AliasesPage() {
                     const expanded = !retaining && expandedAliasId === item.id;
                     return (
                       <Fragment key={item.id}>
-                        <AliasMailboxRow item={item} ready={actionsReady(index)} checked={checked} unread={unread} acctLabel={acctLabel}
+                        <AliasMailboxRow item={item} ready={actionsReady(index)} cards={cards}
+                          showDates={!cards && (colSpan === 1 || colSpan === 8)}
+                          checked={checked} unread={unread} acctLabel={acctLabel}
                           deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
                         {!retaining && renderPreview(item, deletingIds?.has(item.id))}
                       </Fragment>

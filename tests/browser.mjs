@@ -65,6 +65,16 @@ function drive(items) {
     const method = options?.method ?? request.method ?? 'GET';
     if (url.origin !== location.origin) throw Error('non-local request');
     if (query.has('live')) calls.push({ name: url.pathname.split('/').pop() });
+    if (query.has('switch') && url.pathname.endsWith('/performance') && method === 'GET') {
+      return Response.json({ window: 300, metrics: {}, resources: {} });
+    }
+    if (query.has('switch') && url.pathname.endsWith('/inbox') && method === 'GET') {
+      return Response.json({ items: [], first_cursor: null, next_cursor: null });
+    }
+    if (window.holdAliases && url.pathname.endsWith('/aliases')) {
+      await window.holdAliases;
+      options?.signal?.throwIfAborted();
+    }
     if (url.pathname.endsWith('/messages')) calls.push({ name: 'list', t: performance.now() });
     if (url.pathname.endsWith('/performance') && method === 'POST') {
       calls.push(JSON.parse(options.body));
@@ -338,11 +348,81 @@ async function liveMailbox(page) {
   await page.waitForTimeout(450);
   const restored = await take();
   assert.equal(restored.filter(k => k === 'aliases').length, 1);
-  await page.locator('[data-alias-row="30"]').scrollIntoViewIfNeeded();
-  await page.locator('[data-alias-row="30"] .mail-read-action').waitFor();
+  const last = page.locator('[data-alias-row="30"]');
+  assert.equal(await page.locator('tr[data-alias-row]').count(), 30);
+  assert.ok((await last.locator('.mail-col-address').textContent()).includes('atelier.29@relay.icloud.example'));
+  const table = page.locator('.aliases-table');
+  const height = await table.evaluate(el => el.getBoundingClientRect().height);
+  await last.scrollIntoViewIfNeeded();
+  await last.locator('.mail-read-action').waitFor();
+  assert.equal(await table.evaluate(el => el.getBoundingClientRect().height), height);
+  await page.locator('[data-alias-row="29"]').press('ArrowDown');
+  assert.ok(await last.evaluate(row => row === document.activeElement));
+  const checkbox = last.getByRole('checkbox');
+  await checkbox.click();
+  assert.ok(await checkbox.isChecked());
+  await checkbox.click();
+  assert.ok(!await checkbox.isChecked());
+}
+
+async function switchLists(page) {
+  const link = name => page.locator('aside a[href="#/' + name + '"]');
+  const ready = name => page.locator('main [data-route-ready="' + name + '"]');
+  await settle(page);
+  await link('vault').click();
+  await ready('vault').waitFor();
+  // Simulate a focus revalidation, so the next click needs fresh data.
+  const deferList = () => page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    window.calls.length = 0;
+    window.holdAliases = new Promise(resolve => { window.resumeAliases = resolve; });
+  });
+  await deferList();
+  const held = await page.evaluate(async () => {
+    document.querySelector('aside a[href="#/aliases"]').click();
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    const visible = !!document.querySelector('[data-route-ready="vault"] .mail-read-action')?.getClientRects().length;
+    window.resumeAliases();
+    return visible;
+  });
+  assert.ok(held, 'the previous list must remain visible during a short miss');
+  await ready('aliases').waitFor();
+  assert.equal(await ready('aliases').locator('tr[data-alias-row]').count(), 30);
+  assert.equal(await page.evaluate(() => window.calls.filter(c => c.name === 'aliases').length), 1);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await link('inbox').click();
+  await ready('inbox').waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await link('settings').click();
+  await page.getByRole('tab', {name: '性能监控'}).click();
+  const panel = page.getByRole('region', {name: '浏览器性能'});
+  await panel.waitFor();
+  const details = await panel.innerText();
+  assert.match(details, /外部邮箱 · 1 次/);
+  assert.match(details, /自用收藏 · 1 次/);
+  assert.match(details, /收件箱 · 1 次/);
+  assert.match(details, /帧间隔 P95/);
+  await panel.getByText('暂停采样').click();
+  await panel.getByText('清空样本').click();
+  assert.match(await panel.innerText(), /外部邮箱 · 0 次/);
+  await panel.getByText('继续采样').click();
+  await panel.getByText('暂停采样').waitFor();
+
+  // A stalled read must eventually reveal loading feedback, then deliver the
+  // same request to the mounted page. No second read or stale rows.
+  await deferList();
+  await link('aliases').click();
+  await page.locator('.aliases-table [data-slot="skeleton"]').first().waitFor();
+  assert.equal(await ready('aliases').count(), 0);
+  await page.evaluate(() => window.resumeAliases());
+  await ready('aliases').waitFor();
+  assert.equal(await page.evaluate(() => window.calls.filter(c => c.name === 'aliases').length), 1);
 }
 
 async function geometry() {
+  await run('manual', 1536, 718, 'page=vault&live&switch', switchLists);
   await run('manual', 1440, 860, 'live', liveMailbox);
   for (const width of [320, 390, 1023, 1024, 1512]) {
     await run('manual', width, 800, 'page=island&wave' + (width === 390 ? '&reduce' : ''), capsule);

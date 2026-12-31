@@ -2,6 +2,8 @@ import { historyQuery, parseHistory, HISTORY_SIZE, type InboxFilter } from './in
 import { clearTaskSession, batchReceipt, reserveBatch, startTask } from './tasks';
 import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, DirectoryCache, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
+import { ALIAS_PAGE_SIZE, parseAliasSearchParams } from './aliasRoute';
+import { ListNavigation } from './listNavigation';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
 import type {
   Account,
@@ -311,9 +313,27 @@ class MailWebApi {
   private readonly aliases = new DirectoryCache({ singlePage: true });
   private readonly vault = new DirectoryCache({ singlePage: true });
   private live = false;
+  readonly listNavigation = new ListNavigation();
+
+  prepareList(path: string, current: string) {
+    const [page, query] = path.split('?');
+    if (!this.live || document.hidden || current === page) return this.listNavigation.cancel();
+    if (page === '/vault') {
+      if (this.peekVault()) return this.listNavigation.cancel();
+      return this.listNavigation.start(path, signal => this.listVault({ signal, reuse: true }));
+    }
+    if (page === '/aliases') {
+      const { accountId, filter, q, page: index } = parseAliasSearchParams(new URLSearchParams(query));
+      const params: AliasQuery = { accountId, filter: filter ?? 'all', limit: ALIAS_PAGE_SIZE };
+      if (q || index || this.peekAliases(params)) return this.listNavigation.cancel();
+      return this.listNavigation.start(path, signal => this.listAliases({ ...params, signal, reuse: true }));
+    }
+    this.listNavigation.cancel();
+  }
 
   // Only a continuous foreground SSE session may reuse a recent route snapshot.
   invalidateLists(live = this.live) {
+    this.listNavigation.cancel();
     this.live = live;
     this.aliases.invalidate();
     this.vault.invalidate();
@@ -337,6 +357,7 @@ class MailWebApi {
   }
 
   resetDirectorySession(): void {
+    this.listNavigation.cancel();
     this.live = false;
     this.inboxReads.clearAll();
     this.aliases.clearAll();

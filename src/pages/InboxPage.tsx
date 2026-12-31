@@ -270,7 +270,8 @@ function History() {
   };
 
   return (
-    <div className="console-flush-page console-list-page history-page @container">
+    <div className="console-flush-page console-list-page history-page @container"
+      data-route-ready={result && !pending && !error ? 'inbox' : undefined}>
       <PageTopbar title="收件箱" flush actions={
         <ConsoleRefresh label="刷新收件箱" busy={switching} onClick={update} />
       } />

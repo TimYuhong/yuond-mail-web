@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/table';
 import { StatusDot } from './MailBadges';
 import { DeliveryTimingPanel } from './DeliveryTimingPanel';
+import { BrowserPerformance } from './BrowserPerformance';
 import { formatShortTime } from '../lib/format';
 import { fetchPerformance } from '../lib/perfSnapshot';
 import type { PerfMetricStats, PerfSnapshot, PerfWindowSeconds } from '../lib/perf';
@@ -843,6 +844,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
 
   return (
     <div className="console-perf-scope space-y-4">
+      <BrowserPerformance />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ConsoleFilter<PerfWindowSeconds> label="性能统计时间窗口" buttonClassName="tabular-nums"
           options={WINDOW_OPTIONS} value={windowSec} onChange={setWindowSec} />

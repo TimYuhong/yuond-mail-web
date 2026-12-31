@@ -860,7 +860,7 @@ export function VaultPage() {
         }
       />
 
-      <div className="mail-page vault-page">
+      <div className="mail-page vault-page" data-route-ready={!loading && !loadError ? 'vault' : undefined}>
         <div className="vault-mobile-groups">{renderGroupTabs()}</div>
         {/* Top Responsive 4-Column Folder Grid (1 -> 2 -> 3 -> 4 via Container Query) */}
         <div

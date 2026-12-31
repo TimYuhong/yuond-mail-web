@@ -137,10 +137,12 @@ export function SyncStatusBadge({
   enabled,
   status,
   error = '',
+  plain = false,
 }: {
   enabled: boolean;
   status?: string | null;
   error?: string | null;
+  plain?: boolean;
 }) {
   const errorText = (error || '').trim();
   let tone: StatusDotTone = 'muted';
@@ -167,6 +169,7 @@ export function SyncStatusBadge({
     tooltip = '等待首次同步，收到新邮件或同步成功后将自动更新状态';
   }
 
+  if (plain) return label;
   const indicator = <StatusDot tone={tone} label={label} />;
 
   if (!tooltip) return indicator;

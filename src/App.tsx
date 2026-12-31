@@ -4,6 +4,7 @@ import {
   lazy,
   memo,
   Suspense,
+  use,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -28,6 +29,7 @@ import { sharedImport } from './lib/lazyStyles';
 import { assetFailureHint, isAssetFailure } from './lib/routeRecovery';
 import { TopbarProvider } from './context/TopbarContext';
 import { AppShell } from './components/AppShell';
+import { api } from './lib/api';
 import {
   getLoadedComponent,
   loadInboxDrawer,
@@ -61,8 +63,11 @@ function getLazyComponent(
 }
 
 function LazyRoute({ loader }: { loader: ComponentLoader }) {
+  const location = useLocation();
   const retryNonce = useContext(RouteRetryContext);
   const LazyComponent = useMemo(() => getLazyComponent(loader, retryNonce), [loader, retryNonce]);
+  const pending = api.listNavigation.waitFor(location.pathname + location.search);
+  if (pending) use(pending);
   return <LazyComponent />;
 }
 
