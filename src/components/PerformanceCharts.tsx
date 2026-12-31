@@ -364,7 +364,7 @@ function PerformanceCharts({
             return (
               <div
                 key={item.id}
-                className="op-card-recessed console-lift flex items-center gap-3 px-3.5 py-2.5"
+                className="r51-card console-lift console-perf-ratio"
               >
                 <AnimatedCircularProgressBar
                   max={100}
@@ -378,13 +378,13 @@ function PerformanceCharts({
                 />
                 <div className="min-w-0">
                   <p
-                    className="truncate text-[12.5px] leading-snug font-semibold"
+                    className="text-[length:var(--ds-font-body)] leading-snug font-semibold"
                     style={{ color: 'var(--op-text-1)' }}
                   >
                     {item.label}
                   </p>
                   <p
-                    className="console-mono mt-0.5 truncate text-[11.5px]"
+                    className="console-mono mt-1 text-[length:var(--ds-font-sm)]"
                     style={{ color: 'var(--op-text-3)' }}
                   >
                     {item.detail}（{pct}%）
@@ -409,11 +409,11 @@ function PerformanceCharts({
               option={latencyOption}
               height={latencyHeight}
               footerNote="单位：毫秒 (ms) · 悬停查看精确样本数与分位数 · 单次采样不参与分位数对比"
-              className="op-card min-w-0 p-4 sm:p-5"
+              className="r51-card console-perf-chart"
             />
           ) : (
-            <div className="op-card flex min-w-0 flex-col items-center justify-center gap-1.5 p-4 text-center sm:p-5">
-              <p className="text-[13px] font-semibold" style={{ color: 'var(--op-text-1)' }}>
+            <div className="r51-card console-perf-chart flex flex-col items-center justify-center gap-1.5 text-center">
+              <p className="r51-card-title">
                 延迟分位数对比
               </p>
               <p className="text-[12px] leading-relaxed" style={{ color: 'var(--op-text-3)' }}>
@@ -428,7 +428,7 @@ function PerformanceCharts({
             option={distributionOption}
             height={latencyHeight}
             footerNote="单次采样在图中标注为“仅 1 次”，低样本指标易受单次抖动影响"
-            className="op-card min-w-0 p-4 sm:p-5"
+            className="r51-card console-perf-chart"
           />
         </div>
       ) : null}

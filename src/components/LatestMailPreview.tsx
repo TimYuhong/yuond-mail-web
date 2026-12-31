@@ -35,11 +35,11 @@ const mailIcon = <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} 
 // already overflowing list, and only while a fold is actually moving.
 const movingPorts = new WeakMap<HTMLElement, Animation>();
 function boundScrollport(element: HTMLElement) {
-  const port = element.closest<HTMLElement>('.vault-table-panel > [data-slot="table-container"]');
+  const port = element.closest<HTMLElement>('.vault-table-frame > [data-slot="table-container"]');
   if (!port) return;
   // Full batches already have a definite scrollport on short screens.
   // Avoid any synchronous height reads in this common path.
-  if (port.parentElement?.hasAttribute('data-full-batch') && window.innerHeight <= 1200) return;
+  if (port.closest('.vault-table-panel[data-full-batch]') && window.innerHeight <= 1200) return;
   if (!movingPorts.has(port)) {
     if (port.scrollHeight <= port.clientHeight + 1) return;
     // A custom property inherited by every row forced style recalculation

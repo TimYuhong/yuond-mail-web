@@ -27,7 +27,7 @@ export function MailboxCheckCell({ address, checked, expanded, disabled, onChang
     <TableCell className="mail-col-check">
       {expanded && <MailActiveBackground scope="mailbox" />}
       <label className="-mx-2 flex min-h-9 cursor-pointer items-center px-2">
-        <Checkbox disabled={disabled} checked={checked} onCheckedChange={value => onChange(value === true)}
+        <Checkbox tableRow disabled={disabled} checked={checked} onCheckedChange={value => onChange(value === true)}
           aria-label={`选择 ${address}`} />
       </label>
     </TableCell>

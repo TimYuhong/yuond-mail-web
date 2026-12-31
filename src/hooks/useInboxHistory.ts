@@ -7,25 +7,15 @@ import { mailCache } from '@/lib/mailCache';
 import { api, ApiError } from '@/lib/api';
 import {
   adjacentCursors, allMail, boundaryMail, historyQuery, messageKey, newerThan, pinFirst, readHistoryPage, resumeMail,
-  type DeliveryIdentity, type HistoryPage, type InboxFilter, type InboxItem, type MailDirection,
+  inboxBookmarks, type InboxBookmark, type HistoryPage, type InboxFilter, type InboxItem, type MailDirection,
 } from '@/lib/inboxHistory';
-
-interface Bookmark {
-  filter: InboxFilter;
-  cursors: (string | null)[];
-  top: number;
-  delivery?: DeliveryIdentity;
-}
-
-// Never persist searches, mail, credentials or paging cursors in browser storage.
-const bookmarks = new WeakMap<object, Bookmark>();
 
 interface Request {
   filter: InboxFilter;
   cursors: (string | null)[];
   debounce?: boolean;
   quiet?: boolean;
-  resume?: Bookmark;
+  resume?: InboxBookmark;
   step?: { direction: MailDirection; pivot: InboxItem; focus: boolean };
 }
 
@@ -101,7 +91,7 @@ function useNewMail(result: Result | null, request: Request) {
 export function useInboxHistory() {
   const { hideDetails, inboxSessionKey, inboxTarget, refreshUnread, refreshVaultUnread } = useAuthCore();
   const [request, setRequest] = useState<Request>(() => {
-    const resume = !hideDetails && bookmarks.get(inboxSessionKey);
+    const resume = !hideDetails && inboxBookmarks.get(inboxSessionKey);
     return resume ? { filter: resume.filter, cursors: resume.cursors, resume } : first(allMail);
   });
   const [result, setResult] = useState<Result | null>(null);
@@ -162,7 +152,8 @@ export function useInboxHistory() {
       if (signal.aborted) return;
       const cursor = request.cursors.at(-1) ?? null;
       try {
-        const data = await readHistoryPage(signal, child => api.listInbox(filter, cursor, child));
+        const data = await readHistoryPage(signal, child =>
+          api.inboxNavigation.take(inboxSessionKey, filter, cursor, child) ?? api.listInbox(filter, cursor, child));
         if (signal.aborted) return;
         // A flag change or deletion can finish while a background page is
         // in flight. Retain the newer rows and let the queued revision refresh
@@ -221,7 +212,11 @@ export function useInboxHistory() {
           status === 400 || status === 422 ? '筛选或分页已失效，请回到最新邮件' : '暂时无法加载邮件，请重试');
       }
     };
-    const timer = window.setTimeout(run, request.debounce ? 200 : 0);
+    // Let layout cleanups cancel a superseded request without spending an
+    // extra timer turn before accepting an already-arrived navigation read.
+    let timer: number | undefined;
+    if (request.debounce) timer = window.setTimeout(run, 200);
+    else queueMicrotask(run);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -389,7 +384,7 @@ export function useInboxHistory() {
 
   const remember = useCallback((top: number) => {
     if (hideDetails || error) {
-      bookmarks.delete(inboxSessionKey);
+      inboxBookmarks.delete(inboxSessionKey);
       return;
     }
     if (pending && request.resume) return;
@@ -397,7 +392,7 @@ export function useInboxHistory() {
     const delivery = current && !current.unread ? {
       id: current.id, alias_id: current.alias_id, account_id: current.account_id, is_vaulted: current.is_vaulted,
     } : undefined;
-    bookmarks.set(inboxSessionKey, {
+    inboxBookmarks.set(inboxSessionKey, {
       filter, cursors: stable ? result.cursors : request.cursors,
       top: stable ? top : 0, delivery: stable ? delivery : undefined,
     });

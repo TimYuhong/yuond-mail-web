@@ -1,0 +1,226 @@
+@import "../styles/dashboard-card.css";
+
+/* Performance cards follow the overview's wide and stacked layouts. */
+.console-perf-scope {
+  --perf-padding: var(--ds-space-5);
+  --perf-gap: var(--ds-space-4);
+  container-type: inline-size;
+  color: var(--ds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1320px) {
+  .console-perf-scope {
+    --perf-padding: var(--ds-space-4);
+    --perf-gap: var(--ds-space-3);
+  }
+}
+
+/* Let MagicCard's content fill the same grid area as the beam, including
+   when its neighbour determines the row height. */
+.console-perf-hero-grid .op-hero-aurora,
+.console-perf-hero-grid .op-hero-aurora > :last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.console-perf-summary,
+.console-perf-chart {
+  padding: var(--perf-padding);
+  overflow-wrap: anywhere;
+}
+
+/* Offscreen charts keep the previous canvas size until they come back into view. */
+.console-perf-chart {
+  overflow: clip;
+}
+
+.console-perf-summary,
+.console-perf-highlights {
+  display: flex;
+  flex-direction: column;
+}
+
+.console-perf-summary .r51-heading {
+  padding: 0;
+  flex-wrap: wrap;
+}
+
+.console-perf-highlights {
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+}
+
+.console-perf-hero-subgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border-gridline);
+}
+
+.console-perf-highlight {
+  flex: 1 1 126px;
+  min-width: 0;
+}
+
+.console-perf-quick {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3) var(--ds-space-4);
+  align-content: space-between;
+}
+
+.console-perf-quick > div > span {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-font-sm);
+}
+
+.console-perf-quick > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* No cache samples means only two gauges. Also fill the last wrapped line. */
+.console-perf-ratios-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--perf-gap);
+}
+
+.console-perf-ratio {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--perf-padding);
+  overflow-wrap: anywhere;
+}
+
+.console-perf-table {
+  container-type: inline-size;
+}
+
+.console-perf-table .perf-stat-label {
+  display: none;
+}
+
+@container (min-width: 500px) {
+  .console-perf-table [data-slot="table"] {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .console-perf-table .perf-col-name {
+    width: auto;
+    white-space: normal;
+  }
+
+  .console-perf-table .perf-col-count {
+    width: 84px;
+  }
+
+  .console-perf-table .perf-col-num {
+    width: 88px;
+  }
+}
+
+@container (max-width: 499px) {
+  .console-perf-table [data-slot="table-container"] {
+    overflow-x: visible;
+  }
+
+  .console-perf-table [data-slot="table"],
+  .console-perf-table [data-slot="table-body"] {
+    display: block;
+    width: 100%;
+  }
+
+  .console-perf-table [data-slot="table-header"] {
+    display: none;
+  }
+
+  .console-perf-table [data-slot="table-row"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name name count"
+      "p50 p95 p99";
+    align-items: start;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .console-perf-table [data-slot="table-row"].perf-row-empty {
+    grid-template-areas:
+      "name name count"
+      "empty empty empty";
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-name {
+    grid-area: name;
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-count {
+    grid-area: count;
+    padding: 0;
+    text-align: right;
+    justify-self: end;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-p50,
+  .console-perf-table [data-slot="table-cell"].perf-col-p95,
+  .console-perf-table [data-slot="table-cell"].perf-col-p99 {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 6px 8px;
+    border: 1px solid var(--op-border-subtle);
+    border-radius: 8px;
+    background-color: var(--op-recessed);
+    text-align: left;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-p50 {
+    grid-area: p50;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-p95 {
+    grid-area: p95;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-p99 {
+    grid-area: p99;
+  }
+
+  .console-perf-table [data-slot="table-cell"].perf-col-empty {
+    grid-area: empty;
+    padding: 2px 0 0;
+    text-align: left;
+  }
+
+  .console-perf-table .perf-stat-label {
+    display: block;
+    color: var(--op-text-3);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.2;
+  }
+}
+
+.console-perf-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+@container (min-width: 560px) {
+  .console-perf-resources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+  }
+}

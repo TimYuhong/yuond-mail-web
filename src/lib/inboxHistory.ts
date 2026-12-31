@@ -77,6 +77,17 @@ export function boundaryMail(items: InboxItem[], pivot: InboxItem, direction: Ma
 
 export type DeliveryIdentity = Pick<InboxItem, 'id' | 'alias_id' | 'account_id' | 'is_vaulted'>;
 
+export interface InboxBookmark {
+  filter: InboxFilter;
+  cursors: (string | null)[];
+  top: number;
+  delivery?: DeliveryIdentity;
+}
+
+// The scope key changes on logout, privacy mode and mailbox membership changes.
+// Only the bookmark survives leaving the page, never the message headers.
+export const inboxBookmarks = new WeakMap<object, InboxBookmark>();
+
 export function resumeMail(items: InboxItem[], saved?: DeliveryIdentity) {
   // A return to the route must never mark a new or re-flagged letter as read.
   if (!saved) return null;

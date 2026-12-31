@@ -439,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const accent = useAccent();
   const reducedMotion = usePrefersReducedMotion();
-  const { sseConnected, logout, session, sessionGen } = useAuthCore();
+  const { sseConnected, logout, session, sessionGen, inboxSessionKey } = useAuthCore();
   const { setLeftSlot, setActionsSlot, hasPageTopbar, hasActions, flush } = useTopbarShell();
 
   // Radix menus have their own anchor. Centered portals only need a short cue
@@ -708,12 +708,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const prepareLink = useCallback((path: string) => {
     const page = path.split('?')[0];
-    if (page === '/aliases' || page === '/vault') {
+    if (page === '/aliases' || page === '/vault' || page === '/inbox') {
       // Start the route import and the list read together on activation only.
-      void loadChunk(page === '/aliases' ? 'aliases' : 'vault').catch(() => {});
+      void loadChunk(page === '/aliases' ? 'aliases' : page === '/vault' ? 'vault' : 'inbox').catch(() => {});
     }
-    api.prepareList(path, location.pathname);
-  }, [location.pathname]);
+    api.prepareList(path, location.pathname, inboxSessionKey);
+  }, [location.pathname, inboxSessionKey]);
 
   const handleCommandSelect = useCallback(
     (item: { id: string; label: string; meta?: string }) => {

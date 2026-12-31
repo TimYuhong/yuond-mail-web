@@ -87,7 +87,7 @@
 
 .vault-page .vault-mobile-groups,
 .vault-page .vault-category-panel,
-.vault-table-panel > :not([data-slot="table-container"]) {
+.vault-table-panel > :not(.vault-table-frame) {
   flex: none;
 }
 
@@ -109,7 +109,8 @@
   overflow: auto;
 }
 
-.vault-table-panel > [data-slot="table-container"] {
+.vault-table-frame { display: contents; }
+.vault-table-frame > [data-slot="table-container"] {
   container-type: inline-size;
   min-height: 128px;
   overflow: auto;
@@ -118,14 +119,21 @@
   scroll-padding-block: 42px 6px;
 }
 
-/* 24 rows at the smallest density are at least 1200px tall. In a
-   shorter viewport the actual space comes from the enclosing flex panel.
-   While there are more rows, a visible sentinel fills the viewport.
-   Isolate that panel from changes to individual preview heights. */
+/* Keep flex sizing off the query container. Measuring a long table at its
+   intrinsic and final sizes re-evaluates the columns twice per fold frame.
+   A full batch fills this viewport, so the frame can own the remaining
+   space without measuring rows. Short lists still size to their content. */
 @media (max-height: 1200px) {
-  .vault-table-panel[data-full-batch] > [data-slot="table-container"] {
-    contain: size;
-    contain-intrinsic-height: 100dvh;
+  .vault-table-panel[data-full-batch] > .vault-table-frame {
+    display: block;
+    position: relative;
+    flex: 0 1 100dvh;
+    min-height: 128px;
+  }
+  .vault-table-panel[data-full-batch] > .vault-table-frame > [data-slot="table-container"] {
+    position: absolute;
+    inset: 0;
+    height: 100%;
   }
 }
 
@@ -148,7 +156,8 @@
 
 @media (max-width: 639px) {
   .vault-page .vault-folder-grid { max-height: min(26dvh, 218px); }
-  .vault-table-panel > [data-slot="table-container"] {
+  .vault-table-frame,
+  .vault-table-frame > [data-slot="table-container"] {
     min-height: 130px;
     scroll-padding-top: 6px;
   }

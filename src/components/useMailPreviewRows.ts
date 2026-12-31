@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useMailboxHighlight } from './MailActiveBackground';
 import { useTableSpan } from '@/hooks/useTableSpan';
+import { samplePreview } from '@/lib/browserPerformance';
 
 type PreviewItem = { id: number; alias_id?: number };
 
@@ -254,6 +255,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   const closeLatestPreview = useCallback(() => setPreview(closed), []);
 
   const toggle = useCallback((item?: PreviewItem, trigger?: HTMLElement) => {
+    samplePreview();
     // Resolve committed progress before dispatch. Multiple clicks can
     // be batched into a single render, so the logical selection is resolved
     // in the updater. An intermediate row that never mounted must not exit.

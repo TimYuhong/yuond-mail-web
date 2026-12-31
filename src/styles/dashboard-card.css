@@ -1,0 +1,78 @@
+/* The overview and performance pages can load independently. */
+.r51-card,
+.console-perf-scope {
+  --ds-radius-dashboard: 15px;
+}
+
+.r51-card {
+  min-width: 0;
+  border-radius: var(--ds-radius-dashboard);
+  background-color: var(--r51-panel, var(--ds-surface-card));
+  border: 1px solid var(--op-border);
+  box-shadow: var(--op-shadow-card);
+}
+
+.dark .r51-card {
+  border-color: var(--op-border);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.42),
+    0 8px 22px -14px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .r51-card:not([aria-hidden="true"]):hover,
+  .r51-dist-slot[data-incomplete="true"]:hover {
+    border-color: color-mix(in srgb, var(--op-text-1) 13%, transparent);
+    box-shadow:
+      0 2px 5px rgba(15, 23, 42, 0.055),
+      0 8px 18px -10px rgba(15, 23, 42, 0.1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  .dark .r51-card:not([aria-hidden="true"]):hover,
+  .dark .r51-dist-slot[data-incomplete="true"]:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.48),
+      0 12px 26px -14px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  }
+}
+
+.r51-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 31px;
+  margin-bottom: 14px;
+  padding: 0 9px;
+}
+
+.r51-heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r51-heading h2,
+.r51-card-title {
+  font-size: var(--ds-font-heading);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+@media (max-width: 1320px) {
+  .r51-heading { padding: 0 7px; margin-bottom: 12px; }
+}
+
+@media (max-width: 1130px) {
+  .r51-heading h2, .r51-card-title { font-size: var(--ds-font-growth); }
+}
+
+@media (max-width: 565px) {
+  .r51-heading { margin-bottom: 10px; padding: 0 5px; min-height: 36px; }
+  .r51-heading h2, .r51-card-title { font-size: 14.5px; }
+}

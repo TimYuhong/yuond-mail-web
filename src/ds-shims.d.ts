@@ -44,6 +44,7 @@ declare module '@/components/ui/checkbox' {
   import type * as React from 'react';
   export const Checkbox: React.ComponentType<
     Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
+      tableRow?: boolean;
       checked?: boolean | 'indeterminate';
       defaultChecked?: boolean | 'indeterminate';
       onCheckedChange?: (checked: boolean | 'indeterminate') => void;

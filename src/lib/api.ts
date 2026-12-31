@@ -3,7 +3,8 @@ import { clearTaskSession, batchReceipt, reserveBatch, startTask } from './tasks
 import { ACCOUNTS_CACHE_TTL_MS, DOMAINS_CACHE_TTL_MS, DirectoryCache, directoryCache } from './directoryCache';
 import { mailCache } from './mailCache';
 import { ALIAS_PAGE_SIZE, parseAliasSearchParams } from './aliasRoute';
-import { ListNavigation } from './listNavigation';
+import { InboxNavigation, ListNavigation } from './listNavigation';
+import { startListRead } from './browserPerformance';
 import { detectAdminBase, getApiBase, getMailBoxBase } from './runtime';
 import type {
   Account,
@@ -314,9 +315,16 @@ class MailWebApi {
   private readonly vault = new DirectoryCache({ singlePage: true });
   private live = false;
   readonly listNavigation = new ListNavigation();
+  readonly inboxNavigation = new InboxNavigation();
 
-  prepareList(path: string, current: string) {
+  prepareList(path: string, current: string, inboxScope: object) {
     const [page, query] = path.split('?');
+    if (page === '/inbox' && current !== page && this.live && !document.hidden) {
+      this.listNavigation.cancel();
+      return this.inboxNavigation.start(inboxScope, (filter, cursor, signal) =>
+        this.listInbox(filter, cursor, signal));
+    }
+    this.inboxNavigation.cancel();
     if (!this.live || document.hidden || current === page) return this.listNavigation.cancel();
     if (page === '/vault') {
       if (this.peekVault()) return this.listNavigation.cancel();
@@ -334,6 +342,7 @@ class MailWebApi {
   // Only a continuous foreground SSE session may reuse a recent route snapshot.
   invalidateLists(live = this.live) {
     this.listNavigation.cancel();
+    this.inboxNavigation.cancel();
     this.live = live;
     this.aliases.invalidate();
     this.vault.invalidate();
@@ -358,6 +367,7 @@ class MailWebApi {
 
   resetDirectorySession(): void {
     this.listNavigation.cancel();
+    this.inboxNavigation.cancel();
     this.live = false;
     this.inboxReads.clearAll();
     this.aliases.clearAll();
@@ -392,6 +402,7 @@ class MailWebApi {
       skipAuthCallback?: boolean;
       invalidateDirectory?: boolean;
       onRequestId?: (id: string) => void;
+      listRoute?: 'aliases' | 'vault' | 'inbox';
     } = {}
   ): Promise<T> {
     const {
@@ -399,11 +410,13 @@ class MailWebApi {
       skipAuthCallback = false,
       invalidateDirectory = false,
       onRequestId,
+      listRoute,
       headers: customHeaders,
       ...rest
     } = opts;
     const reqSeq = this.sessionSeq;
     const reqCsrf = this.csrfToken;
+    const finishRead = listRoute && startListRead(listRoute);
     const res = await fetch(url, {
       ...rest,
       credentials: 'include',
@@ -428,6 +441,7 @@ class MailWebApi {
     if (res.status === 204) return undefined as T;
 
     const text = await res.text();
+    if (res.ok && current) finishRead?.();
     const trimmed = text.trim();
     let payload: unknown = null;
     if (trimmed.length > 0) {
@@ -845,7 +859,7 @@ class MailWebApi {
       return this.aliases.load(url, this.live ? 4000 : 0,
         signal => this.listAliases({ ...params, reuse: undefined, signal }), params.signal, !params.reuse);
     }
-    const raw = await this.requestJson<unknown>(url, { signal: params.signal });
+    const raw = await this.requestJson<unknown>(url, { signal: params.signal, listRoute: 'aliases' });
     const data = asRecord(this.unwrapData<unknown>(raw));
     const rawItems = Array.isArray(data.items)
       ? data.items
@@ -1027,7 +1041,9 @@ class MailWebApi {
     const query = historyQuery(filter, cursor, limit, after);
     const url = `${getMailBoxBase()}/inbox?${query}`;
     const read = async (subscriber: AbortSignal) => parseHistory(
-      await this.requestJson<unknown>(url, { cache: 'no-store', signal: subscriber }), filter, limit
+      await this.requestJson<unknown>(url, {
+        cache: 'no-store', signal: subscriber, listRoute: limit === HISTORY_SIZE && !after ? 'inbox' : undefined,
+      }), filter, limit
     );
     // Arrival probes must run against a fresh snapshot. For ordinary pages
     // share only simultaneous reads, never retain headers after completion.
@@ -1271,7 +1287,7 @@ class MailWebApi {
     if (params.query?.trim()) qs.set('query', params.query.trim());
     const q = qs.toString();
     const read = (signal?: AbortSignal) => this.requestJson<VaultListResponse>(
-      getMailBoxBase() + '/vault' + (q ? '?' + q : ''), { signal });
+      getMailBoxBase() + '/vault' + (q ? '?' + q : ''), { signal, listRoute: 'vault' });
     return q ? read(params.signal)
       : this.vault.load('all', this.live ? 4000 : 0, read, params.signal, !params.reuse);
   }

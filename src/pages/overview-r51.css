@@ -1,3 +1,5 @@
+@import "../styles/dashboard-card.css";
+
 .r51-overview {
   --r51-muted: var(--op-text-3);
   --r51-panel: var(--op-sheet);
@@ -34,22 +36,6 @@
 .r51-overview :is(a, button, [tabindex]) {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-}
-
-.r51-card {
-  min-width: 0;
-  border-radius: 15px;
-  background: var(--r51-panel);
-  border: 1px solid var(--op-border);
-  box-shadow: var(--op-shadow-card);
-}
-
-.dark .r51-card {
-  border-color: var(--op-border);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.42),
-    0 8px 22px -14px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.055);
 }
 
 .r51-overview a {
@@ -418,24 +404,6 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .r51-card:not([aria-hidden="true"]):hover,
-  .r51-dist-slot[data-incomplete="true"]:hover {
-    border-color: color-mix(in srgb, var(--op-text-1) 13%, transparent);
-    box-shadow:
-      0 2px 5px rgba(15, 23, 42, 0.055),
-      0 8px 18px -10px rgba(15, 23, 42, 0.1),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  }
-
-  .dark .r51-card:not([aria-hidden="true"]):hover,
-  .dark .r51-dist-slot[data-incomplete="true"]:hover {
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.48),
-      0 12px 26px -14px rgba(0, 0, 0, 0.72),
-      inset 0 1px 0 rgba(255, 255, 255, 0.075);
-  }
-
   .r51-dist-slot[data-incomplete="true"] > .ov-distribution:hover,
   .dark .r51-dist-slot[data-incomplete="true"] > .ov-distribution:hover {
     border: 0;
@@ -700,26 +668,6 @@
   overscroll-behavior: contain;
 }
 
-.r51-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 31px;
-  margin-bottom: 14px;
-  padding: 0 9px;
-}
-
-.r51-heading h2 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
 .r51-heading button {
   flex: none;
   height: 31px;
@@ -889,7 +837,6 @@
   .r51-legend > span { gap: 4px; }
   .r51-value { column-gap: 8px; }
   .r51-panel { padding: 15px 10px 6px; }
-  .r51-heading { padding: 0 7px; margin-bottom: 12px; }
   .r51-panel :is(td, th) { padding-inline: 10px; }
   .r51-panel tbody th { font-size: 12.5px; }
 }
@@ -908,7 +855,6 @@
   .r51-total { font-size: 51px; }
   .r51-sub { font-size: 11px; }
   .r51-legend b { font-size: 12px; }
-  .r51-heading h2 { font-size: 15px; }
   .r51-heading button { padding-inline: 9px; }
   .r51-panel thead th { font-size: 12px; }
   .r51-panel thead th:first-child { width: 54%; }
@@ -964,8 +910,6 @@
   .r51-lights i { height: 14px; width: 10px; }
   .r51-lights i::before { width: 4px; height: 4px; }
   .r51-panel { padding: 13px 8px 6px; }
-  .r51-heading { margin-bottom: 10px; padding: 0 5px; min-height: 36px; }
-  .r51-heading h2 { font-size: 14.5px; }
   .r51-heading button { min-height: 36px; height: 36px; font-size: 12.5px; padding-inline: 10px; }
   .r51-panel :is(td, th) { padding: 8px 6px; }
   .r51-panel thead th { height: 35px; font-size: 11.5px; }

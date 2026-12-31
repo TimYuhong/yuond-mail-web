@@ -1,3 +1,4 @@
+import './performance-panel.css';
 import { ListHoverPill } from './ListHoverPill';
 import { ConsoleFilter } from './ConsoleFilter';
 import { ConsoleRefresh } from './ConsoleRefresh';
@@ -70,7 +71,7 @@ const WINDOW_OPTIONS: readonly WindowOption[] = [
 ];
 
 const METRIC_LABELS: Record<string, string> = {
-  // Client telemetry metrics (perf.py: CLIENT_METRIC_NAMES -> client.<name>)
+  // Client telemetry metrics
   'client.list_ms': '前端列表渲染',
   'client.detail_ms': '前端详情打开',
   'client.cached_ms': '前端缓存命中',
@@ -126,7 +127,7 @@ const METRIC_LABELS: Record<string, string> = {
   sse_send_ms: '精确流发送耗时',
   event_pipeline_ms: '事件消费至待发耗时',
 
-  // Server route metrics (perf.py: _classify_http_route)
+  // Server route metrics
   'server.messages_list': '邮件列表接口',
   'server.messages_clear': '清空邮件接口',
   'server.messages_other': '邮件列表其他请求',
@@ -135,6 +136,10 @@ const METRIC_LABELS: Record<string, string> = {
   'server.message_other': '单封邮件其他请求',
   'server.message_html': '邮件正文接口',
   'server.message_read': '标记已读接口',
+  'server.message_unread': '标记未读接口',
+  'server.arrival_trend': '收件趋势接口',
+  'server.recent_arrivals': '最近来信接口',
+  'server.inbox': '收件箱接口',
   'server.unread': '未读统计接口',
   'server.mark_all_read': '全部已读接口',
   'server.domains_list': '域名列表接口',
@@ -158,6 +163,8 @@ const METRIC_LABELS: Record<string, string> = {
   'server.public_view_page': '公开查信页',
   'server.public_messages_list': '公开邮件列表',
   'server.public_message_detail': '公开邮件详情',
+  'server.public_message_read': '公开读信标记已读',
+  'server.public_message_unread': '公开读信标记未读',
   'server.public_message_html': '公开邮件正文',
   'server.public_entry': '公开入口页',
   'server.public_short_page': '短链查信页',
@@ -174,6 +181,10 @@ const METRIC_LABELS: Record<string, string> = {
   message_preview: '邮件预览查询',
   message_html: '邮件正文渲染',
   message_read: '标记单封已读',
+  message_unread: '标记单封未读',
+  arrival_trend: '收件趋势',
+  recent_arrivals: '最近来信',
+  inbox: '收件箱',
   message_delete: '删除单封邮件',
   delete_message: '删除单封邮件',
   mark_read: '标记单封已读',
@@ -314,12 +325,12 @@ const RESOURCE_LABELS: Record<string, string> = {
   wal_bytes: 'WAL 日志体积',
   state_wal_bytes: '状态库 WAL 体积',
 
-  sse_clients: 'SSE 连接',
+  sse_clients: '全局 SSE 连接',
   sse_connections: 'SSE 连接',
   active_sse: 'SSE 连接',
   sse_dropped_events: 'SSE 丢弃事件',
-  live_sse_clients: '实时 SSE 连接',
-  live_sse_dropped: '实时 SSE 丢弃',
+  live_sse_clients: '单邮箱 SSE 连接',
+  live_sse_dropped: '单邮箱 SSE 丢弃',
   mail_events_enabled: '邮件事件流',
   pending_events: '待处理事件',
   event_backlog_probe_ok: '事件积压采集',
@@ -339,8 +350,8 @@ const RESOURCE_LABELS: Record<string, string> = {
   imap_connections: 'IMAP 连接',
   idle_workers: 'IDLE 工作协程',
 
-  pg_pool_size: '数据库连接池',
-  pg_pool_available: '可用数据库连接',
+  pg_pool_size: '数据库已开连接',
+  pg_pool_available: '数据库空闲连接',
   pg_pool_max: '数据库连接上限',
   pg_pool_in_use: '数据库在用连接',
   pg_pool_closed_idle: '数据库连接超额关闭',
@@ -378,6 +389,8 @@ const RESOURCE_LABELS: Record<string, string> = {
 };
 
 const RESOURCE_NOTES: Record<string, string> = {
+  sse_clients: '订阅管理后台全局事件的连接数',
+  live_sse_clients: '订阅单个邮箱事件的连接数',
   heap_live_bytes: '上一次 GC 标记为存活的对象大小',
   pg_pool_closed_idle: '因空闲连接达到上限而关闭的累计连接数',
   readiness_checks: '同时发起的就绪检查合并计算',
@@ -623,9 +636,9 @@ function LatencyCard({ children }: { children: ReactNode }) {
   // The grid stretches the card to match the resource panel. Anchor the beam
   // to that full box, independently of MagicCard's content and hover layers.
   return (
-    <div className="relative isolate min-w-0 rounded-[var(--ds-radius-card)]">
+    <div className="relative isolate min-w-0 rounded-[var(--ds-radius-dashboard)]">
       <MagicCard
-        className="op-hero-aurora h-full rounded-[inherit]"
+        className="op-hero-aurora r51-card h-full rounded-[inherit]"
         gradientSize={260}
         gradientColor="var(--op-recessed)"
         gradientOpacity={0.65}
@@ -642,7 +655,7 @@ function LatencyCard({ children }: { children: ReactNode }) {
             borderWidth={1.3}
             colorFrom="var(--ds-accent-teal)"
             colorTo="var(--ds-border-hover)"
-            style={{ offsetPath: 'inset(0 round var(--ds-radius-card))' }}
+            style={{ offsetPath: 'inset(0 round var(--ds-radius-dashboard))' }}
           />
         </div>
       )}
@@ -804,7 +817,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
     ) {
       list.push({
         id: 'pg-avail',
-        label: '数据库连接可用率',
+        label: '数据库连接池空闲率',
         detail: `${Math.round(pgAvail)} / ${Math.round(pgSize)} 连接`,
         percent: (pgAvail / pgSize) * 100,
         tone: 'gold',
@@ -891,16 +904,16 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
       {loading && !snapshot && !unsupported ? (
         <div className="space-y-4">
           <div className="console-perf-hero-grid">
-            <Skeleton className="h-[190px] w-full rounded-[12px]" />
-            <Skeleton className="h-[190px] w-full rounded-[12px]" />
+            <Skeleton className="h-[190px] w-full rounded-[var(--ds-radius-dashboard)]" />
+            <Skeleton className="h-[190px] w-full rounded-[var(--ds-radius-dashboard)]" />
           </div>
           <div className="console-perf-charts-grid">
-            <Skeleton className="h-[280px] w-full rounded-[12px]" />
-            <Skeleton className="h-[280px] w-full rounded-[12px]" />
+            <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-dashboard)]" />
+            <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-dashboard)]" />
           </div>
         </div>
       ) : unsupported ? (
-        <div className="op-card-recessed flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
+        <div className="r51-card flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
           <Activity
             className="size-5"
             strokeWidth={1.7}
@@ -950,19 +963,17 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
             <LatencyCard>
               <section
                 aria-label="核心延迟指标"
-                className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5"
+                className="console-perf-summary"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[var(--op-text-2)]">
-                    核心延迟遥测
-                  </span>
+                <div className="r51-heading">
+                  <h2>核心延迟遥测</h2>
                   <span className="console-mono text-[11px] text-[var(--op-text-3)]">
                     窗口 {activeWindowLabel} · 分位数估算
                   </span>
                 </div>
 
                 {primaryHighlight ? (
-                  <div className="space-y-3.5">
+                  <div className="console-perf-highlights">
                     <div className="flex flex-wrap items-end justify-between gap-4">
                       <div className="min-w-0">
                         <p className="truncate text-[12px] text-[var(--op-text-2)]">
@@ -1021,14 +1032,14 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
                     {secondaryHighlights.length > 0 ? (
                       <div className="console-perf-hero-subgrid">
                         {secondaryHighlights.map(([name, stats]) => (
-                          <div key={name} className="console-perf-obsidian-tile console-lift">
+                          <div key={name} className="console-perf-highlight console-lift">
                             <p
-                              className="truncate text-[11px] text-[var(--op-text-3)]"
+                              className="truncate text-[length:var(--ds-font-sm)] text-[var(--ds-text-muted)]"
                               title={getMetricLabel(name)}
                             >
                               {getMetricLabel(name)}
                             </p>
-                            <div className="mt-1 flex items-baseline justify-between gap-2">
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                               {stats.count === 1 ? (
                                 <span className="console-mono text-[11.5px] font-semibold text-[var(--op-text-1)]">
                                   仅 1 次 · {formatLatencyMs(stats.p50)}
@@ -1038,7 +1049,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
                                   <span className="console-mono text-[13px] font-semibold text-[var(--op-text-1)]">
                                     P95 {formatLatencyMs(stats.p95)}
                                   </span>
-                                  <span className="console-mono shrink-0 text-[10.5px] text-[var(--op-text-3)]">
+                                  <span className="console-mono text-[length:var(--ds-font-xs)] text-[var(--ds-text-muted)]">
                                     P50 {formatLatencyMs(stats.p50)}
                                   </span>
                                 </>
@@ -1057,42 +1068,26 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
               </section>
             </LatencyCard>
 
-            {/* Secondary Cabin: Recessed Runtime Resources Snapshot */}
             <section
               aria-label="运行资源概览"
-              className="op-card-recessed console-lift flex min-w-0 flex-col justify-between gap-3 p-4 sm:p-5"
+              className="r51-card console-lift console-perf-summary"
             >
-              <div className="flex items-center justify-between gap-2">
-                <h3
-                  className="text-[13px] font-semibold tracking-[-0.01em]"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  运行资源
-                </h3>
-                <span className="console-topbar-count">{resourceEntries.length} 项指标</span>
+              <div className="r51-heading">
+                <h2>运行资源</h2>
+                <span className="console-topbar-count">
+                  {resourceEntries.length > quickResources.length && <>常用 {quickResources.length} 项 · </>}
+                  共 {resourceEntries.length} 项
+                </span>
               </div>
 
               {quickResources.length > 0 ? (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="console-perf-quick">
                   {quickResources.map(([key, value]) => {
                     const meta = getResourceMeta(key, value);
                     const formattedVal = formatResourceValue(key, value);
                     return (
-                      <div
-                        key={key}
-                        className="min-w-0 rounded-[9px] border px-2.5 py-2"
-                        style={{
-                          backgroundColor: 'var(--op-sheet)',
-                          borderColor: 'var(--op-border-subtle)',
-                        }}
-                      >
-                        <span
-                          className="block truncate text-[11px]"
-                          style={{ color: 'var(--op-text-3)' }}
-                          title={meta.label}
-                        >
-                          {meta.label}
-                        </span>
+                      <div key={key}>
+                        <span title={meta.label}>{meta.label}</span>
                         <div className="mt-1">
                           {meta.isBoolean ? (
                             <StatusDot
@@ -1102,7 +1097,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
                             />
                           ) : (
                             <span
-                              className="console-mono block truncate text-[13px] font-semibold"
+                              className="console-mono block text-[length:var(--ds-font-body)] font-semibold"
                               style={{ color: 'var(--op-text-1)' }}
                             >
                               {formattedVal}
@@ -1126,8 +1121,8 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
             <Suspense
               fallback={
                 <div className="console-perf-charts-grid">
-                  <Skeleton className="h-[280px] w-full rounded-[12px]" />
-                  <Skeleton className="h-[280px] w-full rounded-[12px]" />
+                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-dashboard)]" />
+                  <Skeleton className="h-[280px] w-full rounded-[var(--ds-radius-dashboard)]" />
                 </div>
               }
             >
@@ -1141,18 +1136,13 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
           ) : null}
 
           {/* Latency Percentiles Detail Table */}
-          <div className="op-card overflow-hidden">
+          <div className="r51-card overflow-hidden">
             <div
               className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5"
               style={{ borderColor: 'var(--op-border-subtle)' }}
             >
               <div className="flex flex-wrap items-center gap-2">
-                <h4
-                  className="text-[13.5px] font-semibold tracking-[-0.01em]"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  延迟分位数明细
-                </h4>
+                <h2 className="r51-card-title">延迟分位数明细</h2>
                 {clientCacheHit ? (
                   <span className="console-topbar-count">
                     缓存命中 {formatCompactNumber(clientCacheHit.ratioPct)}%（
@@ -1269,8 +1259,8 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
             )}
           </div>
 
-          {/* Collapsible Full Runtime Resources Cabin */}
-          <div className="op-card-recessed overflow-hidden">
+          {/* Full runtime resources */}
+          <div className="r51-card overflow-hidden">
             <button
               type="button"
               aria-expanded={resourcesOpen}
@@ -1279,12 +1269,7 @@ export const PerformancePanel = memo(function PerformancePanel({ refreshSignal =
               className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-[var(--op-hover)] sm:px-5"
             >
               <span className="flex items-center gap-2">
-                <span
-                  className="text-[12.5px] font-semibold"
-                  style={{ color: 'var(--op-text-1)' }}
-                >
-                  全部运行资源明细
-                </span>
+                <span className="r51-card-title">全部运行资源明细</span>
                 <span className="console-topbar-count">{resourceEntries.length} 项</span>
               </span>
               <span

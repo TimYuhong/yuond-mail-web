@@ -258,8 +258,8 @@ export function DeliveryTimingPanel({
   // 1. Legacy server without delivery, trend, or delivery metrics.
   if (!delivery && !hasWindowData) {
     return (
-      <section aria-label="投递与灵动岛耗时" className="op-card-recessed dt-panel dt-one-line">
-        <span className="dt-title">邮件投递与灵动岛耗时</span>
+      <section aria-label="投递与灵动岛耗时" className="r51-card dt-panel dt-one-line">
+        <span className="r51-card-title dt-title">邮件投递与灵动岛耗时</span>
         <span className="dt-note">当前服务端未返回投递耗时数据</span>
       </section>
     );
@@ -268,9 +268,9 @@ export function DeliveryTimingPanel({
   // 2. Delivery tracking disabled and no samples in current window.
   if (delivery && !delivery.enabled && !hasWindowData) {
     return (
-      <section aria-label="投递与灵动岛耗时" className="op-card-recessed dt-panel dt-one-line">
+      <section aria-label="投递与灵动岛耗时" className="r51-card dt-panel dt-one-line">
         <span className="dt-flex">
-          <span className="dt-title">邮件投递与灵动岛耗时</span>
+          <span className="r51-card-title dt-title">邮件投递与灵动岛耗时</span>
           <span className="dt-pill is-warn">
             <StatusDot tone="warn" label="未启用" className="text-[11px]" />
           </span>
@@ -303,10 +303,10 @@ export function DeliveryTimingPanel({
   // 3. Enabled but no windowed samples yet.
   if (delivery && !hasWindowData) {
     return (
-      <section aria-label="投递与灵动岛耗时" className="op-card dt-panel">
+      <section aria-label="投递与灵动岛耗时" className="r51-card dt-panel">
         <div className="dt-head">
           <div className="dt-flex">
-            <h3 className="dt-title">邮件投递与灵动岛耗时</h3>
+            <h3 className="r51-card-title dt-title">邮件投递与灵动岛耗时</h3>
             <span className="dt-pill is-accent">{windowTag}</span>
           </div>
           <span className="dt-pill">
@@ -321,10 +321,10 @@ export function DeliveryTimingPanel({
 
   // 4. Visual-first layout: Norm A EChartCard pair (lazy-loaded) + compact counts & collapsible drawers.
   return (
-    <section aria-label="投递与灵动岛耗时" className="op-card dt-panel">
+    <section aria-label="投递与灵动岛耗时" className="r51-card dt-panel">
       <div className="dt-head">
         <div className="dt-flex">
-          <h3 className="dt-title">邮件投递与灵动岛耗时</h3>
+          <h3 className="r51-card-title dt-title">邮件投递与灵动岛耗时</h3>
           <span className="dt-pill is-accent">{windowTag}</span>
         </div>
         {delivery ? (
@@ -341,8 +341,8 @@ export function DeliveryTimingPanel({
       <Suspense
         fallback={
           <div className="dt-charts-deck">
-            <Skeleton className="h-[326px] w-full rounded-[12px]" />
-            <Skeleton className="h-[326px] w-full rounded-[12px]" />
+            <Skeleton className="h-[326px] w-full rounded-[var(--ds-radius-dashboard)]" />
+            <Skeleton className="h-[326px] w-full rounded-[var(--ds-radius-dashboard)]" />
           </div>
         }
       >

@@ -304,29 +304,11 @@
   }
 
   .op-hero-aurora {
-    position: relative;
-    overflow: hidden;
-    border-radius: 12px;
-    background-color: var(--op-sheet) !important;
-    border: 1px solid var(--op-border) !important;
-    box-shadow: 0 1px 2px rgba(15, 17, 21, 0.04), 0 10px 26px -18px rgba(15, 17, 21, 0.14);
-    color: var(--op-text-1);
     transition: border-color 160ms ease, box-shadow 160ms ease;
   }
 
   .op-hero-aurora:hover {
     border-color: var(--op-border-strong) !important;
-    box-shadow: var(--ds-shadow-card-hover);
-  }
-
-  .dark .op-hero-aurora {
-    background-color: #141720 !important;
-    border-color: var(--op-obsidian-border) !important;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.6);
-  }
-
-  .op-hero-aurora > * {
-    position: relative;
   }
 
   .op-hero-pill {
@@ -941,9 +923,8 @@
   box-shadow: var(--op-shadow-sheet);
 }
 
-/* Enforce tabular-nums across tables, headings, badges and popovers */
+/* Tabular figures in tables and popovers. */
 [data-slot="table"],
-.ds-tabular-badge h3 + span,
 [data-slot="popover-content"] span[class*="rounded-full"] {
   font-variant-numeric: tabular-nums;
 }
@@ -1014,10 +995,6 @@
   container-type: inline-size;
   border-top: 1px solid var(--op-border-subtle);
   padding-top: var(--ds-space-2);
-}
-
-.overview-list > div + div {
-  border-top: 1px solid var(--op-border-subtle);
 }
 
 .overview-list .overview-ok > :last-child > :last-child {

@@ -83,7 +83,7 @@ export function TopbarProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const summary = useMemo(() => {
+  const { hasPageTopbar, hasActions, flush } = useMemo(() => {
     let flush = false;
     let hasActions = false;
     entries.forEach((entry) => {
@@ -97,6 +97,8 @@ export function TopbarProvider({ children }: { children: ReactNode }) {
     };
   }, [entries]);
 
+  // A route change normally unregisters one toolbar and registers another
+  // with identical slots. Don't invalidate the whole shell a second time.
   const value = useMemo<TopbarContextValue>(
     () => ({
       leftEl,
@@ -105,11 +107,11 @@ export function TopbarProvider({ children }: { children: ReactNode }) {
       setActionsSlot,
       register,
       unregister,
-      hasPageTopbar: summary.hasPageTopbar,
-      hasActions: summary.hasActions,
-      flush: summary.flush,
+      hasPageTopbar,
+      hasActions,
+      flush,
     }),
-    [leftEl, actionsEl, setLeftSlot, setActionsSlot, register, unregister, summary]
+    [leftEl, actionsEl, setLeftSlot, setActionsSlot, register, unregister, hasPageTopbar, hasActions, flush]
   );
 
   return <TopbarContext.Provider value={value}>{children}</TopbarContext.Provider>;

@@ -1,7 +1,8 @@
 .browser-performance {
-  padding: var(--ds-space-4);
+  padding: var(--perf-padding);
   font-size: var(--ds-font-sm);
   color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .browser-performance-title,
@@ -15,9 +16,14 @@
 
 .browser-performance h2,
 .browser-performance h3 {
-  font-weight: 600;
-  font-size: var(--ds-font-body);
   color: var(--ds-text-primary);
+}
+
+.browser-performance h3 {
+  border-top: 1px solid var(--ds-border-gridline);
+  padding-top: var(--ds-space-3);
+  font-size: var(--ds-font-body);
+  font-weight: 600;
 }
 
 .browser-performance h2 svg { color: var(--op-accent); }
@@ -30,32 +36,68 @@
   gap: var(--ds-space-3);
 }
 
-.browser-performance-stats {
-  padding: var(--ds-space-3);
-  border-radius: var(--ds-radius-inner);
-  background: var(--ds-surface-soft);
+.browser-performance .browser-performance-phases {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.browser-performance dl > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.browser-performance dt {
+  font-size: var(--ds-font-menu);
+  color: var(--ds-text-primary);
+  font-weight: 500;
+}
+
+.browser-performance dd {
+  margin-top: var(--ds-space-1);
 }
 
 .browser-performance-stats dd:first-of-type {
   color: var(--ds-text-primary);
   font-size: var(--ds-font-metric);
+  line-height: 1.35;
   font-weight: 600;
-  margin-block: var(--ds-space-1);
-  overflow-wrap: anywhere;
 }
 
-.browser-performance-routes dt { color: var(--ds-text-primary); }
-.browser-performance-routes dd { margin-top: var(--ds-space-1); }
+.browser-performance-detail {
+  border-top: 1px solid var(--ds-border-gridline);
+  padding-top: var(--ds-space-2);
+  line-height: 1.6;
+}
 
-@media (max-width: 48rem) {
-  .browser-performance dl { grid-template-columns: minmax(0, 1fr); }
-  .browser-performance dl div {
+.browser-performance-detail summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: var(--ds-space-1);
+  color: var(--ds-text-subtle);
+}
+
+.browser-performance-detail summary:hover { color: var(--op-accent); }
+.browser-performance-detail summary:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: 2px;
+  border-radius: var(--ds-radius-item);
+}
+
+/* Size by the panel width, including narrow workspaces with the sidebar open. */
+@container (max-width: 760px) {
+  .browser-performance .browser-performance-phases {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 640px) {
+  .browser-performance dl:not(.browser-performance-phases) { grid-template-columns: minmax(0, 1fr); }
+  .browser-performance dl:not(.browser-performance-phases) > div {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: var(--ds-space-1) var(--ds-space-2);
     flex-wrap: wrap;
   }
-  .browser-performance dd { overflow-wrap: anywhere; }
-  .browser-performance dd:nth-of-type(2) { flex-basis: 100%; }
+  .browser-performance dd { margin-top: 0; }
+  .browser-performance dd:nth-of-type(n + 2) { flex-basis: 100%; }
 }

@@ -60,13 +60,16 @@ function drive(items) {
   for (const item of items) item.label = '项目 ' + item.id;
   const original = window.fetch;
   const calls = window.calls = [];
+  let nextListId = 0;
   window.fetch = async (request, options) => {
     const url = new URL(request.url ?? request, location.href);
     const method = options?.method ?? request.method ?? 'GET';
     if (url.origin !== location.origin) throw Error('non-local request');
     if (query.has('live')) calls.push({ name: url.pathname.split('/').pop() });
     if (query.has('switch') && url.pathname.endsWith('/performance') && method === 'GET') {
-      return Response.json({ window: 300, metrics: {}, resources: {} });
+      return Response.json({ window: 300, metrics: {}, resources: {
+        idle_connected_mailboxes: 6, idle_total_mailboxes: 6, pg_pool_available: 4, pg_pool_size: 5,
+      } });
     }
     if (query.has('switch') && url.pathname.endsWith('/inbox') && method === 'GET') {
       return Response.json({ items: [], first_cursor: null, next_cursor: null });
@@ -75,7 +78,8 @@ function drive(items) {
       await window.holdAliases;
       options?.signal?.throwIfAborted();
     }
-    if (url.pathname.endsWith('/messages')) calls.push({ name: 'list', t: performance.now() });
+    const listId = url.pathname.endsWith('/messages') ? ++nextListId : null;
+    if (listId) calls.push({ name: 'list', listId, t: performance.now() });
     if (url.pathname.endsWith('/performance') && method === 'POST') {
       calls.push(JSON.parse(options.body));
       return new Response(null, { status: 204 });
@@ -92,7 +96,7 @@ function drive(items) {
       for (const item of data.items) item.note = item.label;
       return Response.json(data);
     }
-    if (url.pathname.endsWith('/messages')) calls.push({ name: 'response', t: performance.now() });
+    if (listId) calls.push({ name: 'response', listId, t: performance.now() });
     return res;
   };
   document.addEventListener('click', event => {
@@ -302,7 +306,10 @@ async function drawer(page) {
   const calls = await page.evaluate(() => window.calls);
   const index = calls.findIndex(c => c.name === 'click');
   assert.ok(index >= 0 && calls[index + 1]?.name === 'list', JSON.stringify(calls));
-  const elapsed = calls.slice(index + 1).find(c => c.name === 'response').t - calls[index].t;
+  // A background preview may finish between the click and the drawer response.
+  const response = calls.find(c => c.name === 'response' && c.listId === calls[index + 1].listId);
+  assert.ok(response, JSON.stringify(calls));
+  const elapsed = response.t - calls[index].t;
   const measured = calls.find(c => c.name === 'list_ms').ms;
   assert.ok(elapsed >= 350 && measured + 2 >= elapsed, JSON.stringify(calls));
   const state = await page.evaluate(() => {
@@ -363,6 +370,12 @@ async function liveMailbox(page) {
   assert.ok(await checkbox.isChecked());
   await checkbox.click();
   assert.ok(!await checkbox.isChecked());
+  await checkbox.press('Space');
+  assert.ok(await checkbox.isChecked());
+  await checkbox.press('Enter');
+  assert.ok(await checkbox.isChecked());
+  await checkbox.press('Space');
+  assert.ok(!await checkbox.isChecked());
 }
 
 async function switchLists(page) {
@@ -394,6 +407,7 @@ async function switchLists(page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await link('inbox').click();
   await ready('inbox').waitFor();
+  assert.equal(await page.evaluate(() => window.calls.filter(c => c.name === 'inbox').length), 1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await link('settings').click();
   await page.getByRole('tab', {name: '性能监控'}).click();
@@ -404,6 +418,16 @@ async function switchLists(page) {
   assert.match(details, /自用收藏 · 1 次/);
   assert.match(details, /收件箱 · 1 次/);
   assert.match(details, /帧间隔 P95/);
+  assert.match(details, /请求 [\d.]+ ms · 准备 [\d.]+ ms · 等帧 [\d.]+ ms/);
+  assert.equal(await panel.locator('.browser-performance-phases dt').count(), 4);
+  // With no cache sample, the two gauges should occupy the full desktop row.
+  const gauges = page.locator('.console-perf-ratios-grid');
+  await gauges.getByText('数据库连接池空闲率').waitFor();
+  assert.ok(await gauges.evaluate(grid => {
+    const [left, right] = [...grid.children].map(card => card.getBoundingClientRect());
+    return grid.childElementCount === 2 && Math.abs(left.width - right.width) < 1 &&
+      Math.abs(right.right - left.left - grid.clientWidth) < 1;
+  }));
   await panel.getByText('暂停采样').click();
   await panel.getByText('清空样本').click();
   assert.match(await panel.innerText(), /外部邮箱 · 0 次/);

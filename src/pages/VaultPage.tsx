@@ -325,55 +325,57 @@ const VaultMailboxTable = memo(function VaultMailboxTable({
   }, [expandedAliasId, closeLatestPreview]);
 
   return (
-    <Table id="vault-mailboxes" role="table" className="mail-table vault-table">
-      <TableHeader ref={headerRef}>
-        <TableRow>
-          <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
-            {selectAll}
-          </TableHead>
-          <TableHead className="mail-col-address">邮箱地址</TableHead>
-          <TableHead className="mail-col-note">用途</TableHead>
-          <TableHead className="mail-col-account">所属主号</TableHead>
-          <TableHead className="mail-col-count">邮件数</TableHead>
-          <TableHead className="mail-col-latest">最新来信</TableHead>
-          <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {initialLoading ? (
-          Array.from({ length: 5 }).map((_, i) => (
-            <TableRow key={i} className="mail-empty-row">
-              <TableCell colSpan={colSpan} className="px-5 py-3.5">
-                <Skeleton className="h-5 w-full" />
+    <div className="vault-table-frame">
+      <Table id="vault-mailboxes" role="table" className="mail-table vault-table">
+        <TableHeader ref={headerRef}>
+          <TableRow>
+            <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
+              {selectAll}
+            </TableHead>
+            <TableHead className="mail-col-address">邮箱地址</TableHead>
+            <TableHead className="mail-col-note">用途</TableHead>
+            <TableHead className="mail-col-account">所属主号</TableHead>
+            <TableHead className="mail-col-count">邮件数</TableHead>
+            <TableHead className="mail-col-latest">最新来信</TableHead>
+            <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {initialLoading ? (
+            Array.from({ length: 5 }).map((_, i) => (
+              <TableRow key={i} className="mail-empty-row">
+                <TableCell colSpan={colSpan} className="px-5 py-3.5">
+                  <Skeleton className="h-5 w-full" />
+                </TableCell>
+              </TableRow>
+            ))
+          ) : !renderedItems.length ? (
+            <TableRow className="mail-empty-row">
+              <TableCell
+                colSpan={colSpan}
+                className="py-14 text-center text-[13px] text-[var(--op-text-3)]"
+              >
+                {children}
               </TableCell>
             </TableRow>
-          ))
-        ) : !renderedItems.length ? (
-          <TableRow className="mail-empty-row">
-            <TableCell
-              colSpan={colSpan}
-              className="py-14 text-center text-[13px] text-[var(--op-text-3)]"
-            >
-              {children}
-            </TableCell>
-          </TableRow>
-        ) : (
-          renderedItems.map((item, index) => (
-            <Fragment key={item.id}>
-              <VaultMailboxRow
-                initialBatch={index < VAULT_BATCH}
-                {...actions} item={item} checked={selectedIds.has(item.id)}
-                reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
-                deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}
-                expanded={expandedAliasId === item.id} unread={vaultItemUnread(item, byAlias)}
-                toggleLatestPreview={toggleLatestPreview}
-              />
-              {renderPreview(item, deletingIds?.has(item.id))}
-            </Fragment>
-          ))
-        )}
-      </TableBody>
-    </Table>
+          ) : (
+            renderedItems.map((item, index) => (
+              <Fragment key={item.id}>
+                <VaultMailboxRow
+                  initialBatch={index < VAULT_BATCH}
+                  {...actions} item={item} checked={selectedIds.has(item.id)}
+                  reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
+                  deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}
+                  expanded={expandedAliasId === item.id} unread={vaultItemUnread(item, byAlias)}
+                  toggleLatestPreview={toggleLatestPreview}
+                />
+                {renderPreview(item, deletingIds?.has(item.id))}
+              </Fragment>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </div>
   );
 });
 

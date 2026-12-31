@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import {
-  browserSamples, clearBrowserSamples, mountBrowserSampling, setBrowserSampling,
+  browserSamples, clearBrowserSamples, mountBrowserSampling, samplePreview, setBrowserSampling, startListRead,
 } from '../src/lib/browserPerformance.ts';
 
 function fixture(t: TestContext, supported = true) {
@@ -59,6 +59,9 @@ function fixture(t: TestContext, supported = true) {
   return {
     clock, timers, frames, cleanup,
     interact() { doc.dispatchEvent(new Event('pointerover')); },
+    touch() { doc.dispatchEvent(Object.assign(new Event('pointerover'), { pointerType: 'touch' })); },
+    keydown() { doc.dispatchEvent(new Event('keydown')); },
+    scroll() { doc.dispatchEvent(new Event('scroll')); },
     frame(ms = 16) {
       time += ms;
       const list = [...frames.values()];
@@ -178,4 +181,63 @@ test('unsupported heap and long task APIs are distinct from zero measurements', 
   const latest = browserSamples();
   assert.equal(latest.heap, null);
   assert.equal(latest.longTasksSupported, false);
+});
+
+test('preview follows the actual toggle and does not count its scroll or hover as new interactions', t => {
+  const f = fixture(t);
+  f.touch();
+  assert.equal(f.frames.size, 0);
+  f.interact();
+  f.frame();
+  f.frame(14);
+  samplePreview();
+  f.frame();
+  f.scroll();
+  f.frame(22);
+  f.interact();
+  f.keydown();
+  samplePreview();
+  f.frame(24);
+  f.frame(300);
+  assert.equal(f.frames.size, 0);
+  f.scroll();
+  f.frame();
+  f.frame(33);
+  assert.deepEqual(browserSamples().interactions, {
+    hover: [14], preview: [16, 22, 24, 300], scroll: [33], navigation: [],
+  });
+  clearBrowserSamples();
+  assert.deepEqual(browserSamples().interactions.preview, []);
+  setBrowserSampling(false);
+  samplePreview();
+  assert.equal(f.frames.size, 0);
+});
+
+test('slow paint remains visible and is separate from the successful list read', t => {
+  const f = fixture(t);
+  f.click('aliases');
+  const stale = startListRead('aliases');
+  f.click('inbox');
+  assert.equal(startListRead('vault'), undefined);
+  f.frame(10);
+  const finish = startListRead('inbox');
+  f.frame(80);
+  stale?.();
+  f.frame(12);
+  finish?.();
+  f.frame(25);
+  f.commit('inbox');
+  f.frame(16);
+  f.frame(1000);
+  const view = browserSamples();
+  assert.deepEqual(view.latest, { inbox: { request: 92, prepare: 35, paint: 1016 } });
+  assert.deepEqual(view.routes.inbox, [1143]);
+  assert.equal(view.interactions.navigation.at(-1), 1000);
+  f.click('vault');
+  f.commit('vault');
+  f.frame();
+  f.frame();
+  assert.equal(browserSamples().latest.vault?.request, null);
+  clearBrowserSamples();
+  assert.deepEqual(browserSamples().latest, {});
 });

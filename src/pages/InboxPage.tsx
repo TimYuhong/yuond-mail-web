@@ -68,14 +68,16 @@ function History() {
   const vault = useVaultUnread();
   const { result, pending, crossing, switching, error, news, busy, filter, toggle, scopeVersion,
     modify, reload, turn, retry, transitionKey, current, select, write, markHistory, remember } = useInboxHistory();
-  const [mobile, setMobile] = useState(false);
+  const [media] = useState(() => typeof window !== 'undefined'
+    ? window.matchMedia('(max-width: 767px), (max-width: 1023px) and (max-height: 500px)') : null);
+  const [mobile, setMobile] = useState(media?.matches ?? false);
   useLayoutEffect(() => {
-    const media = window.matchMedia('(max-width: 767px), (max-width: 1023px) and (max-height: 500px)');
+    if (!media) return;
     const sync = () => setMobile(media.matches);
     sync();
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
-  }, []);
+  }, [media]);
   const reading = !!current && mobile;
   const [accounts, setAccounts] = useState<Account[]>(() => api.peekDirectory().accounts ?? []);
   const [directoryError, setDirectoryError] = useState(false);
@@ -92,7 +94,9 @@ function History() {
   useLayoutEffect(() => {
     const panel = list.current;
     if (!panel || !committed) return;
-    if (committed.resume) panel.scrollTop = committed.resume.top;
+    // A new history viewport already starts at 0. Setting it again forces
+    // layout for all 30 just-mounted rows before the browser can paint.
+    if (committed.resume?.top) panel.scrollTop = committed.resume.top;
     if (!committed.step) return;
     const button = panel.querySelector<HTMLElement>('[data-selected] .op-notice-open');
     if (!button) return;
