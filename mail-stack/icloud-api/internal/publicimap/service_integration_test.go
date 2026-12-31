@@ -17,12 +17,20 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"icloud-api/internal/domain"
+	"icloud-api/internal/events"
 	"icloud-api/internal/inbox"
 	"icloud-api/internal/secure"
 	"icloud-api/internal/store"
 )
 
 func TestIMAPSViewerReadFlags(t *testing.T) {
+	t.Run("standalone", func(t *testing.T) { testViewerFlags(t, nil) })
+	t.Run("events", func(t *testing.T) {
+		testViewerFlags(t, &idleSource{Hub: events.NewHub(1, 1), armed: make(chan struct{}, 1)})
+	})
+}
+
+func testViewerFlags(t *testing.T, source *idleSource) {
 	path := filepath.Join(t.TempDir(), "viewer.db")
 	writer, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -39,7 +47,7 @@ func TestIMAPSViewerReadFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = state.Close() })
-	db, _, service, _, alias, credentials := startIMAPV2Fixture(t, state)
+	db, _, service, _, alias, credentials := startIMAPV2Fixture(t, state, source)
 	messages, err := db.ListArchivedMailboxMessages(t.Context(), alias.ID)
 	if err != nil || len(messages) != 2 {
 		t.Fatalf("fixture: %v", err)
@@ -103,11 +111,25 @@ func TestIMAPSViewerReadFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if source != nil {
+		// Wait for the initial SELECT -> IDLE snapshot to finish. The
+		// following update must wake the event loop, not race the snapshot.
+		select {
+		case <-source.armed:
+		case <-time.After(4 * time.Second):
+			t.Fatal("IDLE subscription not active")
+		}
+	}
 	if _, err := writer.Exec("INSERT INTO read_messages VALUES (?,?)", alias.ID, messages[1].ID); err != nil {
 		t.Fatal(err)
 	}
+	committed := time.Now()
+	if source != nil {
+		source.PublishFlags(map[int64]struct{}{alias.ID: {}})
+	}
 	select {
 	case update := <-updates:
+		t.Logf("SQLite commit to IMAPS flags: %s", time.Since(committed))
 		if update == nil || update.UID != 2 || !slices.Contains(update.Flags, imap.FlagSeen) {
 			t.Fatalf("IDLE flags: %#v", update)
 		}
@@ -129,7 +151,7 @@ func TestIMAPSViewerReadFlags(t *testing.T) {
 }
 
 func TestIMAPSReadOnlyMailboxPasswordLoginFetchIdleAndRotation(t *testing.T) {
-	db, cipher, service, account, alias, credentials := startIMAPV2Fixture(t, nil)
+	db, cipher, service, account, alias, credentials := startIMAPV2Fixture(t, nil, nil)
 	client := dialIMAPV2Client(t, service.Address(), nil)
 	defer client.Close()
 	if err := client.Login(alias.Address, credentials.IMAPPassword).Wait(); err != nil {
@@ -270,7 +292,7 @@ func TestIMAPSReadOnlyMailboxPasswordLoginFetchIdleAndRotation(t *testing.T) {
 }
 
 func TestIMAPSXOAUTH2LoginAndRotationInvalidation(t *testing.T) {
-	db, cipher, service, _, alias, credentials := startIMAPV2Fixture(t, nil)
+	db, cipher, service, _, alias, credentials := startIMAPV2Fixture(t, nil, nil)
 	now := time.Now().UTC()
 	accessToken, err := cipher.IssueAliasAccessToken(
 		alias.ID, alias.CredentialVersion, alias.RefreshTokenHash, now.Add(time.Hour),
@@ -332,7 +354,7 @@ func (*xoauth2TestClient) Next([]byte) ([]byte, error) {
 }
 
 func startIMAPV2Fixture(
-	t *testing.T, state *sql.DB,
+	t *testing.T, state *sql.DB, source *idleSource,
 ) (*store.Store, *secure.Cipher, *Service, domain.Account, domain.Alias, domain.AliasCredentials) {
 	t.Helper()
 	ctx := context.Background()
@@ -405,6 +427,9 @@ func startIMAPV2Fixture(
 		t.Fatal(err)
 	}
 	service.SetReadState(state)
+	if source != nil {
+		service.SetMailboxEvents(source)
+	}
 	if err := service.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}

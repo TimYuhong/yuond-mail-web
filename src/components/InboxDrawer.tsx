@@ -1,3 +1,4 @@
+import './inbox-drawer-content.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { ArrowLeft, MailOpen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';

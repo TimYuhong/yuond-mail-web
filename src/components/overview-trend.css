@@ -112,6 +112,11 @@
   margin: 8px 0;
 }
 
+/* The placeholder represents the same bar area and tick labels. */
+.ov-trend .ov-trend-readout + .ov-trend-state[role="status"] {
+  min-height: calc(clamp(96px, 7.4vw, 104px) + 43px);
+}
+
 .ov-trend-total {
   display: inline-flex;
   flex-wrap: wrap;
@@ -403,7 +408,8 @@
 
 .ov-trend-skel-total {
   width: 120px;
-  height: 27px;
+  font-size: 27px;
+  height: 1.15em;
 }
 
 .ov-trend-skel-picked {
@@ -448,7 +454,7 @@
     padding: 5px 14px;
   }
 
-  .ov-trend-total b {
+  .ov-trend-total b, .ov-trend-skel-total {
     font-size: 25px;
   }
 

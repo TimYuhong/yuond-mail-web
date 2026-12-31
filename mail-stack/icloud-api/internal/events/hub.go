@@ -42,6 +42,7 @@ func (s *Subscription) Close() {
 type Hub struct {
 	mu                     sync.Mutex
 	groups                 map[int64]map[*Subscription]struct{}
+	mailboxes              map[int64]map[chan struct{}]struct{}
 	max, perAlias, clients int
 	dropped, liveDropped   uint64
 	seen                   map[int64]struct{}
@@ -50,7 +51,49 @@ type Hub struct {
 }
 
 func NewHub(max, perAlias int) *Hub {
-	return &Hub{max: max, perAlias: perAlias, groups: make(map[int64]map[*Subscription]struct{}), seen: make(map[int64]struct{})}
+	return &Hub{
+		max: max, perAlias: perAlias, groups: make(map[int64]map[*Subscription]struct{}),
+		mailboxes: make(map[int64]map[chan struct{}]struct{}), seen: make(map[int64]struct{}),
+	}
+}
+
+// WatchMailbox coalesces invalidations for an authenticated IMAP session.
+// One pending wake is enough: the client always rereads the authoritative
+// mailbox. No content is shared and IMAP does not consume SSE client slots.
+func (h *Hub) WatchMailbox(alias int64) (<-chan struct{}, func()) {
+	if alias <= 0 {
+		return nil, nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.mailboxes[alias] == nil {
+		h.mailboxes[alias] = make(map[chan struct{}]struct{})
+	}
+	wake := make(chan struct{}, 1)
+	h.mailboxes[alias][wake] = struct{}{}
+	return wake, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.mailboxes[alias], wake)
+		if len(h.mailboxes[alias]) == 0 {
+			delete(h.mailboxes, alias)
+		}
+	}
+}
+
+func (h *Hub) HasMailboxWatchers() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.mailboxes) > 0
+}
+
+func (h *Hub) wakeMailbox(alias int64) {
+	for wake := range h.mailboxes[alias] {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Alias zero receives only the coarse admin stream. Negative IDs are invalid.
@@ -113,9 +156,17 @@ func (h *Hub) Calibrate() {
 	for id := range h.groups {
 		h.offer(id, Signal{Kind: "change", Queued: time.Now()})
 	}
+	for id := range h.mailboxes {
+		if len(h.groups[id]) == 0 {
+			h.wakeMailbox(id)
+		}
+	}
 }
 
 func (h *Hub) offer(alias int64, e Signal) {
+	if alias > 0 {
+		h.wakeMailbox(alias)
+	}
 	for s := range h.groups[alias] {
 		select {
 		case s.queue <- e:

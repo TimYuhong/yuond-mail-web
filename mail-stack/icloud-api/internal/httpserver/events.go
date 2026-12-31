@@ -121,6 +121,19 @@ func (s *Server) StartEvents(parent context.Context) (func(), error) {
 	return func() { cancel(); stopIdle(); stopConsumer() }, nil
 }
 
+// The public IMAP service shares the committed event stream, not SSE
+// authorization or quotas. Standalone installations keep polling.
+func (s *Server) WatchMailbox(alias int64) (<-chan struct{}, func()) {
+	if s.next == nil || s.next.events.hub == nil || s.next.events.worker == nil {
+		return nil, nil
+	}
+	return s.next.events.hub.WatchMailbox(alias)
+}
+
+func (s *Server) MailboxEventsOnline() bool {
+	return s.next != nil && s.next.events.worker.Online()
+}
+
 func (s *Server) relayIdle(mailbox string) (bool, string) {
 	if s.next == nil || s.next.events.idle == nil {
 		return false, ""
@@ -148,14 +161,15 @@ func (s *Server) notifyNext(address string) {
 	}
 	h := s.next.events.hub
 	global, local, _, _ := h.Stats()
-	if global+local == 0 {
+	targeted := local > 0 || h.HasMailboxWatchers()
+	if global == 0 && !targeted {
 		return
 	}
 	if address == "" {
 		h.Calibrate()
 		return
 	}
-	if local == 0 {
+	if !targeted {
 		h.Publish(events.Signal{Kind: "change"})
 		return
 	}

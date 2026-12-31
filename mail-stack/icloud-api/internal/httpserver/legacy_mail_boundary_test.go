@@ -176,6 +176,44 @@ func TestLegacyMailEndpointsEnforceSyncFreshnessBoundary(t *testing.T) {
 	}
 }
 
+func TestLegacyMailUnchangedPollKeepsFreshnessWithoutChangingConsumptionStamp(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 13, 4, 35, 0, 0, time.UTC)
+	last := now.Add(-100 * time.Second)
+	fixture := newLegacyMailBoundaryFixture(t, now, last, last)
+	fixture.env.server.cfg.PollInterval = 10 * time.Second
+	fixture.env.server.cfg.SyncTimeout = 70 * time.Second
+	db := fixture.env.store
+	if err := db.SetAccountSyncStatus(ctx, fixture.account.ID, domain.SyncStatusOK, "", &last); err != nil {
+		t.Fatal(err)
+	}
+	account, err := db.GetAccount(ctx, fixture.account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !db.RecordUnchangedMailboxPoll(account, last.Add(30*time.Second)) {
+		t.Fatal("could not record successful poll")
+	}
+	if r := fixture.latest(t, fixture.rawKey); r.Code != http.StatusOK {
+		t.Fatalf("a fresh check should cover a subsequent slow poll, got %d", r.Code)
+	}
+	if r := fixture.recent(t); r.Code != http.StatusOK {
+		t.Fatalf("consumption must use the persisted timestamp, got %d", r.Code)
+	}
+	fixture.assertConsumptionState(t, 1, 1)
+	fixture.env.server.now = func() time.Time { return now.Add(21 * time.Second) }
+	if r := fixture.latest(t, fixture.rawKey); r.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expired check trusted, got %d", r.Code)
+	}
+	fixture.env.server.now = func() time.Time { return now }
+	if err := db.SetAccountSyncStatus(ctx, account.ID, domain.SyncStatusOK, "", &last); err != nil {
+		t.Fatal(err)
+	}
+	if r := fixture.latest(t, fixture.rawKey); r.Code != http.StatusServiceUnavailable {
+		t.Fatalf("check for superseded account version trusted, got %d", r.Code)
+	}
+}
+
 func TestLegacyMailAPIKeyRotationInvalidatesOldKeyAndDirectLink(t *testing.T) {
 	now := time.Date(2026, 8, 13, 4, 40, 0, 0, time.UTC)
 	fixture := newLegacyMailBoundaryFixture(t, now, now, now.Add(-time.Minute))

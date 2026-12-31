@@ -13,6 +13,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	imap "github.com/emersion/go-imap/v2"
@@ -31,7 +32,13 @@ type Repository interface {
 	OpenArchivedContent(domain.ArchivedMailboxMessage) (*os.File, error)
 }
 
+type MailboxEvents interface {
+	WatchMailbox(alias int64) (<-chan struct{}, func())
+	MailboxEventsOnline() bool
+}
+
 type Session struct {
+	idleMu sync.Mutex // on EOF the IMAP library can close before IDLE unwinds
 	repo   Repository
 	cipher *secure.Cipher
 	now    func() time.Time
@@ -41,6 +48,7 @@ type Session struct {
 	selected          bool
 	messages          []domain.ArchivedMailboxMessage
 	state             *sql.DB
+	events            MailboxEvents
 	seen              map[int64]bool // last flags sent to this selected mailbox
 }
 
@@ -52,6 +60,8 @@ func NewSession(repo Repository, cipher *secure.Cipher) *Session {
 }
 
 func (s *Session) Close() error {
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
 	s.binding = domain.MailboxBinding{}
 	s.credentialVersion = 0
 	s.messages = nil
@@ -588,17 +598,55 @@ func (s *Session) Poll(writer *imapserver.UpdateWriter, _ bool) error {
 }
 
 func (s *Session) Idle(writer *imapserver.UpdateWriter, stop <-chan struct{}) error {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stop:
-			return nil
-		case <-ticker.C:
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
+	if !s.selected {
+		<-stop
+		return nil
+	}
+	var wake <-chan struct{}
+	if s.events != nil {
+		var unsubscribe func()
+		wake, unsubscribe = s.events.WatchMailbox(s.binding.Alias.ID)
+		if wake != nil {
+			defer unsubscribe()
+			// Subscribe before taking a snapshot to close the SELECT -> IDLE
+			// race. Poll reauthorizes the binding before sending any updates.
 			if err := s.Poll(writer, true); err != nil {
 				return err
 			}
 		}
+	}
+	interval := func() time.Duration {
+		if wake != nil && s.events.MailboxEventsOnline() {
+			return 15 * time.Second // reconcile external writes and missed events
+		}
+		return time.Second
+	}
+	timer := time.NewTimer(interval())
+	defer timer.Stop()
+	for {
+		select {
+		case <-stop:
+			return nil
+		case <-wake:
+			// Batch a burst without postponing updates under sustained load.
+			timer.Reset(20 * time.Millisecond)
+			select {
+			case <-stop:
+				return nil
+			case <-timer.C:
+			}
+			select {
+			case <-wake:
+			default:
+			}
+		case <-timer.C:
+		}
+		if err := s.Poll(writer, true); err != nil {
+			return err
+		}
+		timer.Reset(interval())
 	}
 }
 

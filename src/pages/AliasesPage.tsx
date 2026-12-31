@@ -127,6 +127,39 @@ type AliasResult =
 const EMPTY_ITEMS: AliasItem[] = [];
 const warmupAliasId = (item: AliasItem) => item.id;
 
+// Keep every address in the page searchable and every row keyboard navigable.
+// Mount secondary controls shortly before their row enters the scrollport.
+function AliasRows({ panel, items, children }: {
+  panel: React.RefObject<HTMLDivElement | null>;
+  items: AliasItem[];
+  children: (ready: (index: number) => boolean) => React.ReactNode;
+}) {
+  const [initial] = useState(() => {
+    if (typeof IntersectionObserver === 'undefined') return PAGE_SIZE;
+    const rowHeight = window.innerWidth < 768 ? 100 : 50;
+    return Math.max(10, Math.ceil((window.innerHeight - 100) / rowHeight));
+  });
+  const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
+  useEffect(() => {
+    if (initial >= items.length || !panel.current) return;
+    // The table itself grows with its rows. Desktop scrolls the workspace,
+    // narrow layouts scroll the document. Observe only the visible window.
+    const main = panel.current.closest('main');
+    const root = main && getComputedStyle(main).overflowY === 'auto' ? main : null;
+    const rows = Array.from(panel.current.querySelectorAll('tr[data-alias-row]'));
+    const observer = new IntersectionObserver(entries => {
+      const entering = entries.filter(entry => entry.isIntersecting);
+      if (!entering.length) return;
+      for (const entry of entering) observer.unobserve(entry.target);
+      const indices = entering.map(entry => rows.indexOf(entry.target));
+      setRevealed(previous => indices.every(i => previous.has(i)) ? previous : new Set([...previous, ...indices]));
+    }, { root, rootMargin: '160px 0px' });
+    rows.slice(initial).forEach(row => observer.observe(row));
+    return () => observer.disconnect();
+  }, [items, initial, panel]);
+  return children(index => index < initial || revealed.has(index));
+}
+
 interface BatchProgress {
   label: string;
   completed: number;
@@ -155,7 +188,7 @@ interface AliasRowActions {
 }
 
 const AliasMailboxRow = memo(function AliasMailboxRow({
-  item, checked, deleting, expanded, unread, acctLabel, busyBatch, actions,
+  item, checked, deleting, expanded, unread, acctLabel, busyBatch, actions, ready,
 }: {
   item: AliasItem;
   checked: boolean;
@@ -165,58 +198,50 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
   acctLabel: string;
   busyBatch: boolean;
   actions: React.RefObject<AliasRowActions>;
+  ready: boolean;
 }) {
-  const latestTime = formatShortTime(item.latest_received_at);
-  const imapReady = hasImapCredentials(item);
-  const legacyReady = hasLegacyDirectLink(item);
-  const PreviewIcon = expanded ? EyeOff : Eye;
-  return (
-    <TableRow
-      inert={deleting}
-      tabIndex={0}
-      onKeyDown={(event) => actions.current.handleListKeyDown(event, item)}
-      onClick={(event) => {
-        if (busyBatch || !shouldToggleMailPreview(event)) return;
-        event.currentTarget.focus({ preventScroll: true });
-        actions.current.toggleLatestPreview(item, event.currentTarget);
-      }}
-      aria-label={`邮箱 ${item.address}`}
-      data-alias-row={item.id}
-      data-expanded={expanded || undefined}
-      data-preview-disabled={!deleting && busyBatch ? 'true' : undefined}
-      data-state={checked ? 'selected' : undefined}
-      data-unread={unread > 0 ? 'true' : undefined}
-    >
-    <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
-      onChange={checked => actions.current.toggleOne(item.id, checked)} />
-    <TableCell className="mail-col-address">
-      <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
-    </TableCell>
-    <TableCell className="mail-col-account">
-      <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
-      <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
-    </TableCell>
-    <TableCell className="mail-col-created mail-col-time">
-      {formatShortTime(item.created_at)}
-    </TableCell>
-    <TableCell className="mail-col-accessed mail-col-time">
-      {formatShortTime(item.last_accessed_at)}
-    </TableCell>
-    <TableCell className="mail-col-latest mail-col-time">
-      {latestTime}
-    </TableCell>
-    <TableCell className="mail-col-status">
-      <SyncStatusBadge
-        enabled={item.enabled}
-        status={item.last_sync_status}
-        error={item.last_sync_error}
-      />
-    </TableCell>
-    <TableCell className="mail-col-actions pr-4 sm:pr-5">
-      <div className="mail-actions">
+  const [engaged, setEngaged] = useState(false);
+  const pending = !ready && !engaged && !expanded;
+  const activate = pending ? () => setEngaged(true) : undefined;
+  const details = useMemo(() => {
+    const latestTime = formatShortTime(item.latest_received_at);
+    return (
+      <>
+        <TableCell className="mail-col-address">
+          <EmailAddressCell address={item.address} label={item.label} unread={unread} onCopy={address => actions.current.copyAddress(address)} />
+        </TableCell>
+        <TableCell className="mail-col-account">
+          <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
+          <span className="alias-inline-time text-[11.5px] tabular-nums text-[var(--op-text-3)]">{latestTime}</span>
+        </TableCell>
+        <TableCell className="mail-col-created mail-col-time">
+          {formatShortTime(item.created_at)}
+        </TableCell>
+        <TableCell className="mail-col-accessed mail-col-time">
+          {formatShortTime(item.last_accessed_at)}
+        </TableCell>
+        <TableCell className="mail-col-latest mail-col-time">
+          {latestTime}
+        </TableCell>
+        <TableCell className="mail-col-status">
+          <SyncStatusBadge
+            enabled={item.enabled}
+            status={item.last_sync_status}
+            error={item.last_sync_error}
+          />
+        </TableCell>
+      </>
+    );
+  }, [item, acctLabel, unread, actions]);
+
+  const controls = useMemo(() => {
+    const preview = <MailboxPreviewButton key="preview" layout="alias" rowId={item.id} aliasId={item.id}
+      expanded={expanded} onToggle={(button) => actions.current.toggleLatestPreview(item, button)} />;
+    if (pending) return <>{preview}</>;
+    return (
+      <>
         <MailboxReadButton layout="alias" unread={unread} onClick={() => actions.current.openInbox(item.address, false)} />
-        <MailboxPreviewButton layout="alias" rowId={item.id} aliasId={item.id}
-          expanded={expanded} onToggle={(button) => actions.current.toggleLatestPreview(item, button)} />
+        {preview}
 
         <MailboxOtpButton key={item.address} resolveValue={() => actions.current.resolveOtpCopy(item)} />
         <ImapCopyButton key={`imap-${item.address}`} item={item} />
@@ -230,7 +255,7 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
                 const trigger = document.getElementById(`alias-more-${item.id}`);
                 if (trigger) actions.current.toggleLatestPreview(item, trigger);
               }}>
-                <MorphIcon icon={PreviewIcon} size={14} className="size-3.5" strokeWidth={1.7} />
+                <MorphIcon icon={expanded ? EyeOff : Eye} size={14} className="size-3.5" strokeWidth={1.7} />
                 {expanded ? '收起最新来信' : '预览最新来信'}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => actions.current.handleCopyOtp(item)}>
@@ -246,13 +271,13 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
                 移入自用收藏
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              {imapReady ? (
+              {hasImapCredentials(item) ? (
                 <DropdownMenuItem onClick={() => actions.current.handleCopyImap(item)}>
                   <KeyRound className="size-3.5" strokeWidth={1.7} />
                   复制 IMAP 格式
                 </DropdownMenuItem>
               ) : null}
-              {legacyReady ? (
+              {hasLegacyDirectLink(item) ? (
                 <DropdownMenuItem
                   onClick={() =>
                     actions.current.copyWithFeedback(
@@ -299,8 +324,37 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
             </>
           )}
         </MailRowMenu>
-      </div>
-    </TableCell>
+      </>
+    );
+  }, [item, expanded, unread, acctLabel, actions, pending]);
+
+  return (
+    <TableRow
+      inert={deleting}
+      tabIndex={0}
+      onFocus={activate}
+      onPointerEnter={activate}
+      onKeyDown={(event) => actions.current.handleListKeyDown(event, item)}
+      onClick={(event) => {
+        if (busyBatch || !shouldToggleMailPreview(event)) return;
+        event.currentTarget.focus({ preventScroll: true });
+        actions.current.toggleLatestPreview(item, event.currentTarget);
+      }}
+      aria-label={`邮箱 ${item.address}`}
+      data-alias-row={item.id}
+      data-expanded={expanded || undefined}
+      data-preview-disabled={!deleting && busyBatch ? 'true' : undefined}
+      data-state={checked ? 'selected' : undefined}
+      data-unread={unread > 0 ? 'true' : undefined}
+    >
+      <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
+        onChange={checked => actions.current.toggleOne(item.id, checked)} />
+      {details}
+      <TableCell className="mail-col-actions pr-4 sm:pr-5">
+        <div className="mail-actions">
+          {controls}
+        </div>
+      </TableCell>
     </TableRow>
   );
 });
@@ -311,7 +365,7 @@ export function AliasesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [initialParams] = useState(() => parseAliasSearchParams(searchParams));
   const reducedMotion = usePrefersReducedMotion();
-  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen } = useAuthCore();
+  const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen, sseConnected } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>(() => api.peekDirectory().accounts ?? []);
   const [request, setRequest] = useState<AliasRequest>({
@@ -321,6 +375,7 @@ export function AliasesPage() {
     page: initialParams.page,
   });
   const [result, setResult] = useState<AliasResult | null>(null);
+  const initialRequest = useRef(request);
   const { accountId: acctIdNum, query: activeQuery, filter: quickFilter, page } = request;
   const scoped = result?.sessionGen === sessionGen ? result : null;
   const current = scoped?.request === request ? scoped : null;
@@ -382,13 +437,48 @@ export function AliasesPage() {
     };
   }, [sessionGen, accountRevision]);
 
-  const unreadKey = useMemo(() => JSON.stringify(
-    Object.entries(unreadMap).filter(([, entry]) => entry.unread > 0)
-      .map(([address, entry]) => [address, entry.unread])
-  ), [unreadMap]);
+  // The summary covers all external addresses. On the unfiltered list it
+  // supplies the exact badge and tab counts without fetching 30 rows again.
+  // A changed off-page address can affect a filtered result or its membership.
+  const summary = useMemo(() => Object.entries(unreadMap).filter(([, entry]) => entry.unread > 0), [unreadMap]);
+  const fullList = quickFilter === 'all' && !activeQuery && acctIdNum === null;
+  const unreadKey = useMemo(() => fullList && sseConnected ? '' : JSON.stringify(summary.map(
+    ([address, entry]) => [address, entry.unread]
+  )), [summary, fullList, sseConnected]);
+  const lastSummary = useRef(unreadMap);
+  useLayoutEffect(() => {
+    if (lastSummary.current === unreadMap) return;
+    lastSummary.current = unreadMap;
+    if (!fullList || !data) return;
+    setResult(prev => {
+      if (!prev || !('data' in prev) || prev.request !== request || prev.sessionGen !== sessionGen) return prev;
+      const { items, counts } = prev.data;
+      if (!counts || summary.length > counts.all) return prev;
+      const next = items.map(item => {
+        const unread = unreadMap[item.address.toLowerCase()]?.unread ?? 0;
+        return unread === item.unread ? item : { ...item, unread };
+      });
+      if (counts.unread === summary.length && next.every((row, i) => row === items[i])) return prev;
+      return { ...prev, data: { ...prev.data, items: next, counts: { ...counts, unread: summary.length } } };
+    });
+  }, [fullList, unreadMap, summary, data, request, sessionGen]);
   const reading = Boolean(inboxTarget);
   useAliasMailRefresh(visibleItems, async () => { await reloadRef.current?.(); }, {
     request, unreadKey, paused: reading || loading || refreshing, interrupted: reading && refreshing,
+    applyDelivery(address, event) {
+      if (!fullList || !visibleItems.some(item => item.id === event.alias_id &&
+          item.account_id === event.account_id && item.address.toLowerCase() === address)) return false;
+      setResult(prev => {
+        if (!prev || !('data' in prev) || prev.request !== request || prev.sessionGen !== sessionGen) return prev;
+        const items = prev.data.items.map(item => {
+          if (item.id !== event.alias_id || item.address.toLowerCase() !== address ||
+              Date.parse(item.latest_received_at || '') >= event.received_ms) return item;
+          return { ...item, latest_received_at: new Date(event.received_ms).toISOString() };
+        });
+        return { ...prev, data: { ...prev.data, items } };
+      });
+      return true;
+    },
   });
   useLayoutEffect(() => {
     // A silent request started before the drawer opened must not move the active row.
@@ -417,6 +507,7 @@ export function AliasesPage() {
       try {
         setRefreshing(silent);
         const aliases = await api.listAliases({
+          reuse: !silent && request === initialRequest.current,
           signal: controller.signal,
           filter: request.filter,
           accountId: request.accountId,
@@ -1416,20 +1507,22 @@ export function AliasesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                paintedItems.map((item) => {
-                  const checked = selectedIds.has(item.id);
-                  const unread = warmupUnread(item);
-                  const acct = accountMap.get(item.account_id);
-                  const acctLabel = formatAccountDisplay(acct, item.account_email);
-                  const expanded = !retaining && expandedAliasId === item.id;
-                  return (
-                    <Fragment key={item.id}>
-                      <AliasMailboxRow item={item} checked={checked} unread={unread} acctLabel={acctLabel}
-                        deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
-                      {!retaining && renderPreview(item, deletingIds?.has(item.id))}
-                    </Fragment>
-                  );
-                })
+                <AliasRows panel={tablePanel} items={paintedItems}>
+                  {actionsReady => paintedItems.map((item, index) => {
+                    const checked = selectedIds.has(item.id);
+                    const unread = warmupUnread(item);
+                    const acct = accountMap.get(item.account_id);
+                    const acctLabel = formatAccountDisplay(acct, item.account_email);
+                    const expanded = !retaining && expandedAliasId === item.id;
+                    return (
+                      <Fragment key={item.id}>
+                        <AliasMailboxRow item={item} ready={actionsReady(index)} checked={checked} unread={unread} acctLabel={acctLabel}
+                          deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch} expanded={expanded} actions={rowActions} />
+                        {!retaining && renderPreview(item, deletingIds?.has(item.id))}
+                      </Fragment>
+                    );
+                  })}
+                </AliasRows>
               )}
             </TableBody>
           </Table>

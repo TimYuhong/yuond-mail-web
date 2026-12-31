@@ -23,6 +23,7 @@ type Service struct {
 	server  *imapserver.Server
 	tls     *tls.Config
 	state   *sql.DB
+	events  MailboxEvents
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -47,6 +48,7 @@ func NewService(repo Repository, cipher *secure.Cipher, tlsConfig *tls.Config, l
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			session := NewSession(repo, cipher)
 			session.state = service.state
+			session.events = service.events
 			return session, nil, nil
 		},
 		Caps:   imap.CapSet{imap.CapIMAP4rev1: {}},
@@ -58,6 +60,10 @@ func NewService(repo Repository, cipher *secure.Cipher, tlsConfig *tls.Config, l
 // SetReadState borrows the inbox's read-only SQLite pool before Listen.
 // Installations without a viewer retain the original unflagged view.
 func (s *Service) SetReadState(state *sql.DB) { s.state = state }
+
+// SetMailboxEvents must be called before Listen. The source broadcasts
+// invalidations on disconnect and recovery as well as delivery changes.
+func (s *Service) SetMailboxEvents(source MailboxEvents) { s.events = source }
 
 func (s *Service) Listen(address string) error {
 	s.mu.Lock()

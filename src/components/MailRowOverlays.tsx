@@ -1,48 +1,73 @@
-import { cloneElement, startTransition, useCallback, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useEffect, useId, useImperativeHandle, useRef, useState, type Ref, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-// Keep real buttons in the tab order and let the browser handle nested scrollports.
-const pending = new Map<Element, () => void>();
-let observer: IntersectionObserver | undefined;
-
-function observeButton(button: HTMLButtonElement, mount: () => void) {
-  observer ??= new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      // Adding a Radix wrapper replaces the button. Never interrupt a press or focus.
-      if (target.matches(':active, :focus, [aria-expanded="true"]')) continue;
-      pending.get(target)?.();
-    }
-  }, { rootMargin: '160px 0px' });
-  pending.set(button, mount);
-  observer.observe(button);
-  return () => {
-    observer?.unobserve(button);
-    pending.delete(button);
-    if (!pending.size) {
-      observer?.disconnect();
-      observer = undefined;
-    }
-  };
+// Radix measures the original button. Never swap a focused or pressed button
+// for a newly wrapped copy when a tooltip starts or ends.
+function RowAnchor({ target, ref }: { target: HTMLButtonElement; ref?: Ref<HTMLButtonElement> }) {
+  useImperativeHandle(ref, () => target, [target]);
+  return null;
 }
 
 export function MailRowTooltip({ children }: {
-  children: [ReactElement<ComponentProps<typeof Button>>, ReactElement];
+  children: [ReactElement<ComponentProps<typeof Button>>, ReactElement<{ id?: string }>];
 }) {
-  const [ready, setReady] = useState(() => typeof IntersectionObserver === 'undefined');
-  const observe = useCallback((button: HTMLButtonElement | null) => {
-    if (button) return observeButton(button, () => startTransition(() => setReady(true)));
-  }, []);
   const [button, content] = children;
-  if (!ready) return cloneElement(button, { ref: observe });
+  const [target, setTarget] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = () => window.clearTimeout(timer.current);
+  useEffect(() => cancel, []);
+  const show = (element: HTMLButtonElement) => {
+    cancel();
+    setTarget(element);
+    setOpen(true);
+  };
+  const hide = () => {
+    cancel();
+    setOpen(false);
+  };
+  const props = button.props;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      {content}
-    </Tooltip>
+    <>
+      {cloneElement(button, {
+        'aria-describedby': open ? [props['aria-describedby'], id].filter(Boolean).join(' ') : props['aria-describedby'],
+        onPointerEnter(event) {
+          props.onPointerEnter?.(event);
+          if (event.pointerType === 'touch' || event.buttons || event.defaultPrevented) return;
+          const element = event.currentTarget;
+          cancel();
+          timer.current = window.setTimeout(() => {
+            if (element.matches(':hover:not(:disabled)')) show(element);
+          }, 200);
+        },
+        onPointerLeave(event) {
+          props.onPointerLeave?.(event);
+          cancel();
+          // Radix tracks movement between the button and the floating content.
+          // A single jump off the button may have no subsequent pointermove.
+          if (open) timer.current = window.setTimeout(() => {
+            if (!document.getElementById(id)?.matches(':hover')) hide();
+          }, 200);
+        },
+        onFocus(event) {
+          props.onFocus?.(event);
+          if (!event.defaultPrevented && event.currentTarget.matches(':focus-visible')) show(event.currentTarget);
+        },
+        onPointerDown(event) { hide(); props.onPointerDown?.(event); },
+        onClick(event) { hide(); props.onClick?.(event); },
+        onBlur(event) { hide(); props.onBlur?.(event); },
+      })}
+      {target && (
+        <Tooltip open={open} onOpenChange={setOpen}>
+          <TooltipTrigger asChild><RowAnchor target={target} /></TooltipTrigger>
+          {cloneElement(content, { id })}
+        </Tooltip>
+      )}
+    </>
   );
 }
 

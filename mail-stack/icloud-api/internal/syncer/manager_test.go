@@ -129,6 +129,8 @@ func (f *fakeRepo) GetIMAPSyncState(_ context.Context, accountID int64) (domain.
 	return state, nil
 }
 
+func (f *fakeRepo) RecordUnchangedMailboxPoll(domain.Account, time.Time) bool { return true }
+
 func (f *fakeRepo) ApplyMailboxSync(_ context.Context, accountID int64, version time.Time, aliases []domain.Alias, result domain.MailboxSyncResult, syncedAt time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -748,7 +750,8 @@ func TestSyncAccountPassesNilCursorWhenStateIsMissing(t *testing.T) {
 }
 
 func TestSyncAccountAppliesEmptyIncrementalResultForFreshness(t *testing.T) {
-	account := domain.Account{ID: 1, Enabled: true, PasswordCiphertext: "encrypted"}
+	now := time.Now().UTC()
+	account := domain.Account{ID: 1, Enabled: true, PasswordCiphertext: "encrypted", LastSyncStatus: domain.SyncStatusOK, LastSyncedAt: &now}
 	repo := newFakeRepo(account)
 	state := domain.IMAPSyncState{AccountID: account.ID, UIDValidity: 8, LastUID: 99}
 	repo.states[account.ID] = state
@@ -766,6 +769,52 @@ func TestSyncAccountAppliesEmptyIncrementalResultForFreshness(t *testing.T) {
 	}
 	if applies[0].syncedAt.IsZero() {
 		t.Fatal("无新增邮件的提交缺少 freshness 时间")
+	}
+}
+
+func TestAutomaticSyncSkipsOnlyHealthyUnchangedPublications(t *testing.T) {
+	now := time.Now().UTC()
+	account := domain.Account{ID: 1, Enabled: true, LastSyncStatus: domain.SyncStatusOK, LastSyncedAt: &now}
+	alias := domain.Alias{ID: 7, AccountID: 1, Enabled: true, LastSyncStatus: domain.SyncStatusOK, LastSyncedAt: &now}
+	state := domain.IMAPSyncState{AccountID: 1, UIDValidity: 8, LastUID: 99, UpdatedAt: now}
+	repo := newFakeRepo(account)
+	repo.aliases[1] = []domain.Alias{alias}
+	repo.states[1] = state
+	fetches := 0
+	fetcher := fetcherFunc(func(_ context.Context, _ domain.Account, _ string, _ []domain.Alias, _ *domain.IMAPSyncState) (domain.MailboxSyncResult, error) {
+		fetches++
+		result := domain.MailboxSyncResult{State: state}
+		result.State.UpdatedAt = time.Now().UTC()
+		return result, nil
+	})
+	manager := New(repo, cipherFunc(fixedCipher), fetcher, discardLogger(), 10*time.Second, 1)
+	manager.SetSyncTimeout(70 * time.Second)
+	manager.syncAll(context.Background())
+	if fetches != 1 || len(repo.applyCalls()) != 0 || len(repo.failureCalls()) != 0 {
+		t.Fatal("an unchanged automatic poll must check IMAP without writes")
+	}
+	repo.aliases[1][0].LastSyncStatus = domain.SyncStatusError
+	manager.syncAll(context.Background())
+	if fetches != 2 || len(repo.applyCalls()) != 1 {
+		t.Fatal("alias health must recover even if the cursor is unchanged")
+	}
+	for _, tc := range []struct {
+		name   string
+		age    time.Duration
+		result domain.MailboxSyncResult
+	}{
+		{"heartbeat", 35 * time.Second, domain.MailboxSyncResult{State: state}},
+		{"clock rollback", -time.Second, domain.MailboxSyncResult{State: state}},
+		{"reset", 0, domain.MailboxSyncResult{State: state, Reset: true}},
+		{"pending", 0, domain.MailboxSyncResult{State: state, HasMore: true}},
+		{"uid progress", 0, domain.MailboxSyncResult{State: domain.IMAPSyncState{AccountID: 1, UIDValidity: 8, LastUID: 100}}},
+		{"expunge", 0, domain.MailboxSyncResult{State: state, LegacySnapshotUpdates: map[int64]domain.LatestMessage{7: {}}}},
+		{"gap", 0, domain.MailboxSyncResult{State: state, DeliveryGaps: []domain.DeliveryGap{{UID: 99}}}},
+		{"archive", 0, domain.MailboxSyncResult{State: state, ArchivedMessages: []domain.ArchivedMessage{{UID: 99}}}},
+	} {
+		if manager.canSkipPublication(account, []domain.Alias{alias}, &state, tc.result, now.Add(tc.age)) {
+			t.Errorf("must publish %s", tc.name)
+		}
 	}
 }
 

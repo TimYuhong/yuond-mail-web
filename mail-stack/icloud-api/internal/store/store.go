@@ -61,6 +61,8 @@ type Store struct {
 	mailArchiveDir          string
 	mailArchiveLimit        int64
 	mailArchiveAccountLocks sync.Map
+	pollMu                  sync.Mutex
+	polls                   map[int64]mailboxPoll
 }
 
 // Open opens a PostgreSQL connection URL or a legacy SQLite database and

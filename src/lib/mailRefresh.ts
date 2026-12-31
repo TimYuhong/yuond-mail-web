@@ -78,6 +78,7 @@ export function createUnreadRefresh<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let request: AbortController | undefined;
   let pending = false;
+  let invalidated = false;
   let retries = 0;
 
   function cancelTimer() {
@@ -95,16 +96,18 @@ export function createUnreadRefresh<T>(
     if (!retry) retries = 0;
     if (request) {
       pending = true;
+      invalidated = true;
       return;
     }
     const owner = new AbortController();
     request = owner;
     pending = false;
+    invalidated = false;
     try {
       const summary = await readSnapshot(owner.signal, load);
       if (request !== owner) return;
       retries = 0;
-      if (!pending) publish(summary);
+      if (!invalidated) publish(summary);
     } catch {
       if (request !== owner) return;
       if (!pending && active() && retries < 2) defer(++retries * 1000);
@@ -114,9 +117,12 @@ export function createUnreadRefresh<T>(
   }
   return {
     refresh,
-    schedule() {
+    // Pure delivery signals can outpace a slow read. Publish each completed
+    // snapshot and catch up once. Flag changes still invalidate it outright.
+    schedule(arrivalOnly = false) {
       if (request) {
         pending = true;
+        if (!arrivalOnly) invalidated = true;
         retries = 0;
       }
       else if (timer === undefined || retries) {

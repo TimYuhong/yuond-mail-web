@@ -247,6 +247,7 @@
 }
 
 .r51-hero {
+  container: overview-total / inline-size;
   position: relative;
   overflow: hidden;
   padding: 23px 25px;
@@ -291,6 +292,10 @@
   gap: 2px 12px;
   font-size: 13px;
   color: var(--r51-muted);
+}
+/* Room for the second line beside the envelope in a compact workspace. */
+@container overview-total (max-width: 318px) {
+  .r51-sub { min-height: calc(2lh + 2px); }
 }
 
 .r51-breakdown {
@@ -495,6 +500,19 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 1fr;
   gap: 15px;
+}
+
+/* Follow the live card typography, including compact and touch layouts. */
+.r51-hero [data-slot="skeleton"]:not(.r51-track),
+.r51-metric .r51-value [data-slot="skeleton"] { height: 1lh; }
+.r51-metric[aria-hidden] .mail-art { aspect-ratio: 16 / 15; }
+/* The unread links and account breakdown wrap in narrow tiles. Reserve
+   their normal two-line height in both the loading and loaded states. */
+@media (max-width: 410px) {
+  .r51-metric { min-height: 109px; }
+}
+@media (max-width: 374px) {
+  .r51-metric { min-height: 125px; }
 }
 
 .r51-metric {

@@ -289,26 +289,39 @@ class MailWebApi {
   onUnauthorized?: () => void;
   private sessionSeq = 0;
   private readonly inboxReads = new DirectoryCache();
+  private readonly aliases = new DirectoryCache({ singlePage: true });
+  private readonly vault = new DirectoryCache({ singlePage: true });
+  private live = false;
+
+  // Only a continuous foreground SSE session may reuse a recent route snapshot.
+  invalidateLists(live = this.live) {
+    this.live = live;
+    this.aliases.invalidate();
+    this.vault.invalidate();
+  }
 
   resetInboxScope() {
     this.inboxReads.clearAll();
+    this.invalidateLists();
   }
 
   resetSession(): void {
     this.sessionSeq += 1;
-    this.resetInboxScope();
-    clearTaskSession();
+    this.resetDirectorySession();
     this.csrfToken = '';
     mailCache.clearAll();
-    directoryCache.clearAll();
   }
 
   invalidateDirectory(): void {
+    this.invalidateLists();
     directoryCache.invalidate();
   }
 
   resetDirectorySession(): void {
-    this.resetInboxScope();
+    this.live = false;
+    this.inboxReads.clearAll();
+    this.aliases.clearAll();
+    this.vault.clearAll();
     clearTaskSession();
     directoryCache.clearAll();
   }
@@ -358,7 +371,10 @@ class MailWebApi {
     });
     onRequestId?.(res.headers.get('X-Request-ID') ?? '');
     const current = this.sessionSeq === reqSeq;
-    if (res.ok && current && isWrite) this.inboxReads.invalidate();
+    if (current && isWrite) {
+      this.inboxReads.invalidate();
+      this.invalidateLists();
+    }
     if (res.ok && current && invalidateDirectory) {
       directoryCache.invalidate();
     }
@@ -777,6 +793,7 @@ class MailWebApi {
     offset?: number;
     signal?: AbortSignal;
     requireTotal?: boolean;
+    reuse?: boolean;
   } = {}): Promise<{ items: AliasItem[]; pagination: Pagination; counts?: AliasCounts }> {
     const qs = new URLSearchParams();
     const requestLimit = params.limit ?? 50;
@@ -786,9 +803,13 @@ class MailWebApi {
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
     if (params.filter) qs.set('filter', params.filter);
-    const raw = await this.requestJson<unknown>(`${getApiBase()}/aliases?${qs.toString()}`, {
-      signal: params.signal,
-    });
+    const url = getApiBase() + '/aliases?' + qs;
+    // Export, search and pagination bypass the short-lived return path.
+    if (params.reuse !== undefined && !params.query && !requestOffset) {
+      return this.aliases.load(url, this.live ? 4000 : 0,
+        signal => this.listAliases({ ...params, reuse: undefined, signal }), params.signal, !params.reuse);
+    }
+    const raw = await this.requestJson<unknown>(url, { signal: params.signal });
     const data = asRecord(this.unwrapData<unknown>(raw));
     const rawItems = Array.isArray(data.items)
       ? data.items
@@ -1202,14 +1223,15 @@ class MailWebApi {
   }
 
   // ---------- Self-Use Vault ----------
-  async listVault(params: { accountId?: number | null; query?: string; signal?: AbortSignal } = {}): Promise<VaultListResponse> {
+  async listVault(params: { reuse?: boolean; accountId?: number | null; query?: string; signal?: AbortSignal } = {}): Promise<VaultListResponse> {
     const qs = new URLSearchParams();
     if (params.accountId) qs.set('account_id', String(params.accountId));
     if (params.query?.trim()) qs.set('query', params.query.trim());
     const q = qs.toString();
-    return this.requestJson<VaultListResponse>(`${getMailBoxBase()}/vault${q ? `?${q}` : ''}`, {
-      signal: params.signal,
-    });
+    const read = (signal?: AbortSignal) => this.requestJson<VaultListResponse>(
+      getMailBoxBase() + '/vault' + (q ? '?' + q : ''), { signal });
+    return q ? read(params.signal)
+      : this.vault.load('all', this.live ? 4000 : 0, read, params.signal, !params.reuse);
   }
 
   async addToVault(address: string, note = ''): Promise<void> {

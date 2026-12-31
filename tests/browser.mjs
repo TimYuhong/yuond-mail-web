@@ -32,6 +32,30 @@ fixtures.set('manual', fixtures.get('preview').replace(marker, '(' + drive.toStr
 
 function drive(items) {
   const query = new URLSearchParams(location.search);
+  if (query.has('live')) {
+    history.replaceState(null, '', '#/aliases');
+    items[0].unread = 1;
+    window.EventSource = class extends window.EventSource {
+      static OPEN = 1;
+      readyState = 1;
+      constructor() {
+        super();
+        window.stream = this;
+        setTimeout(() => this.dispatchEvent(new Event('ready')), 20);
+      }
+    };
+    window.deliver = unread => {
+      const now = Date.now(), { address } = items[0];
+      items[0].unread = unread;
+      window.stream.dispatchEvent(new MessageEvent('new_mail', { data: JSON.stringify({
+        type: 'new_mail', exact: true, addresses: [address], synced_accounts: [1],
+        recent: { server_ms: now, partial: true, more: false, items: [{
+          alias_id: 1, message_id: unread, account_id: 1, address, is_vaulted: false,
+          sender: 'Studio', subject: '项目', note: '', otp: '', archived_ms: now, received_ms: now,
+        }] },
+      }) }));
+    };
+  }
   items[0].last_sync_status = 'pending';
   for (const item of items) item.label = '项目 ' + item.id;
   const original = window.fetch;
@@ -40,6 +64,7 @@ function drive(items) {
     const url = new URL(request.url ?? request, location.href);
     const method = options?.method ?? request.method ?? 'GET';
     if (url.origin !== location.origin) throw Error('non-local request');
+    if (query.has('live')) calls.push({ name: url.pathname.split('/').pop() });
     if (url.pathname.endsWith('/messages')) calls.push({ name: 'list', t: performance.now() });
     if (url.pathname.endsWith('/performance') && method === 'POST') {
       calls.push(JSON.parse(options.body));
@@ -277,7 +302,39 @@ async function drawer(page) {
   return { elapsed, measured };
 }
 
+async function liveMailbox(page) {
+  await settle(page);
+  const take = () => page.evaluate(() => window.calls.splice(0).map(c => c.name));
+  const count = n => page.waitForFunction(n =>
+    document.querySelector('[data-alias-row="1"] .op-unread-pill')?.textContent === n + ' 封未读', n);
+  const visible = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (!hidden) window.dispatchEvent(new Event('focus'));
+  }, hidden);
+  await count(1);
+  await take();
+  await page.evaluate(() => window.deliver(2));
+  await count(2);
+  await page.waitForTimeout(450);
+  assert.ok(!(await take()).includes('aliases'));
+  await visible(true);
+  await page.evaluate(() => window.deliver(3));
+  await page.waitForTimeout(550);
+  const hidden = await take();
+  assert.ok(!hidden.some(k => ['aliases', 'messages', 'unread', 'recent-arrivals'].includes(k)), hidden.join(','));
+  await visible(false);
+  await count(3);
+  await page.waitForTimeout(450);
+  const restored = await take();
+  assert.equal(restored.filter(k => k === 'aliases').length, 1);
+  await page.locator('[data-alias-row="30"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-alias-row="30"] .mail-read-action').waitFor();
+}
+
 async function geometry() {
+  await run('manual', 1440, 860, 'live', liveMailbox);
   for (const width of [320, 390, 1023, 1024, 1512]) {
     await run('manual', width, 800, 'page=island&wave' + (width === 390 ? '&reduce' : ''), capsule);
     await run('manual', width, 800, 'page=vault', vault);

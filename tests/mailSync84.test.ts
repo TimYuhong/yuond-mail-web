@@ -80,6 +80,30 @@ test('an invalidated summary cannot overwrite a newer flag change and a burst co
   assert.deepEqual(output, [4]);
 });
 
+test('delivery bursts allow progress without overriding a concurrent read flag', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reads = [1, 2, 0].map(() => Promise.withResolvers<number>());
+  const output: number[] = [];
+  let calls = 0;
+  const queue = createUnreadRefresh(() => reads[calls++].promise, n => output.push(n), () => true);
+  const first = queue.refresh();
+  for (let i = 0; i < 50; i++) queue.schedule(true);
+  reads[0].resolve(1);
+  await first;
+  assert.deepEqual(output, [1]);
+  t.mock.timers.tick(180);
+  queue.schedule();
+  queue.schedule(true);
+  reads[1].resolve(2);
+  await settle();
+  assert.deepEqual(output, [1]);
+  t.mock.timers.tick(180);
+  reads[2].resolve(0);
+  await settle();
+  assert.deepEqual(output, [1, 0]);
+  assert.equal(calls, 3);
+});
+
 test('stalled reads abort, retries stop after two attempts, and the next signal recovers', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let calls = 0;

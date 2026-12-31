@@ -177,7 +177,33 @@ func (s *Store) GetAliasByAddress(ctx context.Context, address string) (domain.A
 // ListAliases lists all aliases when accountIDs is empty, or aliases for the
 // single supplied account ID.
 func (s *Store) ListAliases(ctx context.Context, accountIDs ...int64) ([]domain.Alias, error) {
-	return s.listAliases(ctx, false, accountIDs...)
+	if len(accountIDs) > 1 {
+		return nil, fmt.Errorf("list aliases: expected at most one account id")
+	}
+	query := `SELECT ` + aliasColumns + aliasJoins
+	var args []any
+	if len(accountIDs) == 1 {
+		query += ` WHERE al.account_id = ?`
+		args = append(args, accountIDs[0])
+	}
+	query += ` ORDER BY al.address, al.id`
+	rows, err := s.queryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list aliases: %w", err)
+	}
+	defer rows.Close()
+	var aliases []domain.Alias
+	for rows.Next() {
+		alias, err := scanAlias(rows)
+		if err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate aliases: %w", err)
+	}
+	return aliases, nil
 }
 
 // ListAliasesPage returns one administrator-facing page and the total number
@@ -245,48 +271,30 @@ func (s *Store) ListAliasesByAccount(ctx context.Context, accountID int64) ([]do
 	return s.ListAliases(ctx, accountID)
 }
 
-// ListEnabledAliasesByAccount returns the active aliases used by mailbox sync.
-// Keeping this query separate preserves the administrator-facing list while
-// allowing PostgreSQL to use the enabled-alias partial index.
+// ListEnabledAliasesByAccount loads routing and health fields for sync only.
+// Avoid reading credentials and computing each alias's latest archived message
+// on every poll. Administrative callers use ListAliasesByAccount.
 func (s *Store) ListEnabledAliasesByAccount(ctx context.Context, accountID int64) ([]domain.Alias, error) {
-	return s.listAliases(ctx, true, accountID)
-}
-
-func (s *Store) listAliases(ctx context.Context, enabledOnly bool, accountIDs ...int64) ([]domain.Alias, error) {
-	if len(accountIDs) > 1 {
-		return nil, fmt.Errorf("list aliases: expected at most one account id")
-	}
-	query := `SELECT ` + aliasColumns + aliasJoins
-	var args []any
-	var predicates []string
-	if len(accountIDs) == 1 {
-		predicates = append(predicates, `al.account_id = ?`)
-		args = append(args, accountIDs[0])
-	}
-	if enabledOnly {
-		predicates = append(predicates, `al.enabled = TRUE`)
-	}
-	if len(predicates) > 0 {
-		query += ` WHERE ` + strings.Join(predicates, ` AND `)
-	}
-	query += ` ORDER BY al.address, al.id`
-
-	rows, err := s.queryContext(ctx, query, args...)
+	rows, err := s.queryContext(ctx, `
+		SELECT id, address, last_sync_status, last_sync_error, last_synced_at
+		FROM aliases WHERE account_id = ? AND enabled = TRUE
+		ORDER BY address, id`, accountID)
 	if err != nil {
-		return nil, fmt.Errorf("list aliases: %w", err)
+		return nil, fmt.Errorf("list sync aliases: %w", err)
 	}
 	defer rows.Close()
-
 	var aliases []domain.Alias
 	for rows.Next() {
-		alias, err := scanAlias(rows)
-		if err != nil {
-			return nil, err
+		alias := domain.Alias{AccountID: accountID, Enabled: true}
+		var lastSyncedAt sql.NullInt64
+		if err := rows.Scan(&alias.ID, &alias.Address, &alias.LastSyncStatus, &alias.LastSyncError, &lastSyncedAt); err != nil {
+			return nil, fmt.Errorf("scan sync alias: %w", err)
 		}
+		alias.LastSyncedAt = timePtr(lastSyncedAt)
 		aliases = append(aliases, alias)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate aliases: %w", err)
+		return nil, fmt.Errorf("iterate sync aliases: %w", err)
 	}
 	return aliases, nil
 }

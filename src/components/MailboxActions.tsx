@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { memo, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide';
+import { canonicalD } from 'morphicons/dom';
 import { MailOpen, Pencil, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -166,6 +167,26 @@ export function MailboxReadButton({ unread, onClick }: {
   );
 }
 
+// Use MorphIcon's exact resting path until the first preview. An inactive
+// mailbox needs neither a spring driver nor a reduced-motion subscription.
+const restingEye = (
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none"
+    stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"
+    className="size-3.5">
+    <path d={canonicalD(Eye)} />
+  </svg>
+);
+
+const PreviewEye = memo(function PreviewEye({ expanded }: { expanded: boolean }) {
+  const [active, setActive] = useState(expanded);
+  useLayoutEffect(() => {
+    if (expanded && !active) setActive(true);
+  }, [expanded, active]);
+  if (!expanded && !active) return restingEye;
+  // Mount on the resting path, then animate into the first open state.
+  return <MorphIcon icon={expanded && active ? EyeOff : Eye} size={14} className="size-3.5" strokeWidth={1.7} />;
+});
+
 export function MailboxPreviewButton({ rowId, aliasId, expanded, disabled, onToggle }: {
   layout: MailboxLayout;
   rowId: number;
@@ -182,7 +203,7 @@ export function MailboxPreviewButton({ rowId, aliasId, expanded, disabled, onTog
         id={`alias-preview-trigger-${rowId}`} aria-label={label} aria-expanded={expanded}
         aria-controls={expanded ? `latest-preview-${aliasId}` : undefined}
         onClick={(event) => onToggle(event.currentTarget)}>
-        <MorphIcon icon={expanded ? EyeOff : Eye} size={14} className="size-3.5" strokeWidth={1.7} />
+        <PreviewEye expanded={expanded} />
       </Button>
       <TooltipContent>{label}（O）</TooltipContent>
     </MailRowTooltip>

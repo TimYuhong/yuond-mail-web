@@ -39,6 +39,7 @@ function mergeSource(current: DeliverySource, next: DeliverySource): DeliverySou
 }
 
 type Options = {
+  waitForStream?: boolean;
   authenticated: boolean;
   sessionGen: number;
   isCurrent: () => boolean;
@@ -48,7 +49,7 @@ type Options = {
 
 // Exact, non-vault pushes update the same bounded window synchronously.
 // Coarse events and reconnects retain the authoritative snapshot path.
-export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked, onSnapshot }: Options) {
+export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked, onSnapshot, waitForStream }: Options) {
   const [codes, setCodes] = useState<readonly RecentCode[]>(empty);
   const [more, setMore] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -238,7 +239,9 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     }
 
     acceptPush.current = (event, at) => {
-      if (signal.aborted || !isCurrent() || requireSnapshot || !isPageForeground()) return false;
+      // A verified single delivery already carries the notification, including
+      // in background. Timing is foreground-only and focus still reconciles.
+      if (signal.aborted || !isCurrent() || requireSnapshot) return false;
       const next = parsePushedArrival(event);
       if (!next || next.serverMs < lastServer) return false;
       const [row] = next.rows;
@@ -393,7 +396,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     };
     window.addEventListener('yuond:mail-updated', mutation);
     window.addEventListener('yuond:mail-scope', mutation);
-    schedule.current(false, 'initial');
+    if (!waitForStream) schedule.current(false, 'initial');
     return () => {
       lifetime.abort();
       copy.current?.abort();
@@ -407,7 +410,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       if (retryBatchToken) dropBatch(retryBatchToken);
       retryBatchToken = null;
     };
-  }, [sessionGen, authenticated, isCurrent, onRevoked, onSnapshot, replace, clear]);
+  }, [sessionGen, authenticated, isCurrent, onRevoked, onSnapshot, replace, clear, waitForStream]);
 
   const copyCode = useCallback(async (target: RecentCode) => {
     const available = () => isCurrent() && current.current.some(c => c.id === target.id &&

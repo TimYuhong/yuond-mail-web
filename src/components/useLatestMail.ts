@@ -107,6 +107,7 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
 
     let pendingPush: 'vault' | 'hit' | undefined;
     const refreshQueue = createMailRefresh(async () => {
+      if (document.hidden) return;
       const mode = pendingPush;
       pendingPush = undefined;
       if (mode && active) await run(mode);
@@ -126,7 +127,7 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
           ? { ...prev, message: { ...prev.message, otp: '' } }
           : prev);
       }
-      refreshQueue.schedule();
+      if (!document.hidden) refreshQueue.schedule();
     };
     refreshRef.current = mode => {
       pendingPush = undefined;
@@ -148,6 +149,16 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
         schedulePush('hit');
         return;
       }
+      // A hidden tab must still revoke a stale OTP and cancel the old lookup.
+      // Resume the pending replacement on the first foreground reconciliation.
+      if (document.hidden) {
+        schedulePush('hit');
+        return;
+      }
+      if (pendingPush) {
+        refreshQueue.schedule();
+        return;
+      }
       // Focus can preserve a warm entry. A hidden vault change can evict it.
       const cached = peekLatest(targetAddress, aliasId, sessionGen);
       if (cached && !latestNeedsRevalidation(targetAddress, aliasId, sessionGen)) {
@@ -161,7 +172,9 @@ export function useLatestMail(address: string, aliasId: number, vaulted = false)
       const changed = !cached || cached.id !== committed.current.message?.id ||
         cached.otp !== committed.current.message?.otp;
       if (changed && vaulted) schedulePush('vault');
-      else if (!controller && pendingPush === undefined) void run('silent');
+      // A resync can invalidate the shared flight while this view still owns
+      // a subscriber. Join its replacement before aborting the old subscriber.
+      else if (!controller || !cached) void run('silent');
     });
 
     // A prefetch may have completed or been invalidated between render and commit.

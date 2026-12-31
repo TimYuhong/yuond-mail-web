@@ -16,6 +16,27 @@ function isAbortError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError');
 }
 
+test('实时列表只保留最后一页，手动刷新跳过旧值，断线后旧请求不能回填', async () => {
+  const cache = new DirectoryCache({ singlePage: true });
+  let calls = 0;
+  const read = async () => ++calls;
+  await cache.load('all', 4000, read);
+  await cache.load('all', 4000, read);
+  assert.equal(calls, 1);
+  const refreshed = cache.load('all', 4000, read, undefined, true);
+  assert.equal(await cache.load('all', 4000, read), 2);
+  assert.equal(await refreshed, 2);
+  await cache.load('icloud', 4000, read);
+  assert.equal(cache.peek('all'), undefined);
+  const gate = deferred<number>();
+  const late = cache.load('all', 4000, () => gate.promise);
+  cache.invalidate();
+  gate.resolve(4);
+  await late;
+  assert.equal(cache.peek('all'), undefined);
+  assert.equal(cache.peek('icloud'), undefined);
+});
+
 test('并发请求合并为一次底层拉取', async () => {
   const cache = new DirectoryCache();
   const gate = deferred<number>();

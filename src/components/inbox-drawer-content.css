@@ -1,0 +1,238 @@
+/* Two-column reading layout: both panes stay mounted, mobile only hides with CSS. */
+.inbox-drawer-reader {
+  display: grid;
+  grid-template-columns: clamp(280px, 32%, 368px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inbox-drawer-reader:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.inbox-drawer-reader:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: -2px;
+}
+
+.inbox-drawer-rail {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--in-hair);
+  background: var(--op-sheet);
+}
+
+.inbox-drawer-rail > [data-slot='scroll-area'] {
+  height: 100%;
+}
+
+/* Radix ScrollArea content defaults to display: table + min-width: 100%; override it so long senders shrink inside the rail. */
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] > div {
+  display: block !important;
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.mail-scroll-rail > [data-slot='scroll-area-viewport'] > div > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.inbox-drawer-rail-list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  max-width: 100%;
+  padding: 12px 11px max(12px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.inbox-drawer-skeleton {
+  flex: none;
+  margin-bottom: 4px;
+  padding: 13px 14px;
+  border: 1px solid var(--in-line);
+  border-radius: 11px;
+  background: var(--in-panel);
+}
+
+.inbox-drawer-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: clamp(28px, 8dvh, 64px) 16px;
+  text-align: center;
+  color: var(--in-sub);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.inbox-drawer-r51 .inbox-drawer-empty p {
+  margin: 0;
+  max-width: 34ch;
+  overflow-wrap: anywhere;
+}
+
+.inbox-drawer-r51 .inbox-drawer-conn {
+  max-width: 30ch;
+  margin: 0;
+  color: var(--in-soft);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.inbox-drawer-r51 :is(.inbox-drawer-load-more, .inbox-drawer-empty button, .inbox-drawer-empty-state button, .inbox-drawer-detail-state button) {
+  min-height: var(--console-control-height);
+  font-size: 13px;
+  border-radius: var(--console-control-radius);
+}
+
+.inbox-drawer-r51 .inbox-drawer-load-more {
+  flex: none;
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* Right reading pane: fills its grid cell and lets successful detail children fill it in turn. */
+.inbox-drawer-letter {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--in-paper);
+}
+
+.inbox-drawer-r51 .inbox-drawer-back {
+  display: none;
+  align-self: flex-start;
+  width: fit-content;
+  height: auto;
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--in-sub);
+  font-size: 12px;
+}
+
+.inbox-drawer-r51 .inbox-drawer-back:hover {
+  color: var(--in-live);
+}
+
+/* Selection placeholder and detail loading/error states */
+.inbox-drawer-empty-state,
+.inbox-drawer-detail-state {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: clamp(20px, 7dvh, 40px) 24px;
+  text-align: center;
+  color: var(--in-sub);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.inbox-drawer-detail-state .inbox-drawer-back {
+  align-self: flex-start;
+}
+
+.inbox-drawer-detail-loading {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(14px, 3dvh, 20px) 20px 20px;
+}
+
+.inbox-drawer-detail-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-drawer-detail-placeholder {
+    animation: inbox-detail-reveal 90ms ease-out 140ms backwards;
+  }
+}
+
+@keyframes inbox-detail-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 767px) {
+  .inbox-drawer-reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inbox-drawer-rail {
+    border-right: 0;
+  }
+
+  .inbox-drawer-rail.is-hidden-mobile {
+    display: none;
+  }
+
+  .inbox-drawer-letter:not(.is-open-mobile) {
+    display: none;
+  }
+
+  .inbox-drawer-r51 .inbox-drawer-back {
+    display: inline-flex;
+    min-height: var(--console-control-height);
+    align-items: center;
+  }
+
+  .inbox-drawer-rail-list {
+    padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .inbox-drawer-empty-state,
+  .inbox-drawer-detail-state {
+    padding: clamp(18px, 6dvh, 32px) 16px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .inbox-drawer-detail-loading {
+    padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-height: 520px) and (min-width: 768px) {
+  .inbox-drawer-empty {
+    padding: 20px 16px;
+  }
+
+  .inbox-drawer-empty-state,
+  .inbox-drawer-detail-state {
+    padding: 16px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-drawer-r51 .inbox-drawer-copy-icon,
+  .inbox-drawer-r51 .inbox-drawer-back {
+    transition: none;
+  }
+}

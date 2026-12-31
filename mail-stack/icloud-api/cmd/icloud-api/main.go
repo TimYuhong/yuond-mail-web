@@ -256,6 +256,7 @@ func run() error {
 		return err
 	}
 	defer stopEvents()
+	publicIMAPService.SetMailboxEvents(web)
 	drainingRouter := newDrainingHandler(router)
 	httpService := &http.Server{
 		Addr:              cfg.Addr,

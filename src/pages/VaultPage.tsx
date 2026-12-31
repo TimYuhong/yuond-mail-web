@@ -147,29 +147,31 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
     item.account_name || item.account_email || `主号 #${item.account_id}`;
   // Opening and closing only change the highlight and the eye. Retain the
   // address, tooltips, menu and clipboard controls through these commits.
-  const details = useMemo(() => (
-    <>
-      <TableCell className="mail-col-address">
-        <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
-          onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
-          <div className="vault-address-meta">
-            <span className="vault-meta-item vault-meta-item--note">
-              <span className="sr-only">用途</span>
-              <span className="vault-meta-value" title={item.note || undefined}>
-                {item.note || '未填写'}
+  const address = useMemo(() => (
+    <TableCell className="mail-col-address">
+      <EmailAddressCell className="vault-address-cell" address={item.address} unread={unread}
+        onCopy={address => copyWithFeedback(address, '邮箱地址已复制')}>
+        <div className="vault-address-meta">
+          <span className="vault-meta-item vault-meta-item--note">
+            <span className="sr-only">用途</span>
+            <span className="vault-meta-value" title={item.note || undefined}>
+              {item.note || '未填写'}
+            </span>
+          </span>
+          {item.label && item.label.trim() !== item.note?.trim() ? (
+            <span className="vault-meta-item vault-meta-item--label">
+              <span className="sr-only">标签</span>
+              <span className="vault-meta-value" title={item.label}>
+                {item.label}
               </span>
             </span>
-            {item.label && item.label.trim() !== item.note?.trim() ? (
-              <span className="vault-meta-item vault-meta-item--label">
-                <span className="sr-only">标签</span>
-                <span className="vault-meta-value" title={item.label}>
-                  {item.label}
-                </span>
-              </span>
-            ) : null}
-          </div>
-        </EmailAddressCell>
-      </TableCell>
+          ) : null}
+        </div>
+      </EmailAddressCell>
+    </TableCell>
+  ), [item.address, item.label, item.note, unread, copyWithFeedback]);
+  const details = useMemo(() => (
+    <>
       <MailboxNoteCell label="用途" value={item.note} disabled={deleting} onEdit={() => setNoteTarget(item)} />
       <TableCell className="mail-col-account">
         <span className="mail-account-name op-account-dot" style={accountDotStyle(item.account_id)} title={acctLabel}>{acctLabel}</span>
@@ -181,7 +183,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
         {formatShortTime(item.latest_received_at)}
       </TableCell>
     </>
-  ), [item, unread, copyWithFeedback, deleting, setNoteTarget, acctLabel]);
+  ), [item, deleting, setNoteTarget, acctLabel]);
   const readButton = useMemo(() => (
     <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
   ), [item.address, unread, openInbox]);
@@ -276,6 +278,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
           else next.delete(item.id);
           return next;
         })} />
+      {address}
       {details}
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions" ref={reveal} data-alias-reveal={reveal ? 'vault' : undefined}>
@@ -296,7 +299,7 @@ type ClosePreview = (ids?: readonly number[]) => void;
 type VaultActions = Pick<React.ComponentProps<typeof VaultMailboxRow>,
   'setSelectedIds' | 'openInbox' | 'copyWithFeedback' | 'setNoteTarget' | 'setUnvaultTarget' | 'setPurgeTarget'>;
 
-function VaultMailboxTable({
+const VaultMailboxTable = memo(function VaultMailboxTable({
   renderedItems, hasMore, initialLoading, selectAll, children, selectedIds, deletingIds,
   byAlias, reveal, closeRef, ...actions
 }: VaultActions & {
@@ -371,7 +374,7 @@ function VaultMailboxTable({
       </TableBody>
     </Table>
   );
-}
+});
 
 export function VaultPage() {
   const {
@@ -409,14 +412,14 @@ export function VaultPage() {
   const busyBatch = deletingIds !== null;
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
 
-  const loadVault = useCallback(async (silent = false) => {
+  const loadVault = useCallback(async (silent = false, reuse = false) => {
     const seq = ++vaultSeq.current;
     vaultRequest.current?.abort();
     const request = new AbortController();
     vaultRequest.current = request;
     if (!silent) setLoading(true);
     try {
-      const res = await api.listVault({ signal: request.signal });
+      const res = await api.listVault({ signal: request.signal, reuse });
       if (seq !== vaultSeq.current) return;
       const list = Array.isArray(res.items) ? res.items : null;
       const total = typeof res.total_vault_count === 'number' && Number.isFinite(res.total_vault_count)
@@ -440,11 +443,14 @@ export function VaultPage() {
   }, [publishVaultUnread]);
 
   useEffect(() => {
-    loadVault(false);
+    loadVault(false, true);
     return () => { vaultSeq.current++; vaultRequest.current?.abort(); };
   }, [loadVault]);
 
-  useMailRefresh(loadVault);
+  // Join the tracker snapshot for the same live invalidation, including
+  // responses that finished during the short view debounce.
+  const refreshLive = useCallback(() => loadVault(true, true), [loadVault]);
+  useMailRefresh(refreshLive, undefined, true);
   useEffect(() => {
     if (wasViewingVault.current && !inboxTarget) loadVault(true);
     wasViewingVault.current = Boolean(inboxTarget?.isVaulted);
@@ -606,6 +612,7 @@ export function VaultPage() {
   }, [items, vaultUnread, byAlias]);
 
   const scopedItems = useMemo(() => {
+    if (selectedCategory.mode === 'all' && !query) return items;
     return items.filter((it) => {
       if (selectedCategory.mode === 'note') {
         if (vaultNoteKey(it.note) !== selectedCategory.key) return false;
@@ -801,7 +808,7 @@ export function VaultPage() {
 
   const allSelected = visibleItems.length > 0 && selectedIds.size === visibleItems.length;
   const someSelected = selectedIds.size > 0 && selectedIds.size < visibleItems.length;
-  const selectAll = (
+  const selectAll = useMemo(() => (
     <Checkbox
       checked={allSelected ? true : someSelected ? 'indeterminate' : false}
       disabled={busyBatch || visibleItems.length === 0}
@@ -812,7 +819,7 @@ export function VaultPage() {
       }
       aria-label="全选"
     />
-  );
+  ), [allSelected, someSelected, busyBatch, visibleItems]);
 
   const renderGroupTabs = () => (
     <ConsoleFilter<GroupMode>

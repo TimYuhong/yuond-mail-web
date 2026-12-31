@@ -136,3 +136,32 @@ func openAccountVersionTestStore(t *testing.T) *Store {
 	})
 	return db
 }
+
+func TestMailboxPollRequiresMatchingStampsAndFallsBackWhenFull(t *testing.T) {
+	db := &Store{}
+	last := time.Now().UTC()
+	account := domain.Account{ID: 1, Enabled: true, UpdatedAt: last, LastSyncedAt: &last, LastSyncStatus: domain.SyncStatusOK}
+	alias := domain.Alias{AccountID: 1, Enabled: true, LastSyncedAt: &last, LastSyncStatus: domain.SyncStatusOK}
+	checked := last.Add(20 * time.Second)
+	if !db.RecordUnchangedMailboxPoll(account, checked) {
+		t.Fatal("initial poll not recorded")
+	}
+	current := domain.MailboxBinding{Account: account, Alias: alias}
+	stale := current
+	changed := last.Add(-time.Second)
+	stale.Alias.LastSyncedAt = &changed
+	if db.HasFreshMailboxPoll(current, last, time.Minute) || db.HasFreshMailboxPoll(stale, checked, time.Minute) {
+		t.Fatal("a future observation or different snapshot must not qualify as fresh")
+	}
+	for account.ID = 2; account.ID <= 1024; account.ID++ {
+		if !db.RecordUnchangedMailboxPoll(account, checked) {
+			t.Fatal("unexpected early saturation")
+		}
+	}
+	if db.RecordUnchangedMailboxPoll(account, checked) || !db.HasFreshMailboxPoll(current, checked, time.Minute) {
+		t.Fatal("full cache must force publication without losing valid observations")
+	}
+	if !db.RecordUnchangedMailboxPoll(account, checked.Add(2*time.Hour)) || len(db.polls) != 1 {
+		t.Fatal("cache failed to reclaim expired observations")
+	}
+}

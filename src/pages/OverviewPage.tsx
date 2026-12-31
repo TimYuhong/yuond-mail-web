@@ -190,8 +190,11 @@ function MetricCard({
 function MetricCardSkeleton() {
   return (
     <div className="r51-card r51-metric" aria-hidden="true">
-      <Skeleton className="h-6 w-2/3" />
-      <Skeleton className="h-8 w-1/3" />
+      <div className="r51-label">
+        <Skeleton className="h-6 w-2/3" />
+        <span className="mail-art" />
+      </div>
+      <div className="r51-value"><strong><span className="block w-16 animate-pulse rounded-md bg-accent" data-slot="skeleton" /></strong></div>
     </div>
   );
 }
@@ -791,10 +794,14 @@ export function OverviewPage() {
         <div className="r51-summary">
           {externalInitial ? (
             <div className="r51-card r51-hero" aria-hidden="true">
-              <Skeleton className="h-5 w-36" />
-              <Skeleton className="mt-5 h-16 w-32" />
-              <Skeleton className="mt-auto h-2 w-full" />
-              <Skeleton className="mt-4 h-5 w-3/4" />
+              <Skeleton className="r51-label w-36" />
+              <Skeleton className="r51-total w-32" />
+              <Skeleton className="r51-sub w-3/4" />
+              <div className="r51-breakdown">
+                <Skeleton className="r51-breakdown-label w-24" />
+                <Skeleton className="r51-track w-full" />
+                <Skeleton className="r51-legend w-3/4" />
+              </div>
             </div>
           ) : (
             <Link className="r51-card r51-hero console-lift" to="/aliases">

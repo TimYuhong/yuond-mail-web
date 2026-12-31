@@ -39,6 +39,17 @@ func TestListEnabledAliasesByAccountFiltersWithoutChangingAdminList(t *testing.T
 		t.Fatalf("list enabled account aliases: %v", err)
 	}
 	assertAliasAddresses(t, enabled, "a-enabled@icloud.com", "z-enabled@icloud.com")
+	for i, full := range []domain.Alias{all[0], all[2]} {
+		syncAlias := enabled[i]
+		if syncAlias.ID != full.ID || syncAlias.AccountID != account.ID || !syncAlias.Enabled ||
+			syncAlias.LastSyncStatus != full.LastSyncStatus || syncAlias.LastSyncError != full.LastSyncError ||
+			syncAlias.LastSyncedAt != nil {
+			t.Errorf("incomplete sync fields for alias %d", full.ID)
+		}
+		if len(syncAlias.APIKeyHash) != 0 || len(full.APIKeyHash) == 0 {
+			t.Errorf("only the administrator query should load credential material for alias %d", full.ID)
+		}
+	}
 }
 
 func assertAliasAddresses(t *testing.T, aliases []domain.Alias, wanted ...string) {

@@ -22,6 +22,7 @@ type Repository interface {
 	ListEnabledAliasesByAccount(context.Context, int64) ([]domain.Alias, error)
 	ListMailboxSnapshotPositions(context.Context, int64) (map[int64]domain.MailboxSnapshotPosition, error)
 	GetIMAPSyncState(context.Context, int64) (domain.IMAPSyncState, error)
+	RecordUnchangedMailboxPoll(domain.Account, time.Time) bool
 	ApplyMailboxSync(context.Context, int64, time.Time, []domain.Alias, domain.MailboxSyncResult, time.Time) error
 	RecordMailboxSyncFailure(context.Context, int64, time.Time, string, time.Time) error
 }
@@ -1280,41 +1281,46 @@ func (m *Manager) syncAccountLocked(
 		saving = flow
 		saving.stage = domain.MailboxSyncPhaseSaving
 	}
-	m.logSyncFlow(
-		ctx,
-		slog.LevelDebug,
-		"正在保存同步结果",
-		accountID,
-		trigger,
-		"stage_started",
-		saving,
-		slog.Int("result_count", len(result.ArchivedMessages)),
-		slog.Uint64("cursor_uid", uint64(result.State.LastUID)),
-		slog.Uint64("target_uid", uint64(result.TargetUID)),
-		slog.Bool("has_more", result.HasMore),
-		slog.Bool("cursor_reset", result.Reset),
-	)
 	failedOperation = "save_result"
 	now := time.Now().UTC()
-	if err := m.repo.ApplyMailboxSync(ctx, accountID, account.UpdatedAt, enabled, result, now); err != nil {
-		return fmt.Errorf("批量保存 IMAP 同步结果: %w", err)
+	if trigger == domain.MailboxSyncTriggerAutomatic && ctx.Err() == nil &&
+		m.canSkipPublication(account, enabled, previousState, result, now) && m.repo.RecordUnchangedMailboxPoll(account, now) {
+		m.logSyncFlow(ctx, slog.LevelDebug, "邮箱状态未变化，跳过本轮写入", accountID, trigger, "batch_unchanged", saving)
+	} else {
+		m.logSyncFlow(
+			ctx,
+			slog.LevelDebug,
+			"正在保存同步结果",
+			accountID,
+			trigger,
+			"stage_started",
+			saving,
+			slog.Int("result_count", len(result.ArchivedMessages)),
+			slog.Uint64("cursor_uid", uint64(result.State.LastUID)),
+			slog.Uint64("target_uid", uint64(result.TargetUID)),
+			slog.Bool("has_more", result.HasMore),
+			slog.Bool("cursor_reset", result.Reset),
+		)
+		if err := m.repo.ApplyMailboxSync(ctx, accountID, account.UpdatedAt, enabled, result, now); err != nil {
+			return fmt.Errorf("批量保存 IMAP 同步结果: %w", err)
+		}
+		if len(result.DeliveryGaps) > 0 {
+			m.logSyncFlow(ctx, slog.LevelWarn, "发现未归档的候选邮件，请检查收件匹配与邮件头", accountID, trigger, "delivery_gaps", saving, slog.Int("gap_count", len(result.DeliveryGaps)))
+		}
+		m.logSyncFlow(
+			ctx,
+			slog.LevelDebug,
+			"邮件同步批次已保存",
+			accountID,
+			trigger,
+			"batch_saved",
+			saving,
+			slog.Int("result_count", len(result.ArchivedMessages)),
+			slog.Uint64("cursor_uid", uint64(result.State.LastUID)),
+			slog.Uint64("target_uid", uint64(result.TargetUID)),
+			slog.Bool("has_more", result.HasMore),
+		)
 	}
-	if len(result.DeliveryGaps) > 0 {
-		m.logSyncFlow(ctx, slog.LevelWarn, "发现未归档的候选邮件，请检查收件匹配与邮件头", accountID, trigger, "delivery_gaps", saving, slog.Int("gap_count", len(result.DeliveryGaps)))
-	}
-	m.logSyncFlow(
-		ctx,
-		slog.LevelDebug,
-		"邮件同步批次已保存",
-		accountID,
-		trigger,
-		"batch_saved",
-		saving,
-		slog.Int("result_count", len(result.ArchivedMessages)),
-		slog.Uint64("cursor_uid", uint64(result.State.LastUID)),
-		slog.Uint64("target_uid", uint64(result.TargetUID)),
-		slog.Bool("has_more", result.HasMore),
-	)
 	if result.HasMore {
 		m.logSyncFlow(
 			ctx,
@@ -1354,6 +1360,37 @@ func (m *Manager) syncAccountLocked(
 		slog.Uint64("target_uid", uint64(result.TargetUID)),
 	)
 	return nil
+}
+
+// Every poll still checks the upstream mailbox, including legacy expunges. Only
+// a healthy, unchanged automatic result can skip the publication transaction.
+// Refresh well before the v1 freshness window (sync timeout + two poll periods).
+// No in-memory "last success" can mask a reset or a failure after a restart.
+func (m *Manager) canSkipPublication(
+	account domain.Account,
+	aliases []domain.Alias,
+	previous *domain.IMAPSyncState,
+	result domain.MailboxSyncResult,
+	now time.Time,
+) bool {
+	if previous == nil || previous.AccountID != account.ID || previous.UIDValidity == 0 ||
+		result.State.AccountID != account.ID || result.State.UIDValidity != previous.UIDValidity ||
+		result.State.LastUID != previous.LastUID || result.Reset || result.HasMore ||
+		len(result.ArchivedMessages) != 0 || len(result.DeliveryGaps) != 0 || len(result.LegacySnapshotUpdates) != 0 {
+		return false
+	}
+	last := account.LastSyncedAt
+	if account.LastSyncStatus != domain.SyncStatusOK || account.LastSyncError != "" ||
+		last == nil || now.Before(*last) || now.Sub(*last) >= min(time.Minute, m.syncTimeout/2) {
+		return false
+	}
+	for _, alias := range aliases {
+		if !alias.Enabled || alias.AccountID != account.ID || alias.LastSyncStatus != domain.SyncStatusOK ||
+			alias.LastSyncError != "" || alias.LastSyncedAt == nil || !alias.LastSyncedAt.Equal(*last) {
+			return false
+		}
+	}
+	return true
 }
 
 type transientIMAPSyncError struct {

@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => {
               return 'mail-styles';
             }
             if (id.includes('commonjsHelpers.js') ||
-              /\/node_modules\/(?:react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) {
+              /\/node_modules\/(?:react|react-dom|scheduler|react-router|react-router-dom|next-themes)\//.test(id)) {
               return 'ui-runtime';
             }
           },

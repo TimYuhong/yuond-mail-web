@@ -58,7 +58,12 @@ export interface MailNotification {
 
 export type { MailArrival };
 
-type MailListener = (addresses: string[], source?: 'poll') => void;
+export interface ExternalDelivery {
+  alias_id: number;
+  account_id: number;
+  received_ms: number;
+}
+type MailListener = (addresses: string[], source?: 'poll', delivery?: ExternalDelivery) => void;
 
 type DesktopNotifyPermission = NotificationPermission | 'unsupported';
 
@@ -486,6 +491,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isCurrent]);
   const recent = useRecentFeed({
+    waitForStream: true,
     authenticated, sessionGen, isCurrent, onRevoked: handleSessionRevoked, onSnapshot,
   });
   clearCodes.current = recent.clear;
@@ -533,7 +539,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const sess = await api.getSession(true);
         if (!active || gen !== authGenRef.current) return;
         applySession(sess);
-        refreshUnread();
       } catch {
         if (!active || gen !== authGenRef.current) return;
         authenticatedRef.current = false;
@@ -547,7 +552,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [applySession, refreshUnread, resetSessionState]);
+  }, [applySession, resetSessionState]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -573,11 +578,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       api.resetInboxScope();
       setMailScope(scope => scope + 1);
       window.dispatchEvent(new Event('yuond:mail-scope'));
-    });
+    }, true);
     vaultTracker.current = tracker;
-    const revalidate = (flags = true) => {
+    // Start the three authoritative snapshots together after subscription.
+    // A slow or unavailable stream must never hold up login or suppress catch-up.
+    let started = false;
+    const bootstrap = () => {
+      if (started || !active()) return;
+      started = true;
+      void refreshUnread();
+      tracker.start();
+      syncArrivals(false, 'initial');
+    };
+    const startupTimer = window.setTimeout(bootstrap, typeof EventSource === 'undefined' ? 0 : 120);
+    const revalidate = (flags = true, counts = true) => {
       if (document.hidden || !active()) return;
-      scheduleUnreadRefresh();
+      if (counts) scheduleUnreadRefresh();
       // The regular listener probes *above* the pin. A server resync (for
       // example another session marking mail read) also changes existing rows.
       if (flags) window.dispatchEvent(new Event('yuond:mail-flags'));
@@ -588,12 +604,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(retryTimer);
       retryTimer = undefined;
     };
+    let restoredAt = -Infinity;
     const onVisible = (event: Event) => {
       if (document.hidden) {
+        api.invalidateLists(false);
         clock.invalidate();
         return;
       }
       if (!active()) return;
+      // A restored tab usually emits both visibilitychange and focus.
+      if (event.type === 'focus' && performance.now() - restoredAt < 200) return;
+      if (event.type !== 'focus') restoredAt = performance.now();
       if (offline.current) {
         if (event.type === 'focus' || !navigator.onLine) return;
         onOnline();
@@ -601,6 +622,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const es = esRef.current;
       const open = typeof EventSource !== 'undefined' && es?.readyState === EventSource.OPEN;
+      api.invalidateLists(open && !!globalReady.current);
       const closed = !es ||
         (typeof EventSource !== 'undefined' && es.readyState === EventSource.CLOSED);
       if (closed) connect();
@@ -624,13 +646,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       else clock.triggerPostConnect();
       globalReady.current ??= Symbol();
       setSseConnected(true);
-      syncArrivals(connectedOnce || disconnected, 'reconnect');
+      window.clearTimeout(startupTimer);
+      const catchUp = started;
+      api.invalidateLists(!document.hidden);
+      if (catchUp) syncArrivals(connectedOnce || disconnected, 'reconnect');
+      else bootstrap();
       // A bounded snapshot reconciles gaps even if the server process restarted.
       if (!connectedOnce || disconnected) {
         invalidateLatest();
-        revalidate();
+        revalidate(true, catchUp);
         if (connectedOnce) tracker.reconnect(++notifSeqRef.current);
-        else void tracker.refreshUnread();
+        else if (catchUp) void tracker.refreshUnread();
       }
       connectedOnce = true;
       disconnected = false;
@@ -657,15 +683,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (addresses.length) addresses.forEach((address) => invalidateLatest(address));
       else invalidateLatest();
-      mailListeners.current.forEach((listener) => listener(addresses));
-      if (!document.hidden) scheduleUnreadRefresh();
-      if (parsed && pushArrival(parsed, { startedAtMonoMs, receivedUtcMs, clock: estimate })) return;
+      api.invalidateLists();
+      // pushArrival validates exact routing, scope, timestamps and duplicates.
+      const precise = parsed && pushArrival(parsed, { startedAtMonoMs, receivedUtcMs, clock: estimate });
+      if (!document.hidden) scheduleUnreadRefresh(precise === true);
+      const delivery = precise && parsed ? (parsed.recent as { items: ExternalDelivery[] }).items[0] : undefined;
+      mailListeners.current.forEach((listener) => listener(addresses, undefined, delivery));
+      if (precise) return;
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
     };
 
     const onVaultChanged = () => {
       if (!active()) return;
+      api.invalidateLists();
       setSseConnected(true);
       // Redacted inserts do not by themselves imply a membership change.
       // The tracker checks the authenticated list before resetting the pin.
@@ -703,6 +734,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       es.addEventListener('resync_required', () => {
         if (!active() || esRef.current !== es) return;
+        api.invalidateLists();
         setSseConnected(true);
         invalidateLatest();
         tracker.reconnect(++notifSeqRef.current);
@@ -715,6 +747,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       es.onerror = () => {
         if (!active() || esRef.current !== es) return;
+        api.invalidateLists(false);
         invalidateLatest();
         globalReady.current = null;
         disconnected = true;
@@ -736,6 +769,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Browsers can leave an unusable stream OPEN during a network change.
       // Only trust an observed offline event, not navigator.onLine at startup.
       offline.current = true;
+      api.invalidateLists(false);
       clock.invalidate();
       disconnected = true;
       clearRetry();
@@ -771,6 +805,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       disposed = true;
+      api.invalidateLists(false);
+      window.clearTimeout(startupTimer);
       resetLatestSession();
       tracker.dispose();
       clock.dispose();
@@ -786,7 +822,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       esRef.current = null;
       setSseConnected(false);
     };
-  }, [authenticated, sessionGen, handleSessionRevoked, syncArrivals, pushArrival, scheduleUnreadRefresh]);
+  }, [authenticated, sessionGen, handleSessionRevoked, syncArrivals, pushArrival, scheduleUnreadRefresh, refreshUnread]);
 
   useEffect(() => {
     if (!authenticated || sseConnected) return;
@@ -813,10 +849,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const sess = await api.login(username, password);
       if (gen !== authGenRef.current) return;
       applySession(sess);
-      refreshUnread();
       loginToast.current = toast.success('登录成功');
     },
-    [applySession, refreshUnread]
+    [applySession]
   );
 
   const logout = useCallback(async () => {
@@ -953,7 +988,7 @@ export function InboxDrawerScope({ children }: { children: React.ReactNode }) {
 }
 
 // Only live subscribers refresh. Coalesce bursts without replaying old mail on mount.
-export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string) {
+export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string, vaultOnly = false) {
   const { subscribeMail } = useAuthCore();
   const queue = useRef<ReturnType<typeof createMailRefresh> | null>(null);
   useEffect(() => {
@@ -964,8 +999,8 @@ export function useMailRefresh(load: (silent: boolean) => Promise<void>, address
       if (!document.hidden) await load(true);
     });
     queue.current = refresh;
-    const unsubscribe = subscribeMail((addresses) => {
-      if (document.hidden || (target && !matchesMailboxAddress(addresses, target))) return;
+    const unsubscribe = subscribeMail((addresses, _, external) => {
+      if (document.hidden || (vaultOnly && external) || (target && !matchesMailboxAddress(addresses, target))) return;
       refresh.schedule();
     });
     return () => {
@@ -973,6 +1008,6 @@ export function useMailRefresh(load: (silent: boolean) => Promise<void>, address
       refresh.dispose();
       unsubscribe();
     };
-  }, [subscribeMail, load, address]);
+  }, [subscribeMail, load, address, vaultOnly]);
   return useCallback(() => queue.current?.schedule(), []);
 }

@@ -28,9 +28,12 @@ export class DirectoryCache {
   private readonly entries = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, InFlight>();
   private epoch = 0;
+  private eviction?: ReturnType<typeof setTimeout>;
   private sessionEpoch = 0;
 
-  constructor(options?: { now?: () => number }) {
+  private readonly singlePage: boolean;
+  constructor(options?: { now?: () => number; singlePage?: boolean }) {
+    this.singlePage = !!options?.singlePage;
     this.now = options?.now ?? (() => Date.now());
   }
 
@@ -38,14 +41,15 @@ export class DirectoryCache {
     key: string,
     ttlMs: number,
     fetcher: (signal: AbortSignal) => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    fresh = false
   ): Promise<T> {
     if (signal?.aborted) return Promise.reject(createAbortError());
     const startEpoch = this.epoch;
     const startSessionEpoch = this.sessionEpoch;
 
     const cached = this.entries.get(key);
-    if (cached && cached.epoch === startEpoch && cached.expiresAt > this.now()) {
+    if (!fresh && cached && cached.epoch === startEpoch && cached.expiresAt > this.now()) {
       return Promise.resolve(cached.value as T);
     }
     if (cached) this.entries.delete(key);
@@ -61,6 +65,12 @@ export class DirectoryCache {
           throw createAbortError();
         }
         if (ttlMs > 0 && this.epoch === epoch) {
+          // Drop sensitive list data even when the page is never visited again.
+          if (this.singlePage) {
+            this.entries.clear();
+            clearTimeout(this.eviction);
+            this.eviction = setTimeout(() => this.entries.clear(), ttlMs);
+          }
           this.entries.set(key, { value, expiresAt: this.now() + ttlMs, epoch });
         }
         return value;
@@ -134,6 +144,7 @@ export class DirectoryCache {
 
   // 普通失效（写入/手动刷新）：不中断底层 fetch，旧响应仅交付原订阅者且不回填缓存。
   invalidate(): void {
+    clearTimeout(this.eviction);
     this.epoch += 1;
     this.entries.clear();
     this.inFlight.clear();
@@ -141,6 +152,7 @@ export class DirectoryCache {
 
   // 会话切换/退出/401：隔离跨会话响应并中断未完成请求。
   clearAll(): void {
+    clearTimeout(this.eviction);
     this.epoch += 1;
     this.sessionEpoch += 1;
     this.entries.clear();

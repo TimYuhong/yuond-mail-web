@@ -42,6 +42,7 @@ export function createVaultArrivalTracker(
   onUnread?: (summary: VaultUnread | null) => void,
   sessionGen?: number,
   onScopeChanged?: () => void,
+  waitForStream = false,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -271,8 +272,12 @@ export function createVaultArrivalTracker(
     schedule(COALESCE_MS);
   }
 
-  void run({ order: 0, count: 0, retry: false });
+  function start() {
+    if (!running && !pending && !signal.aborted) void run({ order: 0, count: 0, retry: false });
+  }
+  if (!waitForStream) start();
   return {
+    start,
     changed,
     reconnect: (order: number) => changed(order, false),
     publishUnread(items: readonly VaultItem[], totalVaultCount?: number) {

@@ -506,6 +506,21 @@ button.ov-list-row:focus-visible {
   --mail-row-inset: 6px;
   --mail-heading-height: 40px;
 }
+/* Fit the preview and its loading state in one list row. Two 17px lines
+   and a matching action area leave the same inset before and after data. */
+@media (min-width: 768px) and (pointer: fine) {
+  .mail-page :is(.aliases-table, .vault-table) .latest-preview-motion {
+    --preview-gap: 2px;
+  }
+  .mail-page :is(.aliases-table, .vault-table) .latest-mail-preview {
+    min-height: calc(34px + 2 * var(--preview-inset));
+  }
+  .mail-page :is(.aliases-table, .vault-table) :is(.latest-mail-open, .latest-mail-otp, .latest-mail-status) {
+    min-height: 34px;
+  }
+  .mail-page :is(.aliases-table, .vault-table) .latest-mail-info { gap: 0; }
+  .mail-page :is(.aliases-table, .vault-table) .latest-mail-byline { align-items: center; }
+}
 :is(.aliases-table, .vault-table) :is(.mail-address-line > button, .mail-address-label) {
   padding-inline: 0;
 }

@@ -44,7 +44,8 @@ func (s *Server) availableMailboxSnapshot(c *gin.Context) (domain.MailboxBinding
 		staleAfter = minimumFreshness
 	}
 	if binding.Alias.LastSyncStatus != domain.SyncStatusOK || binding.Alias.LastSyncedAt == nil ||
-		binding.Alias.LastSyncedAt.After(now) || now.Sub(*binding.Alias.LastSyncedAt) > staleAfter {
+		binding.Alias.LastSyncedAt.After(now) ||
+		(now.Sub(*binding.Alias.LastSyncedAt) > staleAfter && !s.store.HasFreshMailboxPoll(binding, now, staleAfter)) {
 		s.writeAPIError(c, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", "邮箱同步暂不可用")
 		return domain.MailboxBinding{}, time.Time{}, false
 	}

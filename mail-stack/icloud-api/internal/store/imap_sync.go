@@ -11,6 +11,56 @@ import (
 	"icloud-api/internal/domain"
 )
 
+type mailboxPoll struct {
+	version, persisted, checked time.Time
+}
+
+// RecordUnchangedMailboxPoll keeps the most recent successful check available
+// to legacy readers while a later IMAP request is slow. If the bounded cache
+// is full, ask the caller to persist the heartbeat instead.
+func (s *Store) RecordUnchangedMailboxPoll(account domain.Account, checked time.Time) bool {
+	if account.ID < 1 || account.UpdatedAt.IsZero() || account.LastSyncedAt == nil ||
+		!account.Enabled || account.LastSyncStatus != domain.SyncStatusOK || account.LastSyncError != "" ||
+		checked.Before(*account.LastSyncedAt) {
+		return false
+	}
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	if s.polls == nil {
+		s.polls = make(map[int64]mailboxPoll)
+	}
+	const capacity = 1024
+	if _, ok := s.polls[account.ID]; !ok && len(s.polls) >= capacity {
+		for id, poll := range s.polls {
+			if checked.Sub(poll.checked) > time.Hour {
+				delete(s.polls, id)
+			}
+		}
+		if len(s.polls) >= capacity {
+			return false
+		}
+	}
+	s.polls[account.ID] = mailboxPoll{account.UpdatedAt, *account.LastSyncedAt, checked}
+	return true
+}
+
+// HasFreshMailboxPoll only supplements a stale age check. Do not replace the
+// persisted timestamp used by ConsumeLatestMessage's compare-and-swap.
+func (s *Store) HasFreshMailboxPoll(binding domain.MailboxBinding, now time.Time, staleAfter time.Duration) bool {
+	account, alias := binding.Account, binding.Alias
+	if !account.Enabled || !alias.Enabled || alias.AccountID != account.ID ||
+		account.LastSyncStatus != domain.SyncStatusOK || alias.LastSyncStatus != domain.SyncStatusOK ||
+		account.LastSyncError != "" || alias.LastSyncError != "" ||
+		account.LastSyncedAt == nil || alias.LastSyncedAt == nil {
+		return false
+	}
+	s.pollMu.Lock()
+	poll, ok := s.polls[account.ID]
+	s.pollMu.Unlock()
+	return ok && poll.version.Equal(account.UpdatedAt) && poll.persisted.Equal(*account.LastSyncedAt) &&
+		poll.persisted.Equal(*alias.LastSyncedAt) && !now.Before(poll.checked) && now.Sub(poll.checked) <= staleAfter
+}
+
 // GetIMAPSyncState returns the last atomically committed mailbox cursor for an
 // account.
 func (s *Store) GetIMAPSyncState(ctx context.Context, accountID int64) (domain.IMAPSyncState, error) {

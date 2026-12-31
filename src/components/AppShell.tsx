@@ -1285,7 +1285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <LiveIsland reducedMotion={reducedMotion} />
 
           {/* Right: <PageTopbar> Actions Portal + Divider + Notification Bell */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className={hasActions ? 'flex shrink-0 items-center gap-1.5' : 'contents'}>
             <div
               ref={setActionsSlot}
               className={hasActions ? 'console-topbar-actions flex items-center gap-1.5' : 'hidden'}
@@ -1310,7 +1310,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ref={mainRef}
           onScroll={() => { scrolled.current.main = true; }}
           className={
-            flush
+            flush || (!hasPageTopbar && activeId === 'overview')
               ? 'yuond-workspace-scroll flex w-full flex-1 flex-col lg:min-h-0 lg:overflow-y-auto'
               : 'yuond-workspace-scroll w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 lg:min-h-0 lg:overflow-y-auto lg:px-6 lg:py-5'
           }
