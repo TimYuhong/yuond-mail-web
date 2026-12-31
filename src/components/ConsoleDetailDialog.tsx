@@ -1,3 +1,4 @@
+import { deferDialog } from './deferDialog';
 import { memo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,10 +34,10 @@ const Details = memo(function Details({ title, description, actions, children, o
   );
 }, (_, next) => !next.open);
 
-export function ConsoleDetailDialog(props: Props) {
+export const ConsoleDetailDialog = deferDialog<Props>(function ConsoleDetailDialogContent(props) {
   return (
     <Dialog open={props.open} onOpenChange={next => { if (!next) props.onClose(); }}>
-      <DialogContent
+      <DialogContent onCloseAutoFocus={props.onExited}
         className="sm:max-w-[620px]"
         onOpenAutoFocus={(event: Event) => {
           // The JSON block or a footer action can be the first tab stop, far below the title.
@@ -48,4 +49,4 @@ export function ConsoleDetailDialog(props: Props) {
       </DialogContent>
     </Dialog>
   );
-}
+});

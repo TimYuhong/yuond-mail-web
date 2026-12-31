@@ -1,6 +1,8 @@
 "use client";
 import React, { useCallback, useEffect, useRef } from "react"
 import {
+  cancelFrame,
+  frame,
   motion,
   useMotionTemplate,
   useMotionValue,
@@ -49,8 +51,8 @@ export function MagicCard(props) {
   const mouseY = useMotionValue(-gradientSize)
 
   const reduceMotion = usePrefersReducedMotion()
-  const orbXSpring = useSpring(mouseX, { stiffness: 250, damping: 30, mass: 0.6 })
-  const orbYSpring = useSpring(mouseY, { stiffness: 250, damping: 30, mass: 0.6 })
+  const orbXSpring = useSpring(-gradientSize, { stiffness: 250, damping: 30, mass: 0.6 })
+  const orbYSpring = useSpring(-gradientSize, { stiffness: 250, damping: 30, mass: 0.6 })
   const orbVisibleSpring = useSpring(0, { stiffness: 300, damping: 35 })
   const orbVisibleInstant = useMotionValue(0)
 
@@ -69,24 +71,41 @@ export function MagicCard(props) {
     glowOpacityRef.current = glowOpacity
   }, [glowOpacity])
 
+  const pointer = useRef(null)
+  const position = useCallback(() => {
+    const point = pointer.current
+    pointer.current = null
+    if (!point || !point.node.isConnected || document.hidden) return
+    const box = point.node.getBoundingClientRect()
+    const x = point.x - box.left
+    const y = point.y - box.top
+    mouseX.set(x)
+    mouseY.set(y)
+    if (modeRef.current === "orb") {
+      orbXSpring.set(x)
+      orbYSpring.set(y)
+    }
+  }, [mouseX, mouseY, orbXSpring, orbYSpring])
+
   const reset = useCallback(
     (reason = "leave") => {
+      pointer.current = null
+      cancelFrame(position)
       if (modeRef.current !== "orb") return
       const next = reason === "enter" ? glowOpacityRef.current : 0
       // 两个可见度值同时同步：运行中切换减少动态不会把光晕扔回 0
       orbVisibleSpring.set(next)
       orbVisibleInstant.set(next)
     },
-    [orbVisibleInstant, orbVisibleSpring]
+    [orbVisibleInstant, orbVisibleSpring, position]
   )
 
   const handlePointerMove = useCallback(
     (e) => {
-      const rect = e.currentTarget.getBoundingClientRect()
-      mouseX.set(e.clientX - rect.left)
-      mouseY.set(e.clientY - rect.top)
+      pointer.current = { node: e.currentTarget, x: e.clientX, y: e.clientY }
+      frame.read(position)
     },
-    [mouseX, mouseY]
+    [position]
   )
 
   const handlePointerEnter = useCallback(
@@ -111,11 +130,12 @@ export function MagicCard(props) {
     document.addEventListener("visibilitychange", handleVisibility)
 
     return () => {
+      cancelFrame(position)
       window.removeEventListener("pointerout", handleGlobalPointerOut)
       window.removeEventListener("blur", handleBlur)
       document.removeEventListener("visibilitychange", handleVisibility)
     }
-  }, [reset])
+  }, [reset, position])
 
   const spotlightBackground = useMotionTemplate`
     radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px,

@@ -1,3 +1,4 @@
+import { deferDialog } from './deferDialog';
 import React, { useLayoutEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useModalSubmit } from './useModalSubmit';
@@ -27,7 +28,8 @@ interface NoteModalProps {
   onSubmit: (note: string) => Promise<void>;
 }
 
-export function NoteModal({
+export const NoteModal = deferDialog<NoteModalProps>(function NoteModalContent({
+  onExited,
   open,
   title,
   address,
@@ -39,7 +41,7 @@ export function NoteModal({
   progress,
   onOpenChange,
   onSubmit,
-}: NoteModalProps) {
+}) {
   const [note, setNote] = useState(initialNote);
   const { submitting, begin, handleOpenChange } = useModalSubmit(open, JSON.stringify([address, title]), onOpenChange);
   const [error, setError] = useState('');
@@ -71,7 +73,7 @@ export function NoteModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[440px]">
+      <DialogContent onCloseAutoFocus={onExited} showCloseButton={!submitting} aria-busy={submitting} className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -147,4 +149,4 @@ export function NoteModal({
       </DialogContent>
     </Dialog>
   );
-}
+});

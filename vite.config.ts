@@ -31,6 +31,10 @@ export default defineConfig(({ mode }) => {
           // Merge tiny shared helpers without moving entire lazy routes into the shell.
           experimentalMinChunkSize: 8000,
           manualChunks(id) {
+            // Keep shared overlay code stable across changes to routes and app state.
+            if (/\/node_modules\/(?:@floating-ui|@radix-ui\/react-(?:tooltip|popover|dialog|popper)|sonner|cn)\//.test(id)) {
+              return 'overlay-runtime';
+            }
             // These shared icons otherwise produce separate 0.2–0.4 kB requests.
             if (/\/lucide(?:-react)?\/dist\/esm\/icons\/(?:plus|arrow-left|clock|clock-3|arrow-up-right|globe|search-x|pencil|circle-exclamation-point|key-round)\.mjs$/.test(id)) {
               return 'list-icons';

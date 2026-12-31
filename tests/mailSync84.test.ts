@@ -3,7 +3,7 @@ import test from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import { createUnreadRefresh } from '../src/lib/mailRefresh.ts';
 import { createArrivalWindow, watchArrival } from '../src/lib/notificationHistory.ts';
-import { createVaultScope } from '../src/lib/vaultUnread.ts';
+import { createVaultScope, sameVaultUnread, summarizeVaultUnread } from '../src/lib/vaultUnread.ts';
 import type { VaultItem } from '../src/lib/types.ts';
 
 function row(messageId: number, archivedMs = messageId, alias = 1) {
@@ -148,6 +148,18 @@ test('session reset cancels unread work even if the old transport ignores cancel
   t.mock.timers.tick(60_000);
   assert.equal(calls, 2);
   assert.deepEqual(output, [0]);
+});
+
+test('repeated vault snapshots skip renders only when every mailbox and owner count matches', () => {
+  const a = { alias_id: 1, account_id: 4, unread: 1 } as VaultItem;
+  const b = { alias_id: 2, account_id: 4, unread: 0 } as VaultItem;
+  const first = summarizeVaultUnread([a, b]);
+  assert.equal(sameVaultUnread(first, summarizeVaultUnread([b, a])), true);
+  assert.equal(sameVaultUnread(first, summarizeVaultUnread([{ ...a, unread: 0 }, { ...b, unread: 1 }])), false);
+  assert.equal(sameVaultUnread(first, summarizeVaultUnread([{ ...a, account_id: 5 }, b])), false);
+  assert.equal(sameVaultUnread(first, summarizeVaultUnread([a, { ...b, alias_id: 3 }])), false);
+  assert.equal(sameVaultUnread(null, first), false);
+  assert.equal(sameVaultUnread(first, null), false);
 });
 
 test('vault delivery keeps history pinned while membership, owner or address changes reset it', () => {

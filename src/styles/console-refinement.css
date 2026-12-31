@@ -81,3 +81,9 @@ html[data-quiet] *, html[data-quiet] *::before, html[data-quiet] *::after {
     transition: opacity 105ms ease 100ms;
   }
 }
+
+/* Pause continuous indicators only. Radix uses animationend to release focus. */
+html[data-page-hidden] :is(.animate-spin, .animate-pulse, .account-list-spin),
+.ov-trend[data-paused] .ov-trend-skel {
+  animation-play-state: paused;
+}

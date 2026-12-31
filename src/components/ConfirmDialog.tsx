@@ -1,3 +1,4 @@
+import { deferDialog } from './deferDialog';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,8 @@ interface ConfirmDialogProps {
   onConfirm: () => void | Promise<void>;
 }
 
-export function ConfirmDialog({
+export const ConfirmDialog = deferDialog<ConfirmDialogProps>(function ConfirmDialogContent({
+  onExited,
   open,
   title,
   description,
@@ -30,7 +32,7 @@ export function ConfirmDialog({
   loading = false,
   onOpenChange,
   onConfirm,
-}: ConfirmDialogProps) {
+}) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<symbol | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -77,7 +79,7 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
+      <DialogContent onCloseAutoFocus={onExited}
         className="sm:max-w-[420px]"
         showCloseButton={!busy}
         aria-busy={busy}
@@ -120,4 +122,4 @@ export function ConfirmDialog({
       </DialogContent>
     </Dialog>
   );
-}
+});

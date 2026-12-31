@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { cancelFrame, frame } from 'motion/react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useHoverPill } from './HoverPill';
 import './list-hover-pill.css';
@@ -23,6 +24,7 @@ export function ListHoverPill({ selector, tag }: Props) {
     let changes: MutationObserver | undefined;
     function clear() {
       window.clearTimeout(gapTimer);
+      cancelFrame(showRow);
       if (!row) return;
       delete host.dataset.hoveringRow;
       row = null;
@@ -62,7 +64,16 @@ export function ListHoverPill({ selector, tag }: Props) {
         else gapTimer = window.setTimeout(clear, 75);
         return;
       }
+      // Give immediate feedback on entry and clear expanded rows synchronously.
+      // Coalesce only moves between eligible rows before the next paint.
+      if (next.matches(ACTIVE) || next.closest(DISABLED)) return clear();
+      const entering = !row;
       row = next;
+      if (entering) showRow();
+      else frame.read(showRow);
+    }
+
+    function showRow() {
       position(false);
       if (!row) return;
       // Observe just the hovered row while it can move. Filtering, expanding

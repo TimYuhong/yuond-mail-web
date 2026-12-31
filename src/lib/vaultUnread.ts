@@ -8,6 +8,19 @@ export interface VaultUnread {
   byAlias: Record<number, number>;
 }
 
+function sameCounts(a: Record<number, number>, b: Record<number, number>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => a[+key] === b[+key]);
+}
+
+// The directory and arrival tracker can publish the same response. Skip
+// redundant renders, but never infer equality from the badge total alone.
+export function sameVaultUnread(a: VaultUnread | null, b: VaultUnread | null) {
+  return a === b || (!!a && !!b && a.totalVaultCount === b.totalVaultCount &&
+    a.mails === b.mails && a.mailboxes === b.mailboxes &&
+    sameCounts(a.byAlias, b.byAlias) && sameCounts(a.byAccount, b.byAccount));
+}
+
 // Only a complete, authenticated list can distinguish a membership change
 // from another delivery to the same vault. Never retain message contents.
 export function createVaultScope() {

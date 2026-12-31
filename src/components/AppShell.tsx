@@ -39,7 +39,7 @@ import { StatusDot } from './MailBadges';
 import { useAuthCore, useMailAlerts, useVaultUnread } from '../context/AuthContext';
 import { useTopbarShell } from '../context/TopbarContext';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
-import { hasChunk, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
+import { hasChunk, useIdleRoute, useIntentPreloader, type RouteChunkKey } from '@/lib/routePreload';
 import './app-shell-r51.css';
 
 const INBOX_TRIGGER_SELECTOR =
@@ -405,6 +405,10 @@ function AlertHistory({ children }: { children: React.ReactNode }) {
   return <NoticeHistoryProvider items={notifications}>{children}</NoticeHistoryProvider>;
 }
 
+function MobileNavigation({ render }: { render: (variant: SidebarVariant) => React.ReactNode }) {
+  return render('mobile');
+}
+
 function LiveIsland({ reducedMotion }: { reducedMotion: boolean }) {
   const { arrival } = useMailAlerts();
   return <ArrivalIsland arrival={arrival} reducedMotion={reducedMotion} />;
@@ -633,6 +637,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (p.startsWith('/settings')) return 'settings';
     return 'overview';
   }, [location.pathname]);
+
+  useIdleRoute(activeId, externalUnread + vaultUnread > 0);
 
   const fallbackTitle = useMemo(
     () => getFallbackRouteTitle(location.pathname),
@@ -1204,7 +1210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           <SheetTitle className="sr-only">后台导航菜单</SheetTitle>
-          {renderQuietSidebarContent('mobile')}
+          <MobileNavigation render={renderQuietSidebarContent} />
         </SheetContent>
       </Sheet>
 

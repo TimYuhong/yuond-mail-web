@@ -269,6 +269,15 @@ async function actions(page) {
   await link.waitFor();
   assert.ok(await link.locator('svg.lucide-link-2').isVisible(), await link.innerHTML());
   await page.keyboard.press('Escape');
+  // A menu may retire after blur, but a dialog opened from it must still
+  // be able to return focus to the very same trigger after its exit.
+  await page.waitForFunction(() => document.activeElement.id === 'alias-more-1');
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: '编辑邮箱标签' }).click();
+  await page.getByRole('dialog', { name: '编辑邮箱标签' }).waitFor();
+  await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.id === 'alias-more-1');
   return { text, position };
 }
 

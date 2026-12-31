@@ -1,7 +1,8 @@
 import { ChartColumn, ChartLine } from 'lucide';
 import MorphIcon from '@/components/MorphIcon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { memo, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { pauseOffscreen } from '@/lib/visibleMotion';
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ArrivalTrend } from '../lib/types';
 import { Button } from '@/components/ui/button';
 import { ConsoleFilter } from './ConsoleFilter';
@@ -102,6 +103,11 @@ type Props = {
 
 export const OverviewTrend = memo(function OverviewTrend({ data, loading, error, onRetry }: Props) {
   const titleId = useId();
+  const panel = useRef<HTMLElement>(null);
+  const pending = !data && !error;
+  useEffect(() => {
+    if (pending && panel.current) return pauseOffscreen(panel.current);
+  }, [pending]);
   const [line, setLine] = useState(true);
   const gradientId = useId();
   const barsRef = useRef<HTMLDivElement>(null);
@@ -166,7 +172,7 @@ export const OverviewTrend = memo(function OverviewTrend({ data, loading, error,
   const alertText = error ? `${error} · 显示上次统计` : '';
 
   return (
-    <section
+    <section ref={panel}
       className="r51-card ov-trend console-lift"
       aria-labelledby={titleId}
       aria-busy={loading}

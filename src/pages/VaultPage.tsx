@@ -115,6 +115,7 @@ function vaultNoteKey(note: string | undefined): string {
 // layout during preview switches. Append larger batches on scroll.
 const VAULT_INITIAL = 12;
 const VAULT_BATCH = 24;
+const UNLOADED: VaultItem[] = [];
 
 // Keep rows whose data did not change mounted through push and selection updates.
 const VaultMailboxRow = memo(function VaultMailboxRow({
@@ -391,8 +392,8 @@ export function VaultPage() {
   const unreadOnly = searchParams.get('unread') === '1';
   const prevAccountParamRef = useRef<string | null>(accountParam);
   const suppressNextResetRef = useRef(false);
-  const [items, setItems] = useState<VaultItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<VaultItem[]>(() => api.peekVault()?.items ?? UNLOADED);
+  const [loading, setLoading] = useState(items === UNLOADED);
   const [loadError, setLoadError] = useState('');
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [groupMode, setGroupMode] = useState<GroupMode>(() => (accountParam ? 'account' : 'note'));
@@ -443,7 +444,9 @@ export function VaultPage() {
   }, [publishVaultUnread]);
 
   useEffect(() => {
-    loadVault(false, true);
+    // A live, complete cached list (including an empty list) can paint
+    // directly. Re-check it without flashing the refresh indicator.
+    loadVault(true, true);
     return () => { vaultSeq.current++; vaultRequest.current?.abort(); };
   }, [loadVault]);
 

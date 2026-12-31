@@ -57,7 +57,7 @@ export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean })
   useLayoutEffect(() => {
     const node = surface.current;
     const path = outline.current;
-    if (reducedMotion) settled.current = true;
+    if (reducedMotion || document.hidden) settled.current = true;
     if (settled.current || !node || !path) return;
 
     const start = performance.now();
@@ -76,6 +76,7 @@ export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean })
       draw(Math.min(performance.now() - start, DURATION));
     });
     const stop = () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(frame);
       observer.disconnect();
       delete node.dataset.liquid;
@@ -83,6 +84,13 @@ export function MailIslandSurface({ reducedMotion }: { reducedMotion: boolean })
       node.style.removeProperty('--arrival-shape');
       path.removeAttribute('d');
     };
+    const onVisibility = () => {
+      if (document.hidden) {
+        settled.current = true;
+        stop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - start);
       if (elapsed >= DURATION) {

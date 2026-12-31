@@ -36,6 +36,25 @@ import type {
 
 type RawRecord = Record<string, unknown>;
 
+interface AliasQuery {
+  accountId?: number | null;
+  query?: string;
+  filter?: AliasFilter;
+  limit?: number;
+  offset?: number;
+}
+type AliasPage = { items: AliasItem[]; pagination: Pagination; counts?: AliasCounts };
+
+function aliasesUrl(params: AliasQuery) {
+  const qs = new URLSearchParams();
+  qs.set('limit', String(params.limit ?? 50));
+  qs.set('offset', String(params.offset ?? 0));
+  if (params.accountId) qs.set('account_id', String(params.accountId));
+  if (params.query?.trim()) qs.set('query', params.query.trim());
+  if (params.filter) qs.set('filter', params.filter);
+  return getApiBase() + '/aliases?' + qs;
+}
+
 function asRecord(value: unknown): RawRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as RawRecord) : {};
 }
@@ -785,25 +804,21 @@ class MailWebApi {
   }
 
   // ---------- Aliases ----------
-  async listAliases(params: {
-    accountId?: number | null;
-    query?: string;
-    filter?: AliasFilter;
-    limit?: number;
-    offset?: number;
+  // Initial paint only. The normal load still rechecks the entry after mount
+  // in case its lifetime or the live stream changed during navigation.
+  peekAliases(params: AliasQuery) {
+    if (!this.live || params.query || params.offset) return undefined;
+    return this.aliases.peek<AliasPage>(aliasesUrl(params));
+  }
+
+  async listAliases(params: AliasQuery & {
     signal?: AbortSignal;
     requireTotal?: boolean;
     reuse?: boolean;
-  } = {}): Promise<{ items: AliasItem[]; pagination: Pagination; counts?: AliasCounts }> {
-    const qs = new URLSearchParams();
+  } = {}): Promise<AliasPage> {
     const requestLimit = params.limit ?? 50;
     const requestOffset = params.offset ?? 0;
-    qs.set('limit', String(requestLimit));
-    qs.set('offset', String(requestOffset));
-    if (params.accountId) qs.set('account_id', String(params.accountId));
-    if (params.query?.trim()) qs.set('query', params.query.trim());
-    if (params.filter) qs.set('filter', params.filter);
-    const url = getApiBase() + '/aliases?' + qs;
+    const url = aliasesUrl(params);
     // Export, search and pagination bypass the short-lived return path.
     if (params.reuse !== undefined && !params.query && !requestOffset) {
       return this.aliases.load(url, this.live ? 4000 : 0,
@@ -1223,6 +1238,12 @@ class MailWebApi {
   }
 
   // ---------- Self-Use Vault ----------
+  peekVault() {
+    const cached = this.live ? this.vault.peek<VaultListResponse>('all') : undefined;
+    if (!Array.isArray(cached?.items) || cached.items.length !== cached.total_vault_count) return undefined;
+    return cached;
+  }
+
   async listVault(params: { reuse?: boolean; accountId?: number | null; query?: string; signal?: AbortSignal } = {}): Promise<VaultListResponse> {
     const qs = new URLSearchParams();
     if (params.accountId) qs.set('account_id', String(params.accountId));

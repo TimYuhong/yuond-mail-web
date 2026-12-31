@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"time"
+	"weak"
 )
 
 // Images are requested independently of inbox and delivery endpoints. Bound
@@ -15,6 +16,8 @@ type Cache struct {
 	slots  chan struct{}
 	window time.Time
 	starts int
+	timer  *time.Timer
+	next   time.Time
 }
 type entry struct {
 	data    []byte
@@ -50,7 +53,7 @@ func (c *Cache) Lookup(ctx context.Context, host string) []byte {
 		c.mu.Unlock()
 		return nil
 	}
-	if len(c.icons) >= 512 {
+	if len(c.icons) >= 512 && c.icons[domain] == nil {
 		var oldest string
 		for key, it := range c.icons {
 			if !it.expires.IsZero() && (oldest == "" || it.expires.Before(c.icons[oldest].expires)) {
@@ -113,6 +116,52 @@ func (c *Cache) fill(domain string, e *entry) {
 	c.mu.Lock()
 	e.data = data
 	e.expires = time.Now().Add(ttl)
+	c.scheduleLocked(e.expires)
 	close(e.ready)
 	c.mu.Unlock()
+}
+
+// One timer per non-empty cache. An earlier miss can preempt a long-lived
+// success. Dropping a router must not pin its cache until the last expiry.
+func (c *Cache) scheduleLocked(at time.Time) {
+	if !c.next.IsZero() && !at.Before(c.next) {
+		return
+	}
+	c.next = at
+	if c.timer != nil {
+		c.timer.Reset(time.Until(at))
+		return
+	}
+	owner := weak.Make(c)
+	c.timer = time.AfterFunc(time.Until(at), func() {
+		if cache := owner.Value(); cache != nil {
+			cache.expire()
+		}
+	})
+}
+
+func (c *Cache) expire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	if c.next.IsZero() || now.Before(c.next) {
+		return // Another callback already advanced the deadline.
+	}
+	var next time.Time
+	for host, e := range c.icons {
+		if e.expires.IsZero() {
+			continue // Discovery is still in progress.
+		}
+		if !now.Before(e.expires) {
+			delete(c.icons, host)
+		} else if next.IsZero() || e.expires.Before(next) {
+			next = e.expires
+		}
+	}
+	c.next = time.Time{}
+	if next.IsZero() {
+		c.timer = nil
+	} else {
+		c.scheduleLocked(next)
+	}
 }

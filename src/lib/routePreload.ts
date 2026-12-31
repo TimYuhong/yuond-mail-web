@@ -1,3 +1,4 @@
+import { idleRoute, scheduleIdleRoute } from './idleRoute';
 import { modalLoaders, type ModalKey } from './modalLoaders';
 import { useCallback, useEffect, useMemo, useRef, type ComponentType } from 'react';
 
@@ -221,4 +222,22 @@ export function useIntentPreloader(hoverDelayMs = HOVER_PRELOAD_DELAY_MS) {
     }),
     [onHoverStart, cancel, onFocus, onPress]
   );
+}
+
+// A single speculative route per authenticated shell. A failed attempt
+// never loops in the background. Normal route navigation can retry it.
+export function useIdleRoute(current: RouteChunkKey, unread: boolean) {
+  const attempted = useRef(false);
+  useEffect(() => {
+    const target = idleRoute(current, unread);
+    if (attempted.current || !target || hasChunk(target)) return;
+    return scheduleIdleRoute(
+      () => getPreloadPolicy() === 'normal' && !activePreloads.size && !hasChunk(target)
+        && loadedComponents.has(ROUTE_LOADERS[current]),
+      () => {
+        attempted.current = true;
+        preloadChunk(target);
+      },
+    );
+  }, [current, unread]);
 }

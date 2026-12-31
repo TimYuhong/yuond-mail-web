@@ -1,13 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { pauseOffscreen } from '@/lib/visibleMotion';
 import balloon from '@/assets/yuond-balloon.webp';
 
 export function LoginPost() {
   const flight = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const sync = () => flight.current?.toggleAttribute('data-paused', document.hidden);
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
+    if (flight.current) return pauseOffscreen(flight.current);
   }, []);
 
   return (

@@ -107,6 +107,7 @@ declare module '@/components/ui/dropdown-menu' {
   }>;
   export const DropdownMenuContent: React.ComponentType<
     React.HTMLAttributes<HTMLDivElement> & {
+      onCloseAutoFocus?: (event: Event) => void;
       align?: 'start' | 'center' | 'end';
       side?: 'top' | 'right' | 'bottom' | 'left';
       sideOffset?: number;

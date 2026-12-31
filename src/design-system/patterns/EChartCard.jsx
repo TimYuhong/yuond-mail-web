@@ -1,3 +1,4 @@
+import { watchVisibility } from '../../lib/visibleMotion';
 import usePrefersReducedMotion from '../../lib/usePrefersReducedMotion';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
@@ -71,6 +72,7 @@ export default function EChartCard({
     // Keep the measured slot and the last SVG while offscreen. Only the
     // latest snapshot matters when a card scrolls back into view.
     let near = typeof IntersectionObserver === 'undefined';
+    let visible = false;
     let chart = null;
     let init = null;
     let requested = false;
@@ -79,7 +81,7 @@ export default function EChartCard({
     let pending = null;
     let disposed = false;
     const schedule = () => {
-      if (disposed || !near || frame) return;
+      if (disposed || document.hidden || !near || frame) return;
       if (!init) {
         if (requested) return;
         requested = true;
@@ -92,9 +94,10 @@ export default function EChartCard({
         });
         return;
       }
+      if (!visible) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!near || disposed) return;
+        if (!visible || document.hidden || disposed) return;
         const width = el.clientWidth;
         const height = el.clientHeight;
         if (!width || !height) return;
@@ -120,6 +123,14 @@ export default function EChartCard({
       if (near) schedule();
     }, { rootMargin: '240px 0px' });
     visibility?.observe(el);
+    const stopWatching = watchVisibility(el, active => {
+      visible = active;
+      if (active) schedule();
+      else {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     if (observer) observer.observe(el);
     else window.addEventListener('resize', schedule);
@@ -127,6 +138,7 @@ export default function EChartCard({
       disposed = true;
       cancelAnimationFrame(frame);
       visibility?.disconnect();
+      stopWatching();
       if (observer) observer.disconnect();
       else window.removeEventListener('resize', schedule);
       updateRef.current = null;

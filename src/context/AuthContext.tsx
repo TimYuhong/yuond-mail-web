@@ -15,7 +15,7 @@ import { noteSseSignal, resetDeliveryTiming } from '../lib/deliveryTiming';
 import { TRACE_CLOCK_MAX_AGE } from '../lib/arrivalTrace';
 import { createSseClockCalibrator, getMonoNowMs, getMonotonicUtcNowMs } from '../lib/sseTiming';
 import { fetchPerformanceClock } from '../lib/perf';
-import type { VaultUnread } from '../lib/vaultUnread';
+import { sameVaultUnread, type VaultUnread } from '../lib/vaultUnread';
 import { dsFeedbackToast } from '@/design-system/patterns/CursorFeedbackToast.jsx';
 import type {
   MailListResponse,
@@ -572,7 +572,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const clock = createSseClockCalibrator({ fetchSample: fetchPerformanceClock });
     const active = () => !disposed && authenticatedRef.current && authGenRef.current === sessionGen;
     const tracker = createVaultArrivalTracker(null, (summary) => {
-      if (active()) setVaultUnread(summary);
+      if (active()) setVaultUnread(previous => sameVaultUnread(previous, summary) ? previous : summary);
     }, sessionGen, () => {
       if (!active()) return;
       api.resetInboxScope();

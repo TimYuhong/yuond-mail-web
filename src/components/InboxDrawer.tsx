@@ -14,6 +14,8 @@ import { InboxReader } from './InboxReader';
 import { InboxToolbar } from './InboxToolbar';
 import { INBOX_PAGE_SIZE as PAGE_SIZE, useAuthCore, type InboxListPrefetch } from '../context/AuthContext';
 import { ApiError, api } from '../lib/api';
+import { readMailWindow } from '../lib/mailWindow';
+import { reconcileAliasItems } from '../lib/aliasReconcile';
 import { copyText } from '../lib/format';
 import { mailCache, normalizeMailAddress } from '../lib/mailCache';
 import { checkDetailTarget, fetchPreviewContent } from '../lib/mailPreview';
@@ -738,7 +740,10 @@ export function InboxDrawer() {
       const moreCursor = action === 'more' ? cursorRef.current : null;
       if (action === 'more' && !moreCursor) return;
       if (moreCursor) setLoadingMore(true);
-      const targetPages = foreground ? 1 : loadedPagesRef.current;
+      // A push can grow the current list past a multiple of PAGE_SIZE.
+      // Recheck every visible header on reconnect, including that extra tail.
+      const targetRows = foreground || moreCursor || !supportsPreviewRef.current ? PAGE_SIZE :
+        Math.max(loadedPagesRef.current * PAGE_SIZE, messagesRef.current.length);
       const explicitInvalidation = action === 'manual' || action === 'invalidate';
       if (explicitInvalidation) invalidateAddressDetailState(address);
       const controller = prefetched?.controller ?? new AbortController();
@@ -756,13 +761,11 @@ export function InboxDrawer() {
         address === currentAddress.current;
 
       try {
-        const res = prefetched
-          ? await prefetched.response
-          : await api.listMessages(address, {
-              limit: PAGE_SIZE,
-              cursor: moreCursor,
-              signal: controller.signal,
-            });
+        const { signal } = controller;
+        const res = prefetched ? await prefetched.response :
+          targetRows > PAGE_SIZE
+            ? await readMailWindow(address, targetRows, signal, opts => api.listMessages(address, opts))
+            : await api.listMessages(address, { limit: PAGE_SIZE, cursor: moreCursor, signal });
         if (!isCurrent()) return;
 
         if (initialMessageId !== undefined && (
@@ -773,7 +776,7 @@ export function InboxDrawer() {
           throw new Error('邮件列表与目标邮箱不匹配，请重试');
         }
         const page = Array.isArray(res.messages) ? res.messages : [];
-        let cursor =
+        const cursor =
           typeof res.next_cursor === 'string' && res.next_cursor && res.next_cursor !== moreCursor
             ? res.next_cursor
             : null;
@@ -792,27 +795,6 @@ export function InboxDrawer() {
         const authoritativeTotal = Math.max(0, Number(res.total_count ?? page.length));
         const authoritativeMaxId = Math.max(0, Number(res.max_message_id || 0));
 
-        // Publish only a complete chain. A failed tail must not replace the old rows or cursor.
-        let accumulated = page;
-        let fetchedPages = 1;
-        while (fetchedPages < targetPages && cursor) {
-          const nextRes = await api.listMessages(address, {
-            limit: PAGE_SIZE,
-            cursor,
-            signal: controller.signal,
-          });
-          if (!isCurrent()) return;
-          const pageItems = Array.isArray(nextRes.messages) ? nextRes.messages : [];
-          accumulated = appendMailPage(accumulated, pageItems);
-          fetchedPages += 1;
-          cursor =
-            typeof nextRes.next_cursor === 'string' &&
-            nextRes.next_cursor.length > 0 &&
-            nextRes.next_cursor !== cursor
-              ? nextRes.next_cursor
-              : null;
-        }
-
         if (action === 'poll' && !detailRequest.current && !verifyDetailRequest.current) {
           invalidateAddressDetailState(address);
         } else if (!explicitInvalidation && authoritativeTotal === 0) {
@@ -820,14 +802,16 @@ export function InboxDrawer() {
         }
         const lostPreview = supportsPreviewRef.current && !canPreview;
         supportsPreviewRef.current = canPreview;
-        loadedPagesRef.current = fetchedPages;
+        loadedPagesRef.current = foreground ? 1 :
+          Math.min(loadedPagesRef.current, Math.max(1, Math.ceil(page.length / PAGE_SIZE)));
 
-        const { items } = mergePageOneWithLivePushes(
-          accumulated,
+        const { items: incoming } = mergePageOneWithLivePushes(
+          page,
           authoritativeMaxId,
           reqState.livePushes,
           reqState.deletedIds
         );
+        const items = foreground ? incoming : reconcileAliasItems(messagesRef.current, incoming);
         let deletedInSnapshot = 0;
         for (const deletedId of reqState.deletedIds) {
           if (deletedId <= authoritativeMaxId) deletedInSnapshot += 1;
@@ -859,10 +843,10 @@ export function InboxDrawer() {
           }
         }
         setMessages(items);
-        setServerSnapshot({
-          maxMessageId: authoritativeMaxId,
-          totalCount: adjustedServerTotal,
-        });
+        setServerSnapshot(prev =>
+          prev.maxMessageId === authoritativeMaxId && prev.totalCount === adjustedServerTotal
+            ? prev : { maxMessageId: authoritativeMaxId, totalCount: adjustedServerTotal }
+        );
         cursorRef.current = cursor;
         setNextCursor(cursor);
         setListLoaded(true);

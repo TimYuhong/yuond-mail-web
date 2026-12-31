@@ -1,4 +1,4 @@
-import { animate, motion } from 'motion/react';
+import { animateSingleValue, motion } from 'motion/react';
 import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { useLayoutEffect, useRef } from 'react';
 import './mail-active-background.css';
@@ -36,7 +36,7 @@ export function useMailboxHighlight(selected: number | null, reduced: boolean) {
           ? `translateY(${position.y}px) scaleY(${position.scale})` : '';
       };
       draw(1);
-      const spring = animate(1, 0, { ...ACTIVE_SPRING, onUpdate: draw });
+      const spring = animateSingleValue(1, 0, { ...ACTIVE_SPRING, onUpdate: draw });
       stop.current = () => {
         spring.stop();
         active.style.transform = '';

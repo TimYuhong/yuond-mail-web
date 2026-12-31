@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -92,4 +93,38 @@ func TestTransientIconFailure(t *testing.T) {
 			t.Fatal(ttl)
 		}
 	}
+}
+
+func TestIconIdleExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New()
+		c.load = func(_ context.Context, domain string) ([]byte, bool) {
+			switch domain {
+			case "site.com":
+				return []byte("png"), false
+			case "wait.net":
+				return nil, true
+			}
+			return nil, false
+		}
+		start := time.Now()
+		for _, host := range []string{"site.com", "absent.org", "wait.net"} {
+			c.Lookup(t.Context(), host)
+		}
+		check := func(elapsed time.Duration, count int, expired string) {
+			t.Helper()
+			time.Sleep(time.Until(start.Add(elapsed)))
+			synctest.Wait()
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if len(c.icons) != count || c.icons[expired] != nil ||
+				(c.timer == nil) != (count == 0) {
+				t.Fatalf("unexpected retained entries after %v: %v", elapsed, c.icons)
+			}
+		}
+		check(29*time.Second, 3, "")
+		check(30*time.Second, 2, "wait.net")
+		check(6*time.Hour, 1, "absent.org")
+		check(7*24*time.Hour, 0, "site.com")
+	})
 }

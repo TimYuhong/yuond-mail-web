@@ -213,7 +213,7 @@ export const MailNotificationPopover = memo(function MailNotificationPopover({
   useEffect(() => {
     const changed = newestId !== previousId.current;
     previousId.current = newestId;
-    if (!changed || !newestId || reducedMotion) return;
+    if (!changed || !newestId || reducedMotion || document.hidden) return;
     // A stream of batches must not keep resetting the bell to its first frame.
     if (!firstRow.current && ringing.current?.playState !== 'running') {
       ringing.current = bell.current?.animate(

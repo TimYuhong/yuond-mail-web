@@ -14,6 +14,12 @@ import { useQuietMotion } from './lib/quietMotion';
 
 function ConsoleMotion({ children }: React.PropsWithChildren) {
   const quiet = useQuietMotion();
+  React.useEffect(() => {
+    const sync = () => document.documentElement.toggleAttribute('data-page-hidden', document.hidden);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
   return <MotionConfig reducedMotion={quiet ? 'always' : 'user'}>{children}</MotionConfig>;
 }
 

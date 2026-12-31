@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { animate, motion, useMotionValue } from 'motion/react';
+import { animateSingleValue, motion, useMotionValue } from 'motion/react';
 
 const HOVER_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.5 };
 export type PillBox = { x: number; y: number; width: number; height: number };
@@ -10,6 +10,7 @@ export function useHoverPill(className = '', tag: 'span' | 'li' | 'div' = 'span'
   const ref = useRef<HTMLElement | null>(null);
   const x = useMotionValue(0);
   const y = useMotionValue(0);
+  const destination = useRef<PillBox | null>(null);
   const hide = useCallback(() => {
     x.stop();
     y.stop();
@@ -23,14 +24,19 @@ export function useHoverPill(className = '', tag: 'span' | 'li' | 'div' = 'span'
     const height = box.height + 'px';
     if (pill.style.width !== width) pill.style.width = width;
     if (pill.style.height !== height) pill.style.height = height;
-    if (pill.hidden || instant) {
-      x.jump(box.x);
-      y.jump(box.y);
+    // Most rows share one axis. Don't restart its spring when only the
+    // other coordinate changes, including during a rapid direction change.
+    const previous = destination.current;
+    const jump = pill.hidden || instant;
+    if (jump) {
+      if (x.get() !== box.x || x.isAnimating()) x.jump(box.x);
+      if (y.get() !== box.y || y.isAnimating()) y.jump(box.y);
     } else {
-      animate(x, box.x, HOVER_SPRING);
-      animate(y, box.y, HOVER_SPRING);
+      if (previous?.x !== box.x) animateSingleValue(x, box.x, HOVER_SPRING);
+      if (previous?.y !== box.y) animateSingleValue(y, box.y, HOVER_SPRING);
     }
-    pill.hidden = false;
+    destination.current = box;
+    if (pill.hidden) pill.hidden = false;
   }, [x, y]);
 
   const bind = useCallback((el: HTMLElement | null) => { ref.current = el; }, []);

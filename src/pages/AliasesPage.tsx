@@ -124,6 +124,11 @@ type AliasResult =
   | { request: AliasRequest; sessionGen: number; data: Awaited<ReturnType<typeof api.listAliases>> }
   | { request: AliasRequest; sessionGen: number; error: string };
 
+function aliasQuery(request: AliasRequest) {
+  return { filter: request.filter, accountId: request.accountId, query: request.query,
+    limit: PAGE_SIZE, offset: request.page * PAGE_SIZE };
+}
+
 const EMPTY_ITEMS: AliasItem[] = [];
 const warmupAliasId = (item: AliasItem) => item.id;
 
@@ -143,19 +148,33 @@ function AliasRows({ panel, items, children }: {
   useEffect(() => {
     if (initial >= items.length || !panel.current) return;
     // The table itself grows with its rows. Desktop scrolls the workspace,
-    // narrow layouts scroll the document. Observe only the visible window.
+    // narrow layouts scroll the document. Match AppShell's lg breakpoint
+    // without forcing synchronous style resolution for the entire new list.
     const main = panel.current.closest('main');
-    const root = main && getComputedStyle(main).overflowY === 'auto' ? main : null;
+    const desktop = window.matchMedia('(min-width: 64rem)');
     const rows = Array.from(panel.current.querySelectorAll('tr[data-alias-row]'));
-    const observer = new IntersectionObserver(entries => {
+    let observer: IntersectionObserver;
+    const reveal: IntersectionObserverCallback = (entries, source) => {
+      if (source !== observer) return;
       const entering = entries.filter(entry => entry.isIntersecting);
       if (!entering.length) return;
       for (const entry of entering) observer.unobserve(entry.target);
       const indices = entering.map(entry => rows.indexOf(entry.target));
       setRevealed(previous => indices.every(i => previous.has(i)) ? previous : new Set([...previous, ...indices]));
-    }, { root, rootMargin: '160px 0px' });
-    rows.slice(initial).forEach(row => observer.observe(row));
-    return () => observer.disconnect();
+    };
+    const observe = () => {
+      observer?.disconnect();
+      observer = new IntersectionObserver(reveal, {
+        root: desktop.matches ? main : null, rootMargin: '160px 0px',
+      });
+      rows.slice(initial).forEach(row => observer.observe(row));
+    };
+    observe();
+    desktop.addEventListener('change', observe);
+    return () => {
+      desktop.removeEventListener('change', observe);
+      observer.disconnect();
+    };
   }, [items, initial, panel]);
   return children(index => index < initial || revealed.has(index));
 }
@@ -374,7 +393,10 @@ export function AliasesPage() {
     query: initialParams.q,
     page: initialParams.page,
   });
-  const [result, setResult] = useState<AliasResult | null>(null);
+  const [result, setResult] = useState<AliasResult | null>(() => {
+    const data = api.peekAliases(aliasQuery(request));
+    return data ? { request, sessionGen, data } : null;
+  });
   const initialRequest = useRef(request);
   const { accountId: acctIdNum, query: activeQuery, filter: quickFilter, page } = request;
   const scoped = result?.sessionGen === sessionGen ? result : null;
@@ -509,11 +531,7 @@ export function AliasesPage() {
         const aliases = await api.listAliases({
           reuse: !silent && request === initialRequest.current,
           signal: controller.signal,
-          filter: request.filter,
-          accountId: request.accountId,
-          query: request.query,
-          limit: PAGE_SIZE,
-          offset: request.page * PAGE_SIZE,
+          ...aliasQuery(request),
         });
         if (seq !== reqSeq.current) return;
         setRefreshError('');
@@ -526,6 +544,7 @@ export function AliasesPage() {
         }
         const commit = () => setResult(prev => {
           if (prev?.sessionGen !== sessionGen || !('data' in prev)) return { request, sessionGen, data: aliases };
+          if (prev.request === request && prev.data === aliases) return prev;
           const items = reconcileAliasItems(prev.data.items, aliases.items);
           return { request, sessionGen, data: { ...aliases, items } };
         });
@@ -621,7 +640,7 @@ export function AliasesPage() {
     setRetryLabel('');
   }, [activeQuery, quickFilter, acctIdNum, sessionGen]);
 
-  const visibleKey = visibleItems.map((item) => item.id).join(',');
+  const visibleKey = useMemo(() => visibleItems.map((item) => item.id).join(','), [visibleItems]);
   const view = useMemo(() => ({ request, visibleKey }), [request, visibleKey]);
   const latestView = useRef<typeof view | null>(null);
   useLayoutEffect(() => {

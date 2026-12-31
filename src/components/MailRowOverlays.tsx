@@ -21,6 +21,13 @@ export function MailRowTooltip({ children }: {
   const timer = useRef<number | undefined>(undefined);
   const cancel = () => window.clearTimeout(timer.current);
   useEffect(() => cancel, []);
+  // Release the Radix providers and anchor after the exit motion, even
+  // with reduced motion (where no animationend event will be emitted).
+  useEffect(() => {
+    if (!target || open) return;
+    const release = window.setTimeout(() => setTarget(null), 200);
+    return () => window.clearTimeout(release);
+  }, [target, open]);
   const show = (element: HTMLButtonElement) => {
     cancel();
     setTarget(element);
@@ -95,7 +102,7 @@ export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, o
     </Button>
   );
 
-  // Match the trigger's first activation, then retain Radix for focus restoration and reopening.
+  // Match the trigger's first activation without mounting a Radix tree for every row.
   if (!mounted) {
     const trigger = cloneElement<ComponentProps<typeof Button>>(button, {
       'aria-haspopup': 'menu',
@@ -119,7 +126,22 @@ export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, o
       </MailRowTooltip>
     ) : trigger;
   }
-  const trigger = <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>;
+  // Let Radix finish its exit animation and return focus first. If the
+  // trigger regained focus or a new dialog owns it, keep the same node for
+  // focus restoration. A quick reopen must keep its new Radix session.
+  const retire = () => {
+    queueMicrotask(() => {
+      const node = document.getElementById(button.props.id);
+      if (node?.getAttribute('aria-expanded') !== 'false' || node === document.activeElement ||
+          node.closest('[inert], [aria-hidden="true"]') || document.activeElement?.closest('[role="dialog"]')) return;
+      setMounted(false);
+    });
+  };
+  const trigger = (
+    <DropdownMenuTrigger asChild>
+      {cloneElement<ComponentProps<typeof Button>>(button, { onBlur: retire })}
+    </DropdownMenuTrigger>
+  );
   return (
     <DropdownMenu defaultOpen onOpenChange={onOpenChange}>
       {tooltip ? (
@@ -128,9 +150,15 @@ export function MailRowMenu({ id, label, children, variant = 'alias', tooltip, o
           <TooltipContent sideOffset={6}>{tooltip}</TooltipContent>
         </Tooltip>
       ) : trigger}
-      <DropdownMenuContent align="end" className={account ? "w-44" : "w-64 max-w-[calc(100vw-24px)]"}>
-        {children()}
+      <DropdownMenuContent align="end" className={account ? "w-44" : "w-64 max-w-[calc(100vw-24px)]"}
+        onCloseAutoFocus={retire}>
+        <MenuItems>{children}</MenuItems>
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+// Don't build a closed menu's body during a live mailbox update.
+function MenuItems({ children }: { children: () => ReactNode }) {
+  return children();
 }
