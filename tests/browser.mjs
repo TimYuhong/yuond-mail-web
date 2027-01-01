@@ -381,7 +381,18 @@ async function liveMailbox(page) {
 async function switchLists(page) {
   const link = name => page.locator('aside a[href="#/' + name + '"]');
   const ready = name => page.locator('main [data-route-ready="' + name + '"]');
+  const panel = page.getByRole('region', {name: '浏览器性能'});
+  const openPanel = async () => {
+    await link('settings').click();
+    await page.getByRole('tab', {name: '性能监控'}).click();
+    await panel.waitFor();
+  };
+  const control = name => panel.getByRole('button', {name, exact: true}).click();
   await settle(page);
+  await openPanel();
+  assert.match(await panel.innerText(), /未开启/);
+  assert.equal(await panel.locator('dl').count(), 0);
+  await control('开始采样');
   await link('vault').click();
   await ready('vault').waitFor();
   // Simulate a focus revalidation, so the next click needs fresh data.
@@ -404,25 +415,18 @@ async function switchLists(page) {
   await ready('aliases').waitFor();
   assert.equal(await ready('aliases').locator('tr[data-alias-row]').count(), 30);
   assert.equal(await page.evaluate(() => window.calls.filter(c => c.name === 'aliases').length), 1);
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await link('inbox').click();
   await ready('inbox').waitFor();
   assert.equal(await page.evaluate(() => window.calls.filter(c => c.name === 'inbox').length), 1);
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await link('settings').click();
-  await page.getByRole('tab', {name: '性能监控'}).click();
-  const panel = page.getByRole('region', {name: '浏览器性能'});
-  await panel.waitFor();
+  await openPanel();
   const details = await panel.innerText();
+  assert.match(details, /采样中/);
   assert.match(details, /外部邮箱 · 1 次/);
   assert.match(details, /自用收藏 · 1 次/);
   assert.match(details, /收件箱 · 1 次/);
   assert.match(details, /帧间隔 P95/);
   assert.match(details, /请求 [\d.]+ ms · 准备 [\d.]+ ms/);
   assert.match(details, /内容就绪 [\d.]+ ms/);
-  assert.match(details, /首帧回调 [\d.]+ ms · 次帧间隔 [\d.]+ ms/);
-  assert.match(details, /双帧观测 [\d.]+ ms/);
-  assert.match(details, /后台暂停 0 次/);
   assert.equal(await panel.locator('.browser-performance-phases dt').count(), 4);
   // With no cache sample, the two gauges should occupy the full desktop row.
   const gauges = page.locator('.console-perf-ratios-grid');
@@ -432,11 +436,14 @@ async function switchLists(page) {
     return grid.childElementCount === 2 && Math.abs(left.width - right.width) < 1 &&
       Math.abs(right.right - left.left - grid.clientWidth) < 1;
   }));
-  await panel.getByText('暂停采样').click();
-  await panel.getByText('清空样本').click();
+  await control('暂停采样');
+  assert.match(await panel.innerText(), /已暂停/);
+  await control('继续采样');
+  assert.match(await panel.innerText(), /外部邮箱 · 1 次/);
+  await control('暂停采样');
+  await control('清空样本');
+  await control('开始采样');
   assert.match(await panel.innerText(), /外部邮箱 · 0 次/);
-  await panel.getByText('继续采样').click();
-  await panel.getByText('暂停采样').waitFor();
 
   // A stalled read must eventually reveal loading feedback, then deliver the
   // same request to the mounted page. No second read or stale rows.

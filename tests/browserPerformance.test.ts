@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import test, { type TestContext } from 'node:test';
 import {
   browserSamples, clearBrowserSamples, mountBrowserSampling, samplePreview, setBrowserSampling, startListRead, trackPreviewAnimation,
 } from '../src/lib/browserPerformance.ts';
 
-function fixture(t: TestContext, supported = true) {
+function fixture(t: TestContext, supported = true, enable = true) {
   const keep: Array<() => void> = [];
   function expose(key: string, value: unknown) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -22,7 +23,6 @@ function fixture(t: TestContext, supported = true) {
   const location = { hash: '#/' };
   class Link extends EventTarget {
     hidden = false;
-    hasFocus() { return true; }
     href = '';
     closest() { return this; }
     getAttribute() { return this.href; }
@@ -31,7 +31,7 @@ function fixture(t: TestContext, supported = true) {
   let ready = '';
   const main = {
     querySelector: (selector: string) => selector === '[data-route-ready="' + ready + '"]'
-      ? { getClientRects: () => [{}] } : null,
+      ? {} : null,
   };
   const clock = { now: () => time, memory: supported ? { usedJSHeapSize: 4096 } : undefined };
   expose('performance', clock);
@@ -56,9 +56,15 @@ function fixture(t: TestContext, supported = true) {
   expose('requestAnimationFrame', (f: FrameRequestCallback) => { frames.set(++seq, f); return seq; });
   expose('cancelAnimationFrame', (n: number) => frames.delete(n));
   const cleanup = mountBrowserSampling(main as unknown as HTMLElement);
+  if (enable) setBrowserSampling(true);
   t.after(() => { cleanup(); keep.forEach(f => f()); });
   return {
     clock, timers, frames, cleanup, location,
+    observers() {
+      const listeners = ['click', 'pointerover', 'scroll', 'keydown', 'visibilitychange']
+        .flatMap(event => getEventListeners(doc, event));
+      return listeners.length + Number(!!tasks) + Number(!!mutation) + timers.size + frames.size;
+    },
     interact() { doc.dispatchEvent(new Event('pointerover')); },
     touch() { doc.dispatchEvent(Object.assign(new Event('pointerover'), { pointerType: 'touch' })); },
     keydown() { doc.dispatchEvent(new Event('keydown')); },
@@ -73,8 +79,8 @@ function fixture(t: TestContext, supported = true) {
       doc.hidden = !visible;
       doc.dispatchEvent(new Event('visibilitychange'));
     },
-    observe(duration: number, ago = 0) {
-      tasks?.({ getEntries: () => [{ startTime: time - ago, duration }] });
+    observe(duration: number) {
+      tasks?.({ getEntries: () => [{ startTime: time, duration }] });
     },
     click(key: string) {
       doc.href = '#/' + key;
@@ -84,6 +90,32 @@ function fixture(t: TestContext, supported = true) {
     commit(route: string) { ready = route; mutation?.(); },
   };
 }
+
+test('mount and opening the panel do no work until sampling is explicitly enabled', t => {
+  const f = fixture(t, true, false);
+  assert.equal(browserSamples(), null);
+  f.click('inbox');
+  f.scroll();
+  f.interact();
+  f.keydown();
+  samplePreview();
+  assert.equal(startListRead('inbox'), undefined);
+  assert.equal(f.observers(), 0);
+  setBrowserSampling(true);
+  f.click('vault');
+  assert.ok(f.observers() > 0);
+  f.show(false);
+  assert.equal(f.observers(), 1); // Only the visibility listener remains.
+  f.show(true);
+  f.commit('vault');
+  assert.deepEqual(browserSamples().routes.vault, []);
+  setBrowserSampling(false);
+  assert.equal(f.observers(), 0);
+  setBrowserSampling(true);
+  f.cleanup();
+  assert.equal(f.observers(), 0);
+  assert.equal(browserSamples(), null);
+});
 
 test('browser metrics sample interaction bursts only, without assuming a 60 Hz display', t => {
   const f = fixture(t);
@@ -116,36 +148,22 @@ test('browser metrics sample interaction bursts only, without assuming a 60 Hz d
   assert.equal(f.frames.size, 0);
 });
 
-test('only a committed destination with a paint opportunity counts and the history stays bounded', t => {
+test('only committed destinations count and the route history stays bounded', t => {
   const f = fixture(t);
   f.click('aliases');
   f.commit('vault');
   f.frame(70);
   assert.deepEqual(browserSamples().routes.aliases, []);
   f.commit('aliases');
-  f.frame(5);
-  assert.deepEqual(browserSamples().routes.aliases, []);
-  f.frame(16);
-  assert.deepEqual(browserSamples().routes.aliases, [91]);
-  f.click('inbox');
-  f.commit('inbox');
-  f.frame();
-  f.click('vault');
-  f.commit('vault');
-  f.show(false);
-  f.show(true);
-  f.frame();
-  f.frame();
-  assert.deepEqual(browserSamples().routes.inbox, []);
-  assert.deepEqual(browserSamples().routes.vault, []);
+  assert.deepEqual(browserSamples().routes.aliases, [{ ready: 70, request: null }]);
+  assert.equal(f.timers.size, 0);
   for (let i = 0; i < 35; i++) {
     f.click('inbox');
-    f.commit('inbox');
     f.frame(25);
-    f.frame(15);
+    f.commit('inbox');
     f.click('aliases');
   }
-  assert.deepEqual(browserSamples().routes.inbox, Array(30).fill(40));
+  assert.deepEqual(browserSamples().routes.inbox, Array(30).fill({ ready: 25, request: null }));
   for (const cancel of f.timers.values()) cancel();
   assert.equal(f.timers.size, 0);
 });
@@ -165,16 +183,16 @@ test('pause freezes samples, clear removes all readings and session cleanup rele
   f.observe(250);
   assert.deepEqual(browserSamples(), frozen);
   assert.equal(f.timers.size + f.frames.size, 0);
-  clearBrowserSamples();
-  assert.equal(browserSamples().heap, null);
-  assert.equal(browserSamples().longTasks, 0);
-  assert.equal(browserSamples().running, false);
   setBrowserSampling(true);
   assert.equal(browserSamples().heap, 32000);
-  f.cleanup();
-  f.interact();
-  assert.equal(f.frames.size, 0);
-  assert.equal(browserSamples().heap, null);
+  assert.equal(browserSamples().longTasks, 1);
+  clearBrowserSamples();
+  assert.equal(browserSamples().longTasks, 0);
+  assert.equal(browserSamples().running, true);
+  setBrowserSampling(false);
+  clearBrowserSamples();
+  assert.equal(browserSamples(), null);
+  assert.equal(f.observers(), 0);
 });
 
 test('unsupported heap and long task APIs are distinct from zero measurements', t => {
@@ -214,7 +232,7 @@ test('preview follows the actual toggle and does not count its scroll or hover a
   assert.equal(f.frames.size, 0);
 });
 
-test('slow paint remains visible and is separate from the successful list read', t => {
+test('list readiness and request timing do not wait for rendering callbacks', t => {
   const f = fixture(t);
   f.click('aliases');
   const stale = startListRead('aliases');
@@ -228,83 +246,19 @@ test('slow paint remains visible and is separate from the successful list read',
   finish?.();
   f.frame(25);
   f.commit('inbox');
+  const view = browserSamples();
+  assert.deepEqual(view.routes.inbox, [{ ready: 127, request: 92 }]);
   f.frame(16);
   f.frame(1000);
-  const view = browserSamples();
-  assert.deepEqual(view.latest, { inbox: {
-    request: 92, prepare: 35, ready: 127, first: 16, paint: 1016, interrupted: false, focused: true,
-  } });
-  assert.deepEqual(view.ready.inbox, [127]);
-  assert.equal(view.scheduling.suspected, 0);
-  assert.deepEqual(view.routes.inbox, [1143]);
-  assert.equal(view.interactions.navigation.at(-1), 1000);
+  assert.equal(f.frames.size, 0); // No extra frame to guess why the callback was delayed.
+  assert.deepEqual(browserSamples().routes.inbox, view.routes.inbox);
+  assert.equal(browserSamples().interactions.navigation.at(-1), 1000);
   f.click('vault');
   f.commit('vault');
-  f.frame();
-  f.frame();
-  assert.equal(browserSamples().latest.vault?.request, null);
+  assert.equal(browserSamples().routes.vault[0].request, null);
+  assert.deepEqual(view.routes.vault, []);
   clearBrowserSamples();
-  assert.deepEqual(browserSamples().latest, {});
-});
-
-test('DOM readiness remains independent of callback waits, focus and visibility interruptions', t => {
-  const f = fixture(t);
-  f.click('inbox');
-  f.frame(12);
-  window.dispatchEvent(new Event('blur'));
-  f.commit('inbox');
-  const snapshot = browserSamples();
-  assert.deepEqual(snapshot.ready.inbox, [12]);
-  assert.equal(snapshot.latest.inbox?.paint, null);
-  assert.equal(snapshot.latest.inbox?.focused, false);
-  f.frame(1000);
-  assert.equal(browserSamples().latest.inbox?.first, 1000);
-  assert.equal(snapshot.latest.inbox?.first, null);
-  f.show(false);
-  f.frame(5000);
-  f.show(true);
-  const data = browserSamples();
-  assert.equal(data.hiddenCount, 1);
-  assert.equal(data.scheduling.unfocused, 1);
-  assert.equal(data.latest.inbox?.interrupted, true);
-  assert.deepEqual(data.routes.inbox, []);
-  assert.equal(data.scheduling.count, 1);
-  assert.equal(f.timers.size + f.frames.size, 0);
-});
-
-test('only repeated visible delays without overlapping long tasks suggest throttling', t => {
-  const f = fixture(t);
-  f.interact();
-  f.frame(1000);
-  assert.deepEqual(browserSamples().frames, []);
-  assert.equal(browserSamples().scheduling.suspected, 0);
-  f.interact();
-  f.frame(998);
-  assert.equal(browserSamples().scheduling.suspected, 1);
-  f.observe(60, 200);
-  assert.equal(browserSamples().scheduling.blocked, 1);
-  assert.equal(browserSamples().scheduling.suspected, 0);
-  f.interact();
-  f.frame(1000);
-  f.show(false);
-  f.show(true);
-  f.interact();
-  f.frame(1000);
-  assert.equal(browserSamples().scheduling.suspected, 0);
-  f.frame(32000);
-  f.interact();
-  f.frame(1000);
-  assert.equal(browserSamples().scheduling.suspected, 0);
-  clearBrowserSamples();
-  assert.equal(browserSamples().scheduling.count, 0);
-  assert.equal(browserSamples().hiddenCount, 0);
-});
-
-test('cannot infer throttling with no long task support', t => {
-  const f = fixture(t, false);
-  for (let i = 0; i < 33; i++) { f.interact(); f.frame(1000); }
-  assert.equal(browserSamples().scheduling.count, 30);
-  assert.equal(browserSamples().scheduling.suspected, 0);
+  assert.deepEqual(browserSamples().routes.inbox, []);
 });
 
 test('animation finish, reversal and late notifications stay in their own session', async t => {
@@ -314,7 +268,10 @@ test('animation finish, reversal and late notifications stay in their own sessio
     trackPreviewAnimation({ finished: promise, startTime } as unknown as Animation, closing);
     return { resolve, reject };
   };
-  // The document timeline tick preceded the observer callback by 20 ms.
+  // Exclude folds started before opt-in. The next fold starts at the
+  // document timeline tick, 20 ms before its observer callback.
+  start(false, f.clock.now() - 1).resolve();
+  f.frame(20);
   const first = start(false, f.clock.now() - 20);
   f.frame(234);
   first.resolve();
@@ -337,36 +294,6 @@ test('animation finish, reversal and late notifications stay in their own sessio
   assert.deepEqual(browserSamples().animations, { open: [], close: [], cancelled: 0 });
 });
 
-test('a delayed navigation gets only one confirmation frame and retains its raw total', t => {
-  const f = fixture(t);
-  f.click('inbox');
-  f.frame(80);
-  f.commit('inbox');
-  assert.equal(f.frames.size, 1);
-  f.frame(12);
-  assert.equal(browserSamples().latest.inbox?.first, 12);
-  f.frame(1010);
-  assert.equal(browserSamples().scheduling.suspected, 0);
-  assert.equal(f.frames.size, 1);
-  f.frame(990);
-  assert.equal(f.frames.size, 0);
-  const view = browserSamples();
-  assert.deepEqual(view.ready.inbox, [80]);
-  assert.deepEqual(view.routes.inbox, [1102]);
-  assert.equal(view.scheduling.suspected, 1);
-  assert.deepEqual(view.interactions.navigation, [12, 1010]);
-  assert.equal(view.frames.at(-1), 990);
-
-  clearBrowserSamples();
-  f.click('aliases');
-  f.commit('aliases');
-  f.frame(1000);
-  f.frame(1000);
-  assert.deepEqual(browserSamples().routes.aliases, [2000]);
-  assert.equal(browserSamples().scheduling.suspected, 1);
-  assert.equal(f.frames.size, 0);
-});
-
 test('leaving a loading route via browser history or the router abandons that click', t => {
   const f = fixture(t);
   for (const event of ['popstate', 'hashchange', 'render']) {
@@ -381,7 +308,6 @@ test('leaving a loading route via browser history or the router abandons that cl
     f.commit('aliases');
     f.frame();
     f.frame();
-    assert.deepEqual(browserSamples().ready.aliases, []);
     assert.deepEqual(browserSamples().routes.aliases, []);
   }
 });
