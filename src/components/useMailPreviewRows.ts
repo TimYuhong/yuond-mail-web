@@ -200,22 +200,17 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
       saved.clear();
       detach();
     };
-    const options = { passive: true, signal: controller.signal };
-    // Capture on the outermost ancestor so a manual scroll before the
-    // first observer delivery can cancel tracking without forcing layout.
-    for (const el of [...ancestors, workspace, document.documentElement]) {
-      const events = el === document.documentElement ? document : el;
-      events.addEventListener('wheel', stop, options);
-      events.addEventListener('touchmove', stop, options);
-      // A native scroll event can also be caused by scroll anchoring when
-      // skipped rows become visible. Only user input cancels the follow.
-      events.addEventListener('pointerdown', event => {
-        if (event.target === el || event.target === document.documentElement) stop();
-      }, options);
-    }
+    // A single capture listener per input type covers all nested scrollports,
+    // even before the first resize delivery. Scroll anchoring isn't user input.
+    const options = { passive: true, capture: true, signal: controller.signal };
+    document.addEventListener('wheel', stop, options);
+    document.addEventListener('touchmove', stop, options);
+    document.addEventListener('pointerdown', ({ target }) => {
+      if (target === workspace || target === document.documentElement || ancestors.some(el => el === target)) stop();
+    }, options);
     document.addEventListener('keydown', event => {
       if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) stop();
-    }, options);
+    }, { passive: true, signal: controller.signal });
     observer.observe(content ?? fold);
     return detach;
   }, [panelId, closingHeight, instant]);

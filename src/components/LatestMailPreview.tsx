@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Mail, RefreshCw, X } from 'lucide-react';
 import { useAuthCore } from '@/context/AuthContext';
 import { foldHeight, trackFold, useMailPreviewRows } from './useMailPreviewRows';
 import { MailCode } from './MailCode';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { formatShortTime } from '@/lib/format';
+import { trackPreviewAnimation } from '@/lib/browserPerformance';
 import { parseSender } from '@/lib/mailSender';
 import { useLatestMail } from './useLatestMail';
 
@@ -18,7 +19,8 @@ interface PreviewProps {
   colSpan: number;
   inert?: boolean;
   reducedMotion: boolean;
-  onOpen: (messageId: number) => void;
+  observeFold: ReturnType<typeof createFoldObserver>;
+  openInbox: ReturnType<typeof useAuthCore>['openInbox'];
   onClose: () => void;
 }
 
@@ -30,39 +32,8 @@ const overlaySelector =
 const previewFold = { duration: 240, easing: 'cubic-bezier(.24,.8,.25,1)' };
 const mailIcon = <Mail className="latest-mail-icon" size={16} strokeWidth={1.7} aria-hidden="true" />;
 
-// The vault has a nested, flex-sized scrollport. Without an upper bound
-// Chromium measures the entire table twice per height change. Only cap an
-// already overflowing list, and only while a fold is actually moving.
-const movingPorts = new WeakMap<HTMLElement, Animation>();
-function boundScrollport(element: HTMLElement) {
-  const port = element.closest<HTMLElement>('.vault-table-frame > [data-slot="table-container"]');
-  if (!port) return;
-  // Full batches already have a definite scrollport on short screens.
-  // Avoid any synchronous height reads in this common path.
-  if (port.closest('.vault-table-panel[data-full-batch]') && window.innerHeight <= 1200) return;
-  if (!movingPorts.has(port)) {
-    if (port.scrollHeight <= port.clientHeight + 1) return;
-    // A custom property inherited by every row forced style recalculation
-    // throughout the table at both ends of each animation.
-    port.style.maxHeight = port.getBoundingClientRect().height + 'px';
-  }
-  return port;
-}
-
-function releaseAfterFold(port: HTMLElement, animation: Animation) {
-  movingPorts.set(port, animation);
-  const release = () => {
-    if (movingPorts.get(port) !== animation) return;
-    movingPorts.delete(port);
-    port.style.removeProperty('max-height');
-  };
-  animation.finished.then(release, release);
-}
-
 function animateFold(element: HTMLElement, from: number, to: number) {
   const closing = to === 0;
-  // Read the short vault before changing its height or starting the WAAPI fold.
-  const port = boundScrollport(element);
   if (!closing) element.style.height = to + 'px';
   const animation = element.animate([
     { height: from + 'px', ...(closing && { opacity: 1 }) },
@@ -73,36 +44,73 @@ function animateFold(element: HTMLElement, from: number, to: number) {
   const now = element.ownerDocument.timeline.currentTime;
   if (now !== null) animation.startTime = now;
   trackFold(element, animation, from, to);
-  if (port) releaseAfterFold(port, animation);
+  trackPreviewAnimation(animation, closing);
   return animation;
 }
 
+type Fold = {
+  element: HTMLElement;
+  height: number;
+  animation?: Animation;
+  finish?: () => void;
+};
+
+// One observer per table. Read both sides before either animation
+// invalidates the table layout.
+function createFoldObserver() {
+  const folds = new Map<Element, Fold>();
+  let observer: ResizeObserver;
+  function resize(entries: ResizeObserverEntry[]) {
+    const moves: { fold: Fold; from: number; to: number }[] = [];
+    for (const entry of entries) {
+      const fold = folds.get(entry.target);
+      if (!fold) continue;
+      // Open rows can reflow as a late code, wrapped error or resize arrives.
+      const to = fold.finish ? 0 : Math.ceil(entry.contentRect.height);
+      if (to === fold.height || (!to && !fold.finish)) continue;
+      if (fold.finish) observer.unobserve(entry.target);
+      const from = fold.animation?.playState === 'running' ? foldHeight(fold.element) : fold.height;
+      moves.push({ fold, from, to });
+    }
+    if (!moves.length) return;
+    for (const { fold, from, to } of moves) {
+      fold.height = to;
+      fold.animation?.cancel();
+      const animation = animateFold(fold.element, from, to);
+      fold.animation = animation;
+      if (fold.finish) {
+        // Same-frame completions share a React update. Ignore a queued
+        // completion after unmount or after the row has reversed direction.
+        animation.finished.then(() => {
+          if (folds.get(fold.element) === fold) fold.finish?.();
+        }, () => {});
+      }
+    }
+  }
+
+  return (target: Element, fold: Fold) => {
+    // Register lazily, after the scroll and highlight observers which read
+    // geometry before the fold writes. Closing placeholders need one delivery.
+    observer ??= new ResizeObserver(resize);
+    folds.set(target, fold);
+    observer.observe(target);
+    return () => {
+      folds.delete(target);
+      observer.unobserve(target);
+      fold.animation?.cancel();
+    };
+  };
+}
+
 function MailPreviewFold({
-  openingHeight, reducedMotion, children,
-}: Pick<PreviewProps, 'openingHeight' | 'reducedMotion'> & { children: ReactNode }) {
+  openingHeight, reducedMotion, observeFold, children,
+}: Pick<PreviewProps, 'openingHeight' | 'reducedMotion' | 'observeFold'> & { children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const panel = content.current!;
-    const fold = panel.parentElement!;
     if (reducedMotion) return;
-    let animation: Animation | undefined;
-    let target = openingHeight;
-    // Observe the natural size, not the animated box. This also covers a
-    // late code, wrapping error or orientation change without rerendering.
-    const observer = new ResizeObserver(([entry]) => {
-      const next = Math.ceil(entry.contentRect.height);
-      if (next === target || next === 0) return;
-      const from = animation?.playState === 'running' ? foldHeight(fold) : target;
-      target = next;
-      animation?.cancel();
-      animation = animateFold(fold, from, next);
-    });
-    observer.observe(panel);
-    return () => {
-      observer.disconnect();
-      animation?.cancel();
-    };
-  }, [openingHeight, reducedMotion]);
+    const panel = content.current!;
+    return observeFold(panel, { element: panel.parentElement!, height: openingHeight });
+  }, [openingHeight, reducedMotion, observeFold]);
 
   return (
     <div className="latest-preview-motion overflow-hidden" style={{ height: reducedMotion ? 'auto' : openingHeight }}>
@@ -120,7 +128,8 @@ function DelayedLoadingHint({ text }: { text: string }) {
   return visible ? text : null;
 }
 
-interface PreviewPanelProps extends Pick<PreviewProps, 'inboxOpen' | 'inert' | 'onOpen' | 'onClose'> {
+interface PreviewPanelProps extends Pick<PreviewProps, 'inboxOpen' | 'inert' | 'onClose'> {
+  onOpen: (messageId: number) => void;
   mail: { id: number; otp: string } | null;
   loading: boolean;
   error: string | null;
@@ -263,6 +272,7 @@ type Mailbox = { id: number; alias_id?: number; address: string };
 // confuse a vault row's own id (selection) with the alias id (mail access).
 export function useMailboxPreview(items: readonly Mailbox[], reducedMotion: boolean, vaulted = false) {
   const { openInbox, inboxTarget } = useAuthCore();
+  const observeFold = useMemo(createFoldObserver, []);
   const {
     colSpan, headerRef, expandedAliasId, exits, openingHeight,
     toggleLatestPreview, closeLatestPreview, dismissPreview, finishClosing,
@@ -278,20 +288,21 @@ export function useMailboxPreview(items: readonly Mailbox[], reducedMotion: bool
         <LatestMailPreview key={item.address} address={item.address} aliasId={aliasId}
           rowId={item.id} vaulted={vaulted} inboxOpen={inboxOpen} inert={inert}
           colSpan={colSpan} openingHeight={openingHeight} reducedMotion={reducedMotion}
-          onOpen={messageId => openInbox(item.address, vaulted, messageId)} onClose={dismissPreview} />
+          openInbox={openInbox} observeFold={observeFold} onClose={dismissPreview} />
       );
     }
     if (!exits.length) return null;
     const closing = exits.find(row => row.id === item.id);
     return closing && <ClosingPreviewRow colSpan={colSpan} rowId={item.id}
-      height={closing.height} reducedMotion={reducedMotion} onFinish={finishClosing} />;
+      height={closing.height} reducedMotion={reducedMotion} onFinish={finishClosing} observeFold={observeFold} />;
   }
 
   return { colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview };
 }
 
-export function LatestMailPreview({
-  address, aliasId, vaulted, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion, onOpen, onClose, colSpan,
+export const LatestMailPreview = memo(function LatestMailPreview({
+  address, aliasId, vaulted, rowId = aliasId, openingHeight, inboxOpen, inert, reducedMotion,
+  openInbox, observeFold, onClose, colSpan,
 }: PreviewProps) {
   const { message, loading, error, refresh, sseConnected } = useLatestMail(address, aliasId, vaulted);
   const mail = error ? null : message;
@@ -308,6 +319,7 @@ export function LatestMailPreview({
         <MailPreviewFold
           openingHeight={openingHeight}
           reducedMotion={reducedMotion}
+          observeFold={observeFold}
         >
           <MailPreviewPanel
             mail={mail}
@@ -317,7 +329,7 @@ export function LatestMailPreview({
             aliasRowId={rowId}
             inboxOpen={inboxOpen}
             inert={inert}
-            onOpen={onOpen}
+            onOpen={id => openInbox(address, vaulted, id)}
             onClose={onClose}
             onRefresh={() => refresh()}
             onDrawerClose={() => refresh('drawer')}
@@ -345,36 +357,23 @@ export function LatestMailPreview({
       </TableCell>
     </TableRow>
   );
-}
+});
 
 // The departing row retains only its measured height, never mail data or controls.
-export function ClosingPreviewRow({
-  rowId, height, reducedMotion, onFinish, colSpan,
-}: { rowId: number; height: number; reducedMotion: boolean; onFinish: (rowId: number) => void; colSpan: number }) {
+export const ClosingPreviewRow = memo(function ClosingPreviewRow({
+  rowId, height, reducedMotion, onFinish, colSpan, observeFold,
+}: Pick<PreviewProps, 'colSpan' | 'reducedMotion' | 'observeFold'> & {
+  rowId: number; height: number; onFinish: (rowId: number) => void;
+}) {
   const fold = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (reducedMotion) {
       onFinish(rowId);
       return;
     }
-    // Start in the same ResizeObserver delivery as the incoming row. Starting
-    // at commit instead could shrink the old fold a frame before the new one.
     const element = fold.current!;
-    let animation: Animation | undefined;
-    const observer = new ResizeObserver(() => {
-      observer.disconnect();
-      animation = animateFold(element, height, 0);
-      animation.onfinish = () => onFinish(rowId);
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      if (animation) {
-        animation.onfinish = null;
-        animation.cancel();
-      }
-    };
-  }, [height, reducedMotion, onFinish, rowId]);
+    return observeFold(element, { element, height, finish: () => onFinish(rowId) });
+  }, [height, reducedMotion, onFinish, rowId, observeFold]);
 
   return (
     <TableRow className="aliases-r51-preview-row" inert aria-hidden="true">
@@ -395,4 +394,4 @@ export function ClosingPreviewRow({
       </TableCell>
     </TableRow>
   );
-}
+});

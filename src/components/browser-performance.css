@@ -62,6 +62,12 @@
   font-weight: 600;
 }
 
+.browser-performance-scheduling {
+  margin-bottom: var(--ds-space-3);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .browser-performance-detail {
   border-top: 1px solid var(--ds-border-gridline);
   padding-top: var(--ds-space-2);

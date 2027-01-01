@@ -119,12 +119,11 @@ const UNLOADED: VaultItem[] = [];
 
 // Keep rows whose data did not change mounted through push and selection updates.
 const VaultMailboxRow = memo(function VaultMailboxRow({
-  reveal, initialBatch,
+  reveal,
   item, checked, deleting, expanded, unread, busyBatch, setSelectedIds, openInbox,
   copyWithFeedback, toggleLatestPreview, setNoteTarget, setUnvaultTarget, setPurgeTarget,
 }: {
   reveal?: ReturnType<typeof useMailboxReveal>;
-  initialBatch: boolean;
   item: VaultItem;
   checked: boolean;
   deleting: boolean;
@@ -234,7 +233,6 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
     <TableRow
       inert={deleting}
       data-alias-row={item.id}
-      data-vault-initial={initialBatch || undefined}
       data-expanded={expanded || undefined}
       data-state={checked ? 'selected' : undefined}
       data-unread={unread > 0 ? 'true' : undefined}
@@ -300,6 +298,37 @@ type ClosePreview = (ids?: readonly number[]) => void;
 type VaultActions = Pick<React.ComponentProps<typeof VaultMailboxRow>,
   'setSelectedIds' | 'openInbox' | 'copyWithFeedback' | 'setNoteTarget' | 'setUnvaultTarget' | 'setPurgeTarget'>;
 
+// Even a short directory can overflow a small viewport. Give it the same
+// definite scrollport as a full batch *before* a preview starts. Keep a
+// fitting table intrinsic so the card still grows and shrinks with its rows.
+function observeVaultFrame(frame: HTMLDivElement | null) {
+  const table = frame?.querySelector('table');
+  const port = table?.parentElement;
+  if (!frame || !table || !port) return;
+  let update: number | undefined;
+  const observer = new ResizeObserver(() => {
+    if (update !== undefined) cancelAnimationFrame(update);
+    update = undefined;
+    // Ignore transient growth from a fold. Re-evaluate on viewport changes
+    // or once the table returns to its natural size.
+    const bounded = frame.hasAttribute('data-overflow');
+    if (!bounded && table.querySelector('.latest-preview-motion')) return;
+    const overflow = table.offsetHeight - port.clientHeight;
+    if (bounded ? overflow >= -1 : overflow <= 1) return;
+    update = requestAnimationFrame(() => {
+      update = undefined;
+      if (bounded || !table.querySelector('.latest-preview-motion')) frame.toggleAttribute('data-overflow', !bounded);
+    });
+  });
+  observer.observe(table);
+  observer.observe(port);
+  return () => {
+    observer.disconnect();
+    if (update !== undefined) cancelAnimationFrame(update);
+    frame.removeAttribute('data-overflow');
+  };
+}
+
 const VaultMailboxTable = memo(function VaultMailboxTable({
   renderedItems, hasMore, initialLoading, selectAll, children, selectedIds, deletingIds,
   byAlias, reveal, closeRef, ...actions
@@ -325,7 +354,7 @@ const VaultMailboxTable = memo(function VaultMailboxTable({
   }, [expandedAliasId, closeLatestPreview]);
 
   return (
-    <div className="vault-table-frame">
+    <div className="vault-table-frame" ref={observeVaultFrame}>
       <Table id="vault-mailboxes" role="table" className="mail-table vault-table">
         <TableHeader ref={headerRef}>
           <TableRow>
@@ -362,7 +391,6 @@ const VaultMailboxTable = memo(function VaultMailboxTable({
             renderedItems.map((item, index) => (
               <Fragment key={item.id}>
                 <VaultMailboxRow
-                  initialBatch={index < VAULT_BATCH}
                   {...actions} item={item} checked={selectedIds.has(item.id)}
                   reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
                   deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}

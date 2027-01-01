@@ -119,33 +119,26 @@
   scroll-padding-block: 42px 6px;
 }
 
-/* Keep flex sizing off the query container. Measuring a long table at its
-   intrinsic and final sizes re-evaluates the columns twice per fold frame.
-   A full batch fills this viewport, so the frame can own the remaining
-   space without measuring rows. Short lists still size to their content. */
+/* Keep flex sizing off the query container. The outer frame takes the
+   available height only for large batches or a measured overflow. */
 @media (max-height: 1200px) {
-  .vault-table-panel[data-full-batch] > .vault-table-frame {
+  .vault-table-panel[data-full-batch] > .vault-table-frame,
+  .vault-table-frame[data-overflow] {
     display: block;
     position: relative;
     flex: 0 1 100dvh;
     min-height: 128px;
   }
-  .vault-table-panel[data-full-batch] > .vault-table-frame > [data-slot="table-container"] {
+  .vault-table-panel[data-full-batch] > .vault-table-frame > [data-slot="table-container"],
+  .vault-table-frame[data-overflow] > [data-slot="table-container"] {
     position: absolute;
     inset: 0;
     height: 100%;
   }
 }
 
-/* The first two dozen rows are already bounded. Skipping individual rows
-   here makes column layout change every time a preview row is inserted.
-   Mark them by mailbox index so inserts never invalidate sibling positions. */
-@media (min-width: 768px) {
-  .vault-page .vault-table tbody tr[data-alias-row][data-vault-initial] {
-    content-visibility: visible;
-  }
-}
-
+/* Use the shared mailbox row containment. Only the active row needs
+   visible overflow for its moving highlight. */
 .vault-table thead {
   position: sticky;
   top: 0;

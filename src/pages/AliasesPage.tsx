@@ -7,7 +7,7 @@ import { AccountMark } from '../components/AccountMark';
 import { startTask } from '../lib/tasks';
 import { MailArtwork } from '../components/MailArtwork';
 import { ConsoleStats } from '@/components/ConsoleStats';
-import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Copy,
@@ -382,12 +382,46 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
   );
 });
 
+type AliasPreviewControls = {
+  toggleLatestPreview: AliasRowActions['toggleLatestPreview'];
+  close: (id?: number) => void;
+};
+
+// Keep column measurement and fold updates local to the table. The header
+// stays mounted and the page can still dismiss a preview on navigation.
+function AliasPreviewTable({ items, controls, hasImap, retaining, header, renderRows }: {
+  items: AliasItem[];
+  controls: React.Ref<AliasPreviewControls>;
+  hasImap: boolean;
+  retaining: boolean;
+  header: React.ReactNode;
+  renderRows: (preview: ReturnType<typeof useMailboxPreview>) => React.ReactNode;
+}) {
+  const reducedMotion = usePrefersReducedMotion();
+  const preview = useMailboxPreview(items, reducedMotion);
+  const { toggleLatestPreview, closeLatestPreview, expandedAliasId } = preview;
+  useImperativeHandle(controls, () => ({
+    toggleLatestPreview,
+    close(id?: number) {
+      if (id === undefined || id === expandedAliasId) closeLatestPreview();
+    },
+  }), [toggleLatestPreview, closeLatestPreview, expandedAliasId]);
+
+  return (
+    <Table className="mail-table aliases-table" data-imap={hasImap || undefined}>
+      <TableHeader ref={preview.headerRef}>{header}</TableHeader>
+      <TableBody inert={retaining} data-pending={retaining || undefined}>
+        {renderRows(preview)}
+      </TableBody>
+    </Table>
+  );
+}
+
 export function AliasesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [initialParams] = useState(() => parseAliasSearchParams(searchParams));
-  const reducedMotion = usePrefersReducedMotion();
   const { openInbox, copyWithFeedback, refreshUnread, refreshVaultUnread, inboxTarget, sessionGen, sseConnected } = useAuthCore();
   const unreadMap = useUnreadMap();
   const [accounts, setAccounts] = useState<Account[]>(() => api.peekDirectory().accounts ?? []);
@@ -739,14 +773,14 @@ export function AliasesPage() {
   );
   useUnreadPreviewWarmup(visibleItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
-  const {
-    colSpan, headerRef, expandedAliasId, toggleLatestPreview, closeLatestPreview, renderPreview,
-  } = useMailboxPreview(visibleItems, reducedMotion);
+  const previewRef = useRef<AliasPreviewControls>(null);
+  const toggleLatestPreview: AliasRowActions['toggleLatestPreview'] = (item, trigger) =>
+    previewRef.current?.toggleLatestPreview(item, trigger);
 
   useLayoutEffect(() => {
     otpCopySeq.current++;
-    closeLatestPreview();
-  }, [request, quickFilter, location.key, sessionGen, closeLatestPreview]);
+    previewRef.current?.close();
+  }, [request, quickFilter, location.key, sessionGen]);
 
   const copyAddress = (address: string) => {
     otpCopySeq.current++;
@@ -1048,7 +1082,7 @@ export function AliasesPage() {
     if (!vaultTarget || !isCurrent() || !isVisible(vaultTarget)) return;
     const movedItem = vaultTarget;
     await api.addToVault(movedItem.address, note);
-    if (expandedAliasId === movedItem.id) closeLatestPreview();
+    previewRef.current?.close(movedItem.id);
     removeAliases(new Set([movedItem.id]));
     toast.success('已移入自用收藏');
     setVaultTarget((current) => current === vaultTarget ? null : current);
@@ -1449,8 +1483,12 @@ export function AliasesPage() {
             <span className="mail-mobile-select-count">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
           </div>
 
-          <Table className="mail-table aliases-table" data-imap={paintedItems.some(hasImapCredentials) || undefined}>
-            <TableHeader ref={headerRef}>
+          <AliasPreviewTable
+            items={visibleItems}
+            controls={previewRef}
+            hasImap={paintedItems.some(hasImapCredentials)}
+            retaining={retaining}
+            header={
               <TableRow>
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
                   <Checkbox
@@ -1468,9 +1506,9 @@ export function AliasesPage() {
                 <TableHead className="mail-col-status">同步状态</TableHead>
                 <TableHead className="mail-col-actions pr-4 text-right sm:pr-5">操作</TableHead>
               </TableRow>
-            </TableHeader>
-            <TableBody inert={retaining} data-pending={retaining || undefined}>
-              {loading && !retaining ? (
+            }
+            renderRows={({ colSpan, expandedAliasId, renderPreview }) => (
+              loading && !retaining ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <TableRow key={i} className="mail-empty-row">
                     <TableCell colSpan={colSpan} className="px-5 py-3.5">
@@ -1549,9 +1587,9 @@ export function AliasesPage() {
                     );
                   })}
                 </AliasRows>
-              )}
-            </TableBody>
-          </Table>
+              )
+            )}
+          />
 
           {/* Sticky Bottom Table Footer */}
           <footer className="op-table-footer flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--op-text-3)]">
