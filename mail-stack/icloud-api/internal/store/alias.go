@@ -174,36 +174,13 @@ func (s *Store) GetAliasByAddress(ctx context.Context, address string) (domain.A
 	))
 }
 
-// ListAliases lists all aliases when accountIDs is empty, or aliases for the
-// single supplied account ID.
-func (s *Store) ListAliases(ctx context.Context, accountIDs ...int64) ([]domain.Alias, error) {
-	if len(accountIDs) > 1 {
-		return nil, fmt.Errorf("list aliases: expected at most one account id")
-	}
-	query := `SELECT ` + aliasColumns + aliasJoins
-	var args []any
-	if len(accountIDs) == 1 {
-		query += ` WHERE al.account_id = ?`
-		args = append(args, accountIDs[0])
-	}
-	query += ` ORDER BY al.address, al.id`
-	rows, err := s.queryContext(ctx, query, args...)
+func (s *Store) ListAliasesByAccount(ctx context.Context, accountID int64) ([]domain.Alias, error) {
+	rows, err := s.queryContext(ctx, `SELECT `+aliasColumns+aliasJoins+
+		` WHERE al.account_id = ? ORDER BY al.address, al.id`, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("list aliases: %w", err)
 	}
-	defer rows.Close()
-	var aliases []domain.Alias
-	for rows.Next() {
-		alias, err := scanAlias(rows)
-		if err != nil {
-			return nil, err
-		}
-		aliases = append(aliases, alias)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate aliases: %w", err)
-	}
-	return aliases, nil
+	return scanAliasRows(rows, nil, "aliases")
 }
 
 // ListAliasesPage returns one administrator-facing page and the total number
@@ -246,29 +223,47 @@ func (s *Store) ListAliasesPage(ctx context.Context, filter AliasListFilter) (Al
 
 	query := `SELECT ` + aliasColumns + aliasJoins + predicate +
 		` ORDER BY al.address, al.id LIMIT ? OFFSET ?`
-	args := append(append([]any{}, filterArgs...), filter.Limit, filter.Offset)
+	args := append(filterArgs, filter.Limit, filter.Offset)
 	rows, err := s.queryContext(ctx, query, args...)
 	if err != nil {
 		return AliasPage{}, fmt.Errorf("list aliases page: %w", err)
 	}
-	defer rows.Close()
-
-	aliases := make([]domain.Alias, 0, filter.Limit)
-	for rows.Next() {
-		alias, err := scanAlias(rows)
-		if err != nil {
-			return AliasPage{}, err
-		}
-		aliases = append(aliases, alias)
-	}
-	if err := rows.Err(); err != nil {
-		return AliasPage{}, fmt.Errorf("iterate aliases page: %w", err)
+	aliases, err := scanAliasRows(rows, make([]domain.Alias, 0, filter.Limit), "aliases page")
+	if err != nil {
+		return AliasPage{}, err
 	}
 	return AliasPage{Items: aliases, Total: total}, nil
 }
 
-func (s *Store) ListAliasesByAccount(ctx context.Context, accountID int64) ([]domain.Alias, error) {
-	return s.ListAliases(ctx, accountID)
+// AliasesByIDs fetches credential-bearing rows only for the final authorized page.
+func (s *Store) AliasesByIDs(ctx context.Context, ids []int64) ([]domain.Alias, error) {
+	aliases := make([]domain.Alias, 0, len(ids))
+	if len(ids) == 0 {
+		return aliases, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+aliasColumns+aliasJoins+
+		` WHERE al.id = ANY($1::bigint[]) ORDER BY al.address, al.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return scanAliasRows(rows, aliases, "")
+}
+
+func scanAliasRows(rows *sql.Rows, aliases []domain.Alias, operation string) ([]domain.Alias, error) {
+	defer rows.Close()
+	for rows.Next() {
+		alias, err := scanAlias(rows)
+		if err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	// AliasesByIDs returns partial results with the original iteration error.
+	err := rows.Err()
+	if err != nil && operation != "" {
+		return nil, fmt.Errorf("iterate %s: %w", operation, err)
+	}
+	return aliases, err
 }
 
 // ListEnabledAliasesByAccount loads routing and health fields for sync only.
@@ -372,10 +367,6 @@ func (s *Store) TouchAliasAccess(ctx context.Context, id int64, accessedAt time.
 		return fmt.Errorf("touch alias access: %w", err)
 	}
 	return requireAffected(result, "alias")
-}
-
-func (s *Store) TouchAliasLastAccessed(ctx context.Context, id int64, accessedAt time.Time) error {
-	return s.TouchAliasAccess(ctx, id, accessedAt)
 }
 
 func (s *Store) UpdateAliasSyncStatus(ctx context.Context, id int64, status, syncError string, syncedAt *time.Time) error {

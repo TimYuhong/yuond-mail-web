@@ -851,15 +851,18 @@ class MailWebApi {
     requireTotal?: boolean;
     reuse?: boolean;
   } = {}): Promise<AliasPage> {
+    const url = aliasesUrl(params);
+    const read = (signal?: AbortSignal) => this.readAliases(url, params, signal);
+    // Export, search and pagination bypass the short-lived return path.
+    return params.reuse === undefined || params.query || params.offset
+      ? read(params.signal)
+      : this.aliases.load(url, this.live ? 4000 : 0, read, params.signal, !params.reuse);
+  }
+
+  private async readAliases(url: string, params: AliasQuery & { requireTotal?: boolean }, signal?: AbortSignal): Promise<AliasPage> {
     const requestLimit = params.limit ?? 50;
     const requestOffset = params.offset ?? 0;
-    const url = aliasesUrl(params);
-    // Export, search and pagination bypass the short-lived return path.
-    if (params.reuse !== undefined && !params.query && !requestOffset) {
-      return this.aliases.load(url, this.live ? 4000 : 0,
-        signal => this.listAliases({ ...params, reuse: undefined, signal }), params.signal, !params.reuse);
-    }
-    const raw = await this.requestJson<unknown>(url, { signal: params.signal, listRoute: 'aliases' });
+    const raw = await this.requestJson<unknown>(url, { signal, listRoute: 'aliases' });
     const data = asRecord(this.unwrapData<unknown>(raw));
     const rawItems = Array.isArray(data.items)
       ? data.items

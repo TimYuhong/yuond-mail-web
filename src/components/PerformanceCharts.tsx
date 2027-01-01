@@ -2,6 +2,7 @@ import usePrefersReducedMotion from '@/lib/usePrefersReducedMotion';
 import { memo, useEffect, useMemo, useState } from 'react';
 import EChartCard from '@/design-system/patterns/EChartCard.jsx';
 import { AnimatedCircularProgressBar } from '@/components/ui/animated-circular-progress-bar';
+import { CHART_MONO_FONT, escapeHtml, formatLatencyMs } from '../lib/perfFormat';
 import type { PerfMetricStats } from '../lib/perf';
 
 export interface PerformanceChartMetric {
@@ -23,21 +24,6 @@ interface PerformanceChartsProps {
   ratios: PerformanceRatioItem[];
   totalSamples: number;
   activeWindowLabel: string;
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function formatMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms === 0) return '0 ms';
-  if (ms < 10) return `${Number(ms.toFixed(1))} ms`;
-  return `${Math.round(ms).toLocaleString('en-US')} ms`;
 }
 
 function roundMs(ms: number): number {
@@ -64,9 +50,6 @@ function useIsDark(): boolean {
 
 const CHART_FONT_FAMILY =
   'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
-
-const CHART_MONO_FAMILY =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace';
 
 // Obsidian & Porcelain unified neutral ramp + single teal semantic accent
 const RATIO_COLOR_MAP: Record<PerformanceRatioItem['tone'], string> = {
@@ -149,7 +132,7 @@ function PerformanceCharts({
         icon: 'roundRect',
         textStyle: {
           fontSize: 11,
-          fontFamily: CHART_MONO_FAMILY,
+          fontFamily: CHART_MONO_FONT,
           color: legendColor,
         },
         data: ['P50', 'P95', 'P99'],
@@ -184,10 +167,10 @@ function PerformanceCharts({
             typeof first?.dataIndex === 'number' ? latencyRows[first.dataIndex] : undefined;
           if (!row) return '';
           return [
-            `<div style="font-weight:600;margin-bottom:5px;color:#f8fafc;">${escapeHtml(row.label)} <span style="opacity:.62;font-weight:400;font-family:${CHART_MONO_FAMILY};">(${row.stats.count})</span></div>`,
-            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#2dd4bf;">P50</span><strong>${formatMs(row.stats.p50)}</strong></div>`,
-            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#cbd5e1;">P95</span><strong>${formatMs(row.stats.p95)}</strong></div>`,
-            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FAMILY};"><span style="color:#f8fafc;">P99</span><strong>${formatMs(row.stats.p99)}</strong></div>`,
+            `<div style="font-weight:600;margin-bottom:5px;color:#f8fafc;">${escapeHtml(row.label)} <span style="opacity:.62;font-weight:400;font-family:${CHART_MONO_FONT};">(${row.stats.count})</span></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FONT};"><span style="color:#2dd4bf;">P50</span><strong>${formatLatencyMs(row.stats.p50)}</strong></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FONT};"><span style="color:#cbd5e1;">P95</span><strong>${formatLatencyMs(row.stats.p95)}</strong></div>`,
+            `<div style="display:flex;justify-content:space-between;gap:14px;font-family:${CHART_MONO_FONT};"><span style="color:#f8fafc;">P99</span><strong>${formatLatencyMs(row.stats.p99)}</strong></div>`,
           ].join('');
         },
       },
@@ -198,7 +181,7 @@ function PerformanceCharts({
         axisLabel: {
           color: axisLabelColor,
           fontSize: 11,
-          fontFamily: CHART_MONO_FAMILY,
+          fontFamily: CHART_MONO_FONT,
           formatter: (val: number) => (val === 0 ? '0' : `${val}ms`),
         },
         splitLine: {
@@ -287,7 +270,7 @@ function PerformanceCharts({
         textStyle: {
           fontSize: 22,
           fontWeight: 600,
-          fontFamily: CHART_MONO_FAMILY,
+          fontFamily: CHART_MONO_FONT,
           color: titleColor,
         },
         subtextStyle: {
@@ -310,7 +293,7 @@ function PerformanceCharts({
           const p = params as { name?: string; value?: number; percent?: number };
           return [
             `<div style="font-weight:600;margin-bottom:3px;color:#f8fafc;">${escapeHtml(String(p.name || ''))}</div>`,
-            `<div style="font-family:${CHART_MONO_FAMILY};color:#e2e8f0;">${Number(p.value || 0).toLocaleString('en-US')} 样本（${p.percent ?? 0}%）</div>`,
+            `<div style="font-family:${CHART_MONO_FONT};color:#e2e8f0;">${Number(p.value || 0).toLocaleString('en-US')} 样本（${p.percent ?? 0}%）</div>`,
           ].join('');
         },
       },

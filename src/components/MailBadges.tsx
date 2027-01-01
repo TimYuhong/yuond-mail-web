@@ -1,4 +1,3 @@
-import { formatUnreadCount } from '@/lib/format';
 import type { CSSProperties, ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -113,22 +112,6 @@ export function StatusPill({
       style={PILL_TONE_STYLES[tone]}
     >
       {children}
-    </span>
-  );
-}
-
-export function UnreadBadge({ count, className = '' }: { count: number; className?: string }) {
-  if (count <= 0) return null;
-  return (
-    <span
-      title={`${count} 封未读`}
-      className={`inline-flex h-[17px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] leading-none font-semibold tabular-nums ${className}`.trim()}
-      style={{
-        backgroundColor: 'var(--op-text-1)',
-        color: 'var(--op-sheet)',
-      }}
-    >
-      {formatUnreadCount(count)}
     </span>
   );
 }

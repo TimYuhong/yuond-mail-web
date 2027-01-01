@@ -1,7 +1,7 @@
 import { api } from './api';
 import { normalizeMailAddress } from './mailCache';
 import { parseMailListItem, parseServerTimestampMs } from './mailEvents';
-import type { MailListItem, MailListResponse } from './types';
+import type { MailListItem } from './types';
 
 const TTL = 30_000;
 const REVALIDATE_AFTER_MS = 5_000;
@@ -11,20 +11,18 @@ type Entry = {
   address: string;
   aliasId: number;
   message: MailListItem;
-  total?: number;
+  total: number;
   revision: number;
   suspended?: boolean;
   expires: number;
   timer: ReturnType<typeof setTimeout>;
 };
-type LatestPage = Pick<MailListResponse, 'address' | 'alias_id' | 'total_count' | 'messages'>;
 type Flight = {
   address: string;
   controller: AbortController;
   users: number;
-  tracker: boolean;
   revision: number;
-  result: Promise<LatestPage>;
+  result: ReturnType<typeof load>;
 };
 
 const entries = new Map<string, Entry>();
@@ -43,7 +41,7 @@ function evict(key: string) {
   entries.delete(key);
 }
 
-function store(key: string, address: string, aliasId: number, message: MailListItem, total?: number, started = revision) {
+function store(key: string, address: string, aliasId: number, message: MailListItem, total: number, started: number) {
   evict(key);
   if (entries.size >= CAPACITY) {
     const oldest = entries.keys().next().value;
@@ -137,20 +135,6 @@ export function resetLatestSession(): void {
   active.clear();
 }
 
-// A vault snapshot and its candidate pages may span a push or session reset.
-export function latestRevision() {
-  return revision;
-}
-
-export function seedLatest(address: string, aliasId: number, sessionGen: number, message: MailListItem, total?: number): void {
-  const target = normalizeMailAddress(address);
-  const parsed = parseMailListItem(message);
-  if (!target || !validAlias(aliasId) || !parsed) return;
-  const key = sessionGen + ':' + target;
-  // Vault notifications only fill gaps. Never supersede an independent lookup.
-  if (!flights.has(key) && !entries.has(key)) store(key, target, aliasId, parsed, total);
-}
-
 async function load(address: string, signal: AbortSignal) {
   const page = await api.listMessages(address, { limit: 1, signal });
   if (typeof page?.address !== 'string' || !Array.isArray(page.messages)) {
@@ -160,31 +144,12 @@ async function load(address: string, signal: AbortSignal) {
   if (!validAlias(page.alias_id)) throw new Error('邮箱标识不匹配，已隐藏预览');
   const message = parseMailListItem(page.messages[0]);
   if (page.messages.length && !message) throw new Error('最新来信消息无效，已隐藏预览');
-  return { address, alias_id: page.alias_id, total_count: page.total_count, messages: message ? [message] : [] };
+  return { aliasId: page.alias_id, total: page.total_count, message };
 }
 
 export async function fetchLatest(
   address: string, aliasId: number | undefined, sessionGen: number, signal?: AbortSignal
 ): Promise<MailListItem | null> {
-  const page = await requestLatest(address, aliasId, sessionGen, false, signal);
-  return page.messages[0] ?? null;
-}
-
-export async function fetchVaultLatest(
-  address: string, aliasId: number, sessionGen: number, total: number, latest: number, signal: AbortSignal
-): Promise<LatestPage> {
-  signal.throwIfAborted();
-  const now = Date.now();
-  const entry = currentEntry(address, aliasId, sessionGen, now);
-  if (entry && now - (entry.expires - TTL) <= REVALIDATE_AFTER_MS && matchesSnapshot(entry, total, latest)) {
-    return { address: entry.address, alias_id: entry.aliasId, total_count: total, messages: [entry.message] };
-  }
-  return requestLatest(address, aliasId, sessionGen, true, signal);
-}
-
-async function requestLatest(
-  address: string, aliasId: number | undefined, sessionGen: number, tracker: boolean, signal?: AbortSignal
-): Promise<LatestPage> {
   const target = normalizeMailAddress(address);
   if (!target || (aliasId !== undefined && !validAlias(aliasId))) throw new Error('邮箱标识无效');
   signal?.throwIfAborted();
@@ -192,12 +157,11 @@ async function requestLatest(
   let flight = flights.get(key);
   if (!flight) {
     const controller = new AbortController();
-    flight = { address: target, controller, users: 0, tracker, revision, result: load(target, controller.signal) };
+    flight = { address: target, controller, users: 0, revision, result: load(target, controller.signal) };
     flights.set(key, flight);
     active.add(controller);
   }
   const shared = flight;
-  if (tracker) shared.tracker = true;
   ++shared.users;
   return new Promise((resolve, reject) => {
     let done = false;
@@ -217,21 +181,19 @@ async function requestLatest(
     };
     signal?.addEventListener('abort', cancel, { once: true });
     shared.controller.signal.addEventListener('abort', cancel, { once: true });
-    shared.result.then((page) => {
+    shared.result.then(({ aliasId: actualId, total, message }) => {
       if (done) return;
       const current = flights.get(key) === shared;
       release();
-      if (aliasId !== undefined && page.alias_id !== aliasId) return reject(new Error('邮箱标识不匹配，已隐藏预览'));
-      // A tracker participating in this lookup owns the stricter snapshot checks and seed.
-      if (!current || shared.tracker) return resolve(page);
-      const message = page.messages[0];
+      if (aliasId !== undefined && actualId !== aliasId) return reject(new Error('邮箱标识不匹配，已隐藏预览'));
+      if (!current) return resolve(message);
       if (!message) {
         ++revision;
         evict(key);
       } else if (entries.get(key)?.message !== message) {
-        store(key, target, page.alias_id, message, page.total_count, shared.revision);
+        store(key, target, actualId, message, total, shared.revision);
       }
-      resolve(page);
+      resolve(message);
     }, (error) => {
       if (done) return;
       release();

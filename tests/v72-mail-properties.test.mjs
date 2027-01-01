@@ -118,9 +118,8 @@ test('P02 · generated address lengths, exact totals, capped unread and linked s
       assert.ok(tag.includes('aria-checked="' + (selected === n) + '"'));
       assert.ok(tag.toLowerCase().includes('tabindex="' + (selected === n ? 0 : -1) + '"'));
     });
-    for (const layout of ['account', 'vault', 'alias']) {
-      const expanded = Boolean(pick(2));
-      const trigger = render(ui.MailboxPreviewButton, { layout, rowId: i, aliasId: i + 500, expanded, onToggle: noop });
+    for (const expanded of [true, false]) {
+      const trigger = render(ui.MailboxPreviewButton, { rowId: i, aliasId: i + 500, expanded, onToggle: noop });
       assert.ok(trigger.includes('id="alias-preview-trigger-' + i + '"'));
       assert.equal(trigger.includes('aria-controls="latest-preview-' + (i + 500) + '"'), expanded);
       assert.ok(trigger.includes('aria-expanded="' + expanded + '"'));
@@ -184,8 +183,13 @@ test('P06 · latest preview cache invalidation is scoped to address, alias and s
     const m = mail(i + 1), other = mail(i + 100);
     const key = ' ' + m.address.toUpperCase() + ' ';
     const total = pick(1000);
-    ui.seedLatest(key, m.alias_id, i, m, total);
-    ui.seedLatest(other.address, other.alias_id, i, other, total);
+    t.mock.method(ui.api, 'listMessages', async address => {
+      const row = address === m.address ? m : other;
+      return { ...row, messages: [row], total_count: total };
+    });
+    await ui.fetchLatest(key, m.alias_id, i);
+    await ui.fetchLatest(other.address, other.alias_id, i);
+    ui.api.listMessages.mock.restore();
     assert.equal(ui.peekLatest(m.address, m.alias_id, i).id, m.id);
     assert.equal(ui.peekLatest(key, m.alias_id + 1, i), null);
     assert.equal(ui.peekLatest(key, m.alias_id, i + 1), null);
@@ -498,7 +502,7 @@ test('P15 · sidebar and list hover surfaces hide and resume at current row coor
 
 test('P16 · row actions keep the original address, preview origin and OTP link', () => {
   const pick = random(16);
-  for (const layout of ['account', 'alias', 'vault']) for (let n = 1; n < 48; n++) {
+  for (let n = 1; n < 48; n++) {
     const address = 'a'.repeat(n) + '+tag@service.example';
     const label = '用途'.repeat(n);
     const link = '/otp/' + pick(900000);
@@ -514,9 +518,9 @@ test('P16 · row actions keep the original address, preview origin and OTP link'
       }
     };
     find(addressRow, address).onClick();
-    const read = ui.MailboxReadButton({ layout, unread: 0, onClick: () => actions.push('read') });
+    const read = ui.MailboxReadButton({ unread: 0, onClick: () => actions.push('read') });
     find(read, '查看邮件').onClick();
-    const preview = ui.MailboxPreviewButton({ layout, rowId: n, aliasId: n + 50, expanded: false, onToggle: el => actions.push(el) });
+    const preview = ui.MailboxPreviewButton({ rowId: n, aliasId: n + 50, expanded: false, onToggle: el => actions.push(el) });
     find(preview, '预览最新来信').onClick({ currentTarget });
     assert.deepEqual(actions, [address, 'read', currentTarget]);
     const otp = ui.MailboxOtpButton({ value: link });
@@ -624,6 +628,9 @@ test('P19 · exact pushes overtake slow snapshots, reconcile once and bind the u
     onSnapshot: (rows, newest) => snapshots.push({ rows, newest }), onRevoked: () => { lost = true; } });
   const at = { startedAtMonoMs: performance.now(), receivedUtcMs: Date.now(), clock: null };
   const settle = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(0);
+  assert.equal(reads, 0);
+  feed.refresh(false, 'initial');
   t.mock.timers.tick(0);
   assert.equal(reads, 1);
   assert.ok(feed.push(event, at));

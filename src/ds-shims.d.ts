@@ -338,13 +338,6 @@ declare module '@/components/ui/magic-card' {
     gradientOpacity?: number;
     gradientFrom?: string;
     gradientTo?: string;
-    mode?: 'gradient' | 'orb';
-    glowFrom?: string;
-    glowTo?: string;
-    glowAngle?: number;
-    glowSize?: number;
-    glowBlur?: number;
-    glowOpacity?: number;
   }>;
 }
 

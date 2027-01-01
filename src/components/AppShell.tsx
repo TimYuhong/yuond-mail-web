@@ -860,11 +860,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <Link
             to="/"
-            onPointerEnter={(event) => brandPreload.onHoverStart('overview', event)}
-            onPointerLeave={brandPreload.cancel}
-            onPointerCancel={brandPreload.cancel}
-            onPointerDown={(event) => brandPreload.onPress('overview', event)}
-            onFocus={() => brandPreload.onFocus('overview')}
+            {...brandPreload.bind('overview')}
             onClick={onLinkClick}
             onKeyDown={handleSidebarLinkKeyDown}
             aria-label="Yuond Mail 返回总览"

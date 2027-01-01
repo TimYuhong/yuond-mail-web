@@ -39,7 +39,6 @@ function mergeSource(current: DeliverySource, next: DeliverySource): DeliverySou
 }
 
 type Options = {
-  waitForStream?: boolean;
   authenticated: boolean;
   sessionGen: number;
   isCurrent: () => boolean;
@@ -49,7 +48,7 @@ type Options = {
 
 // Exact, non-vault pushes update the same bounded window synchronously.
 // Coarse events and reconnects retain the authoritative snapshot path.
-export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked, onSnapshot, waitForStream }: Options) {
+export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked, onSnapshot }: Options) {
   const [codes, setCodes] = useState<readonly RecentCode[]>(empty);
   const [more, setMore] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -396,7 +395,6 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
     };
     window.addEventListener('yuond:mail-updated', mutation);
     window.addEventListener('yuond:mail-scope', mutation);
-    if (!waitForStream) schedule.current(false, 'initial');
     return () => {
       lifetime.abort();
       copy.current?.abort();
@@ -410,7 +408,7 @@ export function useRecentFeed({ authenticated, sessionGen, isCurrent, onRevoked,
       if (retryBatchToken) dropBatch(retryBatchToken);
       retryBatchToken = null;
     };
-  }, [sessionGen, authenticated, isCurrent, onRevoked, onSnapshot, replace, clear, waitForStream]);
+  }, [sessionGen, authenticated, isCurrent, onRevoked, onSnapshot, replace, clear]);
 
   const copyCode = useCallback(async (target: RecentCode) => {
     const available = () => isCurrent() && current.current.some(c => c.id === target.id &&

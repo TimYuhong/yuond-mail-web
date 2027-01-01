@@ -99,16 +99,13 @@ function persistDesktopNotifyEnabled(enabled: boolean): void {
   }
 }
 
-interface AuthContextValue {
+interface AuthCore {
   booting: boolean;
   authenticated: boolean;
   sessionGen: number;
   inboxSessionKey: object;
   session: SessionInfo | null;
   sseConnected: boolean;
-  unreadMap: Record<string, UnreadEntry>;
-  notifications: MailNotification[];
-  arrival: MailArrival | null;
   dismissArrival: () => void;
   hideDetails: boolean;
   setHideDetails: (next: boolean) => void;
@@ -131,11 +128,10 @@ interface AuthContextValue {
   handleSessionRevoked: () => void;
 }
 
-type AuthCore = Omit<AuthContextValue, 'unreadMap' | 'notifications' | 'arrival'>;
-type MailAlerts = Pick<AuthContextValue, 'notifications' | 'arrival'>;
+type MailAlerts = { notifications: MailNotification[]; arrival: MailArrival | null };
 
 const AuthCoreContext = createContext<AuthCore | null>(null);
-const UnreadContext = createContext<AuthContextValue['unreadMap'] | null>(null);
+const UnreadContext = createContext<Record<string, UnreadEntry> | null>(null);
 const VaultUnreadContext = createContext<VaultUnread | null>(null);
 const MailAlertsContext = createContext<MailAlerts | null>(null);
 const RecentContext = createContext<ReturnType<typeof useRecentFeed>['value'] | null>(null);
@@ -162,7 +158,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useState<DesktopNotifyPermission>(readDesktopNotifyPermission);
   const desktopNotifyEnabledRef = useRef(desktopNotifyEnabled);
   const activeNotificationsRef = useRef<Set<Notification>>(new Set());
-  const notifSeqRef = useRef(0);
   const [arrival, setArrival] = useState<MailArrival | null>(null);
   const desktopCopy = useRef<(id: string) => void>(() => {});
   const dismissArrival = useCallback(() => setArrival(null), []);
@@ -491,7 +486,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isCurrent]);
   const recent = useRecentFeed({
-    waitForStream: true,
     authenticated, sessionGen, isCurrent, onRevoked: handleSessionRevoked, onSnapshot,
   });
   clearCodes.current = recent.clear;
@@ -571,14 +565,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let retryTimer: number | undefined;
     const clock = createSseClockCalibrator({ fetchSample: fetchPerformanceClock });
     const active = () => !disposed && authenticatedRef.current && authGenRef.current === sessionGen;
-    const tracker = createVaultArrivalTracker(null, (summary) => {
+    const tracker = createVaultArrivalTracker((summary) => {
       if (active()) setVaultUnread(previous => sameVaultUnread(previous, summary) ? previous : summary);
     }, sessionGen, () => {
       if (!active()) return;
       api.resetInboxScope();
       setMailScope(scope => scope + 1);
       window.dispatchEvent(new Event('yuond:mail-scope'));
-    }, true);
+    });
     vaultTracker.current = tracker;
     // Start the three authoritative snapshots together after subscription.
     // A slow or unavailable stream must never hold up login or suppress catch-up.
@@ -655,7 +649,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!connectedOnce || disconnected) {
         invalidateLatest();
         revalidate(true, catchUp);
-        if (connectedOnce) tracker.reconnect(++notifSeqRef.current);
+        if (connectedOnce) tracker.reconnect();
         else if (catchUp) void tracker.refreshUnread();
       }
       connectedOnce = true;
@@ -700,7 +694,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSseConnected(true);
       // Redacted inserts do not by themselves imply a membership change.
       // The tracker checks the authenticated list before resetting the pin.
-      tracker.changed(++notifSeqRef.current);
+      tracker.changed();
       try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
       syncArrivals(true, 'live');
       revalidate(false);
@@ -737,7 +731,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         api.invalidateLists();
         setSseConnected(true);
         invalidateLatest();
-        tracker.reconnect(++notifSeqRef.current);
+        tracker.reconnect();
         try { noteSseSignal(sessionGen); } catch { /* timing is best-effort */ }
         syncArrivals(true, 'live');
         revalidate();
@@ -961,13 +955,6 @@ export function useMailAlerts() {
   return alerts;
 }
 
-export function useAuth(): AuthContextValue {
-  const core = useAuthCore();
-  const unreadMap = useUnreadMap();
-  const alerts = useMailAlerts();
-  return useMemo(() => ({ ...core, unreadMap, ...alerts }), [core, unreadMap, alerts]);
-}
-
 // Keep this inside the drawer's Suspense boundary. Mount closed so StrictMode's
 // effect replay cannot consume and abort the one-shot first page or open two streams.
 export function InboxDrawerScope({ children }: { children: React.ReactNode }) {
@@ -988,19 +975,17 @@ export function InboxDrawerScope({ children }: { children: React.ReactNode }) {
 }
 
 // Only live subscribers refresh. Coalesce bursts without replaying old mail on mount.
-export function useMailRefresh(load: (silent: boolean) => Promise<void>, address?: string, vaultOnly = false) {
+export function useMailRefresh(load: () => Promise<void>, vaultOnly = false) {
   const { subscribeMail } = useAuthCore();
   const queue = useRef<ReturnType<typeof createMailRefresh> | null>(null);
   useEffect(() => {
-    if (address === '') return;
-    const target = address?.trim().toLowerCase();
     const refresh = createMailRefresh(async () => {
       // Visibility restoration revalidates all live subscribers via onVisible.
-      if (!document.hidden) await load(true);
+      if (!document.hidden) await load();
     });
     queue.current = refresh;
-    const unsubscribe = subscribeMail((addresses, _, external) => {
-      if (document.hidden || (vaultOnly && external) || (target && !matchesMailboxAddress(addresses, target))) return;
+    const unsubscribe = subscribeMail((_addresses, _source, external) => {
+      if (document.hidden || (vaultOnly && external)) return;
       refresh.schedule();
     });
     return () => {
@@ -1008,6 +993,6 @@ export function useMailRefresh(load: (silent: boolean) => Promise<void>, address
       refresh.dispose();
       unsubscribe();
     };
-  }, [subscribeMail, load, address, vaultOnly]);
+  }, [subscribeMail, load, vaultOnly]);
   return useCallback(() => queue.current?.schedule(), []);
 }

@@ -129,8 +129,8 @@ export const AccountAliasRow = memo(function AccountAliasRow({
       </TableCell>
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions">
-          <MailboxReadButton layout="account" unread={unread} onClick={() => onOpenInbox(item.address, false)} />
-          <MailboxPreviewButton layout="account" rowId={item.id} aliasId={item.id}
+          <MailboxReadButton unread={unread} onClick={() => onOpenInbox(item.address, false)} />
+          <MailboxPreviewButton rowId={item.id} aliasId={item.id}
             disabled={batchBusy} expanded={expanded} onToggle={button => onTogglePreview(item, button)} />
           <MailboxOtpButton key={item.address} resolveValue={() => onGetLinkCopyValue(item, 'otp')} />
           <ImapCopyButton key={`imap-${item.address}`} item={item} />

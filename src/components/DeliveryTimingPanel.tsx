@@ -3,6 +3,7 @@ import { Suspense, lazy, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusDot } from './MailBadges';
+import { formatDurationMs, formatLatencyMs } from '../lib/perfFormat';
 import type { CompareItemSpec } from './DeliveryCharts';
 import type {
   DeliveryChannel,
@@ -114,28 +115,8 @@ const CHANNEL_LABELS: Record<DeliveryChannel, string> = {
   unknown: '未归类',
 };
 
-function formatDurationMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms === 0) return '0 ms';
-  if (ms < 10) return `${Number(ms.toFixed(1))} ms`;
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 59_950) {
-    const sec = ms / 1000;
-    return `${sec < 10 ? Number(sec.toFixed(2)) : Number(sec.toFixed(1))} s`;
-  }
-  const totalSec = Math.round(ms / 1000);
-  const days = Math.floor(totalSec / 86400);
-  const hours = Math.floor((totalSec % 86400) / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  if (days > 0) return hours > 0 ? `${days}天 ${hours}小时` : `${days}天`;
-  if (hours > 0) return mins > 0 ? `${hours}小时 ${mins}分` : `${hours}小时`;
-  return secs > 0 ? `${mins}分 ${secs}秒` : `${mins}分`;
-}
-
 function formatExactMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  return ms < 10 ? `${Number(ms.toFixed(1))} ms` : `${Math.round(ms).toLocaleString('en-US')} ms`;
+  return formatLatencyMs(ms, '');
 }
 
 function formatSlowTime(atMs: number): string {

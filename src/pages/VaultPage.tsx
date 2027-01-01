@@ -185,7 +185,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
     </>
   ), [item, deleting, setNoteTarget, acctLabel]);
   const readButton = useMemo(() => (
-    <MailboxReadButton layout="vault" unread={unread} onClick={() => openInbox(item.address, true)} />
+    <MailboxReadButton unread={unread} onClick={() => openInbox(item.address, true)} />
   ), [item.address, unread, openInbox]);
   const actions = useMemo(() => (
     <>
@@ -282,7 +282,7 @@ const VaultMailboxRow = memo(function VaultMailboxRow({
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions" ref={reveal} data-alias-reveal={reveal ? 'vault' : undefined}>
           {readButton}
-          <MailboxPreviewButton layout="vault" rowId={item.id} aliasId={item.alias_id}
+          <MailboxPreviewButton rowId={item.id} aliasId={item.alias_id}
             disabled={deleting || busyBatch} expanded={expanded} onToggle={(button) => toggleLatestPreview(item, button)} />
 
           {actions}
@@ -330,18 +330,18 @@ function observeVaultFrame(frame: HTMLDivElement | null) {
 }
 
 const VaultMailboxTable = memo(function VaultMailboxTable({
-  renderedItems, hasMore, initialLoading, selectAll, children, selectedIds, deletingIds,
+  renderedItems, fullBatch, initialLoading, selectAll, children, selectedIds, deletingIds,
   byAlias, reveal, closeRef, ...actions
 }: VaultActions & {
   renderedItems: VaultItem[];
-  hasMore: boolean;
+  fullBatch: boolean;
   initialLoading: boolean;
   selectAll: React.ReactNode;
   children: React.ReactNode;
   selectedIds: ReadonlySet<number>;
   deletingIds: ReadonlySet<number> | null;
   byAlias?: Record<number, number>;
-  reveal: ReturnType<typeof useMailboxReveal>;
+  reveal?: ReturnType<typeof useMailboxReveal>;
   closeRef: React.Ref<ClosePreview>;
 }) {
   const reducedMotion = usePrefersReducedMotion();
@@ -354,7 +354,7 @@ const VaultMailboxTable = memo(function VaultMailboxTable({
   }, [expandedAliasId, closeLatestPreview]);
 
   return (
-    <div className="vault-table-frame" ref={observeVaultFrame}>
+    <div className="vault-table-frame" ref={fullBatch ? undefined : observeVaultFrame}>
       <Table id="vault-mailboxes" role="table" className="mail-table vault-table">
         <TableHeader ref={headerRef}>
           <TableRow>
@@ -392,7 +392,7 @@ const VaultMailboxTable = memo(function VaultMailboxTable({
               <Fragment key={item.id}>
                 <VaultMailboxRow
                   {...actions} item={item} checked={selectedIds.has(item.id)}
-                  reveal={index === renderedItems.length - 1 && hasMore ? reveal : undefined}
+                  reveal={index === renderedItems.length - 1 ? reveal : undefined}
                   deleting={!!deletingIds?.has(item.id)} busyBatch={busyBatch}
                   expanded={expandedAliasId === item.id} unread={vaultItemUnread(item, byAlias)}
                   toggleLatestPreview={toggleLatestPreview}
@@ -483,7 +483,7 @@ export function VaultPage() {
   // Join the tracker snapshot for the same live invalidation, including
   // responses that finished during the short view debounce.
   const refreshLive = useCallback(() => loadVault(true, true), [loadVault]);
-  useMailRefresh(refreshLive, undefined, true);
+  useMailRefresh(refreshLive, true);
   useEffect(() => {
     if (wasViewingVault.current && !inboxTarget) loadVault(true);
     wasViewingVault.current = Boolean(inboxTarget?.isVaulted);
@@ -700,6 +700,8 @@ export function VaultPage() {
     typeof IntersectionObserver === 'undefined' || visibleItems.length <= limit
       ? visibleItems : visibleItems.slice(0, limit),
   [visibleItems, limit]);
+  const hasMore = renderedItems.length < visibleItems.length;
+  const fullBatch = hasMore || renderedItems.length >= VAULT_BATCH;
   useUnreadPreviewWarmup(renderedItems, sessionGen, warmupUnread, warmupAliasId, tablePanel);
 
   const setUnreadFilter = useCallback((next: boolean) => {
@@ -1058,7 +1060,7 @@ export function VaultPage() {
         {/* Bottom Seamless .op-card Displaying Current Folder's Vault Table */}
         {items.length > 0 || loading ? (
           <section ref={tablePanel} className="op-card overflow-hidden vault-table-panel"
-            data-full-batch={renderedItems.length >= VAULT_BATCH || renderedItems.length < visibleItems.length || undefined}>
+            data-full-batch={fullBatch || undefined}>
             {loadError && items.length > 0 ? (
               <div className="vault-load-banner" role="alert">
                 <span>更新失败：{loadError}（当前显示的是上次结果）</span>
@@ -1143,12 +1145,12 @@ export function VaultPage() {
             </div>
 
             <VaultMailboxTable
-              renderedItems={renderedItems} hasMore={renderedItems.length < visibleItems.length}
+              renderedItems={renderedItems} fullBatch={fullBatch}
               initialLoading={loading && items.length === 0} selectAll={selectAll}
               selectedIds={selectedIds} deletingIds={deletingIds} byAlias={byAlias}
               setSelectedIds={setSelectedIds} openInbox={openInbox} copyWithFeedback={copyWithFeedback}
               setNoteTarget={setNoteTarget} setUnvaultTarget={setUnvaultTarget} setPurgeTarget={setPurgeTarget}
-              reveal={reveal} closeRef={closePreview}
+              reveal={hasMore ? reveal : undefined} closeRef={closePreview}
             >
               {!renderedItems.length && (
                 <div className="flex flex-col items-center justify-center gap-2">

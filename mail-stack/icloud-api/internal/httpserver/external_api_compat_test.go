@@ -383,11 +383,11 @@ func assertExternalAliasError(t *testing.T, response *httptest.ResponseRecorder,
 
 func assertExternalAliasCount(t *testing.T, env *adminAPITestEnv, want int) {
 	t.Helper()
-	aliases, err := env.store.ListAliases(context.Background())
-	if err != nil {
-		t.Fatalf("list external aliases: %v", err)
+	var count int
+	if err := env.store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM aliases`).Scan(&count); err != nil {
+		t.Fatalf("count external aliases: %v", err)
 	}
-	if len(aliases) != want {
-		t.Fatalf("external alias count = %d, want %d", len(aliases), want)
+	if count != want {
+		t.Fatalf("external alias count = %d, want %d", count, want)
 	}
 }

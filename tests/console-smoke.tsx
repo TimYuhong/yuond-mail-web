@@ -76,11 +76,9 @@ const mailAddress = 'long-mailbox-local-name@studio.example';
 const addressRow = render(<EmailAddressCell address={mailAddress} unread={104} onCopy={() => {}} />);
 assert.ok(addressRow.includes(`aria-label="${mailAddress}"`));
 assert.match(addressRow, /title="104 封未读">99\+ 封未读/);
-assert.match(render(<MailboxReadButton layout="alias" unread={100} onClick={() => {}} />), /查看邮件（100 封未读）/);
-for (const layout of ['alias', 'account', 'vault'] as const) {
-  assert.match(render(<MailboxReadButton layout={layout} unread={2} onClick={() => {}} />), /aria-label="查看邮件（2 封未读）"/);
-}
-const vaultPreview = render(<MailboxPreviewButton layout="vault" rowId={7} aliasId={23} expanded onToggle={() => {}} />);
+assert.match(render(<MailboxReadButton unread={100} onClick={() => {}} />), /查看邮件（100 封未读）/);
+assert.match(render(<MailboxReadButton unread={2} onClick={() => {}} />), /aria-label="查看邮件（2 封未读）"/);
+const vaultPreview = render(<MailboxPreviewButton rowId={7} aliasId={23} expanded onToggle={() => {}} />);
 assert.match(vaultPreview, /id="alias-preview-trigger-7"/);
 assert.match(vaultPreview, /aria-controls="latest-preview-23"/);
 const mailboxFilters = render(<ConsoleStats label="筛选外部邮箱" controls="aliases-table-panel"
@@ -289,7 +287,7 @@ const mailboxToolbar = render(<MailboxListToolbar title="团队日历" count={21
 assert.match(mailboxToolbar, /团队日历.*218 个邮箱.*查看全部.*只看未读.*109.*<input/);
 assert.match(mailboxToolbar, /aria-pressed="true"/);
 assert.match(mailboxToolbar, /aria-controls="vault-mailboxes"/);
-const accountPreview = render(<MailboxPreviewButton layout="account" rowId={8} aliasId={8} expanded onToggle={() => {}} />);
+const accountPreview = render(<MailboxPreviewButton rowId={8} aliasId={8} expanded onToggle={() => {}} />);
 assert.match(accountPreview, /id="alias-preview-trigger-8"/);
 assert.match(accountPreview, /aria-controls="latest-preview-8"/);
 assert.match(history, /id="inbox-reader"/);

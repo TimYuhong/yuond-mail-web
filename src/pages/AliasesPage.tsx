@@ -180,7 +180,7 @@ interface AliasRowActions {
   copyAddress: (address: string) => void;
   handleListKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>, item: AliasItem) => void;
   toggleLatestPreview: ReturnType<typeof useMailPreviewRows>['toggleLatestPreview'];
-  toggleOne: (id: number, checked: boolean) => void;
+  toggleSelected: (items: AliasItem[], checked: boolean) => void;
   openInbox: ReturnType<typeof useAuthCore>['openInbox'];
   copyWithFeedback: ReturnType<typeof useAuthCore>['copyWithFeedback'];
   resolveOtpCopy: (item: AliasItem) => Promise<string | null>;
@@ -257,12 +257,12 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
   }, [item, acctLabel, unread, actions, simple, cards, showDates]);
 
   const controls = useMemo(() => {
-    const preview = <MailboxPreviewButton key="preview" layout="alias" rowId={item.id} aliasId={item.id}
+    const preview = <MailboxPreviewButton key="preview" rowId={item.id} aliasId={item.id}
       expanded={expanded} onToggle={(button) => actions.current.toggleLatestPreview(item, button)} />;
     if (pending) return <>{preview}</>;
     return (
       <>
-        <MailboxReadButton layout="alias" unread={unread} onClick={() => actions.current.openInbox(item.address, false)} />
+        <MailboxReadButton unread={unread} onClick={() => actions.current.openInbox(item.address, false)} />
         {preview}
 
         <MailboxOtpButton key={item.address} resolveValue={() => actions.current.resolveOtpCopy(item)} />
@@ -371,7 +371,7 @@ const AliasMailboxRow = memo(function AliasMailboxRow({
     >
       {simple ? <TableCell className="mail-col-check" /> :
         <MailboxCheckCell address={item.address} checked={checked} expanded={expanded} disabled={busyBatch}
-          onChange={checked => actions.current.toggleOne(item.id, checked)} />}
+          onChange={checked => actions.current.toggleSelected([item], checked)} />}
       {details}
       <TableCell className="mail-col-actions pr-4 sm:pr-5">
         <div className="mail-actions">
@@ -526,15 +526,18 @@ export function AliasesPage() {
   useAliasMailRefresh(visibleItems, async () => { await reloadRef.current?.(); }, {
     request, unreadKey, paused: reading || loading || refreshing, interrupted: reading && refreshing,
     applyDelivery(address, event) {
-      if (!fullList || !visibleItems.some(item => item.id === event.alias_id &&
-          item.account_id === event.account_id && item.address.toLowerCase() === address)) return false;
+      if (!fullList) return false;
+      const matches = (item: AliasItem) => item.id === event.alias_id &&
+        item.account_id === event.account_id && item.address.toLowerCase() === address;
+      const index = visibleItems.findIndex(matches);
+      if (index < 0) return false;
       setResult(prev => {
         if (!prev || !('data' in prev) || prev.request !== request || prev.sessionGen !== sessionGen) return prev;
-        const items = prev.data.items.map(item => {
-          if (item.id !== event.alias_id || item.address.toLowerCase() !== address ||
-              Date.parse(item.latest_received_at || '') >= event.received_ms) return item;
-          return { ...item, latest_received_at: new Date(event.received_ms).toISOString() };
-        });
+        const rows = prev.data.items;
+        const i = rows === visibleItems ? index : rows.findIndex(matches);
+        if (i < 0 || Date.parse(rows[i].latest_received_at || '') >= event.received_ms) return prev;
+        const items = rows.slice();
+        items[i] = { ...rows[i], latest_received_at: new Date(event.received_ms).toISOString() };
         return { ...prev, data: { ...prev.data, items } };
       });
       return true;
@@ -741,31 +744,28 @@ export function AliasesPage() {
     }
   }, [batchDeleteOpen, selectedVisibleIds.length]);
 
-  const allSelected = visibleItems.length > 0 && selectedVisibleIds.length === visibleItems.length;
-  const someSelected =
-    selectedVisibleIds.length > 0 && selectedVisibleIds.length < visibleItems.length;
-  const toggleAll = (checked: boolean) => {
+  const toggleSelected = (items: AliasItem[], checked: boolean) => {
     if (busyBatch) return;
     setRetryLabel('');
     setSelectedIds(prev => {
       const next = new Set(prev);
-      for (const { id } of visibleItems) {
+      for (const { id } of items) {
         if (checked) next.add(id);
         else next.delete(id);
       }
       return next;
     });
   };
-  const toggleOne = (id: number, checked: boolean) => {
-    if (busyBatch) return;
-    setRetryLabel('');
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
+  const hasPageItems = visibleItems.length > 0;
+  const partiallySelected = selectedVisibleIds.length > 0 && selectedVisibleIds.length < visibleItems.length;
+  const selectAll = (
+    <Checkbox
+      checked={partiallySelected ? 'indeterminate' : selectedVisibleIds.length > 0}
+      disabled={busyBatch || !hasPageItems}
+      onCheckedChange={v => toggleSelected(visibleItems, v === true)}
+      aria-label="全选当前页"
+    />
+  );
 
   const warmupUnread = useCallback(
     (item: AliasItem) => item.unread ?? unreadMap[item.address.toLowerCase()]?.unread ?? 0,
@@ -1175,12 +1175,11 @@ export function AliasesPage() {
     count: data?.counts?.[value] ?? priorCounts?.[value] ?? '—',
     art: art === 'cloud' ? <AccountMark name="iCloud" custom={false} /> : <MailArtwork kind={art} />,
   }));
-  const hasPageItems = visibleItems.length > 0;
   const rangeStart = hasPageItems ? page * PAGE_SIZE + 1 : 0;
   const rangeEnd = hasPageItems ? page * PAGE_SIZE + visibleItems.length : 0;
   const hasExactTotal = total >= rangeEnd && (!hasMore || total > rangeEnd);
 
-  const hasFilters = quickFilter !== 'all' || Boolean(activeQuery) || acctIdNum !== null;
+  const hasFilters = !fullList;
   const resetFilters = () => {
     setQueryInput('');
     setRequest({ filter: 'all', accountId: null, query: '', page: 0 });
@@ -1203,7 +1202,7 @@ export function AliasesPage() {
   // Capture only committed callbacks. A retained row must never see an
   // unfinished render's query while the user switches filters or previews.
   const actions: AliasRowActions = {
-    copyAddress, handleListKeyDown, toggleLatestPreview, toggleOne, openInbox, copyWithFeedback,
+    copyAddress, handleListKeyDown, toggleLatestPreview, toggleSelected, openInbox, copyWithFeedback,
     resolveOtpCopy, handleCopyOtp, handleCopyView, handleCopyImap, handleToggleEnabled,
     handleRotate, setVaultTarget, setLabelTarget, setDeleteTarget, navigate,
   };
@@ -1473,12 +1472,7 @@ export function AliasesPage() {
         {/* Full-Bleed Table Panel */}
         <div id={ALIASES_TABLE_ID} ref={tablePanel} aria-busy={loading} className="console-list-panel flex-1">
           <div className="mail-mobile-select">
-            <Checkbox
-              checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-              disabled={busyBatch || visibleItems.length === 0}
-              onCheckedChange={(v) => toggleAll(v === true)}
-              aria-label="全选当前页"
-            />
+            {selectAll}
             <span>全选当前页</span>
             <span className="mail-mobile-select-count">共选 {selectedIds.size} 个 · 本页 {selectedVisibleIds.length} 个</span>
           </div>
@@ -1486,17 +1480,12 @@ export function AliasesPage() {
           <AliasPreviewTable
             items={visibleItems}
             controls={previewRef}
-            hasImap={paintedItems.some(hasImapCredentials)}
+            hasImap={retaining ? paintedItems.some(hasImapCredentials) : visibleImapCount > 0}
             retaining={retaining}
             header={
               <TableRow>
                 <TableHead className="mail-col-check w-11 pl-4 sm:pl-5">
-                  <Checkbox
-                    checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                    disabled={busyBatch || visibleItems.length === 0}
-                    onCheckedChange={(v) => toggleAll(v === true)}
-                    aria-label="全选当前页"
-                  />
+                  {selectAll}
                 </TableHead>
                 <TableHead className="mail-col-address">邮箱地址</TableHead>
                 <TableHead className="mail-col-account">所属主号<span className="alias-inline-time sr-only"> / 最新来信</span></TableHead>

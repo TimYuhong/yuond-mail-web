@@ -41,6 +41,7 @@ import { StatusDot } from './MailBadges';
 import { DeliveryTimingPanel } from './DeliveryTimingPanel';
 import { BrowserPerformance } from './BrowserPerformance';
 import { formatShortTime } from '../lib/format';
+import { formatLatencyMs } from '../lib/perfFormat';
 import { fetchPerformance } from '../lib/perfSnapshot';
 import type { PerfMetricStats, PerfSnapshot, PerfWindowSeconds } from '../lib/perf';
 import type { PerformanceChartMetric, PerformanceRatioItem } from './PerformanceCharts';
@@ -449,13 +450,6 @@ function formatCompactNumber(value: number): string {
   if (abs >= 100) return Math.round(value).toLocaleString('en-US');
   if (abs >= 10) return Number(value.toFixed(1)).toString();
   return Number(value.toFixed(2)).toString();
-}
-
-function formatLatencyMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms === 0) return '0 ms';
-  if (ms < 10) return `${Number(ms.toFixed(1))} ms`;
-  return `${Math.round(ms).toLocaleString('en-US')} ms`;
 }
 
 function formatByteSize(bytes: number): string {

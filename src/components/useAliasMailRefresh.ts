@@ -17,20 +17,20 @@ export function useAliasMailRefresh(
   list?: AliasListRefresh
 ) {
   const { subscribeMail } = useAuthCore();
+  const { request, unreadKey, paused = false, interrupted = false, applyDelivery } = list ?? {};
+  const watchedItems = list ? null : items;
   const latest = useRef(reload);
-  const apply = useRef(list?.applyDelivery);
-  useLayoutEffect(() => { apply.current = list?.applyDelivery; });
-  const addresses = useRef(new Set<string>());
-  const request = list?.request;
-  const unreadKey = list?.unreadKey;
-  const paused = list?.paused ?? false;
-  const interrupted = list?.interrupted ?? false;
+  const apply = useRef(applyDelivery);
+  const addresses = useRef<Set<string> | null>(null);
   const previousKey = useRef(unreadKey);
   const update = useRef<(changed: boolean, paused: boolean) => void>(() => {});
-  useLayoutEffect(() => { latest.current = reload; }, [reload]);
   useLayoutEffect(() => {
-    addresses.current = new Set(items.map((item) => item.address.trim().toLowerCase()));
-  }, [items]);
+    latest.current = reload;
+    apply.current = applyDelivery;
+  }, [reload, applyDelivery]);
+  useLayoutEffect(() => {
+    addresses.current = watchedItems && new Set(watchedItems.map(item => item.address.trim().toLowerCase()));
+  }, [watchedItems]);
 
   useLayoutEffect(() => {
     let timer: number | undefined;
@@ -44,7 +44,7 @@ export function useAliasMailRefresh(
         timer = undefined;
         if (document.hidden || blocked || !active) return;
         pending = false;
-        if (!request && !addresses.current.size) return;
+        if (addresses.current?.size === 0) return;
         running = true;
         try {
           await latest.current();
@@ -63,9 +63,10 @@ export function useAliasMailRefresh(
     const unsubscribe = subscribeMail((changed, source, delivery) => {
       if (source === 'poll') return;
       if (delivery && !blocked && !document.hidden && !running && apply.current?.(changed[0], delivery)) return;
-      if (!request) {
-        if (!addresses.current.size) return;
-        if (changed.length && !changed.some((a) => addresses.current.has(a.trim().toLowerCase()))) return;
+      const watched = addresses.current;
+      if (watched) {
+        if (!watched.size) return;
+        if (changed.length && !changed.some(a => watched.has(a.trim().toLowerCase()))) return;
       }
       pending = true;
       schedule();

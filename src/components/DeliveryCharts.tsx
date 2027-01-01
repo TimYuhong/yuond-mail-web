@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import EChartCard from '@/design-system/patterns/EChartCard.jsx';
 import { CHART_TOKENS } from '@/design-system/tokens/chart.js';
+import { CHART_MONO_FONT, escapeHtml, formatDurationMs, splitDurationParts } from '../lib/perfFormat';
 import type { PerfMetricStats, PerfTrend, PerfTrendBucket } from '../lib/perf';
 
 export type TrendMetricKey =
@@ -72,51 +73,6 @@ const SHORT_STAGE_LABELS: Readonly<Record<string, string>> = {
   'client.island_ready_ms': '推送→就绪',
   'client.mail_to_island_ms': '收件→可用',
 };
-
-const CHART_MONO_FONT =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace';
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function formatDurationMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms === 0) return '0 ms';
-  if (ms < 10) return `${Number(ms.toFixed(1))} ms`;
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 59_950) {
-    const sec = ms / 1000;
-    return `${sec < 10 ? Number(sec.toFixed(2)) : Number(sec.toFixed(1))} s`;
-  }
-  const totalSec = Math.round(ms / 1000);
-  const days = Math.floor(totalSec / 86400);
-  const hours = Math.floor((totalSec % 86400) / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  if (days > 0) return hours > 0 ? `${days}天 ${hours}小时` : `${days}天`;
-  if (hours > 0) return mins > 0 ? `${hours}小时 ${mins}分` : `${hours}小时`;
-  return secs > 0 ? `${mins}分 ${secs}秒` : `${mins}分`;
-}
-
-function splitDurationParts(ms: number): { num: string; unit: string } {
-  if (!Number.isFinite(ms) || ms < 0) return { num: '—', unit: '' };
-  if (ms === 0) return { num: '0', unit: 'ms' };
-  if (ms < 10) return { num: String(Number(ms.toFixed(1))), unit: 'ms' };
-  if (ms < 1000) return { num: String(Math.round(ms)), unit: 'ms' };
-  if (ms < 59_950) {
-    const sec = ms / 1000;
-    return {
-      num: String(sec < 10 ? Number(sec.toFixed(2)) : Number(sec.toFixed(1))),
-      unit: 's',
-    };
-  }
-  return { num: formatDurationMs(ms), unit: '' };
-}
 
 function formatAxisMs(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0';

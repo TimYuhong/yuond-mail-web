@@ -111,8 +111,6 @@ export function MailboxNoteCell({ label, value, onEdit, disabled }: {
   );
 }
 
-type MailboxLayout = 'alias' | 'account' | 'vault';
-
 export function MailboxOtpButton(props: { value: string } | { resolveValue: () => Promise<string | null> }) {
   return <InlineCopyButton {...props} variant="outline" label="复制取码" text="取码" className="mail-otp-action" />;
 }
@@ -150,7 +148,6 @@ export function MailboxInfo({ item, account }: { item: AliasItem | VaultItem; ac
 }
 
 export function MailboxReadButton({ unread, onClick }: {
-  layout: MailboxLayout;
   unread: number;
   onClick: () => void;
 }) {
@@ -188,7 +185,6 @@ const PreviewEye = memo(function PreviewEye({ expanded }: { expanded: boolean })
 });
 
 export function MailboxPreviewButton({ rowId, aliasId, expanded, disabled, onToggle }: {
-  layout: MailboxLayout;
   rowId: number;
   aliasId: number;
   expanded: boolean;
