@@ -5,24 +5,6 @@ import { samplePreview } from '@/lib/browserPerformance';
 
 type PreviewItem = { id: number; alias_id?: number };
 
-// Keep the same interpolation as the running WAAPI fold, including easing.
-// A click can arrive before the first paint or while an older row is closing.
-// Reading the live table's geometry here would force layout on each click.
-const folds = new WeakMap<HTMLElement, { animation: Animation; from: number; to: number }>();
-export function trackFold(element: HTMLElement, animation: Animation, from: number, to: number) {
-  folds.set(element, { animation, from, to });
-}
-
-export function foldHeight(element?: HTMLElement | null) {
-  if (!element) return 0;
-  const running = folds.get(element);
-  if (!running) return parseFloat(element.style.height) || 0;
-  const { from, to, animation } = running;
-  if (animation.playState === 'finished') return to;
-  const progress = animation.effect?.getComputedTiming().progress ?? 0;
-  return from + (to - from) * progress;
-}
-
 // Reuse a single viewport observer across the visible date groups. Only
 // the sentinel at a batch boundary changes when more rows are appended.
 export function useMailboxReveal(onReveal: (keys: Set<string>) => void) {
@@ -89,24 +71,17 @@ export function shouldToggleMailPreview(event: React.MouseEvent<HTMLTableRowElem
 
 // Keep a single origin through A → B → A and reversals. A manual scroll
 // cancels follow/restore on every ancestor, including the mobile document.
-function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = false) {
+function usePreviewScroll(panelId: string | null, closingHeight = 0) {
   const origins = useRef(new Map<HTMLElement, number>());
   // Register before a fold mounts. ResizeObserver delivers the viewport
   // measurements before the incoming and outgoing folds write their heights.
-  const measurements = useRef<ResizeObserver | null>(null);
   const measure = useRef<ResizeObserverCallback | null>(null);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver((entries, source) => measure.current?.(entries, source));
-    measurements.current = observer;
-    return () => {
-      observer.disconnect();
-      measurements.current = null;
-    };
-  }, []);
+  const [observer] = useState(() => new ResizeObserver((entries, source) => measure.current?.(entries, source)));
   useLayoutEffect(() => {
     const saved = origins.current;
     if (!panelId) {
-      if (instant) saved.forEach((top, el) => { el.scrollTop = top; });
+      // A throttled final frame can remove the placeholder before its last resize.
+      saved.forEach((top, el) => { el.scrollTop = top; });
       saved.clear();
       return;
     }
@@ -125,7 +100,6 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     // only take a starting scroll offset for ports we moved on opening.
     const ancestors = vault ? [table, vault] : table.closest('#aliases-table-panel') ? [table] : [];
     const content = closingHeight ? null : fold.firstElementChild;
-    const observer = measurements.current!;
     let followFrame = 0;
     let ports: { el: HTMLElement; start: number; origin?: number }[] | undefined;
     measure.current = entries => {
@@ -213,7 +187,7 @@ function usePreviewScroll(panelId: string | null, closingHeight = 0, instant = f
     }, { passive: true, signal: controller.signal });
     observer.observe(content ?? fold);
     return detach;
-  }, [panelId, closingHeight, instant]);
+  }, [panelId, closingHeight, observer]);
 }
 
 type PreviewState = {
@@ -225,7 +199,9 @@ type PreviewState = {
 
 const closed: PreviewState = { expandedAliasId: null, trigger: null, openingHeight: 0, exits: [] };
 
-export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reducedMotion: boolean) {
+export function useMailPreviewRows(
+  visibleItems: readonly PreviewItem[], reducedMotion: boolean, foldHeight: (target?: Element | null) => number,
+) {
   const { colSpan, headerRef, prepareSpan } = useTableSpan();
   const [preview, setPreview] = useState(closed);
   const { expandedAliasId, openingHeight, exits } = preview;
@@ -238,7 +214,6 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
   usePreviewScroll(
     panelId ?? (closingPreview ? `closing-preview-${closingPreview.id}` : null),
     panelId ? undefined : closingPreview?.height,
-    reducedMotion,
   );
 
   const finishClosing = useCallback((id: number) => {
@@ -255,7 +230,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
     // be batched into a single render, so the logical selection is resolved
     // in the updater. An intermediate row that never mounted must not exit.
     const row = !reducedMotion && panelId ? document.getElementById(panelId) : null;
-    const height = foldHeight(row?.querySelector<HTMLElement>('.latest-preview-motion'));
+    const height = foldHeight(row?.querySelector('.latest-preview-motion')?.firstElementChild);
     const departing = expandedAliasId !== null && height ? { id: expandedAliasId, height } : null;
     const reversing = item && exits.some(exit => exit.id === item.id)
       ? foldHeight(document.getElementById(`closing-preview-${item.id}`))
@@ -277,7 +252,7 @@ export function useMailPreviewRows(visibleItems: readonly PreviewItem[], reduced
         exits: remaining,
       };
     });
-  }, [expandedAliasId, exits, openingHeight, panelId, prepareSpan, reducedMotion, captureHighlight]);
+  }, [expandedAliasId, exits, openingHeight, panelId, prepareSpan, reducedMotion, captureHighlight, foldHeight]);
 
   // Changing the open row should only repaint that row and the previous one.
   const currentToggle = useRef(toggle);

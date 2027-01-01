@@ -75,6 +75,7 @@ let pending: Attempt | undefined;
 let onPreview: (() => void) | undefined;
 
 let epoch = 0;
+let hiddenAt = 0;
 
 // Measure actual completion notifications, including scheduling delays.
 // A reversal cancels an animation. It is never counted as a fast completion.
@@ -85,6 +86,8 @@ export function trackPreviewAnimation(animation: Animation, closing: boolean) {
   // Starting a new stopwatch here would subtract work earlier in this frame.
   const anchor = animation.startTime;
   const start = typeof anchor === 'number' ? anchor : performance.now();
+  // A fold mounted before hiding may get its first layout only on restore.
+  if (start < hiddenAt) return;
   animation.finished.then(() => {
     if (generation !== epoch || document.hidden) return;
     append(closing ? samples.animations.close : samples.animations.open, performance.now() - start);
@@ -137,6 +140,7 @@ function observeBrowser(main: HTMLElement) {
   let kind: Interaction | undefined;
   let previewUntil = 0;
   let observer: PerformanceObserver | undefined;
+  let routeFrame: ((end: number) => void) | undefined;
   let cancelRoute: (() => void) | undefined;
   let disposed = false;
   const active = () => !disposed && !document.hidden;
@@ -160,17 +164,18 @@ function observeBrowser(main: HTMLElement) {
       append(data.gaps, { ...span, focused: intervalFocused, epoch,
         blocked: recentTasks.some(task => overlaps(task, span)) });
     }
+    routeFrame?.(end);
     if (previous !== undefined && timestamp > previous) {
       const delta = timestamp - previous;
       record(data.frames, delta);
       const owner = delta >= 250 ? intervalKind : kind;
-      if (owner) record(data.interactions[owner], delta);
+      if (owner && !confirming) record(data.interactions[owner], delta);
     }
     // One extra callback after an isolated near-1Hz delay can distinguish
     // cadence from a single stall. Never keep the monitor awake indefinitely.
     const more = end < until;
     confirming = !more && !confirming && nearOneSecond(end - scheduled) && data.longTasksSupported;
-    if (more || confirming) {
+    if (more || routeFrame || confirming) {
       scheduled = end;
       intervalKind = kind;
       intervalFocused = focused;
@@ -222,13 +227,11 @@ function observeBrowser(main: HTMLElement) {
     if (!route || location.hash.split('?')[0] === '#/' + route) return;
     const now = performance.now();
     const start = event.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
-    const times = data.routes[route];
     const attempt: Attempt = { route, request: null, focused };
     let part: Breakdown | undefined;
     pending = attempt;
     sample('navigation');
     const selector = '[data-route-ready="' + route + '"]';
-    let paint: number | undefined;
     const changes = new MutationObserver(check);
     let entered = false;
     const routeChanged = () => {
@@ -245,7 +248,7 @@ function observeBrowser(main: HTMLElement) {
       window.removeEventListener('popstate', routeChanged);
       window.removeEventListener('hashchange', routeChanged);
       window.clearTimeout(timeout);
-      if (paint !== undefined) cancelAnimationFrame(paint);
+      routeFrame = undefined;
       cancelRoute = undefined;
     }
     const matches = () => active() && location.hash.split('?')[0] === '#/' + route;
@@ -271,19 +274,21 @@ function observeBrowser(main: HTMLElement) {
       part = data.latest[attempt.route] = timing;
       append(data.ready[attempt.route], ready);
       sample('navigation');
-      paint = requestAnimationFrame(() => {
+      // Reuse the interaction sampler. The second callback is diagnostic
+      // only and must never delay the ready or first-frame readings.
+      routeFrame = end => {
         if (!matches()) return cancel();
-        timing.first = performance.now() - committed;
-        paint = requestAnimationFrame(() => {
-          const finished = performance.now();
-          if (!matches() || !main.querySelector(selector)?.getClientRects().length) return cancel();
-          timing.paint = finished - committed;
-          timing.focused = attempt.focused;
-          append(times, finished - start);
-          cancel();
-          sampleHeap();
-        });
-      });
+        timing.focused = attempt.focused;
+        if (timing.first === null) {
+          timing.first = end - committed;
+          return;
+        }
+        if (!main.querySelector(selector)?.getClientRects().length) return cancel();
+        timing.paint = end - committed;
+        append(data.routes[attempt.route], end - start);
+        cancel();
+        sampleHeap();
+      };
     }
     cancelRoute = cancel;
     window.addEventListener('popstate', routeChanged);
@@ -293,7 +298,10 @@ function observeBrowser(main: HTMLElement) {
 
   function visibility() {
     epoch++;
-    if (!disposed && document.hidden) data.hiddenCount++;
+    if (!disposed && document.hidden) {
+      hiddenAt = performance.now();
+      data.hiddenCount++;
+    }
     focused = document.hasFocus();
     recentTasks.length = 0;
     cancelRoute?.();
@@ -362,6 +370,7 @@ export function clearBrowserSamples() {
 
 export function mountBrowserSampling(main: HTMLElement | null) {
   shell = main;
+  hiddenAt = 0;
   setBrowserSampling(true);
   return () => {
     setBrowserSampling(false);

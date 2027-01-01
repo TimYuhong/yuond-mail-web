@@ -324,7 +324,9 @@ test('animation finish, reversal and late notifications stay in their own sessio
   assert.deepEqual(browserSamples().animations, { open: [254], close: [], cancelled: 1 });
   const late = start();
   f.show(false);
+  f.frame(1200);
   f.show(true);
+  start(false, f.clock.now() - 1210).resolve();
   late.resolve();
   await Promise.resolve();
   assert.deepEqual(browserSamples().animations.open, [254]);
@@ -340,7 +342,9 @@ test('a delayed navigation gets only one confirmation frame and retains its raw 
   f.click('inbox');
   f.frame(80);
   f.commit('inbox');
+  assert.equal(f.frames.size, 1);
   f.frame(12);
+  assert.equal(browserSamples().latest.inbox?.first, 12);
   f.frame(1010);
   assert.equal(browserSamples().scheduling.suspected, 0);
   assert.equal(f.frames.size, 1);
@@ -350,7 +354,17 @@ test('a delayed navigation gets only one confirmation frame and retains its raw 
   assert.deepEqual(view.ready.inbox, [80]);
   assert.deepEqual(view.routes.inbox, [1102]);
   assert.equal(view.scheduling.suspected, 1);
-  assert.deepEqual(view.interactions.navigation.slice(-2), [1010, 990]);
+  assert.deepEqual(view.interactions.navigation, [12, 1010]);
+  assert.equal(view.frames.at(-1), 990);
+
+  clearBrowserSamples();
+  f.click('aliases');
+  f.commit('aliases');
+  f.frame(1000);
+  f.frame(1000);
+  assert.deepEqual(browserSamples().routes.aliases, [2000]);
+  assert.equal(browserSamples().scheduling.suspected, 1);
+  assert.equal(f.frames.size, 0);
 });
 
 test('leaving a loading route via browser history or the router abandons that click', t => {

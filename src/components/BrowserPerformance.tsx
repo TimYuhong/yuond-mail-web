@@ -85,9 +85,12 @@ export function BrowserPerformance() {
               {!part ? <dd>等待侧栏切换</dd> : <>
                 <dd>内容就绪 {ms(part.ready)}{!part.focused && ' · 失焦'}</dd>
                 {ready.length > 1 && <dd>就绪 P50 {ms(quantile(ready, .5))} · P95 {ms(quantile(ready, .95))}</dd>}
-                <dd>请求 {part.request === null ? '—' : ms(part.request)} · 准备 {ms(part.prepare)} · 等帧 {part.paint === null ? (part.interrupted ? '中断' : '等待中') : ms(part.paint)}</dd>
-                {part.first !== null && <dd>首帧回调 {ms(part.first)}{part.paint !== null && <> · 次帧间隔 {ms(part.paint - part.first)}</>}</dd>}
-                {part.paint !== null && <dd>含等帧 {ms(part.ready + part.paint)}{times.length > 1 && <> · P95 {ms(quantile(times, .95))}</>}</dd>}
+                <dd>请求 {part.request === null ? '—' : ms(part.request)} · 准备 {ms(part.prepare)}</dd>
+                <dd>首帧回调 {part.first === null ? (part.interrupted ? '中断' : '等待中') : ms(part.first)}
+                  {part.paint !== null && part.first !== null && <> · 次帧间隔 {ms(part.paint - part.first)}</>}
+                  {part.first !== null && part.interrupted && ' · 次帧中断'}
+                </dd>
+                {part.paint !== null && <dd>双帧观测 {ms(part.ready + part.paint)}{times.length > 1 && <> · P95 {ms(quantile(times, .95))}</>}</dd>}
               </>}
             </div>
           );
@@ -113,9 +116,9 @@ export function BrowserPerformance() {
         <p className="browser-performance-scheduling">预览动画完成回调 P95 · 展开 {animations.open.length ? ms(quantile(animations.open, .95)) : '—'} · 收起 {animations.close.length ? ms(quantile(animations.close, .95)) : '—'} · 取消 {animations.cancelled} 次</p>}
       <details className="browser-performance-detail">
         <summary>采样说明</summary>
-        <p>内容就绪从点击侧栏计到列表或空状态进入 DOM。请求计到响应正文接收完毕，未单独测得时显示 —。准备为其余耗时。等帧从就绪计到第二次动画帧回调，包含首帧等待和次帧间隔，无法代表实际上屏时刻。切走或隐藏会中断等帧。</p>
+        <p>内容就绪从点击侧栏计到列表或空状态进入 DOM。请求计到响应正文接收完毕，未单独测得时显示 —。准备为其余耗时。首帧回调从内容就绪起算。双帧观测从点击计到第二次回调，包含浏览器调度延迟，不能代表实际上屏时刻。切走或隐藏会中断观测。</p>
         <p>可见时按交互短暂采样。调度统计保留最近 30 次长等待，含首次回调等待。仅当连续可见的 30 秒内重复出现约 1 秒等待，且能排除已记录的长任务重叠时，提示疑似限帧。失焦只作标记。</p>
-        <p>帧率按最近 {frames.length} 个间隔估算。超过 25 ms 的比例包含调度延迟，不能直接换算为丢帧率。预览完成从动画启动计到完成通知，取消单列。每类保留 600 个间隔，每页就绪、含等帧和每种动画各保留 30 次。</p>
+        <p>帧率按最近 {frames.length} 个间隔估算。超过 25 ms 的比例包含调度延迟，不能直接换算为丢帧率。预览完成从动画启动计到完成通知，取消单列。每类保留 600 个间隔，每页就绪、双帧观测和每种动画各保留 30 次。</p>
         <p>后台暂停，刷新或退出清空。长任务从登录或清空后累计。JS 堆可能由多个页面共享。</p>
       </details>
     </section>

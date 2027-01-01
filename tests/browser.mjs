@@ -418,10 +418,10 @@ async function switchLists(page) {
   assert.match(details, /自用收藏 · 1 次/);
   assert.match(details, /收件箱 · 1 次/);
   assert.match(details, /帧间隔 P95/);
-  assert.match(details, /请求 [\d.]+ ms · 准备 [\d.]+ ms · 等帧 [\d.]+ ms/);
+  assert.match(details, /请求 [\d.]+ ms · 准备 [\d.]+ ms/);
   assert.match(details, /内容就绪 [\d.]+ ms/);
   assert.match(details, /首帧回调 [\d.]+ ms · 次帧间隔 [\d.]+ ms/);
-  assert.match(details, /含等帧 [\d.]+ ms/);
+  assert.match(details, /双帧观测 [\d.]+ ms/);
   assert.match(details, /后台暂停 0 次/);
   assert.equal(await panel.locator('.browser-performance-phases dt').count(), 4);
   // With no cache sample, the two gauges should occupy the full desktop row.
